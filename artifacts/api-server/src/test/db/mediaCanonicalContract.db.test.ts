@@ -59,7 +59,10 @@ describe("census-media §20 — migrations 3320 and 3321, executed", { skip: !HA
   });
   after(() => {
     if (!U) return;
-    exec(`DELETE FROM public.media_assets WHERE owner_user_id = '${U}';`);
+    // Fixture teardown on the disposable database: 4041's retained_media_purge_guard refuses every direct
+    // DELETE (production erases media only through account erasure), so the teardown lifts that one
+    // trigger inside a single transaction; a failure rolls the trigger state back with the delete.
+    exec(`BEGIN; DO $g$BEGIN IF EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retained_media_purge_guard' AND tgrelid='public.media_assets'::regclass) THEN ALTER TABLE public.media_assets DISABLE TRIGGER retained_media_purge_guard; END IF; END$g$; DELETE FROM public.media_assets WHERE owner_user_id = '${U}'; DO $g$BEGIN IF EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retained_media_purge_guard' AND tgrelid='public.media_assets'::regclass) THEN ALTER TABLE public.media_assets ENABLE TRIGGER retained_media_purge_guard; END IF; END$g$; COMMIT;`);
     deleteUser(U);
   });
 

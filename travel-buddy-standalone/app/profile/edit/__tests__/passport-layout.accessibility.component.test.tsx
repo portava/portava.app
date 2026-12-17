@@ -43,8 +43,9 @@ const originalFetch = globalThis.fetch;
 const originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 const saved = jest.fn();
 const close = jest.fn();
-const canonical = ['identity','stamps','highlights','tabs','dossier'];
-const moved = ['identity','highlights','stamps','tabs','dossier'];
+// origin/main moved Stamps after Posts & Tabs in CANONICAL_SECTION_ORDER (passportSections.ts).
+const canonical = ['identity','highlights','tabs','stamps','dossier'];
+const moved = ['identity','highlights','tabs','dossier','stamps'];
 const button = (name:string) => screen.getByRole('button',{name});
 const press = (name:string) => fireEvent.press(button(name));
 const sheet = () => <PassportSectionReorderSheet visible initialOrder={[...canonical]}
@@ -97,7 +98,7 @@ describe.each(['sheet','settings'])('Passport section editor in %s', surface => 
     expect(button('Move Dossier down')).toBeDisabled();
     expect(screen.queryByLabelText('Hide Identity Card')).toBeNull();
     await press('Move Stamps down');
-    expect(button('Move Stamps up').props.accessibilityValue?.text).toBe('3 of 5');
+    expect(button('Move Stamps up').props.accessibilityValue?.text).toBe('5 of 5');
     await press('Show Dossier');
     await press('Hide Stamps');
     await press(save);
@@ -130,7 +131,7 @@ describe.each(['sheet','settings'])('Passport section editor in %s', surface => 
   });
   it('reset restores the canonical order and sends explicit nulls', async () => {
     await open();
-    await press('Move Stamps up');
+    for (let step = 0; step < 3; step++) await press('Move Stamps up');
     expect(button('Move Stamps up')).toBeDisabled();
     await press('Reset to classic layout');
     await press(save);
@@ -172,9 +173,9 @@ describe.each(['sheet','settings'])('Passport section editor in %s', surface => 
     readId = mockUser = 'two';
     signIn('two');
     await ui.rerender(editor());
-    expect(button('Move Stamps up').props.accessibilityValue.text).toBe('2 of 5');
+    expect(button('Move Stamps up').props.accessibilityValue.text).toBe('4 of 5');
     await act(async () => release(reply({id:'one',passportSectionOrder:moved,passportHiddenSections:['dossier']})));
-    expect(button('Move Stamps up').props.accessibilityValue.text).toBe('2 of 5');
+    expect(button('Move Stamps up').props.accessibilityValue.text).toBe('4 of 5');
     expect(saved).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
     expect(Alert.alert).not.toHaveBeenCalled();
@@ -190,7 +191,7 @@ describe.each(['sheet','settings'])('Passport section editor in %s', surface => 
     await press('Show Dossier');
     await press(save);
     expect(writes).toEqual([{
-      passportSectionOrder:['identity','stamps','highlights','dossier','tabs'],
+      passportSectionOrder:['identity','highlights','tabs','dossier','stamps'],
       passportHiddenSections:null,
     }]);
   });

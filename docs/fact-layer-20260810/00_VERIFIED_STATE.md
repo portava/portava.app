@@ -400,7 +400,7 @@ incremented by `+ 1` at `:153`. A second, differing declaration
 
 **3.7 `rank_events` has no `metadata` column in the live schema.**
 **[CLONE 13dcfe3]** for the assertion as written in code —
-`artifacts/api-server/src/routes/mediaFeed.ts:1731-1732` states it and works
+`artifacts/api-server/src/routes/mediaFeed.ts:1718-1719` states it and works
 around it by encoding `watchedMs` into an `event_type` suffix. The live column
 list itself is **[UNVERIFIED]** here.
 
@@ -448,7 +448,7 @@ rest as uniform:
 - `routes/rankEvents.ts:63-74` — destructures `{ error }`, `req.log.warn`s,
   then `res.json({ ok: true })` at `:76`. This is the "reads it and returns
   ok:true anyway" case, and it is real.
-- `routes/mediaFeed.ts:1742-1757` — destructures `insertErr`, warns, and sets
+- `routes/mediaFeed.ts:1729-1744` — destructures `insertErr`, warns, and sets
   `counted = false`, which **gates downstream analytics** at `:1764`. Here the
   error is load-bearing.
 - `lib/rankLog.ts:454-455` — `const { error } = await …; if (error) onError?.(error)`.
@@ -462,7 +462,7 @@ rest as uniform:
 - `lib/rankLog.ts:124` — `await sc.from("rank_events").insert(rows);` bare,
   inside a `try{}catch{}` that silently swallows (`:134-136`).
 - `lib/rankLog.ts:204` — same shape, swallow at `:205-207`.
-- `routes/mediaFeed.ts:1472` — bare insert, `catch { /* non-fatal */ }` at `:1482`.
+- `routes/mediaFeed.ts:1457` — bare insert, `catch { /* non-fatal */ }` at `:1467`.
 - `routes/rankEvents.ts:184-198` — `.then(() => {}, err => warn)`; a
   non-throwing client resolves, so the `{ error }` in the resolved value is
   dropped and the rejection handler never fires.
@@ -777,7 +777,7 @@ directly via `isFlagEnabled` **does not** get this resolution. **[CLONE 13dcfe3]
 18 call sites.** **[CLONE 13dcfe3]** —
 `disable_unknown_message_requests` (`routes/messaging.ts:435`),
 `disable_messaging` (`:1682`, `:1996`),
-`disable_media_uploads` (`:2000`, `routes/postcards.ts:381`, `routes/posts.ts:92`,
+`disable_media_uploads` (`:2000`, `routes/postcards.ts:413`, `routes/posts.ts:92`,
 `routes/profile.ts:1019`, `:1092`, `routes/events.ts:5285`),
 `disable_location_sharing` (`routes/location.ts:94`),
 `disable_rent_buddy_booking` + `disable_rab_bookings` (`routes/rentABuddy.ts:1005-1006`),
@@ -984,7 +984,7 @@ the argument for having both:
 
 1. `compass/flags.ts` `isEnabled` was **not in the reader list at all** — a fourth
    shared reader, missed. It reads `COMPASS_V1_RULE_BASED_ENABLED` at
-   `routes/discovery.ts:1215` and `COMPASS_TELEGRAPH` at `routes/compass.ts:3499`;
+   `routes/discovery.ts:1194` and `COMPASS_TELEGRAPH` at `routes/compass.ts:3563`;
    both flags were invisible to the check until it was added.
 2. `COMPASS_TELEGRAPH` is **read but seeded by no migration**, so through the
    `COMPASS_%` loader it is permanently `false` and indistinguishable from
@@ -1027,8 +1027,8 @@ word "permanently" is **not** established by either entry — see §10.4.
 
 ⚠ **CORRECTION, 2026-08-10 — FALSE EVIDENCE WITHDRAWN.** An earlier revision of
 this entry stated, under a `[CLONE 13dcfe3]` tag, that a grep for
-`processing_status` outside tests "returns only `routes/adminMedia.ts:63` (a
-read/list) and `routes/postcards.ts:449` (the write)". **That is false, was never
+`processing_status` outside tests "returns only `routes/adminMedia.ts:90` (a
+read/list) and `routes/postcards.ts:481` (the write)". **That is false, was never
 reproducible, and must not be cited.** Re-run in the clone this session:
 
 ```
@@ -1048,7 +1048,7 @@ count. Hits by file: `routes/postcards.ts` 10, `routes/posts.ts` 9,
 `scripts/seed-demo-social.ts`, `lib/mediaEligibility.ts`, `lib/mediaAssets.ts`,
 `lib/mediaAnalytics.ts`, `lib/mediaAccess.ts`. **[CLONE 13dcfe3]**
 
-The most consequential omission was `lib/mediaAccess.ts:216`, which selects
+The most consequential omission was `lib/mediaAccess.ts:231`, which selects
 `processing_status` inside the **authorization** path (§8.7) — the column
 participates in an access decision, so no claim of the form "nothing else reads
 this column" may be made.
@@ -1075,8 +1075,8 @@ public bucket (§8.1), returning a public URL at `:1005`.
 
 ⚠ **The declared 5 MB cap is unreachable — do not cite "5 MB" as this endpoint's
 limit.** `MAX_SIZE_BYTES = 5 * 1024 * 1024` is declared at `:974` and checked at
-`:987-990`, but `app.ts:129` installs `express.json({ limit: "256kb" })` globally
-and the API router is mounted after it at `app.ts:168`, so a JSON body carrying
+`:987-990`, but `app.ts:130` installs `express.json({ limit: "256kb" })` globally
+and the API router is mounted after it at `app.ts:170`, so a JSON body carrying
 5 MB of base64 (~6.7 MB) is rejected by the body parser before the handler runs.
 The effective ceiling is ~256 KB of JSON ≈ **~190 KB of image bytes**.
 **[CLONE 13dcfe3]** An earlier revision of this entry recorded the 5 MB figure as
@@ -1139,8 +1139,8 @@ per §8.1, and applies to production only.
 | A | `POST /api/media/upload` | `routes/posts.ts:75-76` | yes (raw body) | yes, except the §7.2b HEIC fallback | `post-media` |
 | B | `POST /api/me/avatar/upload` | `routes/profile.ts:1002-1003` | yes | yes | `profile-media` |
 | C | `POST /api/me/cover/upload` | `routes/profile.ts:1075-1076` | yes | yes | `profile-media` |
-| D | `POST /api/postcards/:id/media/upload-url` | `routes/postcards.ts:369`, signed URL `:473-475` | **no** | **no, not at this step** | `post-media` |
-| D′ | `POST …/media/:mediaId/complete` | `routes/postcards.ts:513`; download `:571`, sniff `:574`, `processImage` `:576`, re-upload `upsert:true` `:577-579` | yes, **after** the object exists | yes, in place | `post-media` |
+| D | `POST /api/postcards/:id/media/upload-url` | `routes/postcards.ts:399`, signed URL `:503-505` | **no** | **no, not at this step** | `post-media` |
+| D′ | `POST …/media/:mediaId/complete` | `routes/postcards.ts:545`; download `:601`, sniff `:604`, `processImage` `:606`, re-upload `upsert:true` `:607-609` | yes, **after** the object exists | yes, in place | `post-media` |
 | E | `POST /admin/stamps/catalog/:id/upload` | `routes/stampCatalog.ts:961`, upload `:996-998` | yes (base64 JSON) | **no** (§7.2c) | `stamp-artwork` |
 | F | `POST /admin/stamps/catalog/:id/recompose` | `routes/stampCatalog.ts:1120`, `:1122` | server-generated raster | n/a | `stamp-artwork` |
 | G | Stamp generation worker | `lib/stamps/generationWorker.ts:484-488` (`uploadBufferToPath`), callers `:969-978` | provider bytes | hero buffer stored **as-is** | `stamp-artwork` |
@@ -1155,7 +1155,7 @@ storage URL the server never sees (D). **[CLONE 13dcfe3]**
 **7.10 The raw-body collectors buffer the entire body in memory before the
 handler runs.** `routes/posts.ts:77-82` and `routes/profile.ts:1004-1009` are the
 same four-line `req.on("data")` / `Buffer.concat` shape. Entry point A's declared
-video ceiling is 100 MB (`routes/postcards.ts:29` for the postcard path's
+video ceiling is 100 MB (`routes/postcards.ts:30` for the postcard path's
 constant). **[CLONE 13dcfe3]**
 
 **7.11 The §7.2b HEIC fallback is reachable by choosing twelve bytes.**
@@ -1177,7 +1177,7 @@ response; `width`/`height` stay `null`, no thumbnail is built, and `phash` stays
 
 ```
 t0  POST …/media/upload-url   → post_media row inserted processing_status='pending',
-                                moderation_status='pending'  (postcards.ts:449-450)
+                                moderation_status='pending'  (postcards.ts:459-460)
                                 storagePath built at :463, signed URL at :473-475
 t1  client PUT → storage      → OBJECT EXISTS. Raw client bytes. Server saw none of them.
       ┌──────────── the window ────────────┐
@@ -1190,7 +1190,7 @@ pre-completion object has a row pointing at it.
 
 **7.14 `t2` is not bounded by latency; it is bounded by whether the client
 finishes.** In the canonical client
-(`travel-buddy-standalone/src/components/PostcardComposer.tsx:317-321`), a failed
+(`travel-buddy-standalone/src/components/PostcardComposer.tsx:318-322`), a failed
 `completeUpload` calls `setError(...)`, `setPhase('pick')` and **returns** —
 no cleanup call, no retry, no delete. **[CLONE 13dcfe3]**
 ⚠ The legacy tree `artifacts/travel-buddy/` (§1.2) contained a near-identical copy (archived at `bc1bef404`);
@@ -1201,11 +1201,11 @@ byte-identical between the trees. Cite the standalone path.
 **7.15 Nothing in the server sweeps storage objects by media state.**
 **[CLONE 13dcfe3]**, established by enumerating every `.storage.from(...).remove(...)`
 call in the server tree (eleven, excluding tests):
-`routes/adminMedia.ts:338`, `routes/admin.ts:1539`, `routes/memories.ts:663`,
-`routes/postcards.ts:787`, `routes/stories.ts:635`, `routes/profile.ts:746`,
+`routes/adminMedia.ts:365`, `routes/admin.ts:1540`, `routes/memories.ts:668`,
+`routes/postcards.ts:857`, `routes/stories.ts:625`, `routes/profile.ts:746`,
 `:1158`, `:1185` — all user- or admin-initiated deletes;
 `lib/stamps/generationWorker.ts:1092` — that worker's own failure rollback;
-`services/accountDeletion/AccountDeletionService.ts:186` — reached from a
+`services/accountDeletion/AccountDeletionService.ts:169` — reached from a
 scheduler (`lib/accountDeletionScheduler.ts:24`) but keyed on a **deleted
 account**, never on media processing state; `lib/storagePath.ts:41` is a doc
 comment, not a call. There is no `.storage.from(...).list(...)` call anywhere
@@ -1215,7 +1215,7 @@ named `*Sweeper` — `startZombieTokenSweeper` (`index.ts:80`),
 `startEventWaitlistSweeper` (`:81`), `startInviteSlotSweeper` (`:90`),
 `startXXCatalogSweeper` (`:123`), `startRankingFatigueSweeper` (`:160`) — so the
 scheduled-sweeper shape is well established in this tree; none of the five
-touches storage. `routes/adminMedia.ts:57-65`
+touches storage. `routes/adminMedia.ts:84-92`
 filters `processing_status IN ('failed','error','processing','pending','queued')`
 — an admin **report** over rows, not a sweeper, and it enumerates rows, not
 objects.
@@ -1226,7 +1226,7 @@ state, and no code path can discover an object it does not already hold a row
 for. It does **not** establish that an abandoned object survives indefinitely —
 that is a claim about the live bucket, not about the tree, and three things
 outside the clone could end retention: Supabase-side lifecycle configuration, an
-operator invoking `routes/adminMedia.ts:338` by hand, and the live tree at
+operator invoking `routes/adminMedia.ts:365` by hand, and the live tree at
 `c89f09a77`. **The word "permanently" is not licensed by this entry**; it is
 **[UNVERIFIED]** and is carried as an open question at §10.4.
 
@@ -1234,7 +1234,7 @@ operator invoking `routes/adminMedia.ts:338` by hand, and the live tree at
 `scripts/checkMediaObjects.ts`.** The script runs two reconciliations: dangling
 rows (`post_media` rows whose object is missing, `:118-135`) and orphan objects
 (objects with no `post_media` row, `:137-146`). An abandoned pre-completion
-object is neither — its row exists (§7.13, inserted at `postcards.ts:449`) and
+object is neither — its row exists (§7.13, inserted at `postcards.ts:459`) and
 the object exists. The orphan count is computed at `:137-146` and **not failed
 on**, so it is printed and dropped. **[CLONE 13dcfe3]** The header's own
 statement of the class of blindness is at `:6-13`; the sentence "it simply cannot
@@ -1242,14 +1242,14 @@ see the bucket" is at `:11-12`.
 
 **7.17 `thumbnailPath` is client-supplied, size-bounded only, and unscoped.**
 `completeSchema` accepts `thumbnailPath: z.string().max(500).optional()`
-(`routes/postcards.ts:508`); it is concatenated into `thumbnail_url` at `:595-596`
+(`routes/postcards.ts:540`); it is concatenated into `thumbnail_url` at `:625-626`
 and written to `thumbnail_storage_path` at `:632` with no ownership-prefix check
 and no sniff. The canonical composer's `completeUpload` payload
-(`travel-buddy-standalone/src/components/PostcardComposer.tsx:307-315`) does not
+(`travel-buddy-standalone/src/components/PostcardComposer.tsx:317-325`) does not
 include the field, so no shipped client sends it. **[CLONE 13dcfe3]**
 
 **7.18 On the postcard path the stored `mime_type`, the object `contentType` and
-the path extension can all disagree.** `routes/postcards.ts:625` writes
+the path extension can all disagree.** `routes/postcards.ts:658` writes
 `mime_type: p.mimeType` — the client's declared value — while `:579` re-uploaded
 the object with `contentType: img.mime`, and the path extension was fixed at
 `:463` from the declared MIME. `processImage` converts HEIC to JPEG
@@ -1277,7 +1277,7 @@ bucket does not yet exist, the first avatar upload creates it **public**.
 **[CLONE 13dcfe3]**
 
 **7.21 `disable_media_uploads` is checked on A, B, C and D, and not on E.**
-`routes/posts.ts:92`, `routes/profile.ts:1019`, `:1092`, `routes/postcards.ts:381`;
+`routes/posts.ts:92`, `routes/profile.ts:1019`, `:1092`, `routes/postcards.ts:413`;
 `routes/stampCatalog.ts:961-1006` contains no flag check. **[CLONE 13dcfe3]**
 For the failure direction of that check see §6.7 and §6.8.
 
@@ -1288,7 +1288,7 @@ states the reason: "nothing to delete" and "I could not work out what to delete"
 must never be collapsed. **[CLONE 13dcfe3]**
 
 **7.23 The canonical client gets byte-level upload progress from XHR.**
-`travel-buddy-standalone/src/services/postcards.ts:240-283` — `xhr.upload`
+`travel-buddy-standalone/src/services/postcards.ts:241-284` — `xhr.upload`
 `progress` listener at `:265-267`, `xhr.open('PUT', signedUrl)` at `:280`. This
 file is byte-identical in the legacy tree. **[CLONE 13dcfe3]**
 
@@ -1387,7 +1387,7 @@ public-read policy (§8.4) has no such predicate. **[CLONE 13dcfe3]**
 
 **8.6 Storage paths are guessable by construction.**
 `post-media/{user.id}/{postId}/{mediaId}.{ext}` on the postcard path
-(`routes/postcards.ts:463`) and `post-media/{user.id}/{Date.now()}.{ext}` on the
+(`routes/postcards.ts:495`) and `post-media/{user.id}/{Date.now()}.{ext}` on the
 post-media path (`routes/posts.ts:170-171`); the second carries roughly
 millisecond entropy scoped to a known user id. **[CLONE 13dcfe3]**
 
@@ -1933,7 +1933,7 @@ one recording the project ref alongside the result:
   deleter, and nothing able to enumerate a bucket — and §7.15's own scope note
   lists the three things outside the clone that could still end retention
   (Supabase-side lifecycle configuration, a manual admin delete via
-  `routes/adminMedia.ts:338`, and the live tree at `c89f09a77`). An
+  `routes/adminMedia.ts:365`, and the live tree at `c89f09a77`). An
   absence-of-sweeper argument over a snapshot cannot reach "permanently".
   Only a live orphan sweep of `post-media` against `post_media` rows, run against
   a **named** project, can. Note `checkMediaObjects.ts` already computes the

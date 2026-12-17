@@ -335,7 +335,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           key={destination}
           places={mapPlaces}
           placesLoading={(loading && source !== 'compass') || community.loading}
-          placesError={placesError ?? (source === 'refused' ? 'Places did not load' : null)}
+          placesError={placesError ?? (source === 'refused' || community.refused ? 'Places did not load' : null)}
           placesPartial={osmPartial || community.incomplete || community.refused}
           onRetryPlaces={handleRefresh}
           onSelectPlace={(p) => {

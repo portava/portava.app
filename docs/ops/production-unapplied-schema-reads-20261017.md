@@ -43,24 +43,24 @@ job (`services/stories/storyRetention.ts`) work in production. The scan now reco
 | U14 | lib/rentBuddyFeeSchedule.ts:309 | GET /api/rent-a-buddy/me/earnings/summary | Was 500 for every active buddy. **Now 503, with the reason stated (this change)** | 3601_rent_buddy_commission_basis_points → **held** H1 | **no** (held) |
 | U15 | lib/sensingConsentGrants.ts:107 | GET /api/v1/sensing/consent | 503 on every call | 3703_sensing_consent_grants → main 227 | **yes** |
 | U16 | lib/sensingConsentGrants.ts:188 | PUT /api/v1/sensing/consent/:scope `{granted:false}` | Withdrawal always fails with 503 | 3703 → main 227 | **yes** |
-| U17 | routes/compass.ts:2979 | POST /api/compass/me/passport/remembers/correct | 500 that exposes the PostgREST message. The correction is lost | 2213 → main 015 | **yes** |
-| U18 | routes/discovery.ts:3322 | POST /api/discovery/community | Every hidden-gem submission fails: 500 `insert_failed` | 2121_source_registry → main 001 | **yes** |
+| U17 | routes/compass.ts:3043 | POST /api/compass/me/passport/remembers/correct | 500 that exposes the PostgREST message. The correction is lost | 2213 → main 015 | **yes** |
+| U18 | routes/discovery.ts:3301 | POST /api/discovery/community | Every hidden-gem submission fails: 500 `insert_failed` | 2121_source_registry → main 001 | **yes** |
 | U19 | routes/intelObservability.ts:100 | GET /api/v1/internal/intel/observability (admin) | 500, and the whole dashboard is lost | 2277_intel_outcomes_attribution → main 024 | **yes** |
 | U20 | routes/intelReadModels.ts:240 | GET /api/v1/experiences/:id/typical-patterns | 500 | 2279_intel_historical_patterns → main 026 | **yes** |
-| U21 | routes/mediaImageUnderstanding.ts:62 *(branch)* | DELETE /media/image-understanding/:postMediaId/consent | 503 | 3981_media_image_understanding_artifacts → main 284 | **yes** |
+| U21 | routes/mediaImageUnderstanding.ts:121 *(branch)* | DELETE /media/image-understanding/:postMediaId/consent | 503 | 3981_media_image_understanding_artifacts → main 284 | **yes** |
 | U22 | routes/mediaVisualIndex.ts:71 *(branch)* | DELETE /media/visual-index/:assetId/consent | 503 | 3982_media_visual_index → main 285 (installs pgvector; the one file not executed offline) | **yes** |
 | U23 | routes/messaging.ts:3896 | GET /api/threads/:t/messages/:m/edits | 503. Edits still save, without history | 2811_telegraph_message_side_tables → main 065 | **yes** |
 | U24 | routes/profile.ts:260 | GET /api/me/profile/analytics | `postImpressions7d` is always 0 | only `docs/migrations/0070` (not a migration in the chain) → **not pending** | **no** (listed) |
 | U25 | routes/rentABuddyMarketplace.ts:2821 | PATCH /api/rent-a-buddy/admin/fee-rules (admin) | Was 500. **Now 503, naming 3601. Nothing is written (this change)** | 3601 → **held** H1 | **no** (held) |
 | U26 | routes/reviews.ts:958,987 *(branch)* | admin reported-review removal (context + remove) | 503 | 3994_reported_review_audited_removal → main 295 | **yes** |
-| U27 | routes/routePlan.ts:423 | POST /api/route-plans/:id/accept | 404 "Route plan not found" for every plan | 2224_route_hop_signal → main 020 | **yes** |
-| U28 | routes/routePlan.ts:515 | POST /api/route-plans/:id/complete | 404 for every plan | 2224 → main 020 | **yes** |
+| U27 | routes/routePlan.ts:439 | POST /api/route-plans/:id/accept | 404 "Route plan not found" for every plan | 2224_route_hop_signal → main 020 | **yes** |
+| U28 | routes/routePlan.ts:531 | POST /api/route-plans/:id/complete | 404 for every plan | 2224 → main 020 | **yes** |
 | U33 | routes/verification.ts:251 | POST /api/verification/session (keyed provider only) | 500 after a provider session was created (orphaned) | 3930_identity_verifications_provider_mode → main 270 | **yes** |
 | U34 | routes/wishlist.ts:49 | POST /api/wishlist (OSM place); Telegraph discovery_save_place | The save succeeds, but no `discovery_places` row or `saved_count` bump is ever written | 2121 → main 001 | **yes** |
 | U35 | server/trips/planItemAudience.ts:122 | PATCH /api/trips/:tripId/plan/items/:itemId (narrow case) | 503. The write may be half-applied | 3727_trip_plan_item_audience → main 234 | **yes** |
-| U36 | services/accountDeletion/AccountDeletionService.ts:946 | POST /api/admin/deletion-requests/:id/execute | Posts with third-party interest are left untouched (not tombstoned) | 2141_post_tombstones → main 009 | **yes** |
-| U37 | services/accountDeletion/AccountDeletionService.ts:1138 | same | `event_passport_shares` rows remain | 2294_event_passport_shares → main 033 | **yes** |
-| U38 | services/accountDeletion/AccountDeletionService.ts:1541 | same | 500 after the profile is anonymised and the auth user deleted. The request stays pending forever | 2140_deletion_receipt → main 010 | **yes** |
+| U36 | services/accountDeletion/AccountDeletionService.ts:988 | POST /api/admin/deletion-requests/:id/execute | Posts with third-party interest are left untouched (not tombstoned) | 2141_post_tombstones → main 009 | **yes** |
+| U37 | services/accountDeletion/AccountDeletionService.ts:1180 | same | `event_passport_shares` rows remain | 2294_event_passport_shares → main 033 | **yes** |
+| U38 | services/accountDeletion/AccountDeletionService.ts:1566 | same | 500 after the profile is anonymised and the auth user deleted. The request stays pending forever | 2140_deletion_receipt → main 010 | **yes** |
 | U39 | services/accountDeletion/sensingErasureRecompute.ts:165,187 | same (recompute step) | No affected intel snapshot is retracted | 3311_intel_snapshot_input_provenance → main 101 | **yes** |
 | U40 | services/airport/LayoverPlaceDwell.ts:161 | PUT /api/admin/airport/place-dwell/:placeId | 503 | 3466_layover_place_dwell → main 159 | **yes** |
 | U41 | services/airport/LayoverPlaceDwell.ts:180 | DELETE /api/admin/airport/place-dwell/:placeId | 503 | 3466 → main 159 | **yes** |
@@ -68,10 +68,10 @@ job (`services/stories/storyRetention.ts`) work in production. The scan now reco
 | U43 | services/intel/CoverageService.ts:157,183 | POST /api/v1/internal/intel/missions/:id/complete\|decline | 500 | 2280_intel_mission_lifecycle → main 027 | **yes** |
 | U44 | services/intel/SafetyReviewService.ts:238 | POST /api/admin/intel/safety-review | 200 `reviewId:null`. The status change is unattributed | 2311_intel_claim_reviews → main 042 | **yes** |
 | U45 | services/layover/LayoverCrewLocationStore.ts:160 *(branch)* | DELETE /api/airport/sessions/:id/crew/location | Un-sharing a location fails with 503 | 3996_layover_crew_location_grants → **addendum** 297 | **yes, with the addendum** |
-| U46 | services/media/AuthoredCaptionsService.ts:63 *(branch)* | GET /media/captions/source?…&manageDubbing=1; GET /media/:assetId/dubbing/options | 503 | 3983_media_caption_manifest → main 286 | **yes** |
-| U47 | services/media/AuthoredCaptionsService.ts:215 *(branch)* | DELETE /media/captions/:assetId | 503 | 3983 → main 286 | **yes** |
-| U48 | services/media/CaptionAsrService.ts:71 *(branch)* | GET /media/captions/:assetId/asr | 503 | 3983 → main 286 | **yes** |
-| U49 | services/media/CaptionAsrService.ts:148 *(branch)* | DELETE /media/captions/:assetId/asr | 503 | 3983 → main 286 | **yes** |
+| U46 | services/media/AuthoredCaptionsService.ts:64 *(branch)* | GET /media/captions/source?…&manageDubbing=1; GET /media/:assetId/dubbing/options | 503 | 3983_media_caption_manifest → main 286 | **yes** |
+| U47 | services/media/AuthoredCaptionsService.ts:244 *(branch)* | DELETE /media/captions/:assetId | 503 | 3983 → main 286 | **yes** |
+| U48 | services/media/CaptionAsrService.ts:83 *(branch)* | GET /media/captions/:assetId/asr | 503 | 3983 → main 286 | **yes** |
+| U49 | services/media/CaptionAsrService.ts:166 *(branch)* | DELETE /media/captions/:assetId/asr | 503 | 3983 → main 286 | **yes** |
 | U50 | services/media/CaptionTranslationService.ts:26 *(branch)* | GET /media/caption-translations/:assetId | 503 | 3987_media_caption_translation → main 288 | **yes** |
 | U51 | services/media/CaptionTranslationService.ts:180 *(branch)* | DELETE /media/caption-translations/:assetId | 503 | 3987 → main 288 | **yes** |
 | U52 | services/media/MediaViewRequestService.ts:303 | PUT /v1/media/view-requests/opt-in | 500 | 2257_media_view_requests → main 023 | **yes** |

@@ -70,8 +70,8 @@ each verified:
 
 4. **Nothing ever attaches media to an observation.** The canonical attach
    choke-point `recordEntityMedia` accepts `entityType: "observation"` in its
-   closed set (`lib/mediaAssets.ts:316`), but its three production callers pass
-   `postcard` (`routes/postcards.ts:915`), `memory`
+   closed set (`lib/mediaAssets.ts:321`), but its three production callers pass
+   `postcard` (`routes/postcards.ts:985`), `memory`
    (`services/passport/PassportMemoryService.ts:140`) and `hidden_gem`
    (`services/hiddenGems/HiddenGemService.ts:156`). `entity_type='observation'`
    is written by nothing in the product.

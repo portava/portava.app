@@ -70,7 +70,7 @@ Each bucket member must clear a **relevance floor**: its portavaRank score must 
 **Gaps:**
 
 - `loadPdeViewer` reads interests only from `compass_user_preferences` (`artifacts/api-server/src/lib/discoveryPde.ts:439#.select("interests, category_weights")`). A new user has none there.
-- The onboarding answers the product already stores, `profiles.interests` and `profiles.travel_style` (`artifacts/api-server/src/routes/profile.ts:491#interests: z.array(z.string().max(50)).max(20).optional(),`), reach no ranker.
+- The onboarding answers the product already stores, `profiles.interests` and `profiles.travel_style` (`artifacts/api-server/src/routes/profile.ts:490#interests: z.array(z.string().max(50)).max(20).optional(),`), reach no ranker.
 - New creator is design 1's bucket. New Trail and new place are design 1's emerging-place and new-Trail buckets.
 
 **Module:** `lib/discoveryColdStart.ts`. When the viewer's category observations fall below `MIN_TOTAL_CATEGORY_OBSERVATIONS`, it seeds `interestTags` from `profiles.interests` and `travel_style`, tagged `source: "onboarding"`. Stated interests are an instruction, not an inference, so they are used as interests and never as learned affinities. It never writes to Compass preferences.
@@ -117,7 +117,7 @@ It is a discount on inflated evidence, never a penalty on a person: `01` §10 fo
 
 **Gaps:**
 
-- A signed-in `for_you` cold request with Compass on is ordered by Compass (`artifacts/api-server/src/routes/discovery.ts:2182#const scored = await rankItemsForDiscovery`) and not by `rankForViewer`.
+- A signed-in `for_you` cold request with Compass on is ordered by Compass (`artifacts/api-server/src/routes/discovery.ts:2161#const scored = await rankItemsForDiscovery`) and not by `rankForViewer`.
 - §41.4: consolidating removes the parallel path that is DV-09's only passing leg. It would also change served `for_you` order **with no flag in front of it**.
 
 **Design:** no new flag. The consolidation rides the existing `DISCOVERY_ENGINE_MODE`. In `pde` mode, for an in-cohort viewer, the Compass branch is skipped and the cold `for_you` page is ranked by `rankForViewer`, so it is gated by Phase F gate 2 like every other pde change. Legacy keeps Compass. Design 5's `discovery` surface objective must exist **first**, so that DV-09's Discovery leg is carried by the consolidated pipeline before Compass leaves it.

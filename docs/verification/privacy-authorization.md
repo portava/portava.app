@@ -186,7 +186,7 @@ specific thing.
 answers "is this one of OUR buckets", never "is this YOUR object" —
 `lib/intelEvidenceCapture.ts` says so in those words. `post-media` is a **private**
 bucket (`SELECT id, public FROM storage.buckets` on portava-ci: `post-media =
-false`). And `lib/mediaAccess.ts:416` branch 3c authorises message media on
+false`). And `lib/mediaAccess.ts:461` branch 3c authorises message media on
 *"some message references this object AND the viewer is a member of that
 message's thread"* — it never asks whether the sender owned it, returning
 `Boolean(member)` directly.
@@ -268,7 +268,7 @@ No `catch {}` around a membership check was found on any of the audited write
 paths. One **fail-open** read was found, and it is on a read path rather than a
 write path:
 
-**`routes/discovery.ts:2642` — the event-post feed serves blocked users when the
+**`routes/discovery.ts:2621` — the event-post feed serves blocked users when the
 `blocks` read fails.** The code says so itself: *"event posts keep their
 documented fail-OPEN posture: `blockedIds` stays empty and the pipeline below
 filters on exactly that set, which means a failed read serves blocked users.
@@ -283,7 +283,7 @@ it changes feed behaviour, and that is a product decision. It is inconsistent wi
 
 ## 6. Open items for the lead — outside this lane's file ownership
 
-1. **`lib/mediaAccess.ts:416` branch 3c does not check object ownership.** This is
+1. **`lib/mediaAccess.ts:461` branch 3c does not check object ownership.** This is
    the read half of the finding in §4 and the more complete fix. The remedy is the
    one branches 3b/3d/3e already use: select the message's `sender_id` alongside
    `thread_id` and only decide when `ownerFromPath(path) === sender_id`,
@@ -291,10 +291,10 @@ it changes feed behaviour, and that is a product decision. It is inconsistent wi
    the hole, because —
 2. **`routes/messaging.ts:3198`, `POST /threads/:threadId/media`, has the same
    gap and is pre-existing.** It validates `appStorageUrlInfo` and does not check
-   `ownerFromPath`. `AccountDeletionService.ts:715` already documents this in so
+   `ownerFromPath`. `AccountDeletionService.ts:757` already documents this in so
    many words: *"a sender can store a key belonging to somebody else and the row
    is legitimate."* It is the second door into branch 3c.
-3. **`routes/discovery.ts:2642`'s fail-open block read**, per §5.
+3. **`routes/discovery.ts:2621`'s fail-open block read**, per §5.
 4. **`check:security-definer-exposure` is unwritten**, per §2.
 
 ---

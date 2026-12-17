@@ -44,7 +44,7 @@ Two severity-2 eslint errors exist and pre-date this baseline. Neither is
 - `src/components/events/GenerateHeaderSheet.tsx:249` — malformed
   `eslint-disable` comment (rule name has a trailing prose fragment, so the
   rule is "not found").
-- `src/services/compass.ts:690` — `@typescript-eslint/no-empty-object-type`,
+- `src/services/compass.ts:688` — `@typescript-eslint/no-empty-object-type`,
   interface declaring no members.
 
 ## Change log

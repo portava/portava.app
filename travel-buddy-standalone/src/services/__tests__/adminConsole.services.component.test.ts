@@ -215,3 +215,33 @@ describe('airport form builders', () => {
     expect(buildCautionZoneBody({ ...z, iataCode: '' }).ok).toBe(false);
   });
 });
+
+
+describe('terminal deletion receipt reconciliation', () => {
+  const session = () => ({ owner: require('../messagingOwnerRequest.ts').captureMessagingOwnerRequest(), isCurrent: () => true });
+  const { reconcileDeletionRequest } = require('../adminConsole.ts');
+  it('sends only the stable receipt and reviewed generation/reason', async () => {
+    respond(200,{ok:true,completed:true,alreadyCompleted:false});
+    await expect(reconcileDeletionRequest('receipt-id','generation-id','Verify interrupted result',session())).resolves.toEqual({ok:true,data:{completed:true}});
+    expect(calls[0].url).toBe('https://api.test/api/admin/deletion-requests/receipt-id/reconcile');
+    expect(bodyOf(0)).toEqual({generation:'generation-id',reason:'Verify interrupted result'});
+  });
+  it('refuses malformed success and preserves an unsettled server result', async () => {
+    respond(200,{ok:true}); expect((await reconcileDeletionRequest('receipt','generation','Verify result',session())).ok).toBe(false);
+    respond(409,{error:'conflict',message:'Deletion remains held'});
+    await expect(reconcileDeletionRequest('receipt','generation','Verify result',session())).resolves.toEqual({ok:false,error:'Deletion remains held',denied:false,reason:undefined,uncertain:false});
+  });
+});
+
+it('retires all four deletion operations when the review closes before dispatch', async () => {
+  const api = require('../adminConsole.ts');
+  const session = { owner: require('../messagingOwnerRequest.ts').captureMessagingOwnerRequest(), isCurrent: () => false };
+  respond(200, {requests:[], ok:true, completed:true, recovered:true, accountStatus:'active'});
+  for (const result of await Promise.all([
+    api.listDeletionRequests(session),
+    api.executeDeletionRequest('user','generation','Synthetic review',session),
+    api.recoverDeletionRequest('user','generation','Synthetic review',session),
+    api.reconcileDeletionRequest('receipt','generation','Synthetic review',session),
+  ])) expect(result.ok).toBe(false);
+  expect(calls).toHaveLength(0);
+});

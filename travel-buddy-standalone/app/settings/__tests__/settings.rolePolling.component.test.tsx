@@ -1,16 +1,15 @@
 import React from 'react';
-import { render, act, fireEvent } from '@testing-library/react-native';
+import { render, act } from '@testing-library/react-native';
 import Settings from '../index';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
 let mockViewer = 'guest';
-const mockRefreshAccountStatus = jest.fn();
 // NOTE: intentionally exhaustive — focused throughout the test, without native navigation.
 jest.mock('expo-router', () => ({ useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]), router: {} }));
 // NOTE: intentionally exhaustive — local viewer and the SDK stub below share the same identity.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ userId: mockViewer, configured: true, isAuthed: true, refreshAccountStatus: mockRefreshAccountStatus }),
+  useSession: () => ({ userId: mockViewer, configured: true, isAuthed: true }),
 }));
 // NOTE: intentionally exhaustive — real observer, fake SDK transport.
 jest.mock('../../../src/lib/supabase', () => {
@@ -33,12 +32,8 @@ jest.mock('../../../src/lib/supabase', () => {
 jest.mock('../../../src/services/apiToken.ts', () => ({
   freshToken: async () => require('../../../src/services/__tests__/observedOwnerSessionFixture.ts').observedOwnerAccessToken(mockViewer, mockViewer),
 }));
-// NOTE: intentionally exhaustive — control the deletion read without any account writes.
-jest.mock('../../../src/services/profile', () => ({
-  getAccountDeletionRequest: async () => mockViewer === 'deleting'
-    ? { ok: true, data: { inProgress: true, pending: false, scheduledAt: null } }
-    : { ok: false },
-}));
+// NOTE: intentionally exhaustive — isolate unrelated deletion lookup.
+jest.mock('../../../src/services/profile', () => ({ getAccountDeletionRequest: async () => ({ ok: false }) }));
 // NOTE: intentionally exhaustive — isolate unrelated chat preferences.
 jest.mock('../../../src/services/telegraphChat', () => ({ getTelegraphChatSettings: async () => null }));
 // NOTE: intentionally exhaustive — isolate unrelated preference reads.
@@ -92,22 +87,5 @@ it('polls only for the current admin and removes the count when a member signs i
   expect(screen.queryByText('Admin')).toBeNull();
   expect(screen.queryByText('1 active')).toBeNull();
   expect(global.fetch).toHaveBeenCalledTimes(2);
-  await screen.unmount();
-});
-
-it('replaces stale account actions with a status check once deletion has started', async () => {
-  switchTo('deleting');
-  const screen = await render(<Settings />);
-  expect(screen.queryByText('Deactivate account')).toBeNull();
-  expect(screen.queryByText('Reactivate account')).toBeNull();
-  expect(screen.queryByText('Delete account')).toBeNull();
-  expect(screen.queryByText('Cancel account deletion')).toBeNull();
-  expect(screen.getByText('Log out')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Check deletion status' }));
-  expect(mockRefreshAccountStatus).toHaveBeenCalledTimes(1);
-  await act(async () => { switchTo('member'); });
-  await screen.rerender(<Settings />);
-  expect(screen.queryByText('Check deletion status')).toBeNull();
-  expect(screen.getByText('Delete account')).toBeTruthy();
   await screen.unmount();
 });

@@ -35,6 +35,7 @@ export interface AdminProfile {
 }
 
 export interface AccountStateRow {
+  id?: string;
   state: string;
   reason: string | null;
   expires_at: string | null;
@@ -124,7 +125,7 @@ const receipts = {
   'restrict-bio': 'bioRestricted', 'restrict-messaging': 'messagingRestricted',
   'restrict-visibility': 'visibilityRestricted', 'hide-posts': 'postsHidden',
 } as const;
-type Action = keyof typeof receipts | 'warn';
+type Action = keyof typeof receipts | 'warn' | 'reactivate-profile';
 type Current = () => boolean;
 
 async function action<T extends Record<string, unknown>>(
@@ -143,7 +144,10 @@ async function action<T extends Record<string, unknown>>(
   const confirmed = slug === 'warn'
     ? handoffUuid(warning?.target_user_id) === userId.toLowerCase() && warning?.action_type === 'warn'
       && warning.performed_by === owner.ownerId && warning.reason === reason && Number.isFinite(Date.parse(warning.created_at ?? ''))
-    : data?.ok === true && data[receipts[slug]] === true;
+    // Profile recovery has its own receipt: no `ok` flag, and a boolean replay marker.
+    : slug === 'reactivate-profile'
+      ? data?.reactivated === true && typeof data.alreadyReactivated === 'boolean'
+      : data?.ok === true && data[receipts[slug]] === true;
   if (!confirmed || (slug === 'restore' && data?.sessionLock !== 'unlocked') || !owner.isCurrent() || isCurrent?.() === false) {
     return { ok: false, uncertain: true, error: 'Check account history before trying again.' };
   }
@@ -161,6 +165,14 @@ export const suspendUser = (userId: string, reason: string, expiresAt?: string |
 
 export const banUser = (userId: string, reason: string, reportId?: string, current?: Current) =>
   action<{ ok: true; banned: true; sessionLock?: string }>(userId, 'ban', reason, reportLinkFields(reportId), current);
+
+/** The admin may restore a personally or administratively deactivated profile.
+ * Bound to the initiating admin like every other action; `action` confirms the receipt. */
+export async function reactivateUserProfile(userId: string, reason: string, deactivationId: string | null, current?: Current): Promise<AdminApiResult<{ reactivated: true; alreadyReactivated: boolean }>> {
+  const result = await action<{ reactivated: boolean; alreadyReactivated: boolean }>(userId, 'reactivate-profile', reason, { deactivationId }, current);
+  if (!result.ok) return result;
+  return { ok: true, data: { reactivated: true, alreadyReactivated: result.data.alreadyReactivated } };
+}
 
 export const restoreUser = (userId: string, reason: string | null, current?: Current) =>
   action<{ ok: true; restored: true; sessionLock?: string }>(userId, 'restore', reason, undefined, current);

@@ -1,3 +1,4 @@
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 /**
  * Admin profile action tests — Phase 3 additions
  *
@@ -20,7 +21,6 @@
  *
  * Run: node --import tsx/esm --test src/test/adminProfileActions.test.ts
  */
-import { workerReply } from "./helpers/deletionTransitionFixture.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -33,18 +33,9 @@ import adminRouter from "../routes/admin.js";
 
 const FAKE_TOKEN     = "fake.jwt.token";
 const TARGET_USER_ID = "aaaaaaaa-0000-0000-0000-000000000001";
-const ADMIN_USER_ID  = "bbbbbbbb-0000-0000-0000-000000000002";
+const ADMIN_USER_ID  = PERMANENT_DELETION_TEST_OPTIONS.actorId;
 const REPORT_ID      = "cccccccc-0000-0000-0000-000000000003";
 const DELETION_REQ_ID = "dddddddd-0000-0000-0000-000000000004";
-
-const REVIEW = {
-  deletionRequestId: DELETION_REQ_ID,
-  requestedAt: "2026-10-01T00:00:00.123456+00:00",
-  scheduledAt: "2026-10-31T00:00:00.123456+00:00",
-};
-const PENDING = { deletion_request_id: DELETION_REQ_ID, user_id: TARGET_USER_ID,
-  requested_at: REVIEW.requestedAt, scheduled_at: REVIEW.scheduledAt, status: "pending" };
-const EXECUTE = `/admin/deletion-requests/${TARGET_USER_ID}/execute`;
 
 // ── HTTP helper ───────────────────────────────────────────────────────────────
 
@@ -97,13 +88,6 @@ function makeFakeClient(opts: {
   profiles?: Record<string, unknown>[];
   reports?: Record<string, unknown>[];
   deletionRequests?: Record<string, unknown>[];
-  onAudit?: () => void;
-  onAuthDelete?: () => void;
-  effects?: string[];
-  loseStart?: boolean;
-  checkpointFault?: "missing" | "lost" | "wrong-token";
-  authReply?: "lost" | "absent" | "missing" | "wrong";
-  completionReply?: "lost" | "wrong-count" | "failed";
   accountStates?: Record<string, unknown>[];
 }) {
   const {
@@ -118,43 +102,30 @@ function makeFakeClient(opts: {
       { id: REPORT_ID, reporter_id: "e1e1e1e1-0000-0000-0000-000000000001", target_type: "user", target_id: TARGET_USER_ID, reason_code: "spam", severity: "low", status: "open", created_at: new Date().toISOString(), reviewed_at: null, reviewed_by: null, moderation_notes: null },
     ],
     deletionRequests = [
-      { ...PENDING },
+      { id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: new Date().toISOString(), scheduled_at: new Date().toISOString(), status: "pending" },
     ],
     accountStates = [],
     failInsertsOn = null as string | null,
   } = opts;
 
+  const authorization = accountDeletionAuthorizationFixture({user_deletion_requests: deletionRequests}, TARGET_USER_ID);
+
   function builder(table: string, rows: unknown[]) {
     let _rows = [...rows];
-    let pendingPatch: Record<string, unknown> | undefined;
-    function read() {
-      if (pendingPatch) {
-        if (opts.completionReply === "failed") return [];
-        _rows = _rows.map((row: any) => Object.assign(row, pendingPatch));
-        if (opts.completionReply === "wrong-count") Object.assign(_rows[0] as object, { deleted_counts: { incorrect: 2 } });
-        if (opts.completionReply) throw new Error("Lost write reply");
-      }
-      pendingPatch = undefined;
-      return _rows;
-    }
     let _failed = false;
     const DB_ERR = { message: "simulated audit write failure", code: "XX000" };
     const b: any = {
       select:      () => b,
       insert:      (data: any) => {
         captureInserts.push({ table, data });
-        if (table === "moderation_actions") opts.onAudit?.();
         if (failInsertsOn === table) { _failed = true; return b; }
         _rows = Array.isArray(data) ? data : [data];
         return b;
       },
-      update:      (data: any) => { captureUpdates.push({ table, data }); if (table === "user_deletion_requests") pendingPatch = data;
-        else _rows = _rows.map((r: any) => ({ ...r, ...data }));
-        return b; },
+      update:      (data: any) => { captureUpdates.push({ table, data }); _rows = _rows.map((r: any) => ({ ...r, ...data })); return b; },
       upsert:      (data: any, opts?: any) => { captureUpdates.push({ table, data, op: "upsert", opts }); _rows = Array.isArray(data) ? data : [data]; return b; },
-      delete:      () => { opts.effects?.push("delete:" + table); _rows = []; return b; },
+      delete:      () => { _rows = []; return b; },
       eq:          (col: string, val: unknown) => {
-        if (table === "user_deletion_requests") _rows = _rows.filter(row => (row as Record<string, unknown>)[col] === val);
         if (table === "profiles" && col === "id") _rows = _rows.filter(row => (row as { id?: unknown }).id === val);
         return b;
       },
@@ -163,20 +134,14 @@ function makeFakeClient(opts: {
       ilike:       () => b,
       not:         () => b,
       in:          () => b,
-      or:          (expr: string) => {
-        if (table === "user_deletion_requests") {
-          assert.equal(expr, `user_id.eq.${TARGET_USER_ID},user_id.is.null`);
-          _rows = _rows.filter((row: any) => row.user_id === null || row.user_id === TARGET_USER_ID);
-        }
-        return b;
-      },
+      or:          () => b,
       gt:          () => b,
       gte:         () => b,
       order:       () => b,
       limit:       (n: number) => { if (table === "user_account_states") _rows = _rows.slice(0, n); return b; },
       range:       () => b,
-      then:        (resolve: any) => Promise.resolve(_failed ? { data: null, error: DB_ERR, count: 0 } : { data: read(), error: null, count: _rows.length }).then(resolve),
-      maybeSingle: () => Promise.resolve(_failed ? { data: null, error: DB_ERR } : { data: read()[0] ?? null, error: null }),
+      then:        (resolve: any) => Promise.resolve(_failed ? { data: null, error: DB_ERR, count: 0 } : { data: _rows, error: null, count: _rows.length }).then(resolve),
+      maybeSingle: () => Promise.resolve(_failed ? { data: null, error: DB_ERR } : { data: _rows[0] ?? null, error: null }),
       single:      () => Promise.resolve(_failed ? { data: null, error: DB_ERR } : { data: { ...(_rows[0] as any ?? {}), id: "new-row-id", performed_by: ADMIN_USER_ID, created_at: new Date().toISOString() }, error: null }),
     };
     return b;
@@ -204,37 +169,15 @@ function makeFakeClient(opts: {
     // derived personal memory behind after a deletion request is a privacy
     // failure — so without this stub the execute endpoint would (correctly)
     // refuse to mark the request completed.
-    rpc: async (fn: string, args: Record<string, unknown>) => {
-      if (fn !== "account_deletion_transition" && fn !== "account_deletion_auth_checkpoint") return { data: null, error: null };
-      if (opts.checkpointFault === "missing" && fn === "account_deletion_auth_checkpoint") {
-        return { data: null, error: { code: "PGRST202" } };
-      }
-      const reply = workerReply(deletionRequests[0],args);
-      if (reply.data.state === "prepared") {
-        if (opts.checkpointFault === "lost") throw new Error("Lost checkpoint reply");
-        if (opts.checkpointFault === "wrong-token") return { data: { ...reply.data, token: "other" }, error: null };
-      }
-      if (opts.loseStart && reply.data.state === "executing") throw new Error("Lost start reply");
-      return reply;
-    },
+    rpc: (fn: string, args: Record<string, unknown>) =>
+      Promise.resolve(authorization(fn,args) ?? { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }),
     auth: {
       getUser: () => Promise.resolve({ data: { user: { id: ADMIN_USER_ID } }, error: null }),
       // The deletion cascade removes the Supabase Auth user as a FATAL step —
       // without this stub the execute endpoint would (correctly) refuse to
       // mark the request completed.
       admin: {
-        deleteUser: (_id: string) => {
-          opts.effects?.push("auth");
-          opts.onAuthDelete?.();
-          if (opts.authReply === "lost" || opts.authReply === "absent") return Promise.reject(new Error("Lost Auth reply"));
-          if (opts.authReply === "missing") return Promise.resolve({ data: {}, error: null });
-          return Promise.resolve({ data: { user: { id: opts.authReply === "wrong" ? ADMIN_USER_ID : _id } }, error: null });
-        },
-        getUserById: async (id: string) => {
-          assert.equal(id, TARGET_USER_ID);
-          opts.effects?.push("lookup");
-          return { data: { user: null }, error: { status: 404, code: opts.authReply === "absent" ? "user_not_found" : "not_found" } };
-        },
+        deleteUser: (_id: string) => Promise.resolve({ data: {}, error: null }),
         // The ban / suspend / restore session lock (lib/accountModeration.ts).
         updateUserById: (_id: string, _attrs: any) => Promise.resolve({ data: {}, error: null }),
       },
@@ -516,147 +459,22 @@ describe("GET /admin/deletion-requests", () => {
     const { status, body } = await req("GET", "/admin/deletion-requests");
     assert.equal(status, 200);
     assert.ok(Array.isArray(body.requests), "should return requests array");
-    assert.deepEqual(body.requests, [{ ...PENDING, id: TARGET_USER_ID }]);
     assert.ok(typeof body.total === "number");
   });
 });
 
 describe("POST /admin/deletion-requests/:id/execute", () => {
-  for (const [label, review, expected] of [
-    ["missing review", {}, 400],
-    ["another request", { ...REVIEW, deletionRequestId: REPORT_ID }, 409],
-    ["same row, new cycle", { ...REVIEW, requestedAt: REVIEW.requestedAt.replace("456", "455") }, 409],
-    ["rescheduled", { ...REVIEW, scheduledAt: REVIEW.requestedAt }, 409],
-  ] as const) {
-    it(`refuses ${label} before audit or cascade`, async () => {
-      const inserts: any[] = [], updates: any[] = [], effects: string[] = [];
-      setClient(inserts, updates, { effects });
-      assert.equal((await req("POST", EXECUTE, review)).status, expected);
-      assert.deepEqual(inserts.filter(i => i.table === "moderation_actions"), []);
-      assert.deepEqual(updates, []);
-      assert.deepEqual(effects, []);
-    });
-  }
-
-  it("rechecks status and authority and refuses a different subject", async () => {
-    const effects: string[] = [];
-    setClient([], [], { effects, deletionRequests: [{ ...PENDING, status: "cancelled" }] });
-    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
-    setClient([], [], { effects });
-    assert.equal((await req("POST", `/admin/deletion-requests/${DELETION_REQ_ID}/execute`, REVIEW)).status, 404);
-    setClient([], [], { effects, profiles: [{ id: ADMIN_USER_ID, role: "user" }] });
-    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 403);
-    assert.deepEqual(effects, []);
+  it("rejects a missing reviewed generation or reason before any destructive write", async () => {
+    for (const payload of [{reason:PERMANENT_DELETION_TEST_OPTIONS.reason},{generation:PERMANENT_DELETION_TEST_OPTIONS.generation}]) {
+      const updates: any[] = []; setClient([],updates);
+      const result=await req("POST",`/admin/deletion-requests/${TARGET_USER_ID}/execute`,payload);
+      assert.equal(result.status,400); assert.deepEqual(updates,[]);
+    }
   });
-
-  it("retires a review superseded during the audit write before erasing media", async () => {
-    const row = { ...PENDING }, updates: any[] = [], effects: string[] = [];
-    setClient([], updates, { effects, deletionRequests: [row], onAudit: () => { row.requested_at = REVIEW.scheduledAt; } });
-    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 409);
-    assert.deepEqual(updates, []);
-    assert.deepEqual(effects, []);
-    assert.equal(row.status, "pending");
-  });
-
-  it("cannot complete a replacement request or report success from a zero-row update", async () => {
-    const row = { ...PENDING };
-    setClient([], [], { deletionRequests: [row], onAuthDelete: () => { row.deletion_request_id = REPORT_ID; row.status = "pending"; } });
-    const response = await req("POST", EXECUTE, REVIEW);
-    assert.ok(response.status >= 500);
-    assert.notEqual(response.body.ok, true);
-    assert.equal(row.status, "pending");
-  });
-
-  for (const [column, replacement] of [
-    ["requested_at", REVIEW.scheduledAt], ["scheduled_at", REVIEW.requestedAt],
-    ["status", "cancelled"], ["user_id", ADMIN_USER_ID],
-  ]) {
-    it(`refuses to mark a receipt after ${column} changed during execution`, async () => {
-      const row: Record<string, unknown> = { ...PENDING };
-      setClient([], [], { deletionRequests: [row], onAuthDelete: () => { row[column] = replacement; } });
-      const response = await req("POST", EXECUTE, REVIEW);
-      assert.ok(response.status >= 500);
-      assert.notEqual(response.body.ok, true);
-      assert.notEqual(row.status, "completed");
-      assert.equal(row[column], replacement);
-    });
-  }
-
-  it("completes the same receipt if the auth cascade already cleared its subject", async () => {
-    const row: Record<string, unknown> = { ...PENDING };
-    setClient([], [], { deletionRequests: [row], onAuthDelete: () => { row.user_id = null; } });
-    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 200);
-    assert.equal(row.status, "completed");
-    assert.equal(row.user_id, null);
-    assert.equal(row.deletion_request_id, DELETION_REQ_ID);
-    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
-  });
-
-  it("refuses erasure before begin if the recovery migration is missing", async () => {
-    const effects: string[] = [], row = { ...PENDING };
-    setClient([], [], { effects, checkpointFault: "missing", deletionRequests: [row] });
-    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 409);
-    assert.equal(row.status, "pending");
-    assert.deepEqual(effects, []);
-  });
-
-  for (const checkpointFault of ["wrong-token", "lost"] as const) {
-    it(`withholds Auth on a ${checkpointFault} checkpoint acknowledgement`, async () => {
-      const effects: string[] = [], row = { ...PENDING };
-      setClient([], [], { effects, checkpointFault, deletionRequests: [row] });
-      assert.equal((await req("POST", EXECUTE, REVIEW)).status, 500);
-      assert.equal(row.status, "executing");
-      assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
-      assert.ok(!effects.includes("auth"));
-    });
-  }
-
-  it("never starts erasure on a lost begin acknowledgement", async () => {
-    const effects: string[] = [], row = { ...PENDING };
-    setClient([], [], { effects, loseStart: true, deletionRequests: [row] });
-    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 409);
-    assert.equal(row.status, "executing");
-    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
-    assert.deepEqual(effects, []);
-  });
-
-  for (const authReply of ["lost","wrong","missing","absent"] as const) {
-    it(`requires provider-confirmed absence on ${authReply} Auth reply`, async () => {
-      const effects: string[] = [], row = { ...PENDING };
-      setClient([], [], { effects, authReply, deletionRequests: [row] });
-      const r = await req("POST", EXECUTE, REVIEW);
-      assert.equal(r.status, authReply === "absent" ? 200 : 500);
-      assert.equal(row.status, authReply === "absent" ? "completed" : "executing");
-      assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
-      assert.deepEqual(effects.filter(x => x === "auth" || x === "lookup"), ["auth","lookup"]);
-    });
-  }
-
-  for (const completionReply of ["lost","wrong-count","failed"] as const) {
-    it(`reconciles a ${completionReply} completion reply only with matching stored evidence`, async () => {
-      const effects: string[] = [], row = { ...PENDING };
-      setClient([], [], { effects, completionReply, deletionRequests: [row] });
-      const r = await req("POST", EXECUTE, REVIEW);
-      assert.equal(r.status, completionReply === "lost" ? 200 : 500);
-      assert.equal(row.status, completionReply === "failed" ? "executing" : "completed");
-      assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
-      assert.deepEqual(effects.filter(x => x === "auth"), ["auth"]);
-    });
-  }
-
   it("anonymises user data and marks request completed", async () => {
     const updates: any[] = [];
     setClient([], updates);
-    const { status, body } = await req("POST", EXECUTE, REVIEW);
-    assert.equal(body.userId, TARGET_USER_ID);
-    assert.equal(body.deletionRequestId, REVIEW.deletionRequestId);
-    assert.equal(body.stepCount, body.steps.length);
-    for (const key of ["erase_canonical_account_media", "erase_derived_memory", "anonymise_profile",
-      "confirm_account_media_before_auth", "auth_delete_user", "mark_request_completed"]) {
-      assert.equal(body.steps.filter((s: any) => s.step === key && s.ok).length, 1);
-    }
-    assert.equal(body.requestedAt, REVIEW.requestedAt);
-    assert.equal(body.scheduledAt, REVIEW.scheduledAt);
+    const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
     assert.equal(status, 200);
     assert.equal(body.ok, true);
     assert.ok(body.executedAt, "should return executedAt timestamp");

@@ -10,6 +10,8 @@ import {
 const ref = 'profile-media/avatars/owner/photo.jpg';
 const origin = 'https://fixture.example.test';
 const originalOrigin = process.env.EXPO_PUBLIC_SUPABASE_URL;
+// The merged signer (origin/main) refuses to sign without a valid API origin.
+const originalApiBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 const originalFetch = globalThis.fetch;
 // Forward source, native cache policy and error callbacks without loading bytes.
 jest.mock('expo-image', () => ({
@@ -38,6 +40,7 @@ function viewer(id: string | null) {
 
 beforeEach(() => {
   process.env.EXPO_PUBLIC_SUPABASE_URL = origin;
+  process.env.EXPO_PUBLIC_API_BASE_URL = "https://api.example.test";
   requests = [];
   next = undefined;
   viewer('one');
@@ -57,6 +60,8 @@ afterEach(() => {
   _setTestSignTokenProvider(null);
   if (originalOrigin === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_URL;
   else process.env.EXPO_PUBLIC_SUPABASE_URL = originalOrigin;
+  if (originalApiBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = originalApiBase;
 });
 
 const images = () => screen.container.queryAll(el => typeof el.props.source?.uri === 'string');

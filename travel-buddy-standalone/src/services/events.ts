@@ -1,3 +1,4 @@
+import { withServiceRequest } from './serviceRequest.ts';
 /**
  * Events service — typed wrappers over /api/events/*.
  */
@@ -161,40 +162,51 @@ async function apiCall<T>(
 ): Promise<ApiResult<T>> {
   // The mounted Events list supplies one captured owner for a complete
   // read (including nearby continuations) or a single bodyless action.
+  // fetchOwnedApi bounds token, headers and body under one deadline.
   if (context) {
     if (options.body != null) throw new Error('Unexpected body on event list request');
     try {
       const response = await fetchOwnedApi(path, {
-        ...context, method: options.method, headers: options.headers as Record<string, string> | undefined,
+        ...context, signal: options.signal ?? context.signal,
+        method: options.method, headers: options.headers as Record<string, string> | undefined,
       });
       const json = await response.json();
       if (!response.ok || (options.method && options.method !== 'GET' && json?.ok !== true)) {
         const message = !options.method && typeof json?.message === 'string' ? json.message : 'Could not confirm the event update.';
         return { ok: false, message };
       }
+      if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        return { ok: false, message: 'The event response could not be read. Refresh to check its status.' };
+      }
       return { ok: true, data: json as T };
     } catch {
       return { ok: false, message: 'Could not confirm this event request. Please try again.' };
     }
   }
-  const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  return withServiceRequest<ApiResult<T>>(async (request) => {
+    const token = await request.token(freshToken);
+    if (!token) return { ok: false, message: 'Not authenticated' };
 
-  try {
-    const r = await fetch(`${BASE}${path}`, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(options.headers ?? {}),
-      },
-    });
-    const json = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, message: json.message ?? json.error ?? `HTTP ${r.status}` };
-    return { ok: true, data: json as T };
-  } catch (err: any) {
-    return { ok: false, message: err?.message ?? 'Network error' };
-  }
+    try {
+      const r = await request.fetch(`${BASE}${path}`, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(options.headers ?? {}),
+        },
+      });
+      const json = r.status === 204 ? {} : await r.json().catch(() => null);
+      if (!r.ok) return { ok: false, message: json?.message ?? json?.error ?? `HTTP ${r.status}` };
+      if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        return { ok: false, message: 'The event response could not be read. Refresh to check its status.' };
+      }
+      return { ok: true, data: json as T };
+    } catch (err: any) {
+      return { ok: false, message: err?.message ?? 'Network error' };
+    }
+
+  }, { signal: options.signal ?? undefined }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
 }
 
 // ── Create event ──────────────────────────────────────────────────────────────
@@ -234,6 +246,7 @@ export interface CreateEventInput {
 
 export async function createEvent(input: CreateEventInput): Promise<ApiResult<EventSummary>> {
   const r = await apiCall<EventSummary>('/api/events', { method: 'POST', body: JSON.stringify(input) });
+  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: 'Event could not be confirmed. Refresh to check its status.' };
   return r.ok ? { ok: true, data: normalizeEventSummary(r.data!) } : r;
 }
 
@@ -274,7 +287,9 @@ export async function listEvents(
   if (params.page)            qs.set('page', String(params.page));
   if (params.limit)           qs.set('limit', String(params.limit));
   const q = qs.toString();
-  return apiCall(`/api/events${q ? `?${q}` : ''}`, {}, context);
+  const result = await apiCall<{ events: EventListItem[]; page: number; limit: number }>(`/api/events${q ? `?${q}` : ''}`, {}, context);
+  if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
+  return result;
 }
 
 // ── My events (hosting + attending) ──────────────────────────────────────────
@@ -283,7 +298,9 @@ export async function listMyEvents(
   limit = 20,
   context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[] }>> {
-  return apiCall(`/api/events/me?limit=${limit}`, {}, context);
+  const result = await apiCall<{ events: EventListItem[] }>(`/api/events/me?limit=${limit}`, {}, context);
+  if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
+  return result;
 }
 
 // ── Get event detail ──────────────────────────────────────────────────────────
@@ -300,9 +317,16 @@ function validAdmissionRead(event: EventDetail): boolean {
 
 export async function getEvent(eventId: string, menuResponse?: string, context?: OwnedApiContext): Promise<ApiResult<EventDetail>> {
   const r = await apiCall<EventDetail>(`/api/events/${eventId}`, menuResponse ? { headers: { "x-event-menu-response": menuResponse } } : undefined, context);
-  if (!r.ok || !r.data) return r;
-  const detail = r.data as EventDetail & { locked?: boolean; isPrivate?: boolean };
-  if (context && !detail.locked && !detail.isPrivate && !validAdmissionRead(detail)) {
+  if (!r.ok) return r;
+  const detail = r.data as (EventDetail & { locked?: boolean; isPrivate?: boolean }) | undefined;
+  // The locked sentinel ({ locked, eventId }) and the private preview carry no
+  // full detail; the event screen checks their eventId itself. A full detail
+  // must name the event it describes.
+  const restricted = detail?.locked === true || detail?.isPrivate === true;
+  if (!detail || (!restricted && (typeof detail.id !== 'string' || !detail.id))) {
+    return { ok: false, message: 'Unreadable event response' };
+  }
+  if (context && !restricted && !validAdmissionRead(detail)) {
     return { ok: false, message: 'Could not verify your attendance. Check the event again.' };
   }
   return { ok: true, data: normalizeEventDetail(detail) };
@@ -345,6 +369,7 @@ export interface UpdateEventInput {
 
 export async function updateEvent(eventId: string, input: UpdateEventInput): Promise<ApiResult<EventSummary>> {
   const r = await apiCall<EventSummary>(`/api/events/${eventId}`, { method: 'PATCH', body: JSON.stringify(input) });
+  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: 'Event could not be confirmed. Refresh to check its status.' };
   return r.ok ? { ok: true, data: normalizeEventSummary(r.data!) } : r;
 }
 
@@ -1150,34 +1175,39 @@ async function listEventsNear(
   params: ListEventsParams,
   context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; page: number; limit: number }>> {
-  const want = Math.min(50, Math.max(1, params.limit ?? 20));
-  const from = params.dateFrom ? Date.parse(params.dateFrom) : Date.now();
-  const to = params.dateTo ? Date.parse(params.dateTo) : Number.POSITIVE_INFINITY;
-  const kept: EventListItem[] = [];
-  for (let page = 1; page <= NEARBY_MAX_PAGES; page++) {
-    const qs = new URLSearchParams({
-      lat: String(params.nearLat),
-      lng: String(params.nearLng),
-      page: String(page),
-      limit: String(NEARBY_PAGE_SIZE),
-    });
-    if (params.nearRadiusKm) qs.set('radiusKm', String(params.nearRadiusKm));
-    const r = await apiCall<{ events?: EventListItem[] }>(`/api/events/nearby?${qs.toString()}`, {}, context);
-    if (!r.ok) return { ok: false, message: r.message };
-    const rows = r.data?.events ?? [];
-    let pastWindow = false;
-    for (const ev of rows) {
-      const start = ev.startsAt ? Date.parse(ev.startsAt) : NaN;
-      if (Number.isNaN(start)) continue; // undated: no "when" to place in the window
-      if (start > to) { pastWindow = true; break; }
-      const end = ev.endsAt ? Date.parse(ev.endsAt) : start;
-      if ((Number.isNaN(end) ? start : end) < from) continue; // already over
-      kept.push(ev);
-      if (kept.length >= want) break;
+  // One budget (and, for the mounted list, one captured owner) covers every page.
+  return withServiceRequest<ApiResult<{ events: EventListItem[]; page: number; limit: number }>>(async (request) => {
+    const want = Math.min(50, Math.max(1, params.limit ?? 20));
+    const from = params.dateFrom ? Date.parse(params.dateFrom) : Date.now();
+    const to = params.dateTo ? Date.parse(params.dateTo) : Number.POSITIVE_INFINITY;
+    const kept: EventListItem[] = [];
+    for (let page = 1; page <= NEARBY_MAX_PAGES; page++) {
+      const qs = new URLSearchParams({
+        lat: String(params.nearLat),
+        lng: String(params.nearLng),
+        page: String(page),
+        limit: String(NEARBY_PAGE_SIZE),
+      });
+      if (params.nearRadiusKm) qs.set('radiusKm', String(params.nearRadiusKm));
+      const r = await request.wait(() => apiCall<{ events?: EventListItem[] }>(`/api/events/nearby?${qs.toString()}`, { signal: request.signal }, context));
+      if (!r.ok) return { ok: false, message: r.message };
+      if (!Array.isArray(r.data?.events)) return { ok: false, message: 'Unreadable nearby events response' };
+      const rows = r.data.events;
+      let pastWindow = false;
+      for (const ev of rows) {
+        const start = ev.startsAt ? Date.parse(ev.startsAt) : NaN;
+        if (Number.isNaN(start)) continue; // undated: no "when" to place in the window
+        if (start > to) { pastWindow = true; break; }
+        const end = ev.endsAt ? Date.parse(ev.endsAt) : start;
+        if ((Number.isNaN(end) ? start : end) < from) continue; // already over
+        kept.push(ev);
+        if (kept.length >= want) break;
+      }
+      if (pastWindow || kept.length >= want || rows.length < NEARBY_PAGE_SIZE) break;
     }
-    if (pastWindow || kept.length >= want || rows.length < NEARBY_PAGE_SIZE) break;
-  }
-  return { ok: true, data: { events: kept, page: 1, limit: want } };
+    return { ok: true, data: { events: kept, page: 1, limit: want } };
+
+  }, { signal: context?.signal }).catch((e: unknown): ApiResult<{ events: EventListItem[]; page: number; limit: number }> => ({ ok: false, message: e instanceof Error ? e.message : 'Network error' }));
 }
 
 // ── Reminder rows → EventReminder ────────────────────────────────────────────

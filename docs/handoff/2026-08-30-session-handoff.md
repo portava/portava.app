@@ -106,7 +106,7 @@ Full brief: `/private/tmp/claude-501/-Users-areyouok/13219406-4eb9-4e79-b303-7cd
 
 ### HIGH still open
 
-**H1 — GDPR erasure aborts mid-loop.** `AccountDeletionService.ts:261` calls
+**H1 — GDPR erasure aborts mid-loop.** `AccountDeletionService.ts:246` calls
 `tombstone_post()`, which exists in CI but **not prod** (migration 2141 unapplied). The RPC
 throws, `step()` swallows it, the loop aborts — posts not yet reached are neither blanked nor
 deleted. Execution continues: profile anonymised, auth user deleted, request marked

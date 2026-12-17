@@ -19,7 +19,7 @@
  * nothing is enqueued and nothing runs — a job is never executed under another
  * person's session.
  *
- * Gated by uploadTransportFlag (ships OFF). Every effect is injected through
+ * Multipart transport is gated by uploadTransportFlag. Every effect is injected through
  * QueueRuntime, so this module runs under node:test.
  */
 import {
@@ -30,6 +30,7 @@ import {
   type PostcardUploadInput,
   type PostcardUploadJob,
 } from './postcardUploadPipeline.ts';
+import { newClientEventId } from '../clientEventId.ts';
 
 type QueueOwner = { ownerId: string; isCurrent(): boolean };
 
@@ -67,6 +68,24 @@ export function queueKey(accountId: string): string {
   return `${KEY_PREFIX}${accountId}`;
 }
 
+function isStoredJob(value: unknown, accountId: string): value is PostcardUploadJob {
+  if (!value || typeof value !== 'object') return false;
+  const job = value as Partial<PostcardUploadJob>;
+  const stages = ['queued', 'shell', 'slot', 'bytes', 'poster', 'verified', 'done', 'failed', 'cancelled'];
+  if (typeof job.id !== 'string' || !job.id || job.accountId !== accountId
+    || !stages.includes(job.stage ?? '') || !Number.isFinite(job.createdAt) || !Number.isFinite(job.updatedAt)
+    || !Number.isSafeInteger(job.runs) || job.runs! < 0) return false;
+  const input = job.input;
+  const asset = input?.asset;
+  if (!input || !asset || typeof asset.uri !== 'string' || !asset.uri
+    || typeof asset.mimeType !== 'string' || typeof asset.isVideo !== 'boolean'
+    || !['public', 'private', 'trip_only'].includes(input.visibility) || typeof input.addToPassport !== 'boolean'
+    || !input.location || typeof input.location !== 'object' || Array.isArray(input.location)) return false;
+  if (['shell', 'slot', 'bytes', 'poster', 'verified', 'done'].includes(job.stage!) && !job.postId) return false;
+  if (['slot', 'bytes', 'poster', 'verified', 'done'].includes(job.stage!) && !job.mediaId) return false;
+  return true;
+}
+
 export class PostcardUploadQueue {
   private readonly rt: QueueRuntime;
   private readonly listeners = new Set<(e: QueueEvent) => void>();
@@ -93,23 +112,19 @@ export class PostcardUploadQueue {
   }
 
   private async load(accountId: string): Promise<PostcardUploadJob[]> {
-    // Only a missing key means empty. A read error, broken JSON, duplicate
-    // or newer record must leave the entire stored queue untouched.
+    // Only a missing key means empty. A read error, broken JSON, duplicate,
+    // malformed or newer record is not an empty journal: it must leave the
+    // entire stored queue untouched, so upsert never replaces recoverable
+    // uploads after a transient storage failure.
     const raw = await this.rt.storage.getItem(queueKey(accountId));
     if (raw === null) return [];
+    const unreadable = () => new Error('Saved uploads could not be read. Try again when device storage is available.');
     let parsed: unknown;
-    try { parsed = JSON.parse(raw); } catch { throw new Error('Upload queue is unreadable'); }
-    if (!Array.isArray(parsed)) throw new Error('Upload queue is unreadable');
+    try { parsed = JSON.parse(raw); } catch { throw unreadable(); }
+    if (!Array.isArray(parsed)) throw unreadable();
     const seen = new Set<string>();
     for (const job of parsed) {
-      if (!job || job.accountId !== accountId || typeof job.id !== 'string' || !job.id || seen.has(job.id) ||
-          !Number.isSafeInteger(job.runs) || job.runs < 0 || !Number.isFinite(job.createdAt) || !Number.isFinite(job.updatedAt) ||
-          !['queued', 'shell', 'slot', 'bytes', 'poster', 'done', 'failed', 'cancelled'].includes(job.stage) ||
-          typeof job.input?.asset?.uri !== 'string' || !job.input.asset.uri ||
-          !['public', 'private', 'trip_only'].includes(job.input.visibility) ||
-          typeof job.input.addToPassport !== 'boolean') {
-        throw new Error('Upload queue is unreadable');
-      }
+      if (!isStoredJob(job, accountId) || seen.has(job.id)) throw unreadable();
       seen.add(job.id);
     }
     return parsed;
@@ -122,9 +137,9 @@ export class PostcardUploadQueue {
       const i = jobs.findIndex((j) => j.id === job.id);
       if (creating && i >= 0) throw new Error('Upload already exists');
       if (!creating && i < 0) throw new Error('Upload no longer queued');
-      if (i >= 0) jobs[i] = job; else jobs.push(job);
-      const live = jobs.filter((j) => !TERMINAL_STAGES.has(j.stage));
-      const done = jobs.filter((j) => TERMINAL_STAGES.has(j.stage)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, KEEP_TERMINAL);
+      if (i >= 0) jobs[i] = { ...job, cancelRequested: job.cancelRequested || jobs[i].cancelRequested, ...(jobs[i].stage === 'cancelled' && job.stage === 'done' ? { stage: 'cancelled' as const, cleanupPending: true } : {}) }; else jobs.push(job);
+      const live = jobs.filter((j) => (!TERMINAL_STAGES.has(j.stage) || j.cleanupPending || j.localDraftPending || j.localAssetPending || j.pendingOutcomes?.length));
+      const done = jobs.filter((j) => TERMINAL_STAGES.has(j.stage) && !j.cleanupPending && !j.localDraftPending && !j.localAssetPending && !j.pendingOutcomes?.length).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, KEEP_TERMINAL);
       await this.rt.storage.setItem(queueKey(accountId), JSON.stringify([...live, ...done]));
     });
     this.writeChain = next.catch(() => {});
@@ -146,17 +161,27 @@ export class PostcardUploadQueue {
    * Record the job, then start (or join) the runner. Resolves once the job is
    * DURABLE — not when it finishes. Null when no account is signed in.
    */
-  async enqueue(input: PostcardUploadInput, source?: QueueOwner): Promise<PostcardUploadJob | null> {
-    const owner = source ?? this.rt.captureAccount?.();
+  async enqueue(input: PostcardUploadInput, options: { start?: boolean; owner?: QueueOwner } = {}): Promise<PostcardUploadJob | null> {
+    const owner = options.owner ?? this.rt.captureAccount?.();
     if (this.rt.captureAccount && !owner) return null;
     const accountId = await this.rt.accountId();
     const current = () => !owner || (owner.ownerId === accountId && owner.isCurrent());
     if (!accountId || !current()) return null;
     const job = newPostcardUploadJob(this.rt.newId(), accountId, input, this.rt.now());
     await this.upsert(accountId, job, current);
-    if (await this.rt.accountId() !== accountId || !current()) return null;
+    if (await this.rt.accountId() !== accountId || !current()) {
+      // The record is durable but its account or session changed: mark it
+      // cancelled so it can never publish later under the original account.
+      // A record that is no longer stored has nothing left to cancel.
+      await this.upsert(accountId, { ...job, cancelRequested: true }).catch(() => {});
+      return null;
+    }
     this.emit({ job });
+    if (options.start === false) return job;
     if (this.draining) this.drainAgain = true;
+    // Explicit resume callers still receive a storage failure. The background
+    // kickoff must not turn that same failure into an unhandled rejection; the
+    // durable job is reported as paused to the account that queued it.
     void this.resumePending().catch(() => {
       if (owner?.isCurrent()) this.emit({ job, paused: true });
     });
@@ -164,9 +189,22 @@ export class PostcardUploadQueue {
   }
 
   /** Stop the active transport immediately; cleanup persists at the next stage boundary. */
-  cancel(jobId: string): void {
+  async cancel(jobId: string): Promise<void> {
     this.cancelled.add(jobId);
     if (this.active?.id === jobId) this.active.cancel?.();
+    const accountId = await this.rt.accountId();
+    if (!accountId) return;
+    const work = this.writeChain.then(async () => {
+      if (await this.rt.accountId() !== accountId) return;
+      const jobs = await this.load(accountId), index = jobs.findIndex(j => j.id === jobId);
+      if (index < 0) return;
+      jobs[index] = { ...jobs[index], cancelRequested: true,
+        ...(jobs[index].stage === 'done' ? { cleanupPending: true } : {}) };
+      await this.rt.storage.setItem(queueKey(accountId), JSON.stringify(jobs));
+    });
+    this.writeChain = work.catch(() => {}); await work;
+    if (this.draining) this.drainAgain = true;
+    void this.resumePending().catch(() => {});
   }
 
   /**
@@ -187,7 +225,7 @@ export class PostcardUploadQueue {
     const accountId = await this.rt.accountId();
     if (!accountId) return;
     const pending = (await this.load(accountId))
-      .filter((j) => !TERMINAL_STAGES.has(j.stage))
+      .filter((j) => (!TERMINAL_STAGES.has(j.stage) || j.cleanupPending || j.localDraftPending || j.localAssetPending || j.pendingOutcomes?.length))
       .sort((a, b) => a.createdAt - b.createdAt);
     if (pending.length === 0) return;
     for (const stored of pending) {
@@ -199,12 +237,17 @@ export class PostcardUploadQueue {
       this.active = { id: stored.id, cancel: deps.cancel };
       try {
       let job = stored;
-      if (job.runs >= MAX_RUNS) {
-        if (job.postId && job.stage !== 'poster') await deps.discardShell(job.postId).catch(() => {});
-        job = { ...job, stage: 'failed', retryable: false, completionUncertain: job.stage === 'poster', lastError: job.stage === 'poster' ? 'Confirmation timed out. Check your postcards before posting again.' : 'Upload gave up after repeated failures', updatedAt: this.rt.now() };
+      if (job.runs >= MAX_RUNS && !TERMINAL_STAGES.has(job.stage) && job.stage !== 'verified' && !job.cleanupPending && !job.cancelRequested) {
+        // Where /complete itself publishes (no separate publish step), a job
+        // exhausted at the poster checkpoint may already be posted: keep it.
+        const uncertain = job.stage === 'poster' && !deps.publish;
+        let cleanupPending = !!job.postId && !uncertain;
+        if (cleanupPending) { try { await deps.discardShell(job.postId!); cleanupPending = false; } catch { /* retry cleanup next foreground */ } }
+        job = { ...job, cleanupPending, localAssetPending: !!job.input.retainedDraftAssetUri, stage: 'failed', retryable: false, updatedAt: this.rt.now(),
+          ...(uncertain ? { completionUncertain: true, lastError: 'Confirmation timed out. Check your postcards before posting again.' } : { lastError: 'Upload gave up after repeated failures' }),
+          pendingOutcomes: job.input.trackOutcomes ? [...(job.pendingOutcomes ?? []), { event_id: newClientEventId(), version: 1 as const, surface: 'postcard' as const, outcome: 'upload_failed' as const, failure_code: 'unknown' as const }].slice(-50) : job.pendingOutcomes };
         await this.upsert(accountId, job);
         if (deps.isCurrent?.() !== false) this.emit({ job });
-        continue;
       }
       let latest = job;
       job = await runPostcardUpload(
@@ -222,14 +265,25 @@ export class PostcardUploadQueue {
           isCancelled: () => this.cancelled.has(stored.id),
         },
       );
+      if (deps.recordOutcome && job.pendingOutcomes?.length) {
+        const remaining = [];
+        for (const event of job.pendingOutcomes) { if (!await deps.recordOutcome(event)) remaining.push(event); }
+        await this.upsert(accountId, { ...job, pendingOutcomes: remaining });
+      }
       this.cancelled.delete(stored.id);
       // A paused job stays paused for this run; the next trigger resumes it.
+      } catch (error) {
+        if (deps.isCurrent?.() !== false && await this.rt.accountId() === accountId) {
+          this.emit({ job: { ...stored, retryable: true,
+            lastError: 'Upload paused. Check your connection and device storage, then reopen the app to retry.' } });
+        }
+        throw error;
       } finally { this.active = null; deps.dispose?.(); }
     }
   }
 }
 
-// ── The device queue (lazily assembled; nothing here runs while the flag is off) ──
+// ── The device queue (lazily assembled; transport policy stays in the runtime) ──
 
 let _queue: PostcardUploadQueue | null = null;
 

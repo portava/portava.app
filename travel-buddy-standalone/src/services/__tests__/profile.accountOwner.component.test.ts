@@ -1,4 +1,4 @@
-import { getAccountDeletionRequest, deactivateAccount, reactivateAccount, requestAccountDeletion, cancelAccountDeletion } from '../profile.ts';
+import { deactivateAccount, reactivateAccount, requestAccountDeletion, cancelAccountDeletion } from '../profile.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession } from './observedOwnerSessionFixture.ts';
@@ -71,12 +71,4 @@ describe.each([
     expect((await action(owner)).ok).toBe(false);
     expect(json).toHaveBeenCalledTimes(1);
   });
-});
-
-it('keeps an in-progress cycle separate from a cancellable request', async () => {
-  global.fetch = jest.fn(async () => ({
-    ok: true, status: 200, json: async () => ({ inProgress: true, pending: false, scheduledAt: null }),
-  } as Response));
-  const result = await getAccountDeletionRequest(captureMessagingOwnerRequest()!);
-  expect(result).toEqual({ ok: true, data: { inProgress: true, pending: false, scheduledAt: null } });
 });

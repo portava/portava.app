@@ -14,6 +14,8 @@ import { SECURE_KEYS, deleteSecure } from '../lib/secureStore.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { clearScopedRemindersForLogout, reconcileReminderNotifications } from '../services/reminders.ts';
 import { ANONYMOUS_VIEWER, currentDiscoveryScope, setDiscoveryViewerFromSession } from '../services/discoveryViewerScope.ts';
+import { clearMediaBrowserSession } from '../services/mediaBrowserSession.ts';
+import { notifyMediaCredentialsChanged } from '../hooks/useMediaScopeKey.ts';
 import { clearTelegraphOutboxForOwner } from '../features/telegraph/outbox/runtime.ts';
 // Prefixes of the per-account scoped keys introduced for
 // discoveryBookmarks, and the checkpoint-arrival queue (see each service's
@@ -93,6 +95,8 @@ interface SessionContextValue {
   accountStatus: AccountStatus | null;
   accountStatusLoaded: boolean;
   deletionScheduledAt: string | null;
+  reactivateUntil: string | null;
+  selfRecoverableUntil: string | null;
   refreshAccountStatus: () => Promise<void>;
 }
 
@@ -106,6 +110,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [accountStatus, setAccountStatus] = useState<AccountStatus | null>(null);
   const [accountStatusLoaded, setAccountStatusLoaded] = useState(false);
   const [deletionScheduledAt, setDeletionScheduledAt] = useState<string | null>(null);
+  const [reactivateUntil, setReactivateUntil] = useState<string | null>(null);
+  const [selfRecoverableUntil, setSelfRecoverableUntil] = useState<string | null>(null);
 
   // Invalidate outgoing work on the SDK event, before the replacement
   // account is published. A refresh of the same session keeps its epoch.
@@ -136,12 +142,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setRoleLoaded(false);
         setAccountStatus(null);
         setAccountStatusLoaded(false);
-        setDeletionScheduledAt(null);
+        setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
         if (outgoingUserId) clearPostAuthRedirect();
       }
       if (changed) { telegraphRealtime.setViewer(null); clearThreadCursors(); }
       lastUid = uid;
       setDiscoveryViewerFromSession(uid);
+      if (uid && uid === outgoingUserId) notifyMediaCredentialsChanged();
       const publish = () => {
         if (!active || epoch !== authEpoch) return;
         cleanup = undefined;
@@ -217,7 +224,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // onAuthStateChange, and the round trip alone was enough to raise the
       // wall. Nothing about the account was ever in question.
       setAccountStatus(null);
-      setDeletionScheduledAt(null);
+      setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
       setAccountStatusLoaded(false);
       return;
     }
@@ -234,6 +241,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       receivedStatus.current = true;
       setAccountStatus(result.data.accountStatus);
       setDeletionScheduledAt(result.data.deletionScheduledAt);
+      setReactivateUntil(result.data.reactivateUntil ?? null);
+      setSelfRecoverableUntil(result.data.selfRecoverableUntil ?? null);
     } else if (result.errorKind === 'network_unreachable' || result.errorKind === TOKEN_UNAVAILABLE) {
       // Fail-OPEN, and ONLY for the two kinds that mean NO SERVER VERDICT
       // EXISTS:
@@ -256,7 +265,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // fail closed below.
       if (!receivedStatus.current) {
         setAccountStatus('active');
-        setDeletionScheduledAt(null);
+        setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
       }
       statusRetryTimerRef.current = setTimeout(() => {
         statusRetryTimerRef.current = null;
@@ -271,7 +280,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // Keep accountStatus = null (unknown) so AccountStatusGate blocks the
       // app and shows a retry screen until the status is confirmed.
       setAccountStatus(null);
-      setDeletionScheduledAt(null);
+      setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
     }
     setAccountStatusLoaded(true);
   }, [clearStatusRetry, publishedEpoch]);
@@ -385,6 +394,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // none of the outgoing account's may be painted after this point.
     telegraphRealtime.setViewer(null);
     setDiscoveryViewerFromSession(null);
+    // Wait for the same bounded, deduplicated clear triggered by the scope
+    // change, so successful browser sign-out also clears media-element auth.
+    await clearMediaBrowserSession();
     // Wipe other AsyncStorage keys that may hold private entity data.
     // Lazy-require keeps this from crashing on web (where AsyncStorage is
     // unavailable) — getStorage() in compass.ts does the same.
@@ -413,7 +425,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (!stillOutgoing()) return;
     setUserId(null);
     setAccountStatus(null);
-    setDeletionScheduledAt(null);
+    setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
     setAccountStatusLoaded(false);
   }, [userId, publishedEpoch]);
 
@@ -429,7 +441,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       roleLoaded,
       accountStatus,
       accountStatusLoaded,
-      deletionScheduledAt,
+      deletionScheduledAt, reactivateUntil, selfRecoverableUntil,
       refreshAccountStatus,
     }}>
       {children}
@@ -451,7 +463,7 @@ export function useSession(): SessionContextValue {
       roleLoaded: true,
       accountStatus: null,
       accountStatusLoaded: true,
-      deletionScheduledAt: null,
+      deletionScheduledAt: null, reactivateUntil: null, selfRecoverableUntil: null,
       refreshAccountStatus: async () => {},
     };
   }

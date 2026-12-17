@@ -1,5 +1,9 @@
 # Account deletion under concurrent control
 
+> **Historical evidence only.** This file records the retired scheduled-worker experiment through `b7d160feed5274160532d88137a0b58f237fe343`. Its relative source links and replay script refer to that exact revision, including migrations 4365 and 4366 together. Reuse its recorded results. Historical reproduction requires an isolated export of that revision with the original dependencies.
+>
+> The combined candidate uses main's migrations 4040 and 4043. Owners can recover for 90 days. Permanent deletion requires an explicit admin decision. The scheduler is retired. Never apply the two historical migrations to fill a number gap. Check the actual target ledger and active receipts before rollout. If either historical migration was applied or a prior worker still holds a claim, stop rollout and reconcile those existing requests with the deployment owner before any change. Preserve original receipts and keep ambiguous outcomes on hold.
+
 The existing admin action, due scheduler and internal worker share the same deletion service. The old manual recheck left time for a cancellation or new request before the first erasure. A later update qualified only by user could complete a different cycle. The control in [replay.mjs](replay.mjs) reproduces that stale write against synthetic rows.
 
 ## What changed

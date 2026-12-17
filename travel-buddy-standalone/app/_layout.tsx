@@ -2,7 +2,7 @@ import { useCallback, useEffect, type PropsWithChildren } from 'react';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
-import { diagnosticOptions } from '@/src/lib/sentryPrivacy';
+import { redactCrashBreadcrumb, redactCrashEvent } from '../src/lib/crashInputPrivacy.ts';
 // Register the geofence background task at module root — must be imported
 // before any call to Location.startGeofencingAsync.
 import '../src/tasks/geofenceExitTask';
@@ -18,12 +18,17 @@ import { Platform, Linking, AppState } from 'react-native';
 // When the DSN is absent (e.g. local dev without the secret) Sentry is a no-op.
 const startupSentryDsn = sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN);
 if (startupSentryDsn) Sentry.init({
-  ...diagnosticOptions,
   dsn: sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN), // a beta build: only an allowlisted beta DSN (deploymentConsistency.ts)
   // Disable Sentry in dev mode to keep the local console clean.
   enabled: !__DEV__,
   // Performance tracing — 10 % sample rate; adjust once baseline is known.
   tracesSampleRate: 0.1,
+  sendDefaultPii: false,
+  attachScreenshot: false,
+  attachViewHierarchy: false,
+  beforeBreadcrumb: redactCrashBreadcrumb,
+  beforeSend: redactCrashEvent,
+  beforeSendTransaction: redactCrashEvent,
 });
 
 // Warn loudly in non-dev builds when the DSN is missing so the misconfiguration
@@ -63,13 +68,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
 import { useCryptoInit } from '../src/hooks/useCryptoInit';
 import { observeRecovery } from '../src/services/passwordRecovery.ts';
-import { freshToken } from '../src/services/apiToken';
-import { getIntelConsent, hasValidConsent } from '../src/services/intelConsent';
-import {
-  setWallAnalyticsSink,
-  setRealWorldOutcomeConsent,
-} from '../src/features/wall/services/wallAnalytics';
-import { createWallAnalyticsTransport } from '../src/features/wall/services/wallAnalyticsTransport';
+import { installWallAnalytics } from '../src/features/wall/services/installWallAnalytics';
 import { PassportTelemetrySetup } from '../src/features/passport/PassportTelemetrySetup';
 import { installInputTelemetry } from '../src/platform/input-assistance/services/installInputTelemetry';
 import { installInputPolicySync } from '../src/platform/input-assistance/services/installInputPolicySync';
@@ -116,13 +115,8 @@ function CryptoSetup() {
  */
 function WallAnalyticsSetup() {
   useEffect(() => {
-    setWallAnalyticsSink(
-      createWallAnalyticsTransport({
-        baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
-        getToken: freshToken,
-      }),
-    );
-    void getIntelConsent().then((state) => setRealWorldOutcomeConsent(hasValidConsent(state)));
+    const analytics = installWallAnalytics();
+    return () => analytics.dispose();
   }, []);
   return null;
 }

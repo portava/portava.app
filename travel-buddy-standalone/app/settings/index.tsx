@@ -29,15 +29,14 @@ export default function Settings() {
 }
 
 function ViewerSettings() {
-  const { signOut, isAuthed, configured, userId, refreshAccountStatus } = useSession();
+  const { signOut, isAuthed, configured, userId } = useSession();
   const [owner] = useState(captureMessagingOwnerRequest);
   const current = useCallback(() => !!owner && owner.ownerId === userId && owner.isCurrent(), [owner, userId]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [accountStatus, setAccountStatus] = useState<string | null>(null);
-  // A pending deletion request: the account is hidden and is deleted on this
-  // date unless cancelled. Read from the server so it survives a restart.
+  // Retained deletion state and the owner recovery deadline come from the server.
   const [deletionScheduledAt, setDeletionScheduledAt] = useState<string | null>(null);
-  const [needsDeletionCheck, setNeedsDeletionCheck] = useState(false);
+  const [selfRecoverableUntil, setSelfRecoverableUntil] = useState<string | null>(null);
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
   const [killSwitchCount, setKillSwitchCount] = useState(0);
 
@@ -51,8 +50,7 @@ function ViewerSettings() {
       });
       getAccountDeletionRequest(owner).then((r) => {
         if (!current()) return;
-        if (r.ok && r.data?.inProgress) setNeedsDeletionCheck(true);
-        else if (r.ok && r.data?.pending) setDeletionScheduledAt(r.data.scheduledAt ?? '');
+        if (r.ok && r.data?.pending) { setDeletionScheduledAt(r.data.scheduledAt ?? ''); setSelfRecoverableUntil(r.data.selfRecoverableUntil); }
       });
     });
   }, [owner, current, userId]);
@@ -117,7 +115,7 @@ function ViewerSettings() {
   async function handleDeactivate() {
     Alert.alert(
       'Deactivate account?',
-      'Your profile will be hidden from other users. You can reactivate by signing back in.',
+      'Your profile will be hidden. You can sign in and choose Reactivate account within one year of deactivating. After that, contact an admin for help.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -150,14 +148,10 @@ function ViewerSettings() {
             if (!owner || !current()) return;
             const res = await reactivateAccount(owner);
             if (!current()) return;
-            if (res.errorKind === 'conflict') {
-              setNeedsDeletionCheck(true);
-              return;
-            }
             const directive = applyReactivateResult(res);
             if (directive.type === 'success') {
               setAccountStatus(directive.nextStatus);
-              Alert.alert('Account reactivated', 'Your profile is now visible to other users.');
+              Alert.alert('Account reactivated', 'Your account is active again. Your privacy settings still apply.');
             } else {
               Alert.alert('Error', directive.message);
             }
@@ -170,7 +164,7 @@ function ViewerSettings() {
   async function handleRequestDeletion() {
     Alert.alert(
       'Request account deletion?',
-      'Your account will be permanently deleted within 30 days. This cannot be undone.',
+      'Your profile will be hidden. You can recover it for 90 days, unless an admin permanently deletes it. Admin recovery remains available after 90 days until permanent deletion.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -179,18 +173,15 @@ function ViewerSettings() {
             if (!owner || !current()) return;
             const res = await requestAccountDeletion(owner);
             if (!current()) return;
-            if (res.errorKind === 'conflict') {
-              setNeedsDeletionCheck(true);
-              return;
-            }
             if (res.ok) {
               const scheduledAt = res.data?.scheduledAt ?? null;
               // The server hides the account while the deletion is pending.
               setAccountStatus('deactivated');
               setDeletionScheduledAt(scheduledAt ?? '');
+              setSelfRecoverableUntil(res.data?.selfRecoverableUntil ?? null);
               Alert.alert(
-                'Deletion scheduled',
-                `Your account is hidden now and will be deleted${scheduledAt ? ` on ${formatDeletionDate(scheduledAt)}` : ' within 30 days'}. You can cancel any time before then here in Settings.`,
+                'Profile deleted',
+                'Your profile is hidden. You can recover it here for 90 days while it remains available. It is retained until an admin permanently deletes it.',
               );
             } else {
               Alert.alert('Error', res.message ?? 'Could not submit request. Try again.');
@@ -203,24 +194,21 @@ function ViewerSettings() {
 
   async function handleCancelDeletion() {
     Alert.alert(
-      'Cancel account deletion?',
-      'Your account will stay, and your profile will be visible to other users again.',
+      'Recover your profile?',
+      'Restore your profile to its previous state. Existing moderation restrictions still apply.',
       [
         { text: 'Keep deletion', style: 'cancel' },
         {
-          text: 'Cancel deletion',
+          text: 'Recover profile',
           onPress: async () => {
             if (!owner || !current()) return;
             const res = await cancelAccountDeletion(owner);
             if (!current()) return;
-            if (res.errorKind === 'conflict') {
-              setNeedsDeletionCheck(true);
-              return;
-            }
             if (res.ok) {
               setDeletionScheduledAt(null);
-              setAccountStatus('active');
-              Alert.alert('Deletion cancelled', 'Your account is active again.');
+              setAccountStatus(res.data?.accountStatus ?? 'deactivated');
+              setSelfRecoverableUntil(null);
+              Alert.alert('Profile recovered', 'Your profile has been restored to its previous state.');
             } else {
               Alert.alert('Error', res.message ?? 'Could not cancel the deletion. Try again.');
             }
@@ -655,17 +643,7 @@ function ViewerSettings() {
 
           {(configured && isAuthed) && (
             <>
-              {needsDeletionCheck && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Check deletion status"
-                  style={styles.row}
-                  onPress={refreshAccountStatus}
-                >
-                  <Text style={styles.item}>Check deletion status</Text>
-                </Pressable>
-              )}
-              {!needsDeletionCheck && deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'reactivate' && (
+              {deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'reactivate' && (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleReactivate}
@@ -673,7 +651,7 @@ function ViewerSettings() {
                   <Text style={[styles.item, { color: color.success }]}>Reactivate account</Text>
                 </Pressable>
               )}
-              {!needsDeletionCheck && deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'deactivate' && (
+              {deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'deactivate' && (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleDeactivate}
@@ -681,18 +659,19 @@ function ViewerSettings() {
                   <Text style={[styles.item, { color: color.mute }]}>Deactivate account</Text>
                 </Pressable>
               )}
-              {!needsDeletionCheck && (deletionScheduledAt !== null ? (
+              {deletionScheduledAt !== null ? (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleCancelDeletion}
+                  disabled={!selfRecoverableUntil || Date.parse(selfRecoverableUntil) <= Date.now()}
                   accessibilityRole="button"
-                  accessibilityLabel="Cancel account deletion"
+                  accessibilityLabel="Recover deleted profile"
                 >
-                  <Text style={[styles.item, { color: color.success }]}>Cancel account deletion</Text>
+                  <Text style={[styles.item, { color: color.success }]}>Recover deleted profile</Text>
                   <Text style={styles.sectionDesc}>
-                    {deletionScheduledAt
-                      ? `Your account is hidden and will be deleted on ${formatDeletionDate(deletionScheduledAt)}.`
-                      : 'Your account is hidden and scheduled for deletion.'}
+                    {selfRecoverableUntil && Date.parse(selfRecoverableUntil) > Date.now()
+                      ? `Recover your profile until ${formatDeletionDate(selfRecoverableUntil)}, unless it is permanently deleted by an admin.`
+                      : 'Contact an admin about recovery. Only an admin can permanently delete your retained profile.'}
                   </Text>
                 </Pressable>
               ) : (
@@ -702,7 +681,7 @@ function ViewerSettings() {
                 >
                   <Text style={[styles.item, { color: color.signal }]}>Delete account</Text>
                 </Pressable>
-              ))}
+              )}
               <Pressable
                 style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => onItem('Log out')}

@@ -88,7 +88,8 @@ jest.mock('../../../context/locationContextValue.ts', () => ({
   useResolvedLocation: () => ({ coords: null, source: 'none', freshness: 'unavailable', place: null }),
 }));
 
-// Keep the real debounce and cleanup. Only replace the two remote lookups.
+// Keep the real debounce and cleanup. Only replace the two remote lookups
+// (the SDK photo boundary): this suite tests dwell wiring, not image providers.
 const mockFsq = jest.fn().mockResolvedValue(null);
 const mockGoogle = jest.fn().mockResolvedValue(null);
 jest.mock('../../../services/fsqPhotoLookup.ts', () => ({
