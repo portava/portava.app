@@ -25,6 +25,7 @@ import {
   Dimensions,
   ActivityIndicator, Platform,
 } from 'react-native';
+import { imageHydrationRef } from '../../lib/displayMedia.ts';
 import { CachedImage } from '../CachedImage.tsx';
 import { Video, type AVPlaybackStatus } from 'expo-av';
 import { WifiOff, PlayCircle } from 'lucide-react-native';
@@ -75,9 +76,10 @@ export interface WatchVideoCellHandle {
 
 export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellProps>(
   function WatchVideoCell(
-    { id, videoUrl, captionSource, posterUrl, isActive, isViewable = isActive, playbackEligible = true, isMuted, onProgress, onVideoRef, onVideoUnmount },
+    { id, videoUrl, captionSource, posterUrl: rawPoster, isActive, isViewable = isActive, playbackEligible = true, isMuted, onProgress, onVideoRef, onVideoUnmount },
     ref,
   ) {
+    const posterUrl = imageHydrationRef(rawPoster);
     const videoRef = useRef<Video>(null);
     const [controller, setController] = useState<Video | null>(null);
     const captureVideo = useCallback((video: Video | null) => { videoRef.current = video; setController(video); }, []);
@@ -176,7 +178,7 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
 
     return (
       <View nativeID={`watch-cell-${id}-${needsLetterbox ? 'contain' : 'cover'}`} style={s.cell}>
-        {needsLetterbox ? <VideoBlurBackdrop uri={posterUrl} /> : null}
+        {needsLetterbox && !isBuffering ? <VideoBlurBackdrop uri={posterUrl} /> : null}
         {layer.allowed && <Video
           status={resumeStatus}
           onLoad={async () => {

@@ -152,11 +152,13 @@ export interface DisplayMediaImageProps {
   /** Source URL. Null / undefined → designed fallback immediately. */
   uri: string | null | undefined;
   /** Required for reserved dimensions; must not be 0. */
-  width: number;
+  width: number | '100%';
   /** Required for reserved dimensions; must not be 0. */
-  height: number;
+  height: number | '100%';
   style?: StyleProp<ViewStyle>;
   resizeMode?: ResizeMode;
+  /** Decorative letterbox fill. Keep the authorized image and hide loading/error controls. */
+  videoBackdrop?: boolean;
   /** Optional blurhash string shown while the image loads. */
   blurhash?: string;
   /** Forwarded to accessibilityLabel. */
@@ -212,6 +214,7 @@ export function DisplayMediaImage({
   height,
   style,
   resizeMode = 'cover',
+  videoBackdrop = false,
   blurhash,
   alt,
   title,
@@ -254,13 +257,13 @@ export function DisplayMediaImage({
   }
 
   const { resolved: hydratedMap } = useHydratedMedia(resolved ? [resolved] : [], request.transform);
+  const hydratedUrl = resolved ? hydratedMap[resolved] : undefined;
 
   useEffect(() => {
     if (!resolved) {
       setResolvedSource(null);
       return;
     }
-    const hydratedUrl = hydratedMap[resolved];
     if (typeof hydratedUrl === 'string') {
       setResolvedSource({ uri: hydratedUrl });
       // A fresh signed URL also recovers a failed image.
@@ -271,7 +274,7 @@ export function DisplayMediaImage({
       setPhase('error');
     }
     // undefined = still loading; keep the initialised plain-URI source.
-  }, [resolved, hydratedMap]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [resolved, hydratedUrl, request]);
 
   // One-time re-hydration on 403 / onError.  The cache entry is evicted first
   // so the next batchSignUrls call fetches a fresh signed URL from the server.
@@ -331,12 +334,12 @@ export function DisplayMediaImage({
   );
 
   return (
-    <View style={[{ width, height, overflow: 'hidden' }, style]} testID={testID}>
+    <View style={[{ width, height, overflow: 'hidden' }, style, videoBackdrop && dm.backdrop]} testID={testID}>
       {/* Skeleton shown while image is loading or source is being resolved */}
-      {phase === 'loading' && <SkeletonBox style={StyleSheet.absoluteFill} />}
+      {!videoBackdrop && phase === 'loading' && <SkeletonBox style={StyleSheet.absoluteFill} />}
 
       {/* Fallback shown when uri is null or the image errors (incl. 403) */}
-      {phase === 'error' && renderedFallback}
+      {!videoBackdrop && phase === 'error' && renderedFallback}
 
       {/* Image — mounted only once the source has been resolved so the signed
           URL is available before the first network request.
@@ -351,7 +354,8 @@ export function DisplayMediaImage({
           filterStyle,
           <ExpoImage
             source={resolvedSource}
-            style={StyleSheet.absoluteFill}
+            style={videoBackdrop ? dm.backdropImage : StyleSheet.absoluteFill}
+            blurRadius={videoBackdrop ? (Platform.OS === 'ios' ? 28 : Platform.OS === 'web' ? 22 : 10) : undefined}
             contentFit={contentFit}
             cachePolicy={PRIVATE_BUCKET_ERROR_RE.test(resolved) ? 'none' : 'memory-disk'}
             transition={200}
@@ -375,6 +379,13 @@ export function DisplayMediaImage({
 }
 
 const dm = StyleSheet.create({
+  backdrop: { backgroundColor: '#000' },
+  // Blur spreads beyond the letterbox. Scale inside the clipped frame to hide edge fade.
+  backdropImage: {
+    ...StyleSheet.absoluteFillObject,
+    transform: [{ scale: Platform.OS === 'web' ? 1.16 : 1.08 }],
+    opacity: Platform.OS === 'web' ? 0.45 : 0.62,
+  },
   attrWrap: {
     position: 'absolute',
     bottom: 0,

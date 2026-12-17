@@ -31,7 +31,6 @@ import { useInViewAutoplay } from '../../hooks/useInViewAutoplay.ts';
 import type { MediaGridItem } from '../../types/media.ts';
 import { color, type as t, space, radius } from '../../theme/tokens.ts';
 import { useSmartVideoFit } from '../../hooks/useSmartVideoFit.ts';
-import { VideoBlurBackdrop } from '../ui/VideoBlurBackdrop.tsx';
 import { VerifiedLocationStamp } from './VerifiedLocationStamp.tsx';
 import { StampButton } from '../stamps/StampButton.tsx';
 
@@ -115,6 +114,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
         width={cellWidth}
         height={cellHeight}
         thumbnailWidth={posterWidth}
+        videoBackdrop={hasVideoUrl && needsLetterbox}
         resizeMode="cover" fallbackBg={color.mute}
         style={StyleSheet.absoluteFill}
       />
@@ -122,7 +122,6 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
       {/* ── Muted looping video (only for video items with a URL) ── */}
       {hasVideoUrl ? (
         <>
-          {needsLetterbox ? <VideoBlurBackdrop uri={posterUri} /> : null}
           <Video
             ref={videoRef}
             source={{ uri: item.videoUrl! }}
