@@ -2900,7 +2900,7 @@
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "0e6ff61efb80ebbfae05a016bf0fa66f4c1bf6ec",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "667f81b2d40533ec11441b202cea06ba188064a5",
         "travel-buddy-standalone/src/services/messaging.ts": "70f6a77799fcddaef155a3ea6b11d62a91bbc55a",
-        "travel-buddy-standalone/src/components/media/GridTile.tsx": "976a9017bab8c93b8d141b3159db36d5bba6363f",
+        "travel-buddy-standalone/src/components/media/GridTile.tsx": "535099457c5b943f4a328b75d61c5be7e93dc686",
         "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "1ae8a8b031bbb0d288ab53cd19de8a5eb7207dbe",
         "travel-buddy-standalone/src/components/media/__tests__/GridTile.posterRendition.component.test.tsx": "fbe34be762101818ae18667b313171f265d752fe",
         "travel-buddy-standalone/src/components/media/__tests__/MasonryGrid.scrollRender.component.test.tsx": "562f1b6495aa81e7f2b91b74a45e7862013e0ad5",
@@ -2909,7 +2909,7 @@
         "travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx": "af89f6f3a5a7e596f52d168fc69cae676d1ee67b",
         "travel-buddy-standalone/src/components/ui/SharedVideoPlayer.tsx": "59066a168e4c4c44de12198245151f4facc214c6",
         "travel-buddy-standalone/src/components/media/__tests__/VideoPosterDelivery.component.test.tsx": "1be907ecdf7f0992ea602e696d6c1d31fb37951f",
-        "travel-buddy-standalone/src/components/media/__tests__/GridTile.videoUrl.component.test.tsx": "cc5cdeb4b7a5aca0a316549f736b0b9b58be57b3"
+        "travel-buddy-standalone/src/components/media/__tests__/GridTile.videoUrl.component.test.tsx": "1ce9c5eca7eec26ff4cab6c5f2b12ebd069af684"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261217PassportDestinations": "Returning from an acknowledged Gem submission now dismisses to Gems. Upload, media rendering and eligibility are unchanged.",
@@ -2921,7 +2921,8 @@
       "review20261217WithdrawalDeadline": "Only outgoing status and cancellation use the bounded request. An uncertain write reconciles by reading. The timing sample excludes session setup and an incomplete body cannot emit a second result. No change to acceptance, media access or Trips authority.",
       "review20261217GridStamps": "Grid tiles request cover-sized images. Scroll updates preserve the half-visible threshold and clip behavior. Same-turn private sources use the existing signer with separate viewer epochs and transforms. No change to stamp contrast, controls, impression rules or offline policy.",
       "review20261217VideoPoster": "Grid uses one sized poster. Watch preloads only public HTTPS posters from the next pair and reauthorizes saved private links. Mounted tests cover revoked access, viewer changes, short grants, late replies and the shared player source race. These presentation changes and the new delivery test leave video source selection, publishing, access decisions and release settings unchanged. They provide no device or transcoder evidence.",
-      "review20261217GridPlayback": "The active Grid still autoplays muted loops at half visibility. One grid subscription now retires players when the route or app leaves the foreground. Eligible clips start on load and unload on exit. Posters, tile sizing, navigation, viewer authorization and the signing owner stay in place. No surface or eligibility rule moved."
+      "review20261217GridPlayback": "The active Grid still autoplays muted loops at half visibility. One grid subscription now retires players when the route or app leaves the foreground. Eligible clips start on load and unload on exit. Posters, tile sizing, navigation, viewer authorization and the signing owner stay in place. No surface or eligibility rule moved.",
+      "review20261217GridPreview": "Grid retains the same half-visible rule and immediate first-screen previews. Clips scrolled into view must remain there for 150 ms before mounting. Leaving still releases the player immediately. The test exercises interrupted entry and the 149/150 ms boundary."
     },
     {
       "census": "census-sensing.md",

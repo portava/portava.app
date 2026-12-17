@@ -15,7 +15,7 @@
  * Memoized so scroll recycling does not re-render unchanged cells.
  */
 
-import React, { memo, useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -85,7 +85,7 @@ export interface GridTileProps {
 function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible = false }: GridTileProps) {
   const isVideo = item.mediaType === 'video';
   const isProcessing = item.processingStatus != null;
-  const showVideo = isVisible && isVideo && !isProcessing && isLoadablePlaybackUri(item.videoUrl);
+  const showVideo = usePreviewReady(isVisible && isVideo && !isProcessing) && isLoadablePlaybackUri(item.videoUrl);
 
   const posterUri = item.posterUrl ?? item.thumbnailUrl;
   const posterWidth = posterRequestWidth(item, cellWidth, cellHeight);
@@ -316,3 +316,19 @@ function verifiedStampMaxWidth(cellWidth: number, discWidth: number): number {
   return cellWidth - 6 - 4 - discWidth - 8;
 }
 import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+
+// Use Watch's minimum view time for clips scrolled into Grid. Keep the
+// first screen immediate, preserve the 50% threshold and never delay exit.
+function usePreviewReady(inView: boolean): boolean {
+  const [ready, setReady] = useState(inView);
+  useEffect(() => {
+    if (!inView) {
+      if (ready) setReady(false);
+      return;
+    }
+    if (ready) return;
+    const timer = setTimeout(() => setReady(true), 150);
+    return () => clearTimeout(timer);
+  }, [inView, ready]);
+  return inView && ready;
+}
