@@ -1,0 +1,31 @@
+# Roam Grid and Passport stamp images · December 17
+
+[Claude’s delivery](/Users/areyouok/build/rumazi-claude-handoffs/20261217T154339Z-claude-grid-passport-images/README.md) started at `394e9fc27`. [Review and commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-stamps-review-dec17/README.md) cover `01466d055` and the separate combined candidate `5b4343266`. This closes the local MOB-IMG-4 image sizing and rendering review. The original Discovery header experiment and the six-journey baseline stand.
+
+## What changed
+
+- The existing Grid poster now requests a rendition large enough for the tile and screen density. Unknown sizes and smaller originals keep their prior path. Playback remains on the checkout’s existing owner. The combined candidate still authorizes private clips and uses viewer-bound delivery.
+- Claude’s scroll optimization keeps the half-visible rule. The review moves geometry publication into React’s commit phase and checks for a scroll while a new layout was being rendered. Loading more, saving offsets and opening a tile still run through the existing handlers.
+- Most Recent uses the available stamp thumbnail. A stamp without one retains the existing fallback. The detail view no longer prefetches the same artwork into a separate native image cache. The share capture still waits for the artwork.
+- The [mounted trace](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-stamps-review-dec17/grid-metrics.log) identified a second cost. With Claude’s patch, 185 individual lookups reached the batch signer for 185 references. The existing endpoint accepts 50 per request and checks each item. The [hydration hook](../../travel-buddy-standalone/src/services/mediaUrl.ts) now groups single private references mounted together, only for the same viewer epoch, width and quality. It clears the group before dispatch, checks the audience again and provides each caller only its own result. The existing signer still controls grants, chunking, transforms, retry, offline fallback and expiry. No extra persistent cache was added.
+
+## Same 120-item Grid trace
+
+| Measured in the local harness | Original | Claude’s patch | Combined candidate |
+|---|---:|---:|---:|
+| Signing requests on first open | 24 | 24 | 3 |
+| Signing requests across the trace | 168 | 185 | 18 |
+| References submitted | 168 | 185 | 185 |
+| MasonryGrid renders | 485 | 260 | 260 |
+| Changes in tile visibility | 584 | 584 | 584 |
+| Play / pause calls | 73 / 67 | 73 / 67 | 73 / 67 |
+| Feed page requests | 9 | 9 | 9 |
+| Stale viewer or item frames | 0 | 0 | 0 |
+
+The first two columns reuse Claude’s frozen traces. The third ran the same byte-verified harness and fixture against the integrated tree. All 230 item and dimension bindings from the patch matched. The order of some downloads changed. The model estimated 75.43 MB originally and 29.05 MB with the changes. First visible image went from 1,888 to 432 ms in the model. The model uses fixed signing latency and a synthetic network. The server still checks each item, and its latency under load is unmeasured. No claim of a native timing, memory or network result follows.
+
+## Remaining work
+
+- Follow the [device and staging checklist](/Users/areyouok/build/rumazi-claude-handoffs/20261217T154339Z-claude-grid-passport-images/DEVICE-FOLLOWUP.md) for private image and poster transforms, scrolling, real bytes, memory, playback and share capture. The original 34-player peak remained. The combined trace still bound 177 images off screen and repeated 89 downloads. Private image disk caching remains disabled.
+- The collection chip still uses the stamp definition art. A catalog thumbnail can depict different art. Avoid substituting it unless equivalence is established. The nested stamp grid mounts all loaded cards. The video backdrop and full-screen stamp paging are separate findings. The [backdrop probe](/Users/areyouok/build/rumazi-claude-handoffs/20261217T154339Z-claude-grid-passport-images/followups/GridTile.letterboxBackdrop.followup.component.test.tsx) and [chip probe](/Users/areyouok/build/rumazi-claude-handoffs/20261217T154339Z-claude-grid-passport-images/followups/PassportStampCollection.chipRendition.followup.component.test.tsx) are outside the four delivered fixes.
+- The private media transport, reader permissions, underlying API and migration contracts, live rescue, ranking and RAB gates remain unchanged.
