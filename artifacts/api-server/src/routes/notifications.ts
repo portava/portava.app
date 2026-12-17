@@ -30,7 +30,9 @@
 import { Router } from "express"; import { linkPushTokenToDevice } from "../lib/deviceRevocation.js"; import { recordPushDeviceCapabilities } from "../lib/pushDeviceCapability.js"; import { presentedDeviceId } from "../lib/preciseLocationDevice.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { requireUser, sendError, safeSecretEquals } from "../lib/http.js"; import { watchAccountRestriction } from "../lib/accountStateGate.js"; // same line: cited by line
+import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
+import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js";
+import { bearerToken } from "../lib/deviceRevocation.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
@@ -458,6 +460,8 @@ router.get('/me/notifications/stream', async (req, res) => {
   if (!auth) return;
   const { client, user } = auth;
 
+  const token = bearerToken(req.headers.authorization);
+  if (!token) return sendError(res, 'unauthenticated', 'Please sign in again.');
   const sc = getServiceClient() ?? client;
   const realtimeSvc = new RealtimeActivityService(sc);
 
@@ -472,13 +476,64 @@ router.get('/me/notifications/stream', async (req, res) => {
     try { res.write(': ping\n\n'); } catch {}
   }, 30_000);
 
-  const cleanup = realtimeSvc.registerSSEStream(user.id, (data) => {
-    res.write(data);
+  // A connection can outlive its session. Check each burst once and serialize
+  // delivery. Frames arriving during an outstanding read wait for a fresh one.
+  let pending = '';
+  let draining = false;
+  let closed = false;
+  const finished = () => closed || res.writableEnded || res.destroyed;
+  function revoke(end: {status: number; code: string; reason?: string; message: string}) {
+    if (finished()) return;
+    const payload = { type: "access.revoked", status: end.status, error: end.code, reason: end.reason ?? null, message: end.message };
+    res.end(`event: access.revoked\ndata: ${JSON.stringify(payload)}\n\n`);
+  }
+  const drain = async () => {
+    try {
+      while (pending && !finished()) {
+        const batch = pending;
+        pending = '';
+        const { data, error } = await getGatedUser(client, token, { freshness: "current", log: req.log });
+        if (finished()) return;
+        if (error || data.user?.id !== user.id) {
+          if (error && error.status !== 401 && error.status !== 403) res.end();
+          else revoke({ status: 401, code: "unauthenticated", message: "Please sign in again." });
+          return;
+        }
+        if (!res.write(batch)) {
+          // A slow socket can reconnect and read the authoritative inbox.
+          res.end();
+          return;
+        }
+      }
+    } catch (error) {
+      // Once headers are sent, a confirmed restriction gets a refusal frame.
+      // End transient failures without a denial so the client can reconnect.
+      if (isAccountGateRefusal(error) && error.status === 403) revoke(error);
+      else if (!finished()) res.end();
+    } finally {
+      draining = false;
+    }
+  };
+  const cleanup = realtimeSvc.registerSSEStream(user.id, data => {
+    if (finished()) return;
+    // Bound queued content to the mobile stream reader's frame limit.
+    if (pending.length + data.length > 65536) {
+      res.end();
+      return;
+    }
+    pending += data;
+    if (!draining) {
+      draining = true;
+      queueMicrotask(drain);
+    }
   });
-  const stopWatch = watchAccountRestriction(client, user.id, (end) => { try { res.write(`event: access.revoked\ndata: ${JSON.stringify({ type: "access.revoked", status: end.status, error: end.code, reason: end.reason ?? null, message: end.message })}\n\n`); } catch { /* socket gone */ } res.end(); }, { log: (req as any).log }); // requireUser admitted this stream at connect; a ban / suspension landing later ends it (lib/accountStateGate.ts)
-  req.on('close', () => {
+  const stopWatch = watchAccountRestriction(client, user.id, revoke, { log: req.log });
+  res.once('close', () => {
+    closed = true;
+    pending = '';
     clearInterval(heartbeat);
-    cleanup(); stopWatch();
+    cleanup();
+    stopWatch();
   });
 });
 

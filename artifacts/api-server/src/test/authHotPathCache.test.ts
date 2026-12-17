@@ -271,7 +271,7 @@ describe("verified-token cache — a hit skips the network", () => {
     }
   });
 
-  it("personal notification routes use current admission even with a warm account and verification", async () => {
+  async function withNotificationServer(run: (base: string) => Promise<void>) {
     const { default: notifications } = await import("../routes/notifications.js");
     const app = express();
     app.use((req: any, _res, next) => { req.log = SILENT_LOG; next(); });
@@ -282,6 +282,15 @@ describe("verified-token cache — a hit skips the network", () => {
       const address = server.address();
       assert.ok(address && typeof address === "object");
       const base = "http://127.0.0.1:" + address.port;
+      await run(base);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  }
+
+  it("personal notification routes use current admission even with a warm account and verification", async () => {
+    await withNotificationServer(async base => {
       const routes = [
         ["GET", "/me/notifications?limit=0"], ["GET", "/me/notifications/unread-count"],
         ["POST", "/me/notifications/read-all"], ["POST", "/me/notifications/example/read"],
@@ -308,10 +317,66 @@ describe("verified-token cache — a hit skips the network", () => {
           assert.equal((await callRequireUser(token)).ok, false, label);
         }
       }
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>(resolve => server.close(() => resolve()));
-    }
+    });
+  });
+
+  it("an open notification stream checks current access before each ordered batch", async () => {
+    const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+    const emit = (id: string, userId = USER) =>
+      activityBus.emit({ type: "notification.read", userId, payload: { id } });
+    const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+    await withNotificationServer(async base => {
+      for (const change of ["signout", "suspended", "device", "unavailable", "unreadable", "overflow"] as const) {
+        const { w } = setup();
+        const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+        const reply = await fetch(base + "/me/notifications/stream", {
+          headers: reqWith(token).headers, signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(reply.status, 200);
+        const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
+        emit("unrelated", "other");
+        await tick();
+        assert.equal(w.authCalls, 1);
+        let release!: () => void;
+        w.authGate = new Promise<void>(resolve => { release = resolve; });
+        emit("first");
+        emit("second");
+        await tick();
+        try {
+          assert.equal(w.authCalls, 2, "one check for the synchronous burst");
+          emit("later");
+          await tick();
+          assert.equal(w.authCalls, 2, "no overlapping checks");
+        } finally { release(); }
+        let text = "";
+        while (!text.includes('"later"')) {
+          const row = await reader.read();
+          assert.ok(!row.done);
+          text += row.value;
+        }
+        assert.deepEqual([...text.matchAll(/"id":"([^"]+)"/g)].map(m => m[1]), ["first", "second", "later"]);
+        assert.equal(w.authCalls, 3, "a later event needs its own decision");
+        if (change === "signout") w.auth = "invalid";
+        if (change === "suspended") w.states = [{ user_id: USER, state: "suspended", expires_at: null }];
+        if (change === "device") w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+        if (change === "unavailable") w.auth = "throws";
+        if (change === "unreadable") w.profileError = { message: "unavailable" };
+        emit("withheld" + (change === "overflow" ? "x".repeat(65536) : ""));
+        let tail = "";
+        for (;;) {
+          const row = await reader.read();
+          if (row.done) break;
+          tail += row.value;
+        }
+        assert.doesNotMatch(tail, /withheld/);
+        if (["unavailable", "unreadable", "overflow"].includes(change)) assert.equal(tail, "");
+        else assert.match(tail, /event: access\.revoked/);
+        const calls = w.authCalls;
+        emit("after-close");
+        await tick();
+        assert.equal(w.authCalls, calls);
+      }
+    });
   });
 
   it("the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input", async () => {
