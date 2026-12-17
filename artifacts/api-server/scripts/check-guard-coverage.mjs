@@ -1457,6 +1457,7 @@ const EXEMPT = [
     ['src/test/mediaImageVariantsRuntime.test.ts', 'mediaImageVariantsRuntime.test.ts:61-63 SETS process.env.SUPABASE_URL to the fixture origin "https://image-synthetic.supabase.co" and restores it after; every runtime is built with { fetch: fixture.fetch } (:13, :41, :67 …) over the fixture\'s fake sc'],
     ['src/test/mediaJobRegistry.test.ts', 'mediaJobRegistry.test.ts:25 passes SUPABASE_URL "https://synthetic-project.supabase.co" to configuredMediaJobHandler over makeFeedDb\'s in-memory client and asserts construction touches no table (:29); no request is issued'],
     ['src/test/mediaSqlRunner.test.ts', 'mediaSqlRunner.test.ts:232-234 hands "https://synthetic.invalid" values to a temp-dir copy of scripts/run-media-sql-tests.mjs (:154), whose generated fixture tests assert the runner re-pinned SUPABASE_URL to http://127.0.0.1:9 and the keys to dummy (:248-249)'],
+    ['src/test/helpers/acceptRecoveryWorld.ts', 'acceptRecoveryWorld.ts forks an isolated worker with the URL of its own loopback gateway and a synthetic api-N worker name'],
     ['src/test/memoryNativeCi.test.ts', 'memoryNativeCi.test.ts:116 puts SUPABASE_URL "https://must-not-reach.invalid" and a fake key into a temp-dir control script\'s environment to prove they do not leak (leakNames, :54); :241 and :342 only match source text'],
     ['src/test/memoryNativeRunner.test.ts', 'memoryNativeRunner.test.ts:176-177 hands "https://synthetic.invalid" values to a temp-dir copy of scripts/run-memory-native-tests.mjs (:79), whose generated fixture tests assert the runner re-pinned them to http://127.0.0.1:9 / dummy (:168-170)'],
     ['src/test/memoryRenditionEnqueue.test.ts', 'memoryRenditionEnqueue.test.ts:53 sets SUPABASE_URL to the fixture origin "https://image-synthetic.supabase.co" (helpers/imageVariantsFixture.ts:23) in a local env object handed to enqueueMemoryItemRenditions; :232 and :261 SET process.env.SUPABASE_URL to the same synthetic origin "https://image-synthetic.supabase.co" (:150) for the route cases and restore the previous value after (withEnv). Clients are the fixture\'s in-memory fake and an in-file array-backed fake; the queue RPC is captured, nothing is fetched'],
@@ -1470,12 +1471,20 @@ const EXEMPT = [
       'must import the guard.',
   })),
 
+  {
+    file: 'src/test/helpers/acceptRecoveryWorker.ts',
+    reason: 'The test child checks NODE_ENV, parent IPC, a loopback-only fixture URL and a synthetic api-N key ' +
+      'before loading the server. Its parent builds a fresh environment. This exemption is limited to that fixture.',
+  },
+
   // Registered (CI-run) unit tests with a REAL createClient that cannot dial —
   // pinnedTestEnv because CI invokes them through the test script. Importing
   // the guard would refuse the loopback pin and take the unit suite red.
   ...[
     ['src/test/blockGuardReadHonesty.test.ts', 'blockGuardReadHonesty.test.ts:26 — createClient("http://block.fixture.invalid", "dummy-only"), injected fetch asserts that origin and the /rest/v1/blocks path and answers in memory'],
     ['src/test/memoryQualityMetrics.test.ts', 'memoryQualityMetrics.test.ts:1071 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and the /rest/v1/trip_saved_places path and answers in memory (its other fetch, :639, targets the test\'s own 127.0.0.1 app server)'],
+    ['src/test/trailFundedOptions.test.ts', 'trailFundedOptions.test.ts uses a loopback fixture and an injected fetch that answers the reviewed option and fare RPCs in memory'],
+    ['src/test/trailFundingSnapshot.test.ts', 'trailFundingSnapshot.test.ts uses loopback fixtures with injected fetch implementations for the funding RPCs'],
     ['src/test/tripPlanVisibilityRuling.test.ts', 'tripPlanVisibilityRuling.test.ts:307 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and GET and answers in memory'],
     ['src/test/tripPrivateAnchorLifecycle.test.ts', 'tripPrivateAnchorLifecycle.test.ts:255 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and answers per table in memory'],
   ].map(([file, where]) => ({

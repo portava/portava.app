@@ -15,7 +15,11 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 
 const base = process.env["SUPABASE_URL"] ?? "";
-if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base) || base.endsWith(":9")) throw new Error(`worker refuses to start against ${base}`);
+const name = process.env["SUPABASE_SERVICE_ROLE_KEY"] ?? "";
+if (process.env.NODE_ENV !== "test" || !process.send || !/^api-[1-9]\d*$/.test(name) ||
+    !/^http:\/\/127\.0\.0\.1:\d+$/.test(base) || base.endsWith(":9")) {
+  throw new Error("accept recovery requires a local fixture worker");
+}
 
 // A process whose clock can be moved, so a schedule can say "two minutes later"
 // without waiting two minutes. Only this process's reading of time changes.
@@ -32,7 +36,6 @@ process.on("message", (m: any) => { if (typeof m?.advanceMs === "number") { offs
 process.on("disconnect", () => process.exit()); // the test run is gone; do not outlive it
 
 const journal = process.env["LAB_JOURNAL"]!;
-const name = process.env["SUPABASE_SERVICE_ROLE_KEY"]!;
 const note = (entry: Record<string, unknown>) => appendFileSync(journal, `${JSON.stringify({ worker: name, ...entry })}\n`);
 
 // index.ts installs the same backstop: fire-and-forget work that throws is

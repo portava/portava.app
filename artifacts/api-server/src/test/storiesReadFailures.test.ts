@@ -199,7 +199,8 @@ async function startApp(opts: { failTables?: Set<string>; zeroRowUpdate?: Set<st
   // Without this shim the routes CRASH on req.log and a 500-from-crash would
   // masquerade as a deliberate refusal.
   app.use((req: any, _r: any, n: any) => {
-    req.log = { error: (obj: any, msg: string) => errors.push({ obj, msg }), info: () => {}, warn: () => {} };
+    req.log = { error: (obj: any, msg: string) => errors.push({ obj, msg }), info: () => {},
+      warn: (msg: string) => errors.push({ obj: null, msg }) };
     n();
   });
   app.use("/api", storiesRouter);
@@ -557,6 +558,7 @@ describe("Private audience data stays with the Story owner", () => {
       assert.equal(result.status,200);
       assert.equal(result.body.id,S_PUBLIC);
       assert.equal(result.body.viewedByMe,false);
+      assert.deepEqual(app.errors, [{ obj:null, msg:'story view write unconfirmed' }]);
     } finally { await app.close(); }
   });
 });

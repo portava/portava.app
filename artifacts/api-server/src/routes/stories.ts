@@ -599,7 +599,8 @@ router.get("/stories/:id", asyncHandler(async (req, res) => {
       const result = await sc.from("story_views")
         .upsert({ story_id: id, viewer_id: user.id, viewed_at: new Date().toISOString() }, { onConflict: "story_id,viewer_id" });
       viewedByMe = result?.error === null;
-    } catch { /* No acknowledgement. */ }
+    } catch { viewedByMe = false; }
+    if (!viewedByMe) req.log.warn("story view write unconfirmed");
   }
 
   // Get view count for owner

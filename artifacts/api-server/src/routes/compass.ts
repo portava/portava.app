@@ -3487,9 +3487,9 @@ router.delete("/compass/context", async (req, res) => {
       .from("compass_user_preferences")
       .update({ category_weights: {}, ignored_item_ids: [] })
       .eq("user_id", user.id);
-    resetComplete = !resetError;
+    resetComplete = resetError === null;
   } catch {
-    // A lost acknowledgement leaves the reset unconfirmed.
+    resetComplete = false;
   }
   // Even an incomplete reset already changed the stored context.
   invalidateCompassProfile(user.id);

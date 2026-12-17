@@ -25,7 +25,7 @@ import compassRouter from "../routes/compass.js";
 
 type Row = Record<string, unknown>;
 
-function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 'missing' | 'reset' | 'prefs-read' | 'context-read' | 'context-write') {
+function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 'missing' | 'reset' | 'reset-threw' | 'reset-unknown' | 'prefs-read' | 'context-read' | 'context-write') {
   const s = store;
   function tbl(name: string): Row[] {
     if (!s[name]) s[name] = [];
@@ -83,6 +83,11 @@ function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 
     };
 
     b.update = (patch: Row) => {
+      if (tableName === 'compass_user_preferences' && fault === 'reset-threw') throw new Error('private update error');
+      if (tableName === 'compass_user_preferences' && fault === 'reset-unknown') {
+        b.then = (resolve: Function) => resolve({});
+        return b;
+      }
       if (tableName === 'compass_user_preferences' && fault === 'reset') {
         b.then = (resolve: Function) => resolve({ data: null, error: { message:'private update error' } });
         return b;
@@ -417,13 +422,14 @@ describe("Compass privacy settings and reset acknowledgement", () => {
     assert.ok(failed.status>=500);
     assert.equal((failed.json as Row).settings,undefined);
   });
-  it('refuses to report a partial reset as done and retries without clearing other accounts or authored preferences', async () => {
+  for (const failure of ['reset', 'reset-threw', 'reset-unknown'] as const)
+  it('rejects a partial reset and preserves authored preferences on retry with ' + failure, async () => {
     const other = '00000000-0000-0000-0000-000000000002';
     const own = prefsRow({category_weights:{walk:9},ignored_item_ids:['stay'],interests:['food']});
     const untouched = {...own,user_id:other};
     const store={compass_recent_context:[{user_id:USER_ID},{user_id:other}],
       compass_user_preferences:[{...own},{...untouched}],compass_settings:[prefsRow({use_history:false})]};
-    _setTestClient(makeFakeClient(store,'reset').fakeClient,true);
+    _setTestClient(makeFakeClient(store,failure).fakeClient,true);
     const partial=await r('DELETE','/api/compass/context');
     assert.deepEqual(store.compass_recent_context,[{user_id:other}]);
     assert.deepEqual(store.compass_user_preferences,[own,untouched]);
