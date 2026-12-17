@@ -4,7 +4,7 @@
 
 ## Events admission
 
-**Later local result** · [Candidate 631faca1a](events-commit-authority.md) passed the six cases below. This section preserves the original failing run. Capacity withdrawal and target verification remain separate.
+**Later local result** · [Candidate 631faca1a](events-commit-authority.md) passed the six cases below. This section preserves the original failing run. [Capacity reductions](events-commit-authority.md#capacity-reductions-on-december-17) now have local evidence on `6a3dd9e81`, including the recorded A17 historical mismatch. Target verification is still open.
 
 I verified [all 32 manifest entries](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/events-manifest.log), applied Claude's three patches and two SQL proposals to a separate candidate copy, and ran two workers with local PostgreSQL and PostgREST. The [62 schedules](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ev2/matrix.md) produced **55 passes, six failed expectations and one correctly caught negative control**. The script exits successfully even with the six failures. The [independent check](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ev2/check-matrix.py) verifies the frozen schedules and [exits 1 for those six cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ev2/verdict.log).
 
@@ -30,6 +30,16 @@ The local commit checks both existing registries for an unambiguous current reci
 - RAB owns the separate Buddy token mirror. It cannot independently authorize these queued retries. Confirm its cleanup and direct delivery with the RAB owner. Real notification transport, native delivery, old history links and simultaneous producer deduplication remain open.
 
 ## Portava startup
+
+**Later local result** · At `2e0758f15`, the [account service](../../travel-buddy-standalone/src/services/auth.ts) and [sign-in screen](../../travel-buddy-standalone/app/%28auth%29/sign-in.tsx) distinguish retryable service responses and transport failures from a rejected login. Both thrown and returned failures have coverage. The earlier iOS product below predates these changes. The Remember me control and physical relaunch test remain open.
+
+## Mobile sheets and reports
+
+At `967896dfc`, all 19 targets in [the independent assignment](claude-mobile-sheets-handoff.md) moved from open to fixed. The [integrated evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mobile-sheets-startup/README.md) includes before and after results, the preserved initial comparison failure, the two text field checks and [the full inventory](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mobile-sheets-startup/crosswalk.csv). The checker still exits 1 across 13 groups. VoiceOver and TalkBack checks remain open.
+
+The [Likes sheet](../../travel-buddy-standalone/src/components/EngagementUserListSheet.tsx) uses the existing follow result and ignores earlier list responses. A queued connection request cannot produce a Following label. The [report sheets](../../travel-buddy-standalone/src/hooks/useReportOpening.ts) clear drafts on target or account change and recheck dismissal before sending. The [moderation service](../../travel-buddy-standalone/src/services/moderation.ts) requires a receipt from the existing API. Place reports still reach a closing screen on failure and now say when receipt is unconfirmed.
+
+### Earlier signed simulator run
 
 The [signed device build and JavaScript hashes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ios-binaries-signed.log) verify Portava **1.0.1 build 7**. The mobile source from `f49b8bc8a` is unchanged through this candidate. Claude's [first manifest](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ios-manifest.log) verified 43 entries. A [second check](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ios-products.log) recorded a changed build script during ongoing simulator signing work. The initial simulator binaries matched before signing. A [later byte comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ios-binaries.log) correctly detected different signed executables. I checked each signature separately and compared the installed fixture to the matching signed package. The fixture has a loopback JavaScript bundle. The ordinary simulator and device bundles match.
 
