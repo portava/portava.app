@@ -72,11 +72,11 @@ export const MEMORY_CREATION_TABLES = [
 ] as const;
 
 /**
- * Memory RPCs that CREATE or PROJECT memory rows. Erasure, retrieval, export,
- * reset and expiry sweeps destroy or read and are not creation.
+ * Include RPCs that create or project memory rows. Exclude reads, exports, resets and erasure.
  */
 export const MEMORY_CREATION_RPCS = [
   "memory_kernel_execute",
+  "compass_commit_memory",
   "telegraph_memory_draft_execute",
   "project_user_memory",
   "project_user_memory_with_retraction",
@@ -940,8 +940,8 @@ export const CLIENT_SHARED_STORE_RE =
 
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
   { file: "src/features/eventMenu/EventMenuScrollView.tsx", carries: "The viewport context holds parent scroll host references to measure visible cards, with no message payload or history." },
-  { file: "src/services/mediaUrl.ts", carries: "The external store subscription reads the Discovery scope epoch. Hydrated URL answers stay local to the hook and are ignored across epochs." },
-  { file: "src/hooks/useMediaScopeKey.ts", carries: "Subscribes to Discovery's viewer/epoch invalidation and returns only that serialized scope. Thread media uses it to re-check authorization after account or privacy changes. No message text, attachment bytes or draft input enters the hook or store." },
+  // mediaUrl keeps hydrated answers in local state. The subscription moved to useMediaScopeKey.
+  { file: "src/hooks/useMediaScopeKey.ts", carries: "The external store exposes the Discovery scope and a numeric credential refresh revision. Thread media uses this key to retire stale answers. No message text, attachment bytes, credentials or draft input enters the store." },
   { file: "src/features/telegraph/sharing/threadSharePlayback.tsx", carries: "The thread-local context carries message ids, visible/video membership, pause and mute choices, and callbacks. It schedules playback and contains no message text or Memory writer." },
   { file: "src/hooks/usePostPlaybackLayer.ts", carries: "The playback layer carries opaque symbols and subscriber callbacks. A stack grants playback to the topmost post modal. It stores no post or message contents." },
   { file: "src/hooks/useNotificationScope.ts", carries: "Viewer and session scope, visibility, access and social revisions invalidate local notification and invite state. The generic state hook stores values in the calling component. It does not publish messages to other screens or Memory." },

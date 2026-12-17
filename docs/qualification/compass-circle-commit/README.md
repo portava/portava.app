@@ -1,0 +1,36 @@
+# Compass memory commitment
+
+This is local evidence and a deployment procedure for [Phase 6](../../compass/master-roadmap.md#phase-6--memory). It covers the existing [teaching, edit and forget routes](../../../artifacts/api-server/src/routes/compass.ts) and [memory service](../../../artifacts/api-server/src/compass/CompassMemoryService.ts).
+
+## Reproduced failures
+
+A membership read could precede another transaction's committed removal. Leaving and rejoining during interpretation could also authorize an old request. The service could delete an old preference before a failed insert, overwrite an intervening edit, discard an item at capacity after a failed save, or insert the same preference twice. The original conditional edit and forget paths respected a one-microsecond difference. The API now rejects more than six fractional digits because PostgreSQL can round such a condition onto the current timestamp.
+
+## Existing owners and new transaction
+
+The service retains text scrubbing, interpretation, confidence decay and its floor, and the 50-item long-term limit. Only the commit crosses into [migration 4367](../../../artifacts/api-server/src/migrations/4367_compass_memory_commit.sql). All creation paths use the same call, including personal replacements and conversation compression. A missing procedure fails the save. The service never retries with separate deletes and inserts.
+
+- The initial check precedes interpretation. The service verifies the same membership again before comparing statements. The database locks the exact owner/member pair with its original creation timestamp through commit. The [invitation owner](../../../artifacts/api-server/src/routes/friends.ts) writes that pair on acceptance and refreshes its timestamp on rejoin. The legacy status column defaults to pending even for this writer. The circle owner continues to need no membership row.
+- When withdrawal holds the row first the caller waits, then receives 403 on removal. When the commit holds it first the withdrawal waits. A changed comparison row yields 409 and requires review. The existing mobile screen already handles refusal and refresh after an uncertain outcome.
+- A transaction lock per traveler and scope serializes first saves, duplicate lookup and capacity decisions. A retry of the same scrubbed preference returns its active row. The context includes the specific circle, trip and conversation. Interpreting a new request to different content is not an idempotency receipt. Reconcile uncertain outcomes with the list before trying again.
+- The write checks each superseded row's owner, context, category and exact timestamp. A capacity eviction ranks after waiting for current edits and accounts for rows already superseded. A failed insertion rolls back all changes. Model calls take place before locks. Existing personal edit and forget permissions are unchanged.
+
+## Reproduce locally
+
+Use the existing API dependencies, PostgreSQL 17 and the verified local PostgREST 16.6 fixture. From the repository root run
+
+```sh
+cd artifacts/api-server
+env -i PATH="/opt/homebrew/opt/postgresql@17/bin:$(dirname "$(command -v node)"):/usr/bin:/bin" LC_ALL=C TZ=UTC NODE_ENV=test TSX_DISABLE_CACHE=1 NODE_DISABLE_COMPILE_CACHE=1 EVENT_MENU_RANKING_MODE=shadow LOG_LEVEL=silent SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm "../../docs/qualification/compass-circle-commit/replay.mjs" "/Users/areyouok/build/rumazi-events-admission-lab/bin/postgrest"
+```
+
+[The replay](replay.mjs) uses the existing native PostgreSQL test cluster with the media seed disabled. It checks the PostgREST binary digest before launch. PostgreSQL and PostgREST use private Unix sockets. The app binds only to loopback. The service role is synthetic and limited to the disposable database. The app uses the real routes and Supabase query builder. Auth and interpretation are synthetic. The schema includes baseline membership and memory tables, their primary keys, the client revocation and a small profile fixture. The ledger is intentionally empty. [Results and historical controls](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-circle-commit-dec17/README.md) are separate from target qualification.
+
+## Target and rollback
+
+1. Confirm the project, environment and exact candidate. Check the target ledger and all incoming branches for version collisions, including the historical reservations of 4365 and 4366. Require migration file SHA-256 `a1ff711d53be01a45495d13a4e3b782f01bca7fb61ec1e9f6bb059bfe9f32d14`. An absent or different receipt needs operator reconciliation. Preserve all earlier receipts.
+2. With approved access, capture [the read-only catalog](catalog.sql) before and after the authorized change. Check exact arguments, invoker rights, search path, triggers and constraints. Only the service may call the procedure. Check service reads and row locks on membership, writes on memories, RLS, and the client privilege revocations. Compare the function digest with a replay on the matching PostgreSQL major. The local PostgreSQL 17 digest is `a4c311e1cbf9da3a410932ab0ec3ac001bb80eb590728ed4313591a7ebac2e92`.
+3. Drain old writers including compression. Install through the approved migration runner and refresh the PostgREST schema cache. Verify the procedure before enabling the API writers. Confirm exact revision handling before distributing the mobile client. Mixed old writers can still bypass the new commit.
+4. To reverse the schema change, pause writers, drain transactions and reconcile uncertain receipts. Use [the reviewed rollback](reviewed.down.sql) only on an authorized environment with the expected definition. This removes the procedure alone. Preserve existing memory rows and the migration history. Keep writers paused until a compatible API and procedure are verified together. Restore with the reviewed migration and recheck the catalog.
+
+No target, live provider or phone was exercised. Keep the deployment, device, ranking and RAB decisions separate.

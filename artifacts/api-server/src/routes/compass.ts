@@ -128,9 +128,9 @@ import { buildUiBlocks, type CompassUiBlock } from "../compass/CompassUiBlocks.j
 import {
   listMemories,
   teachMemory, MemoryAudienceChanged,
+  MemoryRevisionChanged,
   updateMemory,
   forgetMemory,
-  isCircleMember,
   buildMemoryPromptBlock,
   compressConversationIfDue,
   MEMORY_SCOPES,
@@ -2860,14 +2860,7 @@ router.post("/compass/me/memories/teach", async (req, res) => {
   }
   const { statement, circleOwnerId } = parsed.data;
 
-  // Circle-scoped teaching requires verified membership of that circle.
-  if (circleOwnerId) {
-    const member = await isCircleMember(sc, auth.user.id, circleOwnerId).catch(() => false);
-    if (!member) {
-      sendError(res, "forbidden", "Not a member of that circle");
-      return;
-    }
-  }
+  // teachMemory binds interpretation to the membership checked before the model call.
 
   try {
     const memory = await teachMemory(sc, auth.user.id, statement, { circleOwnerId: circleOwnerId ?? null });
@@ -2876,6 +2869,10 @@ router.post("/compass/me/memories/teach", async (req, res) => {
   } catch (err) {
     if (err instanceof MemoryAudienceChanged) {
       sendError(res, "forbidden", "Circle membership could not be confirmed");
+      return;
+    }
+    if (err instanceof MemoryRevisionChanged) {
+      sendError(res, "conflict", "A memory changed. Review your memories before trying again.");
       return;
     }
     req.log.error({ err, userId: auth.user.id }, "compass/me/memories/teach failed");
@@ -2888,6 +2885,9 @@ router.post("/compass/me/memories/teach", async (req, res) => {
 function memoryRevision(header: string | undefined): string | undefined | null {
   if (header === undefined) return undefined;
   const stamp = /^"([^"]+)"$/.exec(header)?.[1];
+  // PostgreSQL rounds excess fractional digits. A distinct condition must
+  // never round onto the revision that happens to be stored.
+  if (stamp && /\.\d{7}/.test(stamp)) return null;
   return stamp && z.string().datetime({ offset: true }).safeParse(stamp).success && Number.isFinite(Date.parse(stamp))
     ? stamp : null;
 }

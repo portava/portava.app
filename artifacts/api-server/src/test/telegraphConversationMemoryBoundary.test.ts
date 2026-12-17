@@ -1644,3 +1644,16 @@ describe("T366 reviewed channels used by direct and group conversations", () => 
     assert.match(revision, /function invalidateEventMenus\(\)\s*\{\s*revision\+\+;\s*for \(const listener of listeners\) listener\(\);\s*\}/);
   });
 });
+
+it("T366 detects a Compass memory commit fed by conversation history", () => {
+  const unit = [
+    'router.post("/test", async (req, res) => {',
+    '  const { data } = await sc.from("messages").select("body");',
+    '  await sc.rpc("compass_commit_memory", { p_item: data[0] });',
+    "});",
+  ].join("\n");
+  const crossings = crossingsInFile(stripComments(unit), new Set());
+  assert.equal(crossings.length, 1);
+  assert.deepEqual(crossings[0]!.reads, ["messages"]);
+  assert.deepEqual(crossings[0]!.creates, ["rpc:compass_commit_memory"]);
+});
