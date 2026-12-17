@@ -283,6 +283,8 @@ export function isDiscoveryIntentMode(v: unknown): v is DiscoveryIntentMode {
 }
 
 export interface DiscoveryResult {
+  /** Scoped to one live list. Undefined on legacy pages, null on the last page. */
+  pageWalk?: string | null;
   places: DiscoveryPlace[];
   total: number;
   destination: string;
@@ -765,7 +767,8 @@ export async function getDiscoveryPlaces(
    * corrupt personalization weights with non-intent traffic.
    */
   emitSignal = false,
-): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string }> {
+  walk?: string,
+): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string; restart?: boolean }> {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
@@ -788,16 +791,38 @@ export async function getDiscoveryPlaces(
     // Last, and only when chosen: with no selection the URL is the one sent before modes existed.
     ...(isDiscoveryIntentMode(filters.intentMode) ? { intentMode: filters.intentMode } : {}),
   });
-  const lease = openDiscoveryLease(await freshToken());  // the viewer this page is fetched AS — VIEWER SCOPE, foot of file
+  if (walk) params.set('walk', walk);
+  const requested = currentDiscoveryScope();
+  const token = await freshToken();
+  if (walk && (!isCurrentDiscoveryScope(requested) ||
+      (requested.viewer !== undefined && viewerKeyForToken(token) !== requested.viewer))) {
+    return { ok: false, error: VIEWER_CHANGED_ERROR };
+  }
+  const lease = openDiscoveryLease(token);
+  const restart = () => {
+    if (isCurrentDiscoveryScope(lease.scope)) {
+      _CLIENT_CACHE.delete(_discoveryCacheKey(destination, category, filters.radiusKm, 1, filters.intentMode,
+        { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng }));
+    }
+    return { ok: false as const, restart: true, error: 'Available places changed. Refresh to see the latest list.' };
+  };
   try {
     const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store' };
     const res = await fetch(`${base}/api/discovery?${params}`, init);
+    if (walk && page > 1 && res.status === 409) return restart();
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
     const refusal = data.refusal;
     // A page fetched AS one viewer is never handed to another: the account switched mid-flight.
-    if (!isLeaseViewerCurrent(lease)) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    if (!isLeaseViewerCurrent(lease) || (walk && !isCurrentDiscoveryScope(lease.scope))) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    // A rolling upgrade may send page two to an older server. Never splice
+    // an offset-only answer into an already protected list.
+    if (walk && !refusedEverything(refusal)) {
+      if (data.pageWalk === undefined && page > 1) return restart();
+      if (data.pageWalk != null && (typeof data.pageWalk !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,1500}$/.test(data.pageWalk))) return restart();
+    }
     // Populate client cache so the next mount of the same tab is instant — UNLESS the server
     // refused (this 4-minute SWR store paints straight onto the screen, so a refused body would
     // replay the outage from the DEVICE after it ended, with no network call left to notice the
@@ -808,12 +833,13 @@ export async function getDiscoveryPlaces(
     const noStore = (res.headers?.get?.('Cache-Control') ?? '').split(',').some(value =>
       ['no-store', 'no-cache'].includes(value.trim().toLowerCase().split('=')[0]));
     if (isCurrentDiscoveryScope(lease.scope)) _CLIENT_CACHE.delete(key);
-    if (!noStore && !filters.openNow && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
+    if ((!walk || page === 1) && !noStore && !filters.openNow && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
       if (_CLIENT_CACHE.size >= 64) _CLIENT_CACHE.delete(_CLIENT_CACHE.keys().next().value!);
       const descriptive = { ...data, places: data.places.map(place => ({
         ...place, isOpenNow: null, rating: null, avgRating: null,
         worthItCount: null, reviewCount: null,
       })) };
+      delete descriptive.pageWalk;
       _CLIENT_CACHE.set(key, { data: descriptive, at: Date.now(), scope: lease.scope });
     }
     // Signal search intent to Compass so category_weights reflect browsing.

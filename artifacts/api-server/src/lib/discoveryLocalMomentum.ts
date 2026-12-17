@@ -204,14 +204,17 @@ interface CacheEntry {
    * is stored here rather than re-stamped on the way out.
    */
   map: MomentumMap;
-  /** `03` §9 stages for the same places. Empty when the read failed, exactly like `map.values`. */
+  /** `03` §9 stages for the same places AFTER the reviews in force (re-applied on every load; foot). Empty when the read failed, exactly like `map.values`. */
   trends: Record<string, TrendReading>;
+  raw: Record<string, TrendReading>;
+  v2: boolean;
+  reviewSeq: number;
 }
 const _cache = new Map<string, CacheEntry>();
 
 /** Test hook: drop every cached momentum map. */
 export function _resetLocalMomentumCacheForTest(): void {
-  _cache.clear(); _retests.clear();
+  _cache.clear(); _generation++;
 }
 
 /**
@@ -234,15 +237,19 @@ export async function loadLocalMomentum(
   // answer is provenanced too, or a caller cannot tell it from a real one.
   const empty = (): MomentumMap => computeLocalMomentum([], nowMs);
   if (!sc || placeIds.length === 0) return empty();
+  const gen = _generation;
 
   if (await unfilteredTrendBlockReason(sc)) {
     _cache.clear();
-    _retests.clear();
+    _generation++;  // an in-flight load that passed this check before the zone appeared cannot repopulate the cache (foot)
     return empty();
   }
 
   const hit = _cache.get(opts.cacheKey);
-  if (hit && nowMs - hit.at < MOMENTUM_CACHE_TTL_MS) return hit.map;
+  if (hit && nowMs >= hit.at && nowMs - hit.at < MOMENTUM_CACHE_TTL_MS) {
+    await rereviewHit(sc, opts.cacheKey, hit, gen);
+    return gen === _generation ? hit.map : empty();
+  }
 
   let map: MomentumMap = empty(); let v2 = false; let context: TrendContext = {};  // §84: the v2 model, only with discovery_trend_normalised_enabled
   let trends: Record<string, TrendReading> = {};
@@ -294,7 +301,7 @@ export async function loadLocalMomentum(
       // Same rows, second pass. Cheap relative to the read that produced them,
       // and computed here rather than at the call site so the two can never be
       // derived from different corpora and then compared.
-      if (v2) trends = computeTrendStates(rows, nowMs, { model: "v2", context, ...(await postConvergenceOption(sc, rows, ids, since, nowMs)) }); else trends = computeTrendStates(rows, nowMs);  trends = await applyPlaceTrendReviews(sc, trends);  // §95 (DV-34): the post leg only under its own flag | census-discovery §93 (H-W10T-1): a place under a `suppressed` review is no claim and no retest pick; an unread review drops the reading
+      if (v2) trends = computeTrendStates(rows, nowMs, { model: "v2", context, ...(await postConvergenceOption(sc, rows, ids, since, nowMs)) }); else trends = computeTrendStates(rows, nowMs);  // §95 (DV-34): the post leg only under its own flag | census-discovery §93 (H-W10T-1): the reviews are applied by storeComputed below, and again on every hit
     }
   } catch {
     // resolves-not-throws-ok: a momentum read failure degrades to "no surge",
@@ -303,7 +310,8 @@ export async function loadLocalMomentum(
     trends = {};
   }
 
-  _cache.set(opts.cacheKey, { at: nowMs, map, trends }); if (v2) _retests.set(opts.cacheKey, trends); else _retests.delete(opts.cacheKey);  // §84 DV-31: the retest pool is a v2 reading only
+  await storeComputed(sc, opts.cacheKey, { at: nowMs, map, raw: trends, v2 }, gen);
+  if (gen !== _generation) return empty();
   pruneAndBound(_cache, { max: MOMENTUM_CACHE_MAX, ttlMs: MOMENTUM_CACHE_TTL_MS, timestampOf: (e) => e.at, now: nowMs });
   return map;
 }
@@ -322,7 +330,7 @@ export function readLocalTrendStates(
   nowMs: number = Date.now(),
 ): Record<string, TrendReading> {
   const hit = _cache.get(cacheKey);
-  if (!hit || nowMs - hit.at >= MOMENTUM_CACHE_TTL_MS) return {};
+  if (!hit || nowMs < hit.at || nowMs - hit.at >= MOMENTUM_CACHE_TTL_MS) return {};
   return hit.trends;
 }
 
@@ -435,8 +443,9 @@ export async function loadTrendContext(sc: any, placeIds: readonly string[]): Pr
 
 // ── §84 DV-31: the rediscovery retest pool ───────────────────────────────────
 
-/** The v2 readings of the last load per candidate key; empty under v1 (the retest is a v2 mechanism). */
-const _retests = new Map<string, Record<string, TrendReading>>();
+/** The retest pool is the entry's own reviewed v2 readings (CacheEntry.trends when .v2): it expires and is pruned with the entry. */
+let _generation = 0;
+let _reviewSeq = 0;
 
 /**
  * The v2 trend readings `loadLocalMomentum` computed for this key, for
@@ -445,8 +454,8 @@ const _retests = new Map<string, Record<string, TrendReading>>();
  */
 export function readRetestReadings(cacheKey: string, nowMs: number = Date.now()): Record<string, TrendReading> {
   const hit = _cache.get(cacheKey);
-  if (!hit || nowMs - hit.at >= MOMENTUM_CACHE_TTL_MS) return {};
-  return _retests.get(cacheKey) ?? {};
+  if (!hit || nowMs < hit.at || nowMs - hit.at >= MOMENTUM_CACHE_TTL_MS) return {};
+  return hit.v2 ? hit.trends : {};
 }
 
 // ── census-discovery §95 (lane W11-X3): "visitors post afterward" (DV-34) ────
@@ -472,3 +481,27 @@ async function postConvergenceOption(
 }
 import { loadCanonicalContextRows } from "./discoveryTrendCanonicalContext.js";  // census-discovery §133 (DV-28): the served places in the v2 context
 import { governDiscoveryPlaces } from './discoveryPlaceGovernance.js';
+
+// Keep the event window and scalar for the TTL (§93.8 item 4), but apply
+// current reviews in bounded batches before every serve. An invalidation
+// fences off older loads. Sequence numbers order overlapping review reads.
+async function reviewedView(sc: any, raw: Record<string, TrendReading>): Promise<{ seq: number; trends: Record<string, TrendReading> }> {
+  const seq = ++_reviewSeq;
+  return { seq, trends: await applyPlaceTrendReviews(sc, raw) };
+}
+
+/** Hit: refresh the entry's view in place while it is still the live entry. */
+async function rereviewHit(sc: any, key: string, hit: CacheEntry, gen: number): Promise<void> {
+  const view = await reviewedView(sc, hit.raw);
+  if (gen === _generation && _cache.get(key) === hit && view.seq > hit.reviewSeq) { hit.trends = view.trends; hit.reviewSeq = view.seq; }
+}
+
+/** Miss: store the computed entry with its reviewed view, unless invalidated or already superseded. */
+async function storeComputed(
+  sc: any, key: string, base: { at: number; map: MomentumMap; raw: Record<string, TrendReading>; v2: boolean }, gen: number,
+): Promise<void> {
+  const view = await reviewedView(sc, base.raw);
+  const current = _cache.get(key);
+  if (gen !== _generation || (current !== undefined && current.reviewSeq > view.seq)) return;
+  _cache.set(key, { ...base, trends: view.trends, reviewSeq: view.seq });
+}

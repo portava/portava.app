@@ -268,6 +268,9 @@ export interface PdeRankOptions {
    *         here or from anything downstream. See the module header.
    */
   served: boolean;
+  /** On a continuing page the route validates membership after ranking. */
+  walkOffset?: number;
+  deferAnalytics?: (emit: () => void) => void;
   /**
    * ROADMAP step 7/8 modifiers, pre-assembled. Omit and they are loaded here
    * (one cached flag read; nothing else with the flag off). Tests inject a
@@ -723,16 +726,20 @@ export async function rankForViewer<T extends PdePlace>(
     //
     // GATED. A run whose result no user receives must not write an impression.
     if (opts.served) {
-      try {
-        const eligibleDrs  = drsResults.filter((r) => r.eligibilityPassed);
-        const itemTypeMap  = new Map(drsInputs.map((i) => [i.itemId, i.itemType]));
-        const creatorIdMap = new Map(drsInputs.map((i) => [i.itemId, i.creatorId]));
-        const capEnforced  = emitCreatorCapAnalytics(
-          eligibleDrs, itemTypeMap, creatorIdMap, "discovery", viewer.userId, null, sc,
-        );
-        emitFeedSlotAnalytics(capEnforced, drsInputs, "discovery", viewer.userId, null, sc);
-        stages.analytics = true;
-      } catch { /* non-fatal — assembly analytics must never affect the feed response */ }
+      const emit = () => {
+        try {
+          const eligibleDrs  = drsResults.filter((r) => r.eligibilityPassed);
+          const itemTypeMap  = new Map(drsInputs.map((i) => [i.itemId, i.itemType]));
+          const creatorIdMap = new Map(drsInputs.map((i) => [i.itemId, i.creatorId]));
+          const capEnforced  = emitCreatorCapAnalytics(
+            eligibleDrs, itemTypeMap, creatorIdMap, "discovery", viewer.userId, null, sc,
+          );
+          emitFeedSlotAnalytics(capEnforced, drsInputs, "discovery", viewer.userId, null, sc);
+          stages.analytics = true;
+        } catch { /* non-fatal — assembly analytics must never affect the feed response */ }
+      };
+      if (opts.deferAnalytics) opts.deferAnalytics(emit);
+      else emit();
     }
   } catch { /* non-fatal — portavaRank order preserved on DRS error */ }
   drsMs = Date.now() - drsT0; await pdeLearningStage(pipe, sc, ranked, stages, nowMs);  // §85 (DC-11): learn from outcomes — a bounded nudge on DRS's order, only with its flag on
@@ -1242,7 +1249,8 @@ async function pdeRediscoveryRetestStage<T extends PdePlace>(
     // The SAME key expression the momentum load was given above, so the pool is that load's own.
     const key = opts.candidateKey ?? deriveCandidateKey(viewer.city, places.map((p) => p.id));
     const plan = await planRediscoveryRetest(sc, key, ranked.map((p) => p.id), nowMs);
-    if (!plan.retest) return;
+    // A later period cannot promote a second pick into an already served slot.
+    if (!plan.retest || plan.retest.slot < (opts.walkOffset ?? 0)) return;
     const pos = new Map(plan.order.map((id, i) => [id, i]));
     ranked.sort((a, b) => (pos.get(a.id) ?? ranked.length) - (pos.get(b.id) ?? ranked.length));
     const s = scoredById.get(plan.retest.id);

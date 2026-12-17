@@ -2337,16 +2337,16 @@ export async function moreFromThisTrail(
 
 /** The newest review's effect for one subject: `suppressed`, `none`, or `unread` (fail closed: never a claim). */
 export async function readTrendReviewVerdict(sc: any, subjectKind: "trail" | "place", subjectId: string): Promise<"suppressed" | "none" | "unread"> {
-  try {
-    const { data, error } = await sc.from("trend_integrity_reviews").select("verdict, created_at")
-      .eq("subject_kind", subjectKind).eq("subject_id", subjectId)
-      .order("created_at", { ascending: false }).limit(1);
-    if (error) return isMissingRelation(error) ? "none" : "unread"; // 3486 absent ⇒ no review can have been recorded
-    const latest = Array.isArray(data) ? data[0] : null;
-    return latest?.verdict === "suppressed" ? "suppressed" : "none";
-  } catch {
-    return "unread";
-  }
+  // One subject is the batch of one (readTrendReviewVerdicts, at the foot of this
+  // file), so a Trail and a place answer by ONE rule: the newest instant is in
+  // force, and a `suppressed` review tied at that instant wins. Rows are
+  // append-only with `created_at default now()`, so two reviews written in one
+  // transaction tie, and the physical order PostgREST returns tied rows in is
+  // not a decision anyone made. A failed read is `unread`; 3486 absent is
+  // `none` (no review can have been recorded); a throw is `unread` — as before.
+  // The batch reader never throws; it answers every id it is asked about.
+  const verdict = (await readTrendReviewVerdicts(sc, subjectKind, [subjectId])).get(subjectId);
+  return verdict ?? "unread";
 }
 
 // ── DV-24: declared relationships ─────────────────────────────────────────────
@@ -2574,4 +2574,68 @@ import { unfilteredTrendBlockReason, type TrendProducerPrivacyBlock } from "../.
 /** `null` when momentum may be computed; otherwise the zone rule's reason, and nothing is computed. */
 async function trailMomentumWithheld(sc: any): Promise<TrendProducerPrivacyBlock | null> {
   return unfilteredTrendBlockReason(sc);
+}
+
+// The same review rule serves both places and Trails. Keep the encoded IN
+// filter bounded too. The 1,000 row ceiling alone does not bound URL length.
+const TREND_REVIEW_READ_LIMIT = 1_000;
+type TrendVerdict = "suppressed" | "none" | "unread";
+type TrendReviewRow = { subject_id: string; verdict: string; created_at: string };
+
+export async function readTrendReviewVerdicts(
+  sc: any, subjectKind: "trail" | "place", subjectIds: readonly string[],
+): Promise<Map<string, TrendVerdict>> {
+  const out = new Map<string, TrendVerdict>();
+  let batch: string[] = [];
+  let bytes = 0;
+  for (const id of new Set(subjectIds)) {
+    out.set(id, "unread");
+    // Never split, trim or change a review key to make it fit.
+    if (!id || id.length > 512) continue;
+    const width = new URLSearchParams({ v: id }).toString().length + 8;
+    if (width > 4096) continue;
+    if (batch.length >= 64 || bytes + width > 4096) {
+      await readBatch(batch);
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(id);
+    bytes += width;
+  }
+  if (batch.length) await readBatch(batch);
+  return out;
+
+  async function readBatch(ids: string[]) {
+    try {
+      const { data, error, count } = await sc.from("trend_integrity_reviews")
+        .select("subject_id, verdict, created_at", { count: "exact" })
+        .eq("subject_kind", subjectKind).in("subject_id", ids)
+        .order("created_at", { ascending: false }).limit(TREND_REVIEW_READ_LIMIT);
+      if (error) {
+        if (isMissingRelation(error)) for (const id of ids) out.set(id, "none");
+        return;
+      }
+      if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < data.length) return;
+      // The server can cap a response below our requested limit. A subject
+      // is decidable only if the complete newest tie is inside the response.
+      if (!data.length && count !== 0) return;
+      const rows = data as TrendReviewRow[];
+      const bySubject = new Map<string, TrendReviewRow[]>();
+      for (const r of rows) {
+        if (!r?.created_at || !ids.includes(r.subject_id) ||
+            !["confirmed", "suspect", "suppressed", "cleared"].includes(r.verdict)) return;
+        const mine = bySubject.get(r.subject_id);
+        if (mine) mine.push(r);
+        else bySubject.set(r.subject_id, [r]);
+      }
+      const cut = rows.length < count ? rows[rows.length - 1]!.created_at : undefined;
+      for (const id of ids) {
+        const mine = bySubject.get(id) ?? [];
+        const newest = mine[0]?.created_at;
+        if (cut && (!newest || newest === cut)) continue;
+        const suppressed = mine.some(r => r.created_at === newest && r.verdict === "suppressed");
+        out.set(id, suppressed ? "suppressed" : "none");
+      }
+    } catch { /* Only this batch stays unread. */ }
+  }
 }

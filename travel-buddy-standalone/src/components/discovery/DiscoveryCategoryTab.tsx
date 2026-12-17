@@ -5,6 +5,7 @@ import {
   View, Text, Pressable, StyleSheet, RefreshControl, Switch, Animated,
 } from 'react-native';
 import { Search } from 'lucide-react-native';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
 import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
@@ -422,6 +423,25 @@ export function DiscoveryCategoryTab({
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
   const loadingMore                 = useRef(false);
   const loadIdRef = useRef(0);
+  const walk = useRef<string | null | undefined>(undefined);
+  const [scopeRevision, setScopeRevision] = useState(0);
+  useEffect(() => {
+    let previous = currentDiscoveryScope();
+    return onDiscoveryScopeChange(() => {
+      const wasUnknown = previous.viewer === undefined;
+      previous = currentDiscoveryScope();
+      // The first token resolves an as-yet unknown viewer for the first load.
+      if (wasUnknown && previous.viewer !== undefined && !walk.current) return;
+      loadIdRef.current++;
+      walk.current = undefined;
+      setPlaces([]);
+      setPage(1);
+      setTotal(0);
+      setPartial(false);
+      setLiveUnchecked(false);
+      setScopeRevision(previous.epoch);
+    });
+  }, []);
   const nudgeOpacity                = useRef(new Animated.Value(0)).current;
   const nudgeTimer                  = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Stores the coords that were active when the last fetch fired. */
@@ -470,9 +490,11 @@ export function DiscoveryCategoryTab({
     });
   }, [nudgeOpacity]);
 
-  const load = useCallback(async (nextPage: number, currentFilters: DiscoveryFilters, reset: boolean) => {
+  const load = useCallback(async function loadPage(nextPage: number, currentFilters: DiscoveryFilters, reset: boolean): Promise<void> {
     if (!destination) return;
     const loadId = ++loadIdRef.current;
+    loadingMore.current = true;
+    if (nextPage === 1) walk.current = undefined;
     if (reset) setLoading(true);
     setError(null); setMoreRefused(false);
 
@@ -499,7 +521,11 @@ export function DiscoveryCategoryTab({
     }
 
     const requestFilters = intentMode ? { ...currentFilters, intentMode } : currentFilters;  // no mode ⇒ the filters object passed before §71
-    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng);
+    // The nearest sort uses the page-one origin until a movement refresh.
+    const origin = nextPage > 1 && currentFilters.sortBy === 'nearest' ? lastFetchedCoords.current : null;
+    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter,
+      customMinAge, customMaxAge, lat, lng, origin?.lat ?? nearestUserLat, origin?.lng ?? nearestUserLng,
+      false, nextPage === 1 ? 'start' : walk.current ?? undefined);
     if (loadId !== loadIdRef.current) return;
 
     // Always clear — bootstrap guard is only needed during the async window.
@@ -510,6 +536,13 @@ export function DiscoveryCategoryTab({
     loadingMore.current = false;
 
     if (!res.ok) {
+      if (res.restart && nextPage > 1) {
+        setPlaces([]);
+        setTotal(0);
+        setPage(1);
+        return loadPage(1, currentFilters, true);
+      }
+      if (nextPage > 1) { setMoreRefused(true); return; }
       setError(res.error);
       return;
     }
@@ -549,9 +582,11 @@ export function DiscoveryCategoryTab({
 
     // Record the coords at the time of this fetch so the location-change
     // effect can compare against them (not just against the previous render).
-    if (nearestUserLat != null && nearestUserLng != null) {
-      lastFetchedCoords.current = { lat: nearestUserLat, lng: nearestUserLng };
+    if (nextPage === 1) {
+      lastFetchedCoords.current = nearestUserLat != null && nearestUserLng != null
+        ? { lat: nearestUserLat, lng: nearestUserLng } : null;
     }
+    walk.current = res.data.pageWalk;
 
     const filtered = applyClientFilters(res.data.places); const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
     setTotal(res.data.total); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
@@ -575,7 +610,7 @@ export function DiscoveryCategoryTab({
     setPage(1);
     load(1, filters, cachedResult === null); // reset=true (skeleton) only on miss
     return () => { loadIdRef.current += 1; };
-  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Detect meaningful location changes while 'nearest' sort is active and
   // auto-refresh so the order stays accurate as the user moves around.
@@ -630,8 +665,9 @@ export function DiscoveryCategoryTab({
     onRefresh?.();
   };
 
+  const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null;
   const handleLoadMore = () => {
-    if (loadingMore.current || places.length >= total) return;
+    if (loadingMore.current || reachedEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
   };
@@ -726,7 +762,7 @@ export function DiscoveryCategoryTab({
                   <Text style={styles.retryText}>Try again</Text>
                 </Pressable>
               </View>
-            ) : places.length >= total && places.length > 0 ? (
+            ) : reachedEnd && places.length > 0 ? (
               <Text style={styles.endText}>{places.length} places found</Text>
             ) : null
           }

@@ -13,11 +13,14 @@
  *
  * Response: { places: DiscoveryPlace[], destination: string, total: number }
  *
+ *   walk         optional start or prior pageWalk. Use alongside page or cursor.
+ *                409 discovery_walk_changed means restart from the first page.
  * Caches results per (destination, category, radiusKm) for 2 hours.
  * Graceful degradation: any network/parse error returns an empty list.
  */
 
 import { randomUUID } from "node:crypto";
+import { discoveryPage, discoverySlice } from "../lib/discoveryPageWalk.js";
 import { Router } from "express";
 import { provenanceStamp } from "../lib/placeProvenance.js";
 import { z } from "zod";
@@ -1640,6 +1643,8 @@ router.get("/discovery", async (req, res) => {
   const radiusKm  = Math.max(1, Math.min(100, parseFloat(req.query.radiusKm as string) || defaultRadius));
   const { page, offset } = resolveDiscoveryPaging(req.query.page, req.query.cursor, PAGE_SIZE), exposure = newServeExposure(callerUserId);  // DC-22 — `page` keeps its exact old meaning; `cursor` is the second, additive vocabulary. Both resolve to ONE offset, so no serve path can disagree with another about which window it served.
   const radiusM   = Math.round(radiusKm * 1000);
+  const walkOffset = req.query.walk === undefined ? undefined : offset;
+  if (walkOffset !== undefined) res.set("Cache-Control", "private, no-store");
   const openNow   = req.query.openNow === "1";
   const minRating = req.query.minRating ? parseFloat(req.query.minRating as string) : null;
   const sortBy    = req.query.sortBy === "rating" ? "rating"
@@ -1844,6 +1849,7 @@ router.get("/discovery", async (req, res) => {
     // point 6's pattern). Fail-safe: anonymous callers, out-of-cohort users, or a
     // ranking error fall back to the legacy cached order, unchanged.
     let servedFiltered = filtered;
+    let pendingA: (() => void) | undefined;
     let pdeScoredById: Map<string, ScoredCandidate<RankCandidate>> | null = null; let pdeServedStages: PdeStages | null = null;  // census-discovery §63 (DV-52 b): the SERVED call's stages, for the graph reading its rows record
     const cacheARanked = await cacheARankedEnabled(getServiceClient(), callerUserId); const pdeCohort = (callerUserId && engineMode.mode === "pde")  // census-discovery §79 (DV-03): 3456 ranks EVERY signed-in cache-A hit, in every mode, as the cold fetch already is. Off ⇒ false, and the admission below is the cohort decision itself.
       ? withCacheARankedAdmission(isInDiscoveryCohort(engineMode.cohort, callerUserId), cacheARanked)
@@ -1854,7 +1860,7 @@ router.get("/discovery", async (req, res) => {
         const pdeViewer = await loadPdeViewer(
           rankSc, callerUserId, destination!.split(",")[0]?.trim().toLowerCase() ?? null,
         );
-        const outcome = await rankForViewer(merged, pdeViewer, { sc: rankSc, served: true, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 (the mode, read only under 3453) and §85 R1 (the tab bounds a generated row, only under 3480)
+        const outcome = await rankForViewer(merged, pdeViewer, { sc: rankSc, served: true, walkOffset, deferAnalytics: walkOffset === undefined ? undefined : (emit) => { pendingA = emit; }, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 (the mode, read only under 3453) and §85 R1 (the tab bounds a generated row, only under 3480)
         // Same filters as the legacy path — comparing/serving a ranked full list
         // against a differently-filtered one would attribute to ranking what
         // filtering did.
@@ -1875,7 +1881,11 @@ router.get("/discovery", async (req, res) => {
       mode: parseIntentMode(req.query.intentMode),
     }); const liveFailA = await liveReadFailuresOf(liveRanked, servedFiltered);  // census-discovery §79 (A07): the rows whose live read this serve owed and could not make
     const dismA = await dismissGatedPlaces(callerUserId, liveRanked.places, dbFailedSources);  // "Not interested" — serve path 1 of 4.
-    const gateA = await layoverGatedPlaces(callerUserId, dismA.places, "GET /discovery"); if (!gateA.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateA.refusal); return; } const slice    = gateA.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — the certified action universe gates the WHOLE set before the page slice, so pagination walks the gated set and `total` counts what was served. See lib/discoveryLayoverMode.ts.
+    const gateA = await layoverGatedPlaces(callerUserId, dismA.places, "GET /discovery"); if (!gateA.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateA.refusal); return; }
+    const windowA = discoveryPage(gateA.places, callerUserId, req.query, offset, PAGE_SIZE);
+    if (!windowA) { res.status(409).json({ error: "discovery_walk_changed" }); return; }
+    if (pdeScoredById) pendingA?.();
+    const slice    = windowA.places.map(toPublic);  // A14 — the certified action universe gates the WHOLE set before the page slice, so pagination walks the gated set and `total` counts what was served. See lib/discoveryLayoverMode.ts.
     const totalMs  = Date.now() - t0;
     req.log.info({ cacheLevel, destination, category, totalMs, pdeServed: pdeScoredById !== null }, "discovery: cache hit");
     // §7 New-to-Me annotation — additive, order-preserving, flag-gated, fail-safe.
@@ -1885,7 +1895,7 @@ router.get("/discovery", async (req, res) => {
       liveRankById: liveRanked.applied ? liveRanked.byId : null,
     }).then((c) => withLiveClaimsWithheld(c, liveFailA));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
     sendDiscoveryPlacesEnvelope(res, {
-      places: candidateSlice, total: gateA.places.length, destination, context: ctxLabel, cached: true, ageFilterMeta,
+      places: candidateSlice, total: gateA.places.length, ...windowA.fields, destination, context: ctxLabel, cached: true, ageFilterMeta,
       sourceSummary: { seededDbCount: dbPlaces.length, osmCount: osmPlaces.length, userCreatedCount: 0 },
       meta: {
         cacheLevel, timings: { totalMs },
@@ -1962,12 +1972,12 @@ router.get("/discovery", async (req, res) => {
             const pdeViewer = await loadPdeViewer(
               shadowSc, callerUserId, destination!.split(",")[0]?.trim().toLowerCase() ?? null,
             );
-            const shadowCands = category === "for_you" && forYouA.source === null ? await consolidatedForYouCandidates(callerUserId, merged, req.log, suppressWrites(shadowSc, () => {})) : forYouA; const outcome = await rankForViewer(shadowCands.places, pdeViewer, { sc: shadowSc, served: false, intentMode: req.query.intentMode });  // §79 (DC-14): for for_you the PDE side is the CONSOLIDATED pipeline — Compass's gates, then PDE — measured before 3455 is on
+            const shadowCands = category === "for_you" && forYouA.source === null ? await consolidatedForYouCandidates(callerUserId, merged, req.log, suppressWrites(shadowSc, () => {})) : forYouA; const outcome = await rankForViewer(shadowCands.places, pdeViewer, { sc: shadowSc, served: false, walkOffset, intentMode: req.query.intentMode });  // §79 (DC-14): for for_you the PDE side is the CONSOLIDATED pipeline — Compass's gates, then PDE — measured before 3455 is on
             // Same filters, same page window. Comparing a ranked full list
             // against a filtered page would report divergence that filtering
             // caused and ranking did not.
             const pdeLive = await withDiscoveryLiveRank(shadowSc, applyFilters(outcome.ranked), { mode: parseIntentMode(req.query.intentMode) }); const pdeGate = await layoverGatedPlaces(callerUserId, (await dismissGatedPlaces(callerUserId, pdeLive.places, [])).places, "GET /discovery"); const pdeFiltered = pdeGate.ok ? pdeGate.places : [];  // census-discovery §47 (DC-14): the PDE page passes the SAME post-rank layers the served legacy page did — live rank, "Not interested", Layover — or the row records divergence that a dismissal caused and ranking did not, and persists a place the viewer dismissed as a page PDE "would have served".
-            const pdeSlice    = pdeFiltered.slice(offset, offset + PAGE_SIZE);
+            const pdeSlice    = discoverySlice(pdeFiltered, offset, PAGE_SIZE, windowA.seen);
             await logDiscoveryShadowServe(shadowSc, {
               userId: callerUserId,
               destination: destination!, category, radiusKm, page, pageSize: PAGE_SIZE, sortBy,
@@ -2126,7 +2136,10 @@ router.get("/discovery", async (req, res) => {
             if (cCacheHit) {
               const cFiltered = applyFilters(cCacheHit.places && withCurrentRows(cCacheHit.places, dbPlaces));  // census-discovery §47: the stored ORDER, the CURRENT row content — a moderated image or blurb is not replayed from the stored copy
               const cSafe = await withDiscoveryLiveSafety(getServiceClient(), cFiltered); const liveFailB = await liveReadFailuresOf(cSafe, cFiltered); const dismB = await dismissGatedPlaces(callerUserId, cSafe.places, dbFailedSources);  // "Not interested" — serve path 2 of 4. census-discovery §57 (A07): Sensing :129 on an order Compass owns — the demotion only, no live influence.
-              const gateB = await layoverGatedPlaces(callerUserId, dismB.places, "GET /discovery"); if (!gateB.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateB.refusal); return; } const cSlice = gateB.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
+              const gateB = await layoverGatedPlaces(callerUserId, dismB.places, "GET /discovery"); if (!gateB.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateB.refusal); return; }
+              const windowB = discoveryPage(gateB.places, callerUserId, req.query, offset, PAGE_SIZE);
+              if (!windowB) { res.status(409).json({ error: "discovery_walk_changed" }); return; }
+              const cSlice = windowB.places.map(toPublic);  // A14 — see serve path 1.
               req.log.info({ destination, cacheLevel: "compass_candidate_hit" }, "discovery: compass candidate cache hit");
               const cAnnotated = await annotateNewToMe(getServiceClient(), callerUserId, cSlice);
               // 06 §5: cachedAt is the entry's own write clock, which the TTL
@@ -2138,7 +2151,7 @@ router.get("/discovery", async (req, res) => {
                 // re-stamping it here would report a rank that never happened.
                 provenanceById: cCacheHit.provenanceById,
               }).then((c) => withLiveClaimsWithheld(c, liveFailB));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
-              sendDiscoveryPlacesEnvelope(res, { places: cCandidates, total: gateB.places.length, destination, context: ctxLabel, cached: true, ageFilterMeta,
+              sendDiscoveryPlacesEnvelope(res, { places: cCandidates, total: gateB.places.length, ...windowB.fields, destination, context: ctxLabel, cached: true, ageFilterMeta,
                 sourceSummary: { seededDbCount: dbPlaces.length, osmCount: osmPlaces.length, userCreatedCount: 0 }, ...liveSafetyMetaEntry(liveFailB, cSlice) }, dismB.failedSources, offset, gateB.summary);  // D11 serve path 2 of 4 — the Compass cache-B hit
               // Stage 0 — serve point 4. Replays a stored Compass order; no
               // ranker ran in this request, so rankedInRequest is false.
@@ -2154,7 +2167,7 @@ router.get("/discovery", async (req, res) => {
                 // false: the codes came from a ranker, not from this request.
                 reasonCodesById: reasonCodesByIdFromProvenance(cCacheHit.provenanceById),
               });
-              void observeForYouShadow({ engineMode, viewerId: callerUserId, destination, category, radiusKm, page, sortBy, offset, servePoint: DiscoveryServePoint.CACHE_B_HIT, cacheLevel: "compass_candidate_hit", legacySlice: cSlice, legacyTotal: gateB.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 4 is inside the shadow comparison
+              void observeForYouShadow({ engineMode, viewerId: callerUserId, destination, category, radiusKm, page, sortBy, offset, seen: windowB.seen, servePoint: DiscoveryServePoint.CACHE_B_HIT, cacheLevel: "compass_candidate_hit", legacySlice: cSlice, legacyTotal: gateB.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 4 is inside the shadow comparison
             }
 
             const compassProfile = await getCompassProfile(compassSc, callerUserId);
@@ -2222,13 +2235,16 @@ router.get("/discovery", async (req, res) => {
             const merged = compassRanked;
             const cFiltered  = applyFilters(merged);
             const cSafeC = await withDiscoveryLiveSafety(getServiceClient(), cFiltered); const liveFailC = await liveReadFailuresOf(cSafeC, cFiltered); const dismC = await dismissGatedPlaces(callerUserId, cSafeC.places, dbFailedSources);  // "Not interested" — serve path 3 of 4. census-discovery §57 (A07): the same demotion-only pass as serve path 2.
-            const gateC = await layoverGatedPlaces(callerUserId, dismC.places, "GET /discovery"); if (!gateC.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateC.refusal); return; } const cSlice     = gateC.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
+            const gateC = await layoverGatedPlaces(callerUserId, dismC.places, "GET /discovery"); if (!gateC.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateC.refusal); return; }
+            const windowC = discoveryPage(gateC.places, callerUserId, req.query, offset, PAGE_SIZE);
+            if (!windowC) { res.status(409).json({ error: "discovery_walk_changed" }); return; }
+            const cSlice     = windowC.places.map(toPublic);  // A14 — see serve path 1.
             const cFreshAnnotated = await annotateNewToMe(getServiceClient(), callerUserId, cSlice);
             const cFreshCandidates = await withDiscoveryCandidates(getServiceClient(), withRecommendationIds(cFreshAnnotated, exposure), {
               cacheLevel: "compass_fresh_rank", cachedAt: Date.now(), scoredById: null, rankedBy: "compass", liveRankById: cSafeC.applied ? cSafeC.byId : null,  // §57: demoted rows only
               provenanceById: cProvenanceById,
             }).then((c) => withLiveClaimsWithheld(c, liveFailC));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
-            sendDiscoveryPlacesEnvelope(res, { places: cFreshCandidates, total: gateC.places.length, destination, context: ctxLabel, cached: false, ageFilterMeta,
+            sendDiscoveryPlacesEnvelope(res, { places: cFreshCandidates, total: gateC.places.length, ...windowC.fields, destination, context: ctxLabel, cached: false, ageFilterMeta,
               sourceSummary: { seededDbCount: dbPlaces.length, osmCount: osmPlaces.length, userCreatedCount: 0 }, ...liveSafetyMetaEntry(liveFailC, cSlice) }, dismC.failedSources, offset, gateC.summary);  // D11 serve path 3 of 4 — the Compass fresh rank
             // Stage 0 — serve point 5. The Compass ranker DID run here, but
             // this path has never written a rank_events row: it returns before
@@ -2243,7 +2259,7 @@ router.get("/discovery", async (req, res) => {
               // so its grounded factors are the honest source for them.
               reasonCodesById: reasonCodesByIdFromProvenance(cProvenanceById),
             });
-            void observeForYouShadow({ engineMode, viewerId: callerUserId, destination, category, radiusKm, page, sortBy, offset, servePoint: DiscoveryServePoint.COMPASS_FRESH_RANK, cacheLevel: "compass_fresh_rank", legacySlice: cSlice, legacyTotal: gateC.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 5 is inside the shadow comparison
+            void observeForYouShadow({ engineMode, viewerId: callerUserId, destination, category, radiusKm, page, sortBy, offset, seen: windowC.seen, servePoint: DiscoveryServePoint.COMPASS_FRESH_RANK, cacheLevel: "compass_fresh_rank", legacySlice: cSlice, legacyTotal: gateC.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 5 is inside the shadow comparison
           }
         } catch (err) { /* DV-07 — KEEP the fall-through (a ranker failure degrades to the rule-based path, never a 500) but SAY SO: a degraded serve and a healthy one were indistinguishable from outside the process. */ req.log.warn({ err, destination, category, engineMode: engineMode.mode }, "discovery: compass rank path failed — degrading to the rule-based path"); }
       }
@@ -2267,11 +2283,12 @@ router.get("/discovery", async (req, res) => {
     // Hoisted so it is accessible after the if/else block for per-page impression logging.
     let scoredByPlaceId = new Map<string, ScoredCandidate<RankCandidate>>(); let coldServedStages: PdeStages | null = null;  // census-discovery §63 (DV-52 b)
     let ranked: DiscoveryPlace[];
+    let pendingD: (() => void) | undefined;
     if (callerUserId) { const places = forYouM.places;  // §79 (C32): the ONE ranker's input — for a 3455-on for_you request, Compass's eligible candidates; otherwise the merge itself (forYouM.places IS `places`)
       const rankSc   = getServiceClient();
       const rankCity = destination.split(",")[0]?.trim().toLowerCase() ?? null;
       const pdeViewer = await loadPdeViewer(rankSc, callerUserId, rankCity);
-      const outcome   = await rankForViewer(places, pdeViewer, { sc: rankSc, served: true, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 and §85 R1, as serve points 1/2/3
+      const outcome   = await rankForViewer(places, pdeViewer, { sc: rankSc, served: true, walkOffset, deferAnalytics: walkOffset === undefined ? undefined : (emit) => { pendingD = emit; }, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 and §85 R1, as serve points 1/2/3
       ranked          = outcome.ranked;
       scoredByPlaceId = outcome.scoredById; coldServedStages = outcome.stages;
     } else {
@@ -2286,7 +2303,11 @@ router.get("/discovery", async (req, res) => {
       mode: parseIntentMode(req.query.intentMode),
     }); const liveFailD = await liveReadFailuresOf(coldLiveRanked, filtered);  // §79 (A07)
     const dismD = await dismissGatedPlaces(callerUserId, coldLiveRanked.places, dbFailedSources);  // "Not interested" — serve path 4 of 4.
-    const gateD = await layoverGatedPlaces(callerUserId, dismD.places, "GET /discovery"); if (!gateD.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateD.refusal); return; } const slice = gateD.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
+    const gateD = await layoverGatedPlaces(callerUserId, dismD.places, "GET /discovery"); if (!gateD.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateD.refusal); return; }
+    const windowD = discoveryPage(gateD.places, callerUserId, req.query, offset, PAGE_SIZE);
+    if (!windowD) { res.status(409).json({ error: "discovery_walk_changed" }); return; }
+    if (coldServedStages) pendingD?.();
+    const slice = windowD.places.map(toPublic);  // A14 — see serve path 1.
     // Log impressions for exactly the items that were served — after filter + page slice.
     if (callerUserId && scoredByPlaceId.size > 0) {
       const servedScored = slice
@@ -2323,7 +2344,7 @@ router.get("/discovery", async (req, res) => {
       rankedBy:   scoredByPlaceId.size > 0 ? "pde" : "none",
       liveRankById: coldLiveRanked.applied ? coldLiveRanked.byId : null,
     }).then((c) => withLiveClaimsWithheld(c, liveFailD));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
-    sendDiscoveryPlacesEnvelope(res, { places: coldCandidates, total: gateD.places.length, destination, context: ctxLabel, cached: false, ageFilterMeta,
+    sendDiscoveryPlacesEnvelope(res, { places: coldCandidates, total: gateD.places.length, ...windowD.fields, destination, context: ctxLabel, cached: false, ageFilterMeta,
       sourceSummary: { seededDbCount: dbPlaces.length, osmCount: osmPlaces.length, userCreatedCount: 0 },
       meta: {
         cacheLevel: "miss", timings: { geocodeMs, osmMs, totalMs },
@@ -4438,6 +4459,7 @@ interface ForYouShadowArgs {
   page: number;
   sortBy: string | null;
   offset: number;
+  seen?: ReadonlySet<string>;
   servePoint: number;
   cacheLevel: string;
   legacySlice: DiscoveryPlace[];
@@ -4473,11 +4495,11 @@ async function observeForYouShadow(a: ForYouShadowArgs): Promise<void> {
     const t0 = Date.now();
     const cands   = await consolidatedForYouCandidates(a.viewerId, a.candidates, a.log, suppressWrites(sc, () => {}));
     const viewer  = await loadPdeViewer(sc, a.viewerId, a.destination.split(",")[0]?.trim().toLowerCase() ?? null);
-    const outcome = await rankForViewer(cands.places, viewer, { sc, served: false, intentMode: a.intentMode });  // §91: §78 H2 — the mode the served Compass page was live-ranked in
+    const outcome = await rankForViewer(cands.places, viewer, { sc, served: false, walkOffset: a.seen ? a.offset : undefined, intentMode: a.intentMode });  // §91: §78 H2 — the mode the served Compass page was live-ranked in
     const live    = await withDiscoveryLiveRank(sc, a.applyFilters(outcome.ranked), { mode: a.intentMode });
     const gate    = await layoverGatedPlaces(a.viewerId, (await dismissGatedPlaces(a.viewerId, live.places, [])).places, "GET /discovery");
     const pdeFiltered = gate.ok ? gate.places : [];
-    const pdeSlice    = pdeFiltered.slice(a.offset, a.offset + PAGE_SIZE);
+    const pdeSlice    = discoverySlice(pdeFiltered, a.offset, PAGE_SIZE, a.seen);
     await logDiscoveryShadowServe(sc, {
       userId: a.viewerId,
       destination: a.destination, category: a.category, radiusKm: a.radiusKm, page: a.page, pageSize: PAGE_SIZE, sortBy: a.sortBy,
