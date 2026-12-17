@@ -27,7 +27,7 @@ line named in product discussion is unbuilt.
 | 1 | **Marketplace commission** on Rent-a-Buddy bookings | % of a booking's `total_usd`, by buddy level | **Modelled, computed, never charged.** Fee schedule in `rent_buddy_fee_rules`; per-booking estimate written by `lib/rentBuddyEarningsLedger.ts` |
 | 2 | **Traveller-side service fee** on the same bookings | flat USD and/or % added to the traveller | **Schema + admin editor exist; structurally always 0** — see §2.4 |
 | 3 | **Tips** | traveller → buddy, post-completion | **Built** (`routes/rentABuddyMarketplace.ts:1853`), **and Portava takes none of it** — see §2.2 |
-| 4 | **Event ticketing** | selling admission to events with capacity | **Deliberately not built.** `priceType` is `"free" \| "external"` only (`routes/events.ts:486`), ticket links must point off-platform to an allowlisted host (`:3813`) — see §3.5 |
+| 4 | **Event ticketing** | selling admission to events with capacity | **Deliberately not built.** `priceType` is `"free" \| "external"` only (`routes/events.ts:882`), ticket links must point off-platform to an allowlisted host (`:4513`) — see §3.5 |
 | 5 | **Subscriptions / paid tiers** | recurring consumer or buddy plans | **Not built.** No plan, subscription or entitlement table; no billing processor; no paywall — see §4 |
 | 6 | **Paid placement / promoted listings** | selling rank or feed position | **Refused by design**, with the refusal enforced in code in four places — see §6 |
 | 7 | **Data / intelligence licensing** | selling the place corpus or graph | **Not built and not designed.** No such surface exists in the tree |
@@ -290,16 +290,16 @@ global TAM is not supported by the code.
 ### 3.5 Events: capacity without commerce
 
 Events carry real capacity and demand signal — `max_attendees`, `going_count`, waitlist,
-auto-transition when full (`routes/events.ts:289-315`, `:2671-2676`; field names per
+auto-transition when full (`routes/events.ts:614-653`, `:3821-3834`; field names per
 `.agents/memory/events-api-field-names.md`: `maxAttendees`, `goingCount`, camelCase from
 `formatEvent`). That is the shape of a ticketing business, and it is **deliberately not one**:
 
-- `priceType` is `z.enum(["free", "external"])` — on create (`:486`) and update (`:520`). There is
+- `priceType` is `z.enum(["free", "external"])` — on create (`:882`) and update (`:916`). There is
   **no "paid on Portava" value.**
 - `priceUrl` must resolve to one of eight allowlisted third-party ticketing hosts — Eventbrite,
-  Ticketmaster, DICE, RA, StubHub, AXS, TicketWeb, Universe (`:3813-3816`), enforced on create
-  (`:571`), on publish (`:1744`, `:4220`) and on update.
-- `priceUrl` is not even public: it is returned only to the host and participants (`:3784-3786`).
+  Ticketmaster, DICE, RA, StubHub, AXS, TicketWeb, Universe (`:4494-4497`), enforced on create
+  (`:967`), on publish (`:2274`, `:4928`) and on update (`:7427-7433`).
+- `priceUrl` is not even public: it is returned only to the host and participants (`:4467`).
 
 So Portava hands paying attendees to someone else and keeps none of it. That is a defensible
 current-state choice (no payments, no refunds, no chargeback exposure, no event-organiser

@@ -32,6 +32,7 @@
  * FAIL cases were RED on the pre-fix tree (wave4 worktree, events.ts at 7169
  * lines); CONTROL cases pin the answers that must not move.
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -134,6 +135,7 @@ function world(o: WorldOpts = {}): { spec: FakeClientSpec; client: any; writes: 
     }
     return b;
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true); _setTestServiceClient(client);
   return { spec, client, writes };
 }

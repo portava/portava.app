@@ -884,9 +884,11 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "c06c7f75621b161d1997fc89d817dd4a87419059",
-        "travel-buddy-standalone/app/profile/edit/connected.tsx": "6ef33655d9e1051382aa908a5b7670a88258f631"
+        "travel-buddy-standalone/app/profile/edit/connected.tsx": "6ef33655d9e1051382aa908a5b7670a88258f631",
+        "artifacts/api-server/package.json": "3cb9071a2f257e47ec40ead8f51c44c74fb363ce"
       },
-      "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks."
+      "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
+      "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged."
     },
     {
       "census": "census-telegraph.md",
@@ -1743,17 +1745,19 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "3aeed7fbbd64b1acdbc993b624dec1e1117e09c0",
+        "docs/architecture/telegraph-phase0-inventory.md": "0eeec59a6e7b2687c714e87c5f01959c84965085",
         "travel-buddy-standalone/app/messages/[id].tsx": "f5dd5cb73fe62055f27d57ced5c7099def584933",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
         "artifacts/api-server/src/routes/notifications.ts": "d6ec29663c33bd40d247d08904fb13d2e49aece6",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "f897eb0273fd5c6e875c0e119706b0495ea91e75",
-        "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da"
+        "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
+        "artifacts/api-server/src/routes/events.ts": "801d727cfbf8f075621d5e10ac08ec3696995ab5"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
-      "review20261217Notifications": "Digests recheck expiry, current trip access and blocks while preserving the existing priority and event exclusions. Device removal clears the matching legacy profile before the registration. Single read and dismissal retries keep the first timestamp and emit only for a new receipt. Two-worker local verification leaves simultaneous producer deduplication and transport rollout open."
+      "review20261217Notifications": "Digests recheck expiry, current trip access and blocks while preserving the existing priority and event exclusions. Device removal clears the matching legacy profile before the registration. Single read and dismissal retries keep the first timestamp and emit only for a new receipt. Two-worker local verification leaves simultaneous producer deduplication and transport rollout open.",
+      "review20261217Events": "Manager decisions now recheck attendance authority and the queue rechecks standing. The existing post, chat, audience and message owners retain their contracts. The inventory still counts 61 messaging migrations."
     },
     {
       "census": "census-compass.md",
@@ -3790,10 +3794,12 @@
         "artifacts/api-server/src/routes/telegraphChat.ts": "d912a2d71c69b78f80e7bd7667fcc05253f62eca",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6",
         "travel-buddy-standalone/app/messages/[id].tsx": "f5dd5cb73fe62055f27d57ced5c7099def584933",
-        "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5"
+        "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
+        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "ef7f4ac14ecc404b5ae8f105f6708c83c37f71d2"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
-      "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged."
+      "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
+      "review20261217Events": "The Events seat-lock database tests cover admission, attendance and manager rights. No trip item, source attribution, participant, booking or calendar rule changed."
     },
     {
       "census": "census-map.md",
@@ -4634,9 +4640,16 @@
       "reviewedBlobs": {
         "travel-buddy-standalone/app/settings/index.tsx": "d2b570d867acfaa62bbb97091d00de04bef7f998",
         "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
-        "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76"
+        "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76",
+        "artifacts/api-server/src/routes/events.ts": "801d727cfbf8f075621d5e10ac08ec3696995ab5",
+        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "ef7f4ac14ecc404b5ae8f105f6708c83c37f71d2",
+        "artifacts/api-server/src/test/eventFailedReads.test.ts": "ea6c745c8d588b57de1ffd987873eed15be6c670",
+        "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "e1d523d68cb88ab52b5266d62bc8e48fe6fc608d",
+        "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "8d1067db61a6f3ac5b6b3ebb3523409b492c914a",
+        "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "eb6e2e90e0dff43586259e6b6722a1f24954ac91"
       },
-      "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged."
+      "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
+      "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC."
     },
     {
       "census": "census-wall.md",

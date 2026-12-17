@@ -30,6 +30,7 @@
  * FAIL cases were RED on the pre-fix tree (ab482a1c6, events.ts 7253 lines);
  * CONTROL cases pin answers that must not move.
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -138,6 +139,7 @@ function world(o: WorldOpts = {}): { client: any; writes: WriteRec[]; setFlag: (
     }
     return b;
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true); _setTestServiceClient(client);
   return { client, writes, setFlag };
 }

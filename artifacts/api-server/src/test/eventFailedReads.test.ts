@@ -40,6 +40,7 @@
  * Each case says whether it was RED or GREEN on the code before this change
  * (54abd5f2e).
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -230,6 +231,7 @@ function install(seed: Seed, o: { faults?: Fault[]; overrides?: Record<string, O
     rpc: o.rpc ?? (() => Promise.resolve({ data: null, error: { message: "no rpc in this double" } })),
     auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "bad token", status: 401 } }) },
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true);
   _setTestServiceClient(client as any);
   return { seed, strict, statements, faulted: () => statements.filter((s) => s.faulted).map((s) => s.table) };

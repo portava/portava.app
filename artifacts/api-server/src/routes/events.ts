@@ -324,9 +324,18 @@ async function isHostOrCoHost(sc: any, eventId: string, userId: string): Promise
   return role === "host" || role === "co_host";
 }
 
-async function canManageAttendance(sc: any, eventId: string, userId: string): Promise<boolean> {
+async function canManageAttendance(
+  sc: any, eventId: string, userId: string, permission: "manage_rsvps" | "post_updates" | null = "manage_rsvps",
+): Promise<boolean> {
   const role = await getEventRole(sc, eventId, userId);
-  return role === "host" || role === "co_host" || role === "moderator";
+  if (role === "host" || role === "moderator") return true;
+  if (role !== "co_host") return false;
+  if (permission === null) return true; // activity log uses the role alone
+  const { data, error } = await sc.from("event_cohosts").select("permissions")
+    .eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (error) throw new EventAccessUnavailableError("event_cohosts", error);
+  // /roles also assigns co_host without a companion permissions row.
+  return data === null || data?.permissions?.[permission] === true;
 }
 
 /**
@@ -440,7 +449,7 @@ async function hasActiveWaitlistOffer(sc: any, eventId: string): Promise<boolean
  */
 type WaitlistAdd =
   | { ok: true; position: number; alreadyPresent: boolean }
-  | { ok: false };
+  | { ok: false; error?: { code?: string } };
 
 async function addToEventWaitlist(sc: any, eventId: string, userId: string): Promise<WaitlistAdd> {
   const { data: existing, error: existingErr } = await sc
@@ -465,9 +474,60 @@ async function addToEventWaitlist(sc: any, eventId: string, userId: string): Pro
   const { error: insertErr } = await sc
     .from("event_waitlist")
     .insert({ event_id: eventId, user_id: userId, position: nextPos });
-  if (insertErr) return { ok: false };
+  if (insertErr) return { ok: false, error: insertErr };
 
   return { ok: true, position: nextPos, alreadyPresent: false };
+}
+
+/**
+ * A queue insert the database refused because the person was banned after the
+ * door's own checks (P4339, the standing guard) is a definite answer, not an
+ * outage: it is answered as the other admission refusals are. Anything else is
+ * sendWaitlistUnavailable, as before.
+ */
+function sendWaitlistFailure(req: any, res: any, eventId: string, where: string, seated: WaitlistAdd, recorded = ""): void {
+  if (!seated.ok && (seated.error?.code === "P4339" || seated.error?.code === "P4356")) { sendAdmissionFailure(res, seated.error, recorded); return; }
+  sendWaitlistUnavailable(req, res, eventId, where);
+}
+
+/**
+ * A door read the event as full or waitlisted and queued its person. A seat
+ * freed between that read and the queue insert was already released by its
+ * own request (the queue was empty then, so the event reopened), and nobody
+ * offers it to the person just queued. Offer it now through the same
+ * flag-aware claim the doors use; the claim counts Going rows and live offers
+ * under the event lock, so it offers nothing when no seat is free.
+ */
+async function offerSeatFreedBeforeQueueing(sc: any, eventId: string, req?: any): Promise<void> {
+  const { data: ev, error } = await sc.from("events").select("state").eq("id", eventId).maybeSingle();
+  if (error) { req?.log?.warn?.({ err: error, eventId }, "queue insert: event state unreadable — a seat freed meanwhile is offered by the next sync"); return; }
+  if ((ev as any)?.state !== "open") return;
+  await offerFreedSeatToQueue(sc, eventId);
+}
+
+/**
+ * A retry, or a duplicate delivery, of an admission whose seat is already
+ * committed: complete what a lost reply skipped that is still stale — the
+ * count, and the open -> full/waitlist move of a seat that filled the event.
+ * A consistent event is not written (a retry stays a no-op), nothing is logged
+ * twice, and an unreadable event leaves everything as it is.
+ */
+async function settleCommittedSeat(sc: any, eventId: string): Promise<void> {
+  const going = await getGoingCount(sc, eventId);
+  const { data: ev, error } = await sc.from("events").select("state, going_count, max_attendees").eq("id", eventId).maybeSingle();
+  if (error) { logger.warn({ err: error, eventId }, "admission retry: event unreadable — its count and state are left as they are"); return; }
+  if (!ev || going === null) return;  // census-trust §30.8: an unread count is not stamped
+  if ((ev as any).going_count !== going) await sc.from("events").update({ going_count: going }).eq("id", eventId);
+  if ((ev as any).state === "open" && (ev as any).max_attendees != null && going >= (ev as any).max_attendees) await syncEventState(sc, eventId);
+}
+
+/** The release a removed Going RSVP owes, run again where it may have been skipped: count, then the flag-aware sync. */
+async function settleReleasedSeat(sc: any, eventId: string): Promise<void> {
+  const going = await getGoingCount(sc, eventId);
+  const { data: ev, error } = await sc.from("events").select("going_count").eq("id", eventId).maybeSingle();
+  if (error) logger.warn({ err: error, eventId }, "release retry: event unreadable — the count is left as it is; the sync below decides the seat");
+  else if (ev && going !== null && (ev as any).going_count !== going) await sc.from("events").update({ going_count: going }).eq("id", eventId);  // census-trust §30.8: an unread count is not stamped
+  await syncEventState(sc, eventId);  // writes only a changed state, and offers only a seat really free
 }
 
 /** The refusal every caller of addToEventWaitlist sends when it returns !ok. */
@@ -2913,15 +2973,9 @@ router.post("/events/:id/rsvp", async (req, res) => {
   const elig = await checkEventEligibility(sc, ev as any, user.id);
   if (!elig.ok) { sendError(res, elig.errorCode as any, elig.message); return; }
 
-  // Invite-only: require approved join request
+  // Invite-only: require an approved join request or an accepted invitation
   if ((ev as any).visibility === "invite_only") {
-    const { data: req_, error: reqErr } = await sc
-      .from("event_join_requests")
-      .select("status")
-      .eq("event_id", id)
-      .eq("user_id", user.id)
-      .maybeSingle(); if (reqErr) throw new EventAccessUnavailableError("event_join_requests", reqErr); // wave 5 (event reads): was "requires host approval"
-    if (!(req_ as any) || (req_ as any).status !== "approved") {
+    if (!await hasInviteOnlyAdmission(sc, id, user.id)) {
       sendError(res, "forbidden", "This event requires host approval to join"); return;
     }
   }
@@ -2949,9 +3003,10 @@ router.post("/events/:id/rsvp", async (req, res) => {
     }
     // Auto-add to waitlist
     const seated = await addToEventWaitlist(sc, id, user.id);
-    if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "rsvp"); return; }
+    if (!seated.ok) { sendWaitlistFailure(req, res, id, "rsvp", seated); return; }
     if (!seated.alreadyPresent) {
       await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date().toISOString() }).eq("id", id);
+      await offerSeatFreedBeforeQueueing(sc, id, req);
     }
 
     res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
@@ -3180,14 +3235,15 @@ router.post("/events/:id/join", async (req, res) => {
 
   // Capacity enforcement: if full/waitlist, redirect to waitlist (same logic as RSVP POST)
   if (["full", "waitlist"].includes(evData.state)) {
-    if (await isGoingAttendee(sc, id, user.id)) { res.json({ ok: true }); return; }
+    if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ ok: true }); return; }
     if (!evData.waitlist_enabled) {
       sendError(res, "forbidden", "This event is full and the waitlist is not available"); return;
     }
     const seated = await addToEventWaitlist(sc, id, user.id);
-    if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "join:state_full"); return; }
+    if (!seated.ok) { sendWaitlistFailure(req, res, id, "join:state_full", seated); return; }
     if (!seated.alreadyPresent) {
       await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date().toISOString() }).eq("id", id);
+      await offerSeatFreedBeforeQueueing(sc, id, req);
     }
     res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
   }
@@ -3196,14 +3252,15 @@ router.post("/events/:id/join", async (req, res) => {
   if (evData.max_attendees != null) {
     const currentGoing = await getGoingCount(sc, id); if (currentGoing === null) { sendCapacityUnavailable(req, res, id, "join"); return; }  // census-trust §30.8
     if (currentGoing >= evData.max_attendees) {
-      if (await isGoingAttendee(sc, id, user.id)) { res.json({ ok: true }); return; }
+      if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ ok: true }); return; } // a retry after a lost reply: the seat is committed, the count and state it skipped are not
       if (!evData.waitlist_enabled) {
         sendError(res, "forbidden", "This event is full and the waitlist is not available"); return;
       }
       const seated2 = await addToEventWaitlist(sc, id, user.id);
-      if (!seated2.ok) { sendWaitlistUnavailable(req, res, id, "join:capacity"); return; }
+      if (!seated2.ok) { sendWaitlistFailure(req, res, id, "join:capacity", seated2); return; }
       if (!seated2.alreadyPresent) {
         await recountEventWaitlist(sc, id, req, { updated_at: new Date().toISOString() });
+        await offerSeatFreedBeforeQueueing(sc, id, req);
       }
       res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
     }
@@ -3249,10 +3306,22 @@ router.post("/events/:id/leave", async (req, res) => {
     .eq("event_id", id).eq("user_id", user.id)
     .maybeSingle(); if (existingErr) throw new EventAccessUnavailableError("event_rsvps", existingErr); // wave 5 (event reads): was 404 "No active RSVP found"
 
-  if (!existing) { sendError(res, "not_found", "No active RSVP found"); return; }
+  if (!existing) {
+    // A retry whose first delivery removed the RSVP and then lost its reply (a
+    // worker that died) skipped the release: the count, the offer to the queue
+    // and the state. The sync is idempotent and offers only a seat really free.
+    await settleReleasedSeat(sc, id);
+    sendError(res, "not_found", "No active RSVP found"); return;
+  }
 
-  const { error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id);
+  const { data: removed, error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id).select("user_id");
   if (removalError) { sendAdmissionFailure(res, removalError); return; }
+  if (Array.isArray(removed) && removed.length === 0) {
+    // A duplicate delivery: another request removed this RSVP after our read.
+    // That request owns the release effects and the "left" entry.
+    await settleReleasedSeat(sc, id);
+    res.json({ ok: true }); return;
+  }
   await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id);
 
   const going = await getGoingCount(sc, id);
@@ -3285,10 +3354,7 @@ async function checkEventJoinVisibility(
   sc: any, ev: any, eventId: string, userId: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   if ((ev as any).visibility === "invite_only") {
-    const { data: req_, error: reqErr } = await sc
-      .from("event_join_requests")
-      .select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle(); if (reqErr) throw new EventAccessUnavailableError("event_join_requests", reqErr); // wave 5 (event reads): was "requires host approval" — and at accept that refusal DELETED the queue place
-    if (!(req_ as any) || (req_ as any).status !== "approved") {
+    if (!await hasInviteOnlyAdmission(sc, eventId, userId)) {
       return { ok: false, message: "This event requires host approval to join" };
     }
   }
@@ -3303,6 +3369,24 @@ async function checkEventJoinVisibility(
     }
   }
   return { ok: true };
+}
+
+/**
+ * Admission to an invite_only event: an approved join request or an accepted
+ * invitation. The invitation route records acceptance before it seats or
+ * queues; when the event was full it answers "waitlisted" or "Seat availability
+ * changed", so the queue, the offer and a later RSVP must honour it too.
+ * Unreadable is refused upstream (EventAccessUnavailableError), never "no".
+ */
+async function hasInviteOnlyAdmission(sc: any, eventId: string, userId: string): Promise<boolean> {
+  const { data: req_, error: reqErr } = await sc
+    .from("event_join_requests")
+    .select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle(); if (reqErr) throw new EventAccessUnavailableError("event_join_requests", reqErr); // wave 5 (event reads): was "requires host approval" — and at accept that refusal DELETED the queue place
+  if ((req_ as any)?.status === "approved") return true;
+  const { data: inv, error: invErr } = await sc
+    .from("event_invites")
+    .select("status").eq("event_id", eventId).eq("invitee_id", userId).maybeSingle(); if (invErr) throw new EventAccessUnavailableError("event_invites", invErr);
+  return (inv as any)?.status === "accepted";
 }
 
 router.post("/events/:id/waitlist", async (req, res) => {
@@ -3392,7 +3476,7 @@ router.post("/events/:id/waitlist", async (req, res) => {
 
   if (await isGoingAttendee(sc, id, user.id)) { sendError(res, "conflict", "You already have a place at this event."); return; }
   const seated = await addToEventWaitlist(sc, id, user.id);
-  if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "waitlist"); return; }
+  if (!seated.ok) { sendWaitlistFailure(req, res, id, "waitlist", seated); return; }
   if (seated.alreadyPresent) { res.json({ position: seated.position, message: "Already on waitlist" }); return; }
 
   await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date(nowMsWl).toISOString() }).eq("id", id);
@@ -3421,7 +3505,12 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
     .eq("user_id", user.id)
     .maybeSingle(); if (wlEntryErr) throw new EventAccessUnavailableError("event_waitlist", wlEntryErr); // wave 5 (event reads): was 404 "Not on waitlist"
 
-  if (!wlEntry) { sendError(res, "not_found", "Not on waitlist for this event"); return; }
+  if (!wlEntry) {
+    // Retrying the last seat returns the existing Going status: the accept that
+    // seated them removed the queue row, and its reply may have been lost.
+    if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ status: "going", eventId: id }); return; }
+    sendError(res, "not_found", "Not on waitlist for this event"); return;
+  }
 
   const offerExpiresAt = (wlEntry as any).offer_expires_at;
   if (!offerExpiresAt) {
@@ -3721,7 +3810,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
     }).eq("event_id", id).eq("user_id", userId).select("user_id");
-    if (approveErr) { sendError(res, "db_error", approveErr.message); return; }
+    if (approveErr) { sendAdmissionFailure(res, approveErr); return; }
     if (affectedRows(approvedReq) === 0) {
       req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: approve matched no join request — no RSVP created");
       sendError(res, "not_found", "No pending join request from this user"); return;
@@ -3734,7 +3823,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
       if ((evFull as any).waitlist_enabled) {
         // Add to waitlist if not already there
         const seated = await addToEventWaitlist(sc, id, userId);
-        if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "requests:approve"); return; }
+        if (!seated.ok) { sendWaitlistFailure(req, res, id, "requests:approve", seated); return; }
         if (!seated.alreadyPresent) await recountEventWaitlist(sc, id, req);
         res.json({ ok: true, action, status: "waitlisted" }); return;
       }
@@ -3766,7 +3855,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
     }).eq("event_id", id).eq("user_id", userId).select("user_id");
-    if (denyErr) { sendError(res, "db_error", denyErr.message); return; }
+    if (denyErr) { sendAdmissionFailure(res, denyErr); return; }
     if (affectedRows(deniedReq) === 0) {
       req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: deny matched no join request");
       sendError(res, "not_found", "No pending join request from this user"); return;
@@ -3818,11 +3907,22 @@ router.post("/events/:id/roles", async (req, res) => {
 
   if (targetId === user.id) { sendError(res, "invalid_payload", "Cannot change your own role"); return; }
 
+  // The role first. A ban recorded after its cleanup let an admission that
+  // committed in between keep its seat (seat cleared, then a /join, then the
+  // role). Recorded first, the standing guard refuses any later admission of
+  // the banned person under the event lock, and the cleanup below removes one
+  // that committed before it.
+  const { error } = await sc.from("event_roles").upsert(
+    { event_id: id, user_id: targetId, role },
+    { onConflict: "event_id,user_id" },
+  );
+  if (error) { sendError(res, "db_error", error.message); return; }
+
   // If banning: remove RSVP and waitlist entry, remove from chat, recompute counts
   let banSeatError: unknown = null; let banWlDelErr: unknown = null; let banChatErr: unknown = null; if (role === "banned") {  // census-trust §30.7: the waitlist delete's error is bound and answered below
     ({ error: banSeatError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", targetId));
     ({ error: banWlDelErr } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", targetId)); if (banWlDelErr) req.log?.error({ err: banWlDelErr, eventId: id, targetId }, "ban: waitlist row could not be removed");
-    await syncEventState(sc, id, Boolean(banWlDelErr)); // wave 5 follow-up B2: their queue row survived and the ban is written only below — the sync must not offer them the seat, so it is HELD on this pass
+    await syncEventState(sc, id, Boolean(banWlDelErr)); // wave 5 follow-up B2: their queue row survived — the sync must not offer them the seat, so it is HELD on this pass
     const going = await getGoingCount(sc, id);
     const { data: wlAfterBan, error: wlAfterBanErr } = await sc.from("event_waitlist").select("user_id").eq("event_id", id); if (wlAfterBanErr) req.log?.warn({ err: wlAfterBanErr, eventId: id }, "ban: queue recount unreadable — waitlist_count left as it was");
     await sc.from("events").update({
@@ -3836,12 +3936,6 @@ router.post("/events/:id/roles", async (req, res) => {
       await removeUserFromChatThread(sc, (ev as any).chat_thread_id, targetId);
     }
   }
-
-  const { error } = await sc.from("event_roles").upsert(
-    { event_id: id, user_id: targetId, role },
-    { onConflict: "event_id,user_id" },
-  );
-  if (error) { sendError(res, "db_error", error.message); return; }
 
   if (banSeatError) { sendBanSeatUnremoved(res); return; }
   if (banWlDelErr) { sendBanWaitlistUnremoved(res); return; } if (banChatErr) { sendError(res, "degraded_unavailable", "The ban was recorded, but they could not be removed from the event chat. Please try again."); return; } res.json({ ok: true, userId: targetId, role });  // census-trust §30.7: not "ok" over a failed delete
@@ -3954,13 +4048,13 @@ router.post("/events/:id/attendance/:userId", async (req, res) => {
   }
 
   const now = new Date().toISOString();
-  // supabase-js resolves rather than throws — unchecked, a failed upsert
-  // returned {ok:true} while the attendance confirmation was never recorded.
-  const { error: confirmErr } = await sc.from("event_attendee_states").upsert(
-    { event_id: id, user_id: userId, confirmed_at: now, confirmed_by: user.id, updated_at: now },
-    { onConflict: "event_id,user_id" },
-  );
-  if (confirmErr) { sendAdmissionFailure(res, confirmErr); return; }
+  // The first confirmation is the receipt: a second confirmation (another
+  // staff member, a retry, a duplicate delivery) returns it unchanged, as the
+  // self check-in keeps its first arrival. supabase-js resolves rather than
+  // throws, so each write's error is checked.
+  const kept = await keepFirstAttendanceReceipt(sc, id, userId, { confirmed_at: now, confirmed_by: user.id }, "confirmed_at");
+  if ("error" in kept) { sendAdmissionFailure(res, kept.error); return; }
+  if (!kept.created) { res.json({ ok: true, confirmedAt: kept.at }); return; }
 
   // Trust Score event (fire-and-forget)
   void (async () => {
@@ -3981,7 +4075,7 @@ router.post("/events/:id/attendance/:userId", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true, confirmedAt: now });
+  res.json({ ok: true, confirmedAt: kept.at });
 });
 
 // ── POST /api/events/:id/noshow/:userId ───────────────────────────────────────
@@ -4015,13 +4109,11 @@ router.post("/events/:id/noshow/:userId", async (req, res) => {
   }
 
   const now = new Date().toISOString();
-  // supabase-js resolves rather than throws — unchecked, a failed upsert
-  // returned {ok:true} while the no-show was never recorded.
-  const { error: noShowErr } = await sc.from("event_attendee_states").upsert(
-    { event_id: id, user_id: userId, no_show_at: now, no_show_by: user.id, updated_at: now },
-    { onConflict: "event_id,user_id" },
-  );
-  if (noShowErr) { sendAdmissionFailure(res, noShowErr); return; }
+  // The first mark is the receipt (see the confirmation above); supabase-js
+  // resolves rather than throws, so each write's error is checked.
+  const kept = await keepFirstAttendanceReceipt(sc, id, userId, { no_show_at: now, no_show_by: user.id }, "no_show_at");
+  if ("error" in kept) { sendAdmissionFailure(res, kept.error); return; }
+  if (!kept.created) { res.json({ ok: true, noShowAt: kept.at }); return; }
 
   // Trust Score penalty (fire-and-forget)
   void (async () => {
@@ -4043,8 +4135,39 @@ router.post("/events/:id/noshow/:userId", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true, noShowAt: now });
+  res.json({ ok: true, noShowAt: kept.at });
 });
+
+/**
+ * Record a staff attendance decision only where none is recorded yet, and
+ * answer the receipt that stands. The row may not exist (insert, duplicates
+ * ignored), may exist without this decision (a check-in: fill it where still
+ * null) or may already carry it (read it back). `created` is true only when
+ * this call wrote the receipt; the trust event follows only then.
+ */
+async function keepFirstAttendanceReceipt(
+  sc: any, eventId: string, userId: string,
+  decision: Record<string, string>, column: "confirmed_at" | "no_show_at",
+): Promise<{ created: boolean; at: string } | { error: { code?: string } }> {
+  const now = decision[column];
+  const { data: inserted, error: insertError } = await sc.from("event_attendee_states").upsert(
+    { event_id: eventId, user_id: userId, ...decision, updated_at: now },
+    { onConflict: "event_id,user_id", ignoreDuplicates: true },
+  ).select(column);
+  if (insertError) return { error: insertError };
+  // Answered in the ISO form these routes always sent (the value is the same instant).
+  if (Array.isArray(inserted) && inserted.length === 1) return { created: true, at: new Date(inserted[0][column]).toISOString() };
+  const { data: filled, error: fillError } = await sc.from("event_attendee_states")
+    .update({ ...decision, updated_at: now })
+    .eq("event_id", eventId).eq("user_id", userId).is(column, null).select(column);
+  if (fillError) return { error: fillError };
+  if (Array.isArray(filled) && filled.length === 1) return { created: true, at: new Date(filled[0][column]).toISOString() };
+  const { data: prior, error: priorError } = await sc.from("event_attendee_states").select(column)
+    .eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (priorError) throw new EventAccessUnavailableError("event_attendee_states", priorError);
+  if (typeof (prior as any)?.[column] !== "string") throw new EventAccessUnavailableError("event_attendee_states", { message: `${column} unconfirmed` });
+  return { created: false, at: new Date((prior as any)[column]).toISOString() };
+}
 
 // ── GET /api/events/:id/attendees ─────────────────────────────────────────────
 // Host/moderator endpoint — returns full attendee list with attendance state
@@ -4265,7 +4388,7 @@ router.post("/events/:id/updates", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  if (!await canManageAttendance(sc, id, user.id)) {
+  if (!await canManageAttendance(sc, id, user.id, "post_updates")) {
     sendError(res, "forbidden", "Only host/moderator can post updates"); return;
   }
 
@@ -5241,10 +5364,13 @@ router.patch("/events/:id/attendees/:userId/status", async (req, res) => {
 
   const status = z.enum(["going","maybe","interested","cant_go"]).parse(req.body.status);
 
-  const { error } = await sc.from("event_rsvps")
-    .upsert({ event_id: id, user_id: userId, status, updated_at: new Date().toISOString() }, { onConflict: "event_id,user_id" });
-
-  if (error) { req.log.error({ err: error }, "patch attendee status"); sendAdmissionFailure(res, error); return; }
+  const { data: receipt, error } = await settledLockedSeatRpc(() => sc.rpc("event_manage_rsvp", {
+    p_event_id: id, p_actor_id: user.id, p_user_id: userId, p_action: "status", p_status: status,
+  }));
+  if (error) { sendAdmissionFailure(res, error); return; }
+  if (!z.object({ action: z.literal("status"), status: z.literal(status) }).safeParse(receipt).success) {
+    sendError(res, "degraded_unavailable", "The attendee status could not be confirmed. Refresh the event."); return;
+  }
 
   await syncEventState(sc, id);
   const going = await getGoingCount(sc, id);
@@ -5272,9 +5398,20 @@ router.delete("/events/:id/attendees/:userId", async (req, res) => {
   if (!await canManageAttendance(sc, id, user.id)) {
     sendError(res, "forbidden", "Only host/moderator can remove attendees"); return;
   }
-  const { data: removedRsvp, error: removedRsvpErr } = await sc.from("event_rsvps").select("status").eq("event_id", id).eq("user_id", userId).maybeSingle(); if (removedRsvpErr) throw new EventAccessUnavailableError("event_rsvps", removedRsvpErr); // wave 5 follow-up B2: only a removed GOING seat promotes or holds; an unread prior status is 503, never a default
-  const { error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", userId);
+  // DELETE has no actor column. Decide authority and return the status of
+  // the actual deleted row in one transaction, including on a repeated call.
+  const { data: receipt, error: removalError } = await settledLockedSeatRpc(() => sc.rpc("event_manage_rsvp", {
+    p_event_id: id, p_actor_id: user.id, p_user_id: userId, p_action: "remove", p_status: null,
+  }));
   if (removalError) { sendAdmissionFailure(res, removalError); return; }
+  const result = z.discriminatedUnion("removed", [
+    z.object({ action: z.literal("remove"), removed: z.literal(true), prior_status: z.string() }),
+    z.object({ action: z.literal("remove"), removed: z.literal(false), prior_status: z.null() }),
+  ]).safeParse(receipt);
+  if (!result.success) {
+    sendError(res, "degraded_unavailable", "Attendee removal could not be confirmed. Refresh the event."); return;
+  }
+  if (!result.data.removed) { res.json({ ok: true }); return; }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -5282,7 +5419,7 @@ router.delete("/events/:id/attendees/:userId", async (req, res) => {
 
   // Promote BEFORE syncing state so the freed seat is reserved by an active
   // offer (see DELETE /rsvp) — otherwise syncEventState reopens to a walk-in.
-  const waitlistFlag = (removedRsvp as any)?.status === "going" ? await readWaitlistFlagForFreedSeat(sc, id, req) : null; let seatHeld: boolean | "offered" = waitlistFlag === "unknown";
+  const waitlistFlag = result.data.prior_status === "going" ? await readWaitlistFlagForFreedSeat(sc, id, req) : null; let seatHeld: boolean | "offered" = waitlistFlag === "unknown";
   if (waitlistFlag === "on") seatHeld = freedSeatAfterPromotion(await promoteNextWaitlisted(sc, id, req), id, req);
   await syncEventState(sc, id, seatHeld);
 
@@ -5387,7 +5524,8 @@ router.post("/events/:id/join-requests/:requestId/approve", async (req, res) => 
   if (maxAtt != null && (currentGoing >= maxAtt || freeSeatHeldForQueue(evFull))) { // wave 5 follow-up B3: a seat a live offer reserves, or one held for the queue, is not free to an approval (freeSeatHeldForQueue)
     if ((evFull as any).waitlist_enabled) {
       const seated = await addToEventWaitlist(sc, id, targetId);
-      if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "join-requests:approve"); return; }
+      if (!seated.ok) { sendWaitlistFailure(req, res, id, "join-requests:approve", seated, "Request approved. "); return; }
+      if (!seated.alreadyPresent) await offerSeatFreedBeforeQueueing(sc, id, req);
       await logEventActivity(sc, id, user.id, "join_request_approved", { targetUserId: targetId, outcome: "waitlisted" });
       res.json({ ok: true, status: "waitlisted" }); return;
     }
@@ -5439,8 +5577,13 @@ router.post("/events/:id/join-requests/:requestId/decline", async (req, res) => 
 
   const { data: jr, error: jrErr } = await sc.from("event_join_requests").select("user_id, status").eq("id", requestId).eq("event_id", id).maybeSingle(); if (jrErr) throw new EventAccessUnavailableError("event_join_requests", jrErr); // wave 5 (event reads): was 404
   if (!jr) { sendError(res, "not_found", "Join request not found"); return; }
+  if ((jr as any).status !== "pending") { sendError(res, "invalid_payload", "Request is no longer pending"); return; }
 
-  await sc.from("event_join_requests").update({ status: "denied", reviewed_by: user.id, reviewed_at: new Date().toISOString() }).eq("id", requestId);
+  // Conditional, like the approval: an approval that landed after the read keeps its decision.
+  const { data: declined, error: declineError } = await sc.from("event_join_requests").update({ status: "denied", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
+    .eq("id", requestId).eq("event_id", id).eq("status", "pending").select("user_id");
+  if (declineError) { sendAdmissionFailure(res, declineError); return; }
+  if (declined?.length !== 1) { sendError(res, "conflict", "This request changed. Refresh the event."); return; }
 
   await logEventActivity(sc, id, user.id, "join_request_declined", { targetUserId: (jr as any).user_id });
 
@@ -5466,7 +5609,11 @@ router.post("/events/:id/join-requests/:requestId/cancel", async (req, res) => {
   if ((jr as any).user_id !== user.id) { sendError(res, "forbidden", "Can only cancel your own request"); return; }
   if ((jr as any).status !== "pending") { sendError(res, "invalid_payload", "Only pending requests can be cancelled"); return; }
 
-  await sc.from("event_join_requests").delete().eq("id", requestId);
+  // Conditional: an approval or decline that landed after the read is history, not a cancellable request.
+  const { data: cancelled, error: cancelError } = await sc.from("event_join_requests").delete()
+    .eq("id", requestId).eq("event_id", id).eq("user_id", user.id).eq("status", "pending").select("id");
+  if (cancelError) { sendError(res, "db_error"); return; }
+  if (cancelled?.length !== 1) { sendError(res, "conflict", "This request changed. Refresh the event."); return; }
   res.json({ ok: true });
 });
 
@@ -5586,9 +5733,10 @@ router.post("/events/:id/invites/:inviteId/accept", async (req, res) => {
         // Invite accepted but event is full with no waitlist — just record acceptance, no RSVP
       } else {
         const seated = await addToEventWaitlist(sc, id, user.id);
-        if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "invites:accept"); return; }
+        if (!seated.ok) { sendWaitlistFailure(req, res, id, "invites:accept", seated, "Invitation accepted. "); return; }
         if (!seated.alreadyPresent) {
           await sc.from("events").update({ waitlist_count: seated.position }).eq("id", id);
+          await offerSeatFreedBeforeQueueing(sc, id, req);
         }
         res.json({ ok: true, status: "waitlisted" }); return;
       }
@@ -5625,8 +5773,13 @@ router.post("/events/:id/invites/:inviteId/decline", async (req, res) => {
   const { data: invite, error: inviteErr } = await sc.from("event_invites").select("invitee_id, status").eq("id", inviteId).eq("event_id", id).maybeSingle(); if (inviteErr) throw new EventAccessUnavailableError("event_invites", inviteErr); // wave 5 (event reads): was 404
   if (!invite) { sendError(res, "not_found", "Invite not found"); return; }
   if ((invite as any).invitee_id !== user.id) { sendError(res, "forbidden", "This invite is not for you"); return; }
+  if ((invite as any).status !== "pending") { sendError(res, "invalid_payload", "Invite is no longer pending"); return; }
 
-  await sc.from("event_invites").update({ status: "declined", updated_at: new Date().toISOString() }).eq("id", inviteId);
+  // Conditional, like the acceptance: an acceptance that landed after the read keeps its receipt (and its seat).
+  const { data: declined, error: declineError } = await sc.from("event_invites").update({ status: "declined", updated_at: new Date().toISOString() })
+    .eq("id", inviteId).eq("event_id", id).eq("invitee_id", user.id).eq("status", "pending").select("invitee_id");
+  if (declineError) { sendError(res, "db_error"); return; }
+  if (declined?.length !== 1) { sendError(res, "conflict", "This invitation changed. Refresh the event."); return; }
   res.json({ ok: true });
 });
 
@@ -5721,8 +5874,16 @@ router.delete("/events/:id/cohosts/:userId", async (req, res) => {
   const role = await getEventRole(sc, id, user.id);
   if (role !== "host") { sendError(res, "forbidden", "Only the host can remove co-hosts"); return; }
 
-  const { error: rmCohostErr } = await sc.from("event_cohosts").delete().eq("event_id", id).eq("user_id", userId); if (rmCohostErr) { req.log?.error({ err: rmCohostErr, eventId: id }, "remove cohost write failed"); sendError(res, "db_error", rmCohostErr.message); return; } // supabase-js resolves on a DB error: unchecked, a failed removal answered {ok:true}
-  const { error: rmRoleErr } = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (rmRoleErr) { req.log?.error({ err: rmRoleErr, eventId: id }, "remove cohost role write failed"); sendError(res, "db_error", rmRoleErr.message); return; }
+  // The optional rights and the role must disappear together. A failed
+  // removal must neither revoke a valid role nor restore a disabled right.
+  const { data: removed, error } = await settledLockedSeatRpc(() => sc.rpc("event_remove_cohost", {
+    p_event_id: id, p_actor_id: user.id, p_user_id: userId,
+  }));
+  if (error) { sendAdmissionFailure(res, error); return; }
+  if (typeof removed !== "boolean") {
+    sendError(res, "degraded_unavailable", "Co-host removal could not be confirmed. Refresh the event."); return;
+  }
+  if (!removed) { res.json({ ok: true }); return; }
 
   await logEventActivity(sc, id, user.id, "cohost_removed", { targetUserId: userId });
 
@@ -6325,7 +6486,7 @@ router.get("/events/:id/activity", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  if (!await canManageAttendance(sc, id, user.id)) {
+  if (!await canManageAttendance(sc, id, user.id, null)) {
     sendError(res, "forbidden", "Only host/moderator can view activity log"); return;
   }
 
@@ -7665,13 +7826,18 @@ async function acceptWaitlistSeatLocked(sc: any, eventId: string, userId: string
   if ((await lockedSeatFunctionVerdict(sc, "accept_waitlist_seat")) !== "ready") return "legacy";
   const { data, error } = await settledLockedSeatRpc(() => sc.rpc("accept_waitlist_seat", { p_event_id: eventId, p_user_id: userId }));
   if (error && isLockedSeatFunctionAbsent(error)) { rememberLockedSeatVerdict(sc, "accept_waitlist_seat", "missing"); req.log?.warn?.({ eventId }, "waitlist accept: accept_waitlist_seat is gone (PGRST202/42883, nothing ran) — the unlocked accept runs"); return "legacy"; }
+  if (error && (error.code === "P4339" || error.code === "P4356")) { sendAdmissionFailure(res, error); return "answered"; } // a definite refusal (the transaction rolled back): a ban landed after the route's checks
   if (error) { sendLockedAcceptUnconfirmed(req, res, eventId, error); return "answered"; }
   switch (data) {
     case "seated": return "seated";
     case "no_seat": return "no_seat";
     case "expired": sendError(res, "forbidden", "Your spot offer has expired"); return "answered";
     case "no_offer": sendError(res, "forbidden", "No spot offer is pending for you"); return "answered";
-    case "not_queued": sendError(res, "not_found", "Not on waitlist for this event"); return "answered";
+    case "not_queued":
+      // A duplicate delivery that read the live offer before the other delivery's accept consumed it: that seat is
+      // this person's, so the answer is the committed Going status (the route's tail settles count, state, attendee).
+      if (await isGoingAttendee(sc, eventId, userId)) return "seated";
+      sendError(res, "not_found", "Not on waitlist for this event"); return "answered";
     case "not_live": sendError(res, "forbidden", "This event is no longer accepting attendees"); return "answered";
     case "no_event": sendError(res, "not_found", "Event not found"); return "answered";
     default: sendLockedAcceptUnconfirmed(req, res, eventId, { message: `accept_waitlist_seat answered ${String(data)}` }); return "answered";
@@ -7746,11 +7912,20 @@ export async function claimWaitlistSeatForSweeper(sc: any, eventId: string, user
 // could not be confirmed. Never infer a successful seat from that decision.
 function sendAdmissionFailure(res: import("express").Response, error: { code?: string }, recorded = ""): void {
   switch (error.code) {
+    case "P4358":
+      sendError(res, "forbidden", "Your permission to manage attendance changed. Refresh the event.");
+      return;
+    case "P4356":
+      sendError(res, "conflict", recorded + "RSVPs closed before the seat was confirmed.");
+      return;
     case "P4337":
       sendError(res, "conflict", recorded + "Seat availability changed. Refresh the event before joining.");
       return;
     case "P4338":
       sendError(res, "conflict", "The event or Going RSVP changed. Refresh before recording attendance.");
+      return;
+    case "P4339": // the standing guard: a ban committed after this request's own checks
+      sendError(res, "conflict", recorded + "Your access to this event changed. Refresh the event.");
       return;
     case "55P03":
       sendError(res, "degraded_unavailable", recorded + "The event is changing. Refresh and try again.");

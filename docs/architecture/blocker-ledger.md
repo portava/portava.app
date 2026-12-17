@@ -51,7 +51,7 @@ Measured on production 2026-09-07:
 | `started` | **0** | — |
 
 **Eight code paths depend on the state that is never reached**, and one of them
-is a hard block: `routes/events.ts:4563-4565` refuses `POST .../complete` unless
+is a hard block: `routes/events.ts:5143-5145` refuses `POST .../complete` unless
 `state === 'started'`, so **no event can be completed through the API at all**.
 Production nonetheless holds 7 completed events, which means a second,
 undocumented path put them there — itself worth establishing.

@@ -26,6 +26,7 @@
  * answers, and the `H*` cases pin healthy response bodies byte-for-byte as
  * captured on the pre-fix tree.
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -127,6 +128,7 @@ function world(o: WorldOpts = {}): { spec: FakeClientSpec; client: any; writes: 
     }
     return b;
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true); _setTestServiceClient(client);
   return { spec, client, writes };
 }

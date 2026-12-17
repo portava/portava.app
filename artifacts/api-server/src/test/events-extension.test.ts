@@ -22,6 +22,7 @@
  *  - Location privacy: show_exact_location gate
  */
 
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -236,7 +237,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     return obj;
   }
 
-  return {
+  const client = {
     from(tableName: string) {
       const table = db[tableName] ?? (db[tableName] = { rows: [] });
       return chain(tableName, [...table.rows]);
@@ -250,6 +251,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     },
     _db: db,
   };
+  installEventManagerRpc(client, ID.host1);
+  return client;
 }
 
 // ── UUID constants ─────────────────────────────────────────────────────────────

@@ -39,6 +39,7 @@
  * FAIL cases were RED on the pre-fix tree (events.ts 7322 lines, sha256
  * 9b50543af0e81aef…); CONTROL cases pin answers that must not move.
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -175,6 +176,7 @@ function install(w: { seed: Seed; flag: Flag }, o: { overrides?: Record<string, 
     rpc: () => Promise.resolve({ data: null, error: { message: "no rpc in this double" } }),
     auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "bad token", status: 401 } }) },
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true);
   _setTestServiceClient(client as any);
   return { seed, strict, statements, client };

@@ -28,6 +28,7 @@
  * Run: node --import tsx/esm --test src/test/eventsTestingModeWiring.test.ts
  */
 
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -128,7 +129,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     return obj;
   }
 
-  return {
+  const client = {
     from(tableName: string) {
       const t = db[tableName] ?? (db[tableName] = { rows: [] });
       return chain(tableName, [...t.rows]);
@@ -142,6 +143,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     },
     _db: db,
   };
+  installEventManagerRpc(client, ID.host);
+  return client;
 }
 
 const ID = {

@@ -14457,8 +14457,8 @@ NOT flag-gated and runs on every deployment.
 - **Effect on live share cards (Q-LP9's impact, corrected in fix round 1 from a verifier finding).** A card draws
   without an image, for every viewer and the sender included, exactly where the image is not Portava storage:
   - **trip and event covers set to an outside URL** — `artifacts/api-server/src/routes/trips.ts:827#coverUrl:`,
-    `artifacts/api-server/src/routes/trips.ts:855#coverUrl:`, `artifacts/api-server/src/routes/events.ts:808#coverUrl:` and
-    `artifacts/api-server/src/routes/events.ts:840#coverUrl:` accept any `z.string().url()`, which is the
+    `artifacts/api-server/src/routes/trips.ts:855#coverUrl:`, `artifacts/api-server/src/routes/events.ts:868#coverUrl:` and
+    `artifacts/api-server/src/routes/events.ts:900#coverUrl:` accept any `z.string().url()`, which is the
     sender-controlled path T446 names;
   - **admin-set stamp icons on an outside host** — `artifacts/api-server/src/routes/adminStamps.ts:73#iconUrl:` accepts any URL;
   - **absolute storage URLs whose origin is not this deployment's** — stamp-artwork rows keep the project's own origin

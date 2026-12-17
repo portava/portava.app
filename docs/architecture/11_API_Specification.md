@@ -266,7 +266,7 @@ the new fail-closed wording, so a revert to the fail-open text trips it.
 ## Response shape conventions
 
 **camelCase, produced by hand-written formatters.** There is no serializer layer and no mapping
-table; each router formats its own rows. `formatEvent` (`routes/events.ts:3750-3795`) is the
+table; each router formats its own rows. `formatEvent` (`routes/events.ts:4431-4483`) is the
 reference: `startsAt`, `goingCount`, `maxAttendees` — **not** `start_time`, `attendee_count`,
 `max_capacity`. Guessing the snake_case form cost a shipped bug: the mobile mapper read
 `start_time`, got `new Date('').getTime()` → `NaN` on every event, and the Pulse header rendered
