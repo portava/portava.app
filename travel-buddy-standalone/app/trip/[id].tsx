@@ -163,7 +163,9 @@ function TripDetailScreen() {
   const [completingTrip, setCompletingTrip] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
   const [pageRefreshing, setPageRefreshing] = useState(false);
-  const [readinessRefresh, setReadinessRefresh] = useState(false);
+  // Each pull gets a distinct request, including pulls before the last reply.
+  // Zero means no outstanding request, including on unrelated card remounts.
+  const [readinessRefresh, setReadinessRefresh] = useState(0);
   // QA round 2, bug 2: single source of truth for BOTH progress gauges on this
   // page. Populated by TripReadinessCard via onSummary below.
   const [readinessRead, setReadinessRead] = useState<ReadinessRead | null>(null);
@@ -178,13 +180,29 @@ function TripDetailScreen() {
   /** Set when the trip is private and the API returns a minimal preview sentinel. */
   const [privateTrip, setPrivateTrip] = useState<PrivateTripPreview | null>(null);
 
+  // useTrip withdraws the trip on reload. The header outlives the card and
+  // must not show the old assessment while a replacement read is pending.
+  useEffect(() => {
+    if (!realTrip && readinessRead !== null) setReadinessRead(null);
+  }, [realTrip, readinessRead]);
+
+  const handleReadiness = useCallback((read: ReadinessRead) => {
+    // An initial flag-off response leaves the header exactly as it was.
+    if (read.state !== 'off' || readinessRead !== null) {
+      setReadinessRead(read.state === 'off' ? null : read);
+    }
+    if (readinessRefresh) setReadinessRefresh(0);
+  }, [readinessRead, readinessRefresh]);
+
   const handlePageRefresh = useCallback(async () => {
     setPageRefreshing(true);
-    setReadinessRefresh(true);
-    await reloadTrip();
-    setPageRefreshing(false);
-    // Reset refresh flag after a tick so the card re-uses cached data on next render
-    setTimeout(() => setReadinessRefresh(false), 100);
+    setReadinessRead(null);
+    setReadinessRefresh(request => request + 1);
+    try {
+      await reloadTrip();
+    } finally {
+      setPageRefreshing(false);
+    }
   }, [reloadTrip]);
 
   const handleGapDays = useCallback((days: string[], dest: string) => {
@@ -657,7 +675,7 @@ function TripDetailScreen() {
 
         {/* ── Trip Readiness — renders nothing when flag is off (null response) ── */}
         {live && trip.id ? (
-          <TripReadinessCard tripId={trip.id} refresh={readinessRefresh} onSummary={setReadinessRead} onFix={readinessFix} unavailable={{ ...(flagOn('reservation_import_enabled') ? {} : { reservations: 'Optional — reservations cannot be added in the app yet.' }), ...(realTrip && (userId === realTrip.ownerId || memberRole === 'co_host') ? {} : { budget: 'Only the trip owner or a co-host can set the budget.' }) }} />
+          <TripReadinessCard tripId={trip.id} refresh={readinessRefresh} onSummary={handleReadiness} onFix={readinessFix} unavailable={{ ...(flagOn('reservation_import_enabled') ? {} : { reservations: 'Optional — reservations cannot be added in the app yet.' }), ...(realTrip && (userId === realTrip.ownerId || memberRole === 'co_host') ? {} : { budget: 'Only the trip owner or a co-host can set the budget.' }) }} />
         ) : null}
 
         {/* ── §7 schedule feasibility ──────────────────────────────────────

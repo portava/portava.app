@@ -18,9 +18,9 @@
  * • Renders an honest "couldn't be checked" row when the read is `unavailable`
  *   — this card is a risk report, and a risk report that failed to load is not
  *   a report with no risks in it. It used to render nothing for both.
- * • Accepts an optional `refresh` boolean that appends ?refresh=1 to the fetch.
+ * • A positive pull number or legacy refresh=true requests ?refresh=1.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useLayoutEffect, useRef } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import {
@@ -35,7 +35,7 @@ import { fetchTripReadiness, type ReadinessRead, type ReadinessSummary, type Rea
 
 interface TripReadinessCardProps {
   tripId: string;
-  refresh?: boolean;
+  refresh?: boolean | number;
   /**
    * QA round 2, bug 2. The trip header's "Trip Progress" ring used to read
    * `trips.progress` — a column no client call site ever writes, so it was
@@ -179,34 +179,38 @@ function ExplanationHeader({
 }
 
 export function TripReadinessCard({ tripId, refresh = false, onSummary, onFix, unavailable }: TripReadinessCardProps) {
-  const [read, setRead] = useState<ReadinessRead | undefined>(undefined); // undefined = loading
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<{ tripId: string; read: ReadinessRead }>();
+  const settledTrip = useRef<string | null>(null);
+  const report = useRef(onSummary);
+  useLayoutEffect(() => { report.current = onSummary; }, [onSummary]);
 
-  const load = useCallback(async (forceRefresh: boolean) => {
-    setLoading(true);
-    try {
-      setRead(await fetchTripReadiness(tripId, forceRefresh));
-    } catch (e: any) {
-      // fetchTripReadiness does not throw, but a caller must never turn an
-      // unexpected throw into "flag off" — that is the collapse this change
-      // removed. An unexpected failure is still `unavailable`.
-      setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') });
-    } finally {
-      setLoading(false);
+  // Retire the old request in the same commit that switches trips, replaces
+  // a pull or removes the card, before a late reply can update the header.
+  useLayoutEffect(() => {
+    // Clearing a completed pull acknowledges its result. It must not read the
+    // cache again. A new trip or a remounted card still needs its initial read.
+    if (!refresh && settledTrip.current === tripId) return;
+    settledTrip.current = null;
+    setResult(undefined);
+    let current = true;
+    async function load() {
+      let read: ReadinessRead;
+      try {
+        read = await fetchTripReadiness(tripId, Boolean(refresh));
+      } catch (e: any) {
+        read = { state: 'unavailable', detail: String(e?.message ?? 'unexpected error') };
+      }
+      if (!current) return;
+      settledTrip.current = tripId;
+      setResult({ tripId, read });
+      report.current?.(read);
     }
-  }, [tripId]);
+    void load();
+    return () => { current = false; };
+  }, [tripId, refresh]);
 
-  useEffect(() => { load(refresh); }, [load, refresh]);
-
-  // QA round 2, bug 2: hand the loaded summary to the parent so the trip header's
-  // progress ring can render the same number this card renders. Keyed on
-  // `summary` only on purpose — adding `onSummary` to the deps would re-fire on
-  // every parent render whenever the caller passes an inline lambda.
-  useEffect(() => {
-    if (read !== undefined) onSummary?.(read);
-  }, [read]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (loading || read === undefined) {
+  const read = result?.tripId === tripId ? result.read : undefined;
+  if (read === undefined) {
     return (
       <View style={s.wrap}>
         <ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} />

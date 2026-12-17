@@ -14,7 +14,7 @@
  */
 
 import React from 'react';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import { TripReadinessCard } from '../trip/TripReadinessCard.tsx';
 
 // ── expo-router mock ──────────────────────────────────────────────────────────
@@ -263,6 +263,41 @@ describe('TripReadinessCard', () => {
     fireEvent.press(criticalRow);
 
     expect(mockPush).toHaveBeenCalledWith('/trip/entry');
+  });
+
+  it('does not replace a newer result or notify the header on a late failure', async () => {
+    let fail!: (error: Error) => void;
+    const first = jest.fn();
+    const latest = jest.fn();
+    fetchTripReadiness.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+      .mockResolvedValueOnce({ state: 'ok', summary: FULL_SUMMARY });
+    const view = await mountCard({ onSummary: first });
+    await view.rerender(<TripReadinessCard tripId={TRIP_ID} refresh onSummary={latest} />);
+    expect(view.getByTestId('trip-readiness-card')).toBeTruthy();
+    await act(async () => { fail(new Error('delayed error')); });
+    expect(view.queryByTestId('trip-readiness-unavailable')).toBeNull();
+    expect(view.getByTestId('trip-readiness-card')).toBeTruthy();
+    expect(first).not.toHaveBeenCalled();
+    expect(latest.mock.calls).toEqual([[{ state: 'ok', summary: FULL_SUMMARY }]]);
+    expect(fetchTripReadiness).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts only the current trip and latest header callback during a pending read', async () => {
+    let earlier!: (value: object) => void;
+    let later!: (value: object) => void;
+    fetchTripReadiness.mockImplementationOnce(() => new Promise(resolve => { earlier = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { later = resolve; }));
+    const oldHeader = jest.fn();
+    const newHeader = jest.fn();
+    const view = await mountCard({ onSummary: oldHeader });
+    await view.rerender(<TripReadinessCard tripId="next-trip" onSummary={oldHeader} />);
+    await view.rerender(<TripReadinessCard tripId="next-trip" onSummary={newHeader} />);
+    await act(async () => { earlier({ state: 'ok', summary: FULL_SUMMARY }); });
+    expect(view.queryByTestId('trip-readiness-card')).toBeNull();
+    await act(async () => { later({ state: 'off' }); });
+    expect(oldHeader).not.toHaveBeenCalled();
+    expect(newHeader.mock.calls).toEqual([[{ state: 'off' }]]);
+    expect(fetchTripReadiness.mock.calls).toEqual([[TRIP_ID, false], ['next-trip', false]]);
   });
 
   it('passes refresh=true to fetchTripReadiness when refresh prop is true', async () => {
