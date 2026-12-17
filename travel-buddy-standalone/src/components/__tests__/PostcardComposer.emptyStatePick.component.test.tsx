@@ -61,35 +61,28 @@ jest.mock('../../services/media.ts', () => ({
 // NOTE: intentionally exhaustive — GlobalPlacePicker opens a full modal with
 // map + network calls; stub prevents it from mounting native modules.
 jest.mock('../selectors/GlobalPlacePicker', () => ({
-  GlobalPlacePicker: () => null,
+  GlobalPlacePicker: ({ visible, onSelect }: any) => {
+    const { Text } = require('react-native');
+    return visible ? <Text onPress={() => onSelect({ id:'como', name:'Como', country:'Italy', city:'Como' })}>Choose Como</Text> : null;
+  },
 }));
 
 // NOTE: intentionally exhaustive — StampPickerSheet opens a modal with Supabase
 // stamp queries; stub prevents network calls and native dependencies.
 jest.mock('../StampPickerSheet', () => ({
-  StampPickerSheet: () => null,
+  StampPickerSheet: ({ visible, onSelect }: any) => {
+    const { Text } = require('react-native');
+    return visible ? <>
+      <Text onPress={() => onSelect({ stampDefinitionId:'lake', name:'Lake stamp' })}>Choose lake stamp</Text>
+      <Text onPress={() => onSelect({ stampDefinitionId:'city', name:'City stamp' })}>Choose city stamp</Text>
+    </> : null;
+  },
 }));
 
 // NOTE: intentionally exhaustive — StampOverlayBadge renders SVG paths that
 // require native canvas; it is never shown during the empty-state pick flow.
 jest.mock('../StampOverlayBadge', () => ({
   StampOverlayBadge: () => null,
-}));
-
-// NOTE: intentionally exhaustive — stampOverlay exports are used for layout math
-// and constant arrays; stubs return safe defaults so the component renders.
-jest.mock('../../lib/stampOverlay.ts', () => ({
-  clamp: jest.fn((v: number, min: number, max: number) => Math.min(Math.max(v, min), max)),
-  clampOverlayPosition: jest.fn((x: number, y: number) => ({ x, y })),
-  completePayloadFromDraft: jest.fn(() => ({})),
-  draftFromOption: jest.fn((opt: any) => ({ ...opt, x: 0.5, y: 0.5, scale: 1, style: 'default' })),
-  draftToRenderData: jest.fn(() => ({ label: '', x: 0.5, y: 0.5, scale: 1, style: 'default' })),
-  overlayLayout: jest.fn(() => ({ left: 0, top: 0, size: 40 })),
-  STAMP_OVERLAY_CORNERS: [],
-  STAMP_OVERLAY_MAX_SCALE: 2,
-  STAMP_OVERLAY_MIN_SCALE: 0.5,
-  STAMP_OVERLAY_SCALE_STEP: 0.1,
-  STAMP_OVERLAY_STYLES: [],
 }));
 
 // NOTE: intentionally exhaustive — locationPayload helper converts a Place to API
@@ -134,6 +127,60 @@ describe('PostcardComposer — empty-state pick flow', () => {
           resolvePick = resolve;
         }),
     );
+  });
+
+  async function openPhoto() {
+    const view = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={jest.fn()} />);
+    await act(async () => { fireEvent.press(view.getByText('Library')); });
+    await waitFor(() => expect(resolvePick).not.toBeNull());
+    await act(async () => { resolvePick!([makeAsset()]); });
+    await view.findByText('Change');
+    return view;
+  }
+
+  it('offers separate city selection and clearing without reopening the picker', async () => {
+    const view = await openPhoto();
+    await fireEvent.press(view.getByRole('button', {name: 'Search for a city'}));
+    await fireEvent.press(view.getByText('Choose Como'));
+    const change = view.getByRole('button', {name: 'Change city, Como, Italy'});
+    const clear = view.getByRole('button', {name: 'Clear city'});
+    expect(change).not.toContainElement(clear);
+    await fireEvent.press(clear);
+    expect(view.queryByText('Choose Como')).toBeNull();
+    expect(view.queryByText('Como, Italy')).toBeNull();
+    expect(view.getByRole('button', {name: 'Search for a city'})).toBeTruthy();
+  });
+
+  it('allows size, corner and ink changes without dragging, keeping placement on replacement', async () => {
+    const view = await openPhoto();
+    const button = (name: string) => view.getByRole('button', {name});
+    await fireEvent.press(button('Add a stamp (optional)'));
+    await fireEvent.press(view.getByText('Choose lake stamp'));
+    const smaller = () => button('Decrease stamp size');
+    const larger = () => button('Increase stamp size');
+    expect(smaller().props.accessibilityValue.text).toBe('28%');
+    for (let i=0; i<4; i++) await fireEvent.press(smaller());
+    expect(smaller()).toBeDisabled();
+    expect(smaller().props.accessibilityValue.text).toBe('12%');
+    for (let i=0; i<10; i++) await fireEvent.press(larger());
+    expect(larger()).toBeDisabled();
+    expect(larger().props.accessibilityValue.text).toBe('50%');
+    for (const label of ['Top left', 'Top right', 'Bottom left', 'Bottom right']) {
+      const name = `Move stamp, ${label}`;
+      await fireEvent.press(button(name));
+      expect(view.getByRole('button', {name, selected:true})).toBeTruthy();
+      expect(view.getAllByRole('button', {name:/Move stamp, /, selected:true})).toHaveLength(1);
+    }
+    await fireEvent.press(button('Dark ink'));
+    await fireEvent.press(button('Replace stamp'));
+    await fireEvent.press(view.getByText('Choose city stamp'));
+    expect(view.getByText('City stamp')).toBeTruthy();
+    expect(view.getByRole('button', {name:'Dark ink', selected:true})).toBeTruthy();
+    expect(view.getByRole('button', {name:'Move stamp, Bottom right', selected:true})).toBeTruthy();
+    expect(larger()).toBeDisabled();
+    await fireEvent.press(button('Remove stamp'));
+    expect(view.queryByText('City stamp')).toBeNull();
+    expect(button('Add a stamp (optional)')).toBeTruthy();
   });
 
   it('shows Camera and Library buttons in the empty state', async () => {
