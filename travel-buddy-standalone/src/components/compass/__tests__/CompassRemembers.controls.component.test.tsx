@@ -186,6 +186,8 @@ describe('CompassRemembers — who a memory is for', () => {
     expect(s.onTeach).not.toHaveBeenCalled();
 
     await view.rerender(element(s, { teaching: false }));
+    expect(button('Remember').props.accessibilityState).toMatchObject({ busy: false, disabled: true });
+    await fireEvent.changeText(screen.getByTestId('teach-input'), 'Synthetic draft after the save');
     expect(button('Remember').props.accessibilityState).toMatchObject({ busy: false, disabled: false });
   });
 });

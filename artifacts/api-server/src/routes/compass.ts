@@ -125,7 +125,7 @@ import { readTripAttention, applyAttentionSuppression, attentionOnTheWire, type 
 import { buildUiBlocks, type CompassUiBlock } from "../compass/CompassUiBlocks.js";
 import {
   listMemories,
-  teachMemory,
+  teachMemory, MemoryAudienceChanged,
   updateMemory,
   forgetMemory,
   isCircleMember,
@@ -2829,10 +2829,23 @@ router.post("/compass/me/memories/teach", async (req, res) => {
     if (!memory) { sendError(res, "invalid_payload", "Nothing to remember from that statement"); return; }
     res.status(201).json({ memory });
   } catch (err) {
+    if (err instanceof MemoryAudienceChanged) {
+      sendError(res, "forbidden", "Circle membership could not be confirmed");
+      return;
+    }
     req.log.error({ err, userId: auth.user.id }, "compass/me/memories/teach failed");
     sendError(res, "db_error", "Could not save that memory", { exposeDetail: true });
   }
 });
+
+// New clients quote the exact database timestamp, including fractional digits.
+// Legacy clients omit the header. An invalid supplied condition must never be ignored.
+function memoryRevision(header: string | undefined): string | undefined | null {
+  if (header === undefined) return undefined;
+  const stamp = /^"([^"]+)"$/.exec(header)?.[1];
+  return stamp && z.string().datetime({ offset: true }).safeParse(stamp).success && Number.isFinite(Date.parse(stamp))
+    ? stamp : null;
+}
 
 const patchMemorySchema = z.object({
   content:  z.string().min(1).max(600).optional(),
@@ -2852,8 +2865,11 @@ router.patch("/compass/me/memories/:memoryId", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
   }
+  const reviewedAt = memoryRevision(req.get("If-Match"));
+  if (reviewedAt === null) { sendError(res, "invalid_payload", "Invalid memory revision"); return; }
   try {
-    const memory = await updateMemory(sc, auth.user.id, req.params.memoryId, parsed.data);
+    const memory = await updateMemory(sc, auth.user.id, req.params.memoryId, parsed.data, reviewedAt);
+    if (!memory && reviewedAt) { sendError(res, "conflict", "Review the current memory before trying again"); return; }
     if (!memory) { sendError(res, "not_found", "Memory not found"); return; }
     res.json({ memory });
   } catch (err) {
@@ -2868,8 +2884,11 @@ router.delete("/compass/me/memories/:memoryId", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
+  const reviewedAt = memoryRevision(req.get("If-Match"));
+  if (reviewedAt === null) { sendError(res, "invalid_payload", "Invalid memory revision"); return; }
   try {
-    const removed = await forgetMemory(sc, auth.user.id, req.params.memoryId);
+    const removed = await forgetMemory(sc, auth.user.id, req.params.memoryId, reviewedAt);
+    if (!removed && reviewedAt) { sendError(res, "conflict", "Review the current memory before trying again"); return; }
     if (!removed) { sendError(res, "not_found", "Memory not found"); return; }
     res.json({ forgotten: true });
   } catch (err) {

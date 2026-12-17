@@ -6,7 +6,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
-import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { withSensingZone } from './sensing/sensingZoneHint.ts';
 
@@ -774,7 +774,7 @@ export async function postCompassAsk(
 
 // expo/fetch can leave a native read pending after abort. Race the deadline
 // against each outstanding operation, including token refresh and body reads.
-function untilCompassTimeout<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+export function untilCompassTimeout<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const timeout = () => reject(new Error('timeout'));
     if (signal.aborted) timeout();
@@ -1821,16 +1821,33 @@ export interface CompassMemory {
   updatedAt:      string;
 }
 
+function validOwnedMemory(row: CompassMemory, ownerId: string) {
+  return row?.userId === ownerId && typeof row.id === 'string' && !!row.id.trim()
+    && typeof row.content === 'string' && !!row.content.trim() && typeof row.category === 'string'
+    && typeof row.updatedAt === 'string' && Number.isFinite(Date.parse(row.updatedAt))
+    && ['trip', 'session', 'long_term', 'circle'].includes(row.scope)
+    && (row.scope === 'circle' ? typeof row.circleOwnerId === 'string' && !!row.circleOwnerId.trim()
+      : row.circleOwnerId === null);
+}
+
 export async function fetchCompassMemories(
   scope?: CompassMemoryScope,
+  context: OwnedApiContext = {},
 ): Promise<{ ok: boolean; data?: CompassMemory[]; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
     const qs = scope ? `?scope=${encodeURIComponent(scope)}` : '';
-    const r = await authedFetch(`/api/compass/me/memories${qs}`);
+    const owner = context.owner ?? captureObservedOwnerSnapshot();
+    if (!owner) return { ok: false, error: 'session_changed' };
+    const r = await fetchOwnedApi(`/api/compass/me/memories${qs}`, { ...context, owner });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.memories ?? [] };
+    const rows: CompassMemory[] = body.memories;
+    if (!Array.isArray(rows) || !rows.every(row => validOwnedMemory(row, owner.ownerId)
+      && (!scope || row.scope === scope)) || new Set(rows.map(row => row.id)).size !== rows.length) {
+      return { ok: false, error: 'invalid_memories' };
+    }
+    return { ok: true, data: rows };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1840,16 +1857,20 @@ export async function fetchCompassMemories(
 export async function teachCompassMemory(
   statement: string,
   opts: { circleOwnerId?: string } = {},
+  context: OwnedApiContext = {},
 ): Promise<{ ok: boolean; data?: CompassMemory; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/memories/teach', {
-      method: 'POST',
-      body:   JSON.stringify({ statement, ...opts }),
+    const owner = context.owner ?? captureObservedOwnerSnapshot();
+    if (!owner) return { ok: false, error: 'session_changed' };
+    const r = await fetchOwnedApi('/api/compass/me/memories/teach', {
+      ...context, owner, method: 'POST', body: { statement, ...opts },
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.memory };
+    return validOwnedMemory(body.memory, owner.ownerId)
+      ? { ok: true, data: body.memory }
+      : { ok: false, error: 'invalid_memory' };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1858,16 +1879,21 @@ export async function teachCompassMemory(
 export async function updateCompassMemory(
   memoryId: string,
   patch: { content?: string; category?: string },
+  context: OwnedApiContext & { reviewedAt?: string } = {},
 ): Promise<{ ok: boolean; data?: CompassMemory; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch(`/api/compass/me/memories/${encodeURIComponent(memoryId)}`, {
-      method: 'PATCH',
-      body:   JSON.stringify(patch),
+    const owner = context.owner ?? captureObservedOwnerSnapshot();
+    if (!owner) return { ok: false, error: 'session_changed' };
+    const r = await fetchOwnedApi(`/api/compass/me/memories/${encodeURIComponent(memoryId)}`, {
+      ...context, owner, method: 'PATCH', body: patch,
+      headers: context.reviewedAt ? { 'If-Match': JSON.stringify(context.reviewedAt) } : {},
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.memory };
+    return validOwnedMemory(body.memory, owner.ownerId)
+      ? { ok: true, data: body.memory }
+      : { ok: false, error: 'invalid_memory' };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1875,14 +1901,16 @@ export async function updateCompassMemory(
 
 export async function forgetCompassMemory(
   memoryId: string,
+  context: OwnedApiContext & { reviewedAt?: string } = {},
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch(`/api/compass/me/memories/${encodeURIComponent(memoryId)}`, {
-      method: 'DELETE',
+    const r = await fetchOwnedApi(`/api/compass/me/memories/${encodeURIComponent(memoryId)}`, {
+      ...context, method: 'DELETE',
+      headers: context.reviewedAt ? { 'If-Match': JSON.stringify(context.reviewedAt) } : {},
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    return { ok: true };
+    return (await r.json())?.forgotten === true ? { ok: true } : { ok: false, error: 'invalid_receipt' };
   } catch {
     return { ok: false, error: 'network_error' };
   }

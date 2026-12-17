@@ -9,6 +9,11 @@ jest.mock('expo-router', () => {
   const R = jest.requireActual('react');
   return { router: { back: jest.fn(), push: jest.fn() }, useFocusEffect: (cb: () => void) => R.useEffect(cb, [cb]) };
 });
+// These isolated service spies use one synthetic login. The recovery suite exercises the real observer.
+jest.mock('../../src/services/messagingOwnerRequest', () => ({
+  ...jest.requireActual('../../src/services/messagingOwnerRequest'),
+  captureMessagingOwnerRequest: () => ({ ownerId: 'synthetic-user', isCurrent: () => true }),
+}));
 const mockFetch = jest.fn();
 const mockTeach = jest.fn();
 // NOTE: intentional stub — the real service does an authed fetch.
