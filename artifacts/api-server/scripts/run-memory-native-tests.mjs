@@ -85,11 +85,23 @@ const manifests = {
     binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
     expectedTests: 6,
   },
+  "place-contributor-seed": {
+    file: "src/test/placeContributorSeed.native.test.ts",
+    suite: "Place contributor stamp tiers: real PostgreSQL 17",
+    binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
+    expectedTests: 4,
+  },
   "trip-nearby": {
     file: "src/test/tripNearby.native.test.ts",
     suite: "Trip nearby checkpoints: real PostgreSQL 17",
     binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
     expectedTests: 13,
+  },
+  "distribution-stats": {
+    file: "src/test/distributionStatsClassifier.native.test.ts",
+    suite: "Discovery underexposure classifier: real PostgreSQL 17",
+    binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
+    expectedTests: 7,
   },
   "official-media": {
     file: "src/test/officialPostMedia.native.test.ts",
