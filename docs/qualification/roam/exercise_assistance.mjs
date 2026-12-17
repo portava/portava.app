@@ -211,6 +211,15 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
   assert.equal((await open("last")).cards[0].token, named.token);
   assert.equal(sql("select count(*) from roam_delivery_jobs"), "1");
   assert.equal(await dispatch(client, null), "unconfigured");
+  // Every probe rolls back, leaving the real worker, channel and notices alone.
+  const decisions = {};
+  function probe(label, statement) {
+    decisions[label] = sql(`begin; set local role service_role;
+      select coalesce((${statement})->>'error','unexpected_success'); rollback;`);
+  }
+  const fake = randomUUID();
+  probe("missingAction", `roam_delivery_step(null,null,'${fake}',null)`);
+  probe("missingWorker", "roam_delivery_step('claim_app_inbox',null,null,null)");
   let acceptedReceipt;
   let attempts = 0;
   const provider = {
@@ -218,6 +227,11 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
     settle: async (k, u, auth) => {
       assert.equal(u, f.users.recover);
       assert.equal(await auth(), true);
+      const claim = sql(`select claim from roam_delivery_jobs where token='${k}'`);
+      const step = (op, proof) => `roam_delivery_step('${op}','${k}','${claim}',${proof})`;
+      probe("missingInboxAction", `roam_inbox_delivery(null,'${k}','${u}')`);
+      probe("noReceipt", step("accepted", `'${fake}'`));
+      probe("noDecision", step("suppressed", "null"));
       // Roll back the fixture-only preference change after observing the real
       // provider refuse a fresh effect in the same transaction.
       const suppressed =
@@ -228,6 +242,11 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
       const result = await inbox.settle(k, u, auth);
       assert.equal(result.state, "accepted");
       acceptedReceipt = result.receipt;
+      probe("changedRecipient", `roam_inbox_delivery('settle','${k}','${f.users.first}')`);
+      probe("changedLookup", `roam_inbox_delivery('lookup','${k}','${f.users.first}')`);
+      probe("wrongReceipt", step("accepted", `'${fake}'`));
+      probe("suppressDelivered", step("suppressed", "null"));
+      assert.equal((await inbox.settle(k, u, auth)).receipt, acceptedReceipt);
       throw new Error("fixture response lost");
     },
   };
@@ -400,7 +419,12 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
       await revoke(finalGrant);
       await grant("last", next);
       assert.equal(await authorized(), false);
-      return inbox.settle(token, user, authorized);
+      const settled = await inbox.settle(token, user, authorized);
+      const claim = sql(`select claim from roam_delivery_jobs where token='${token}'`);
+      for (const op of ["accepted", "suppressed"]) {
+        probe(op + "WithOtherProof", `roam_delivery_step('${op}','${token}','${claim}','${acceptedReceipt}')`);
+      }
+      return settled;
     },
   };
   assert.equal(await dispatch(client, delayedInbox, "app_inbox"), "suppressed");
@@ -410,6 +434,14 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
   assert.equal(sql(`select count(*) from notifications where action_url='/roam/offer/${delayed.token}'`), "0");
   assert.equal(sql(`select count(*) from roam_parties where outing_id='${next}'`), "0");
   assert.equal(await inbox.lookup(named.token), acceptedReceipt);
+  log("In-app delivery rejects mismatched recipients, decisions and proofs", decisions);
+  assert.deepEqual(decisions, {
+    missingAction: "invalid_action", missingWorker: "invalid_action", missingInboxAction: "invalid_action",
+    noReceipt: "invalid_resolution", noDecision: "invalid_resolution",
+    changedRecipient: "receipt_conflict", changedLookup: "receipt_conflict",
+    wrongReceipt: "invalid_resolution", suppressDelivered: "invalid_resolution",
+    acceptedWithOtherProof: "invalid_resolution", suppressedWithOtherProof: "invalid_resolution",
+  });
   await action("host", cmd("end"), 200, next);
   log("Reopened backup and last-call grants rejected old actions and suppressed the delayed inbox notice",
     { extraNotifications: 0, extraParties: 0, seatsFree: 6, previousReceiptPreserved: true });

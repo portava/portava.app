@@ -150,6 +150,26 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  it("holds delivery behind the inbox receipt migration without blocking Roam admission", async () => {
+    for (const mode of ["missing", "mismatch", "current"]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4350_") && mode !== "current"
+            ? mode === "missing" ? [] : [{ ...row, checksum: "old" }] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      const rpc = (name: string, op: string) =>
+        guarded(url + "rpc/" + name, { method: "POST", body: JSON.stringify({ op }) });
+      for (const op of ["claim_app_inbox", "accepted", "suppressed"])
+        assert.equal((await rpc("roam_delivery_step", op)).status, mode === "current" ? 200 : 503);
+      for (const op of ["lookup", "settle"])
+        assert.equal((await rpc("roam_inbox_delivery", op)).status, mode === "current" ? 200 : 503);
+      assert.equal(sent.length, mode === "current" ? 5 : 0);
+      assert.equal((await rpc("roam_admission_command", "withdraw")).status, 200);
+    }
+  });
   it("does not execute any unverified call, including embeds, computed fields and batch writes", async () => {
     let probes = 0;
     const guarded = withV2SchemaCapability(base, async (input, init) => {
