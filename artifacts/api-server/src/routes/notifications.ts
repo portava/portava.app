@@ -145,9 +145,10 @@ router.post('/me/notifications/:id/read', async (req, res) => {
   const svc = new NotificationService(sc);
   const realtimeSvc = new RealtimeActivityService(sc);
 
-  const ok = await svc.markRead(user.id, req.params.id);
-  if (!ok) { sendError(res, 'not_found', 'Notification not found'); return; }
-  realtimeSvc.emitRead(user.id, req.params.id);
+  const outcome = await svc.recordReceipt(user.id, req.params.id, "read");
+  if (outcome === "unavailable") return sendError(res, "degraded_unavailable", "We couldn't confirm this update. Please try again.");
+  if (outcome === "missing") return sendError(res, "not_found", "Notification not found");
+  if (outcome === "changed") realtimeSvc.emitRead(user.id, req.params.id);
   res.json({ ok: true });
 });
 
@@ -161,12 +162,13 @@ router.post('/me/notifications/:id/dismiss', async (req, res) => {
   const svc = new NotificationService(sc);
   const realtimeSvc = new RealtimeActivityService(sc);
 
-  const ok = await svc.dismiss(user.id, req.params.id);
-  if (!ok) { sendError(res, 'not_found', 'Notification not found'); return; }
+  const outcome = await svc.recordReceipt(user.id, req.params.id, "dismiss");
+  if (outcome === "unavailable") return sendError(res, "degraded_unavailable", "We couldn't confirm this update. Please try again.");
+  if (outcome === "missing") return sendError(res, "not_found", "Notification not found");
   // `notification.dismissed` was a declared realtime event with no producer;
   // other open sessions kept showing a card the user had already dismissed
   // until the next poll.
-  realtimeSvc.emitDismissed(user.id, req.params.id);
+  if (outcome === "changed") realtimeSvc.emitDismissed(user.id, req.params.id);
   res.json({ ok: true });
 });
 
@@ -364,13 +366,35 @@ router.delete('/me/devices/:id', async (req, res) => {
   const { client, user } = auth;
 
   const sc = getServiceClient() ?? client;
-  const { error } = await sc
-    .from('notification_devices')
+  const unavailable = () => sendError(res, "degraded_unavailable", "We couldn't confirm device removal. Please try again.");
+  const ownedDevice = () => sc.from('notification_devices')
+    .select('push_token, last_used_at')
+    .eq('id', req.params.id)
+    .eq('user_id', user.id)
+    .maybeSingle();
+  const { data: device, error: lookupError } = await ownedDevice();
+  if (lookupError) return unavailable();
+  if (!device) { res.json({ ok: true }); return; }
+
+  // Clear the matching legacy copy first. If either write loses its reply, a
+  // retry can still find the token, or the device is already gone and clean.
+  const { error: legacyError } = await sc.from('profiles').update({ expo_push_token: null })
+    .eq('id', user.id).in('expo_push_token', [device.push_token]);
+  if (legacyError) return unavailable();
+
+  // A registration renewed during this request belongs to a later sign-in.
+  const { data: removed, error } = await sc.from('notification_devices')
     .delete()
     .eq('id', req.params.id)
-    .eq('user_id', user.id);
-
-  if (error) { sendError(res, 'db_error', error.message); return; }
+    .eq('user_id', user.id)
+    .eq('push_token', device.push_token)
+    .eq('last_used_at', device.last_used_at)
+    .select('id');
+  if (error) return unavailable();
+  if (!removed?.length) {
+    const { data: current, error: checkError } = await ownedDevice();
+    if (checkError || current) return unavailable();
+  }
   res.json({ ok: true });
 });
 

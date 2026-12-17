@@ -254,7 +254,7 @@ export class NotificationService {
       .select('*', { count: 'exact' })
       .eq('user_id', opts.userId)
       .is('dismissed_at', null)
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (opts.category) query = (query as any).eq('category', opts.category);
@@ -296,18 +296,8 @@ export class NotificationService {
   }
 
   async markRead(userId: string, notificationId: string): Promise<boolean> {
-    // Update + select verifies the row both exists and belongs to the user.
-    // Removing the read_at IS NULL filter makes this idempotent (already-read
-    // notifications still return true instead of a confusing 404).
-    const { data, error } = await (this.db
-      .from('notifications')
-      .update({ read_at: new Date().toISOString() })
-      .eq('id', notificationId)
-      .eq('user_id', userId)
-      .select('id')
-      .maybeSingle() as any);
-    if (error) return false;
-    return data !== null;
+    const outcome = await this.recordReceipt(userId, notificationId, "read");
+    return outcome === "changed" || outcome === "unchanged";
   }
 
   async markAllRead(userId: string, category?: string): Promise<number | null> {
@@ -324,17 +314,33 @@ export class NotificationService {
   }
 
   async dismiss(userId: string, notificationId: string): Promise<boolean> {
-    // Update + select verifies the row exists and belongs to the user before
-    // treating the dismiss as successful.
-    const { data, error } = await (this.db
-      .from('notifications')
-      .update({ dismissed_at: new Date().toISOString() })
-      .eq('id', notificationId)
-      .eq('user_id', userId)
-      .select('id')
-      .maybeSingle() as any);
-    if (error) return false;
-    return data !== null;
+    const outcome = await this.recordReceipt(userId, notificationId, "dismiss");
+    return outcome === "changed" || outcome === "unchanged";
+  }
+
+  /** Stamp an owned row once. A missing write receipt is ambiguous until an
+   * owner-scoped read confirms an earlier stamp or a genuinely absent row. */
+  async recordReceipt(
+    userId: string, notificationId: string, action: "read" | "dismiss",
+  ): Promise<"changed" | "unchanged" | "missing" | "unavailable"> {
+    const column = action === "read" ? "read_at" : "dismissed_at";
+    try {
+      const write = await this.db.from("notifications")
+        .update({ [column]: new Date().toISOString() })
+        .eq("id", notificationId).eq("user_id", userId)
+        .is(column, null).select("id").maybeSingle();
+      if (write.error) return "unavailable";
+      if (write.data?.id === notificationId) return "changed";
+      if (write.data !== null) return "unavailable";
+
+      const prior = await this.db.from("notifications").select("id, read_at, dismissed_at")
+        .eq("id", notificationId).eq("user_id", userId).maybeSingle();
+      if (prior.error) return "unavailable";
+      if (prior.data === null) return "missing";
+      return prior.data?.id === notificationId && prior.data[column] != null ? "unchanged" : "unavailable";
+    } catch {
+      return "unavailable";
+    }
   }
 
   /** Hard-delete rows that have passed their expiry. Called by cleanup job. */

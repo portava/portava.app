@@ -126,6 +126,38 @@ export interface EnqueueOpts {
   lastError?: string;
 }
 
+/** Only retry original destinations with positive, unambiguous registration.
+ * A reassignment can briefly leave rows for both users. A truncated result
+ * could hide such a row, so treat it like an unavailable registry.
+ */
+async function registeredDestinations(db: SupabaseClient, recipient: string, queued: string[]): Promise<string[]> {
+  if (!Array.isArray(queued) || !recipient || queued.some(t => typeof t !== "string" || !t)) return [];
+  const original = [...new Set(queued)];
+  const owned = new Set<string>();
+  const conflicting = new Set<string>();
+  function account(owner: unknown, token: unknown) {
+    if (typeof owner !== "string" || !owner || typeof token !== "string" || !token) {
+      throw new Error("push retry: invalid device registration");
+    }
+    (owner === recipient ? owned : conflicting).add(token);
+  }
+  // Keep the PostgREST filters bounded even for a legacy multi-device job.
+  for (let i = 0; i < original.length; i += 32) {
+    const batch = original.slice(i, i + 32);
+    const [devices, profiles] = await Promise.all([
+      db.from("notification_devices").select("user_id,push_token", { count: "exact" }).in("push_token", batch),
+      db.from("profiles").select("id,expo_push_token", { count: "exact" }).in("expo_push_token", batch),
+    ]);
+    if (devices.error || profiles.error || !Array.isArray(devices.data) || !Array.isArray(profiles.data)
+        || devices.count !== devices.data.length || profiles.count !== profiles.data.length) {
+      throw new Error("push retry: incomplete device registry");
+    }
+    for (const row of devices.data) account(row?.user_id, row?.push_token);
+    for (const row of profiles.data) account(row?.id, row?.expo_push_token);
+  }
+  return original.filter(t => owned.has(t) && !conflicting.has(t));
+}
+
 export class PushRetryQueue {
   constructor(private readonly db: SupabaseClient) {}
 
@@ -249,8 +281,14 @@ export class PushRetryQueue {
     const newAttemptCount: number = prevAttemptCount + 1;
 
     try {
+      const sendable = await registeredDestinations(this.db, userId, tokens);
+      if (!sendable.length) {
+        await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, "no current destination for this recipient");
+        return;
+      }
+
       const doSend = _testSendPushFn ?? sendPushNotification;
-      const result = await doSend(tokens as string[], payload as PushPayload);
+      const result = await doSend(sendable, payload as PushPayload);
 
       // Clear any tokens that became permanently invalid since the item was enqueued
       // (DeviceNotRegistered = device gone; InvalidCredentials = always undeliverable).

@@ -225,6 +225,42 @@ describe("realtime activity events emitted by the routes", () => {
     } finally { cap.stop(); }
   });
 
+  for (const [action, column] of [["read", "read_at"], ["dismiss", "dismissed_at"]] as const) {
+    it(`returns a retryable error when a ${action} write is unconfirmed, without publishing success`, async () => {
+      installClient({
+        notifications: [{ id: NOTIF_ID, user_id: USER_ID, [column]: null }],
+        failWritesOn: (table) => table === "notifications" ? DB_DOWN : null,
+      });
+      const cap = captureBus();
+      try {
+        const r = await request("POST", `/api/me/notifications/${NOTIF_ID}/${action}`, undefined, AUTH);
+        assert.equal(r.status, 503, JSON.stringify(r.body));
+        assert.equal(r.body.error, "degraded_unavailable");
+        assert.equal(cap.seen.length, 0);
+      } finally { cap.stop(); }
+    });
+
+    it(`repeating ${action} confirms the original timestamp without another event`, async () => {
+      const timestamp = "2026-01-02T03:04:05.000Z";
+      const row = { id: NOTIF_ID, user_id: USER_ID, [column]: timestamp };
+      installClient({ notifications: [row] });
+      const cap = captureBus();
+      try {
+        const r = await request("POST", `/api/me/notifications/${NOTIF_ID}/${action}`, undefined, AUTH);
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal(r.body.ok, true);
+        assert.equal(row[column], timestamp);
+        assert.equal(cap.seen.length, 0);
+      } finally { cap.stop(); }
+    });
+
+    it(`does not acknowledge another recipient's prior ${action}`, async () => {
+      installClient({ notifications: [{ id: NOTIF_ID, user_id: "other", [column]: "2026-01-02T03:04:05Z" }] });
+      const r = await request("POST", `/api/me/notifications/${NOTIF_ID}/${action}`, undefined, AUTH);
+      assert.equal(r.status, 404, JSON.stringify(r.body));
+    });
+  }
+
   it("emits nothing when the dismiss target does not exist", async () => {
     installClient({ notifications: [] });
     const cap = captureBus();

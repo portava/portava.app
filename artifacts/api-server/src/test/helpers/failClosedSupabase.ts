@@ -130,7 +130,7 @@ export interface FakeClientSpec {
    * `{ data: null, error: null }`: a double that answers a stored procedure it
    * knows nothing about is exactly the failure this file exists to prevent.
    */
-  rpc?: Record<string, (args: any) => { data: unknown; error: unknown }>; /** Evaluate `.or("…")` (PostgREST eq/neq/in/is terms and nested and()/or()); off by default, where `.or` is ignored. */ evaluateOr?: boolean;
+  rpc?: Record<string, (args: any) => { data: unknown; error: unknown }>; /** Evaluate `.or("…")` (PostgREST eq/neq/in/is/gt/gte/lt/lte terms and nested and()/or()); off by default, where `.or` is ignored. */ evaluateOr?: boolean;
 }
 
 const DEFAULT_ERROR: FakeDbError = { message: "connection terminated unexpectedly", code: "57P01" };
@@ -434,7 +434,7 @@ function orPredicate(t: string): (r: Record<string, any>) => boolean {
     const preds = parts.map(orPredicate);
     return logic[1] === "and" ? (r) => preds.every((p) => p(r)) : (r) => preds.some((p) => p(r));
   }
-  const m = t.match(/^([a-zA-Z_][\w>-]*)\.(eq|neq|in|is)\.(.*)$/s);
+  const m = t.match(/^([a-zA-Z_][\w>-]*)\.(eq|neq|in|is|gt|gte|lt|lte)\.(.*)$/s);
   if (!m) throw new Error(`failClosedSupabase: unsupported .or() term "${t}"`);
   const [, col, op, raw] = m;
   if (op === "in") { const vals = raw.replace(/^\(|\)$/g, "").split(",").map((v) => v.replace(/^"|"$/g, "")); return (r) => vals.includes(String(readColumn(r, col))); }

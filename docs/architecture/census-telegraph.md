@@ -3182,10 +3182,11 @@ rather than a push.
 priorities. `trip.crew_message` is `normal` and in a digest category, so it
 could be pushed when it happened and summarised again the next morning.
 `isDigestible` is now consulted per event type alongside the priority filter
-(`NotificationDigestService.ts:183`, with `event_type` added to the select at
-`:158` — a column this file already names at `alreadyDigestedForDay`), and
-`undefined` keeps the row, so nothing that used to be digested stops being
-digested by accident.
+(`NotificationDigestService.ts:196`, with `event_type` added to the select at
+`:170` — a column this file already names at `alreadyDigestedForDay`), and
+`undefined` keeps the row eligible for the audience check. The digest then
+excludes expired notices, blocked actors and trips without current membership.
+An incomplete audience read defers the category before a digest is recorded.
 
 | id | was | now | why |
 | --- | --- | --- | --- |

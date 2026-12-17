@@ -499,15 +499,17 @@ export function isAcceptedMembership(row: { role: string; status?: string | null
 
 /** The list equivalent of requireTripMember. Only a confirmed absent membership
  * may fall back to the trip owner. A truncated page cannot establish absence. */
-export async function readAcceptedTripIds(client: SupabaseClient, tripIds: readonly string[], userId: string) {
+export async function readAcceptedTripIds(client: SupabaseClient, tripIds: readonly string[], userId: string, options: { liveAudience?: boolean } = {}) {
   const accepted = new Set<string>();
   const unread = new Set<"trip_members" | "trips">();
   const ids = [...new Set(tripIds)];
   for (let offset = 0; offset < ids.length; offset += 64) {
     const batch = ids.slice(offset, offset + 64);
     try {
-      const members = await client.from("trip_members").select("trip_id, role, status", { count: "exact" })
-        .eq("user_id", userId).in("trip_id", batch).limit(batch.length);
+      const query = options.liveAudience
+        ? client.from("trip_members").select("trip_id, role, status, permissions", { count: "exact" })
+        : client.from("trip_members").select("trip_id, role, status", { count: "exact" });
+      const members = await query.eq("user_id", userId).in("trip_id", batch).limit(batch.length);
       if (members.error || !members.data || members.count !== members.data.length) {
         unread.add("trip_members");
         continue;
@@ -515,6 +517,7 @@ export async function readAcceptedTripIds(client: SupabaseClient, tripIds: reado
       const present = new Set<string>();
       for (const row of members.data) {
         present.add(row.trip_id);
+        if (options.liveAudience && "permissions" in row && row.permissions?.access === "retained_record_only") continue;
         if (isAcceptedMembership(row)) accepted.add(row.trip_id);
       }
       const missing = batch.filter(id => !present.has(id));

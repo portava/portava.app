@@ -120,7 +120,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       return true;
     }
 
-    async function resolve(): Promise<{ data: unknown; error: null }> {
+    async function resolve(): Promise<{ data: unknown; error: null; count?: number }> {
       // INSERT
       if (pendingInsert !== null) {
         const row = Array.isArray(pendingInsert) ? pendingInsert[0] : pendingInsert;
@@ -153,6 +153,18 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
         return { data: null, error: null };
       }
 
+      // The standard retry fixtures model a device that remains registered.
+      // Revoked, reassigned and unreadable cases use the separate registry fixtures.
+      if (tableName === "notification_devices" || tableName === "profiles") {
+        const tokens = new Map<string, unknown>();
+        for (const row of queueRows) {
+          for (const token of row.tokens as string[]) {
+            if (inFilters.push_token?.includes(token)) tokens.set(token, row.user_id);
+          }
+        }
+        const data = [...tokens].map(([push_token, user_id]) => ({ push_token, user_id }));
+        return { data, count: data.length, error: null };
+      }
       // SELECT (no pending mutation)
       if (tableName === "push_retry_queue") {
         const matched = queueRows.filter(matchesFilters);
