@@ -49,7 +49,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { useInViewAutoplay } from '../../hooks/useInViewAutoplay.ts';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { GridTile } from './GridTile.tsx';
 import { ShimmerBox } from '../ui/ShimmerBox.tsx';
 import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts';
@@ -149,7 +149,7 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
     const colWidth = columnWidth(gridWidth);
     const bottomInset = useLayoverAwareBottomInset();
 
-    const autoplay = useInViewAutoplay();
+    const { active: autoplay } = useMediaSurfaceActivity(() => {});
     const scrollViewRef = useRef<ScrollView>(null);
 
     // ── Current scroll position ───────────────────────────────────────────────
