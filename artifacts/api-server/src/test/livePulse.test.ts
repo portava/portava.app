@@ -383,6 +383,30 @@ describe("GET /api/pulse/live", () => {
       const { body } = await req(app, "/api/pulse/live");
       assert.equal(body.items.some((c: any) => c.item_type === "buddy_request"), false);
     });
+
+    it(`stops offering responses after the reviewed start or a fully elapsed service date for the ${incoming ? "Buddy" : "traveler"}`, async () => {
+      const request = { status: "pending", buddy_id: "bp", traveler_id: incoming ? BOB_ID : ALICE_ID,
+        city: "Manila", expires_at: null };
+      const day = (time: number) => new Date(time).toISOString().slice(0, 10);
+      const latestLocalDay = day(Date.now() - 12 * 3600_000);
+      _setTestClient(makeClient({
+        rent_buddy_profiles: [{ id: "bp", user_id: incoming ? ALICE_ID : BOB_ID, admin_status: "active" }],
+        rent_buddy_bookings: [
+          { ...request, id: "expired-day", booking_date: day(Date.now() - 3 * 86400_000) },
+          { ...request, id: "still-possible", booking_date: latestLocalDay },
+          { ...request, id: "elapsed", status: "requested", rab_starts_at: past1h, expires_at: in2h },
+          { ...request, id: "upcoming", status: "requested", rab_starts_at: in30min, expires_at: in2h },
+          { ...request, id: "answer-first", status: "requested", rab_starts_at: in2h, expires_at: in30min },
+        ],
+      }), true);
+      const { body } = await req(app, "/api/pulse/live");
+      const cards = body.items.filter((i: any) => i.item_type === "buddy_request");
+      assert.deepEqual(cards.map((c: any) => c.item_id).sort(), ["answer-first", "still-possible", "upcoming"]);
+      assert.equal(cards.find((c: any) => c.item_id === "upcoming").expires_at, in30min);
+      assert.equal(cards.find((c: any) => c.item_id === "answer-first").expires_at, in30min);
+      assert.equal(cards.find((c: any) => c.item_id === "still-possible").expires_at,
+        new Date(Date.parse(latestLocalDay + "T00:00:00Z") + 36 * 3600_000).toISOString());
+    });
   }
 
   it("A — returns pending buddy booking as item_type=buddy_request", async () => {

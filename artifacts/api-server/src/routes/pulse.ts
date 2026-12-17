@@ -1090,13 +1090,30 @@ const livePulseQuerySchema = z.object({
 // Use the Dashboard's two pre-acceptance statuses. An accepted version can
 // still have requested status while the traveler reviews it. An earlier
 // acceptance never answers a newer quote. Expiry can precede the sweeper.
-function awaitingBuddyResponse(row: {
+interface BuddyRequestTiming {
   rab_quote_retired?: boolean; rab_quote_version?: number; rab_accepted_version?: number;
-  expires_at?: string | null;
-}) {
+  expires_at?: string | null; rab_starts_at?: string | null; booking_date?: string | null;
+}
+
+// This limits the life of the card only. Never infer a booking deadline from
+// the viewer's timezone. For a legacy service date without an exact instant,
+// the date has certainly elapsed once even UTC−12 has crossed midnight.
+function buddyCardExpiry(row: BuddyRequestTiming): string | null {
+  let stop = row.rab_starts_at;
+  if (stop == null && row.booking_date && /^\d{4}-\d{2}-\d{2}$/.test(row.booking_date)) {
+    const lastMidnight = Date.parse(row.booking_date + "T00:00:00-12:00") + 86_400_000;
+    if (Number.isFinite(lastMidnight)) stop = new Date(lastMidnight).toISOString();
+  }
+  if (stop == null) return row.expires_at ?? null;
+  if (row.expires_at == null || Date.parse(stop) < Date.parse(row.expires_at)) return stop;
+  return row.expires_at;
+}
+
+function awaitingBuddyResponse(row: BuddyRequestTiming) {
+  const end = buddyCardExpiry(row);
   return !row.rab_quote_retired
     && (row.rab_quote_version == null || row.rab_accepted_version !== row.rab_quote_version)
-    && (row.expires_at == null || Date.parse(row.expires_at) > Date.now());
+    && (end == null || Date.parse(end) > Date.now());
 }
 
 router.get("/pulse/live", async (req, res) => {
@@ -1501,7 +1518,7 @@ router.get("/pulse/live", async (req, res) => {
   try {
     const [travelerRes, buddyProfileRes] = await Promise.all([
       sc.from("rent_buddy_bookings")
-        .select("id, buddy_id, booking_date, city, status, rab_quote_version, rab_accepted_version, rab_quote_retired, expires_at")
+        .select("id, buddy_id, booking_date, city, status, rab_quote_version, rab_accepted_version, rab_quote_retired, expires_at, rab_starts_at")
         .eq("traveler_id", user.id)
         .in("status", [...AWAITING_BUDDY_STATUSES]),
       // rent_buddy_profiles is the correct table; gate on admin_status = 'active'
@@ -1548,14 +1565,14 @@ router.get("/pulse/live", async (req, res) => {
         title:             'Buddy Request Pending',
         subtitle:          (bk.city as string | null) ?? null,
         city:              (bk.city as string | null) ?? null,
-        starts_at:         (bk.booking_date as string | null) ?? null,
+        starts_at:         bk.rab_starts_at ?? bk.booking_date ?? null,
         ends_at:           null,
         people_count:      null,
         user_relationship: 'pending',
         primary_action:    { label: 'View Request', type: 'navigate_buddy_booking' },
         secondary_action:  bk.status === 'requested' ? { label: 'Cancel', type: 'cancel_buddy_booking' } : null,
         reason_labels:     ['Awaiting response'],
-        expires_at:        bk.expires_at ?? null,
+        expires_at:        buddyCardExpiry(bk),
         is_joinable:       false,
         _urgency:          3,
       });
@@ -1566,7 +1583,7 @@ router.get("/pulse/live", async (req, res) => {
     if (buddyProfileRow?.id) {
       const { data: incomingBookings } = await sc
         .from("rent_buddy_bookings")
-        .select("id, traveler_id, booking_date, city, status, rab_quote_version, rab_accepted_version, rab_quote_retired, expires_at")
+        .select("id, traveler_id, booking_date, city, status, rab_quote_version, rab_accepted_version, rab_quote_retired, expires_at, rab_starts_at")
         .eq("buddy_id", buddyProfileRow.id as string)
         .in("status", [...AWAITING_BUDDY_STATUSES]);
 
@@ -1580,7 +1597,7 @@ router.get("/pulse/live", async (req, res) => {
           title:             'New Booking Request',
           subtitle:          (bk.city as string | null) ?? null,
           city:              (bk.city as string | null) ?? null,
-          starts_at:         (bk.booking_date as string | null) ?? null,
+          starts_at:         bk.rab_starts_at ?? bk.booking_date ?? null,
           ends_at:           null,
           people_count:      null,
           user_relationship: 'pending',
@@ -1589,7 +1606,7 @@ router.get("/pulse/live", async (req, res) => {
           primary_action:    { label: bk.status === 'requested' ? 'Respond' : 'View Request', type: 'navigate_buddy_booking' },
           secondary_action:  bk.status === 'requested' ? { label: 'Decline', type: 'decline_buddy_booking' } : null,
           reason_labels:     ['Action needed'],
-          expires_at:        bk.expires_at ?? null,
+          expires_at:        buddyCardExpiry(bk),
           is_joinable:       false,
           _urgency:          3,
         });
