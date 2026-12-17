@@ -143,15 +143,36 @@ describe('GridTile — authenticated video playback', () => {
     expect(screen.queryByTestId('expo-av-video')).toBeNull();
   });
 
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('starts immediately for a clip already on the initial screen', async () => {
+    mockResolved = { [RELAY_VIDEO_URL]: SIGNED_VIDEO_URL };
+    const item = makeVideoItem();
+    await render(<GridTile item={item} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} isVisible />);
+    expect(screen.getByTestId('expo-av-video')).toBeTruthy();
+    expect(mockPlayer.shouldPlay).toBe(true);
+  });
+
   it('starts muted on load only in view and releases the player on exit', async () => {
     mockResolved = { [RELAY_VIDEO_URL]: SIGNED_VIDEO_URL };
     const item = makeVideoItem();
     const tile = (visible: boolean, value = item) => (
       <GridTile item={value} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} isVisible={visible} />
     );
+    jest.useFakeTimers();
+    const advance = async (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
     const ui = await render(tile(false));
+    await ui.rerender(tile(true));
+    await advance(149);
+    expect(screen.queryByTestId('expo-av-video')).toBeNull();
+    await ui.rerender(tile(false));
+    await advance(1);
+    expect(mockCapturedVideoSource).toBeNull();
     expect(screen.queryByTestId('expo-av-video')).toBeNull();
     await ui.rerender(tile(true));
+    await advance(149);
+    expect(screen.queryByTestId('expo-av-video')).toBeNull();
+    await advance(1);
     expect(screen.getByTestId('expo-av-video')).toBeTruthy();
     expect(mockCapturedVideoSource!.uri).toBe(SIGNED_VIDEO_URL);
     expect(mockPlayer).toMatchObject({ shouldPlay: true, isMuted: true, isLooping: true });
@@ -160,6 +181,7 @@ describe('GridTile — authenticated video playback', () => {
     await ui.rerender(tile(true, makeVideoItem({ processingStatus: 'processing' })));
     expect(screen.queryByTestId('expo-av-video')).toBeNull();
     await ui.rerender(tile(true));
+    await advance(150);
     expect(screen.getByTestId('expo-av-video')).toBeTruthy();
   });
 
