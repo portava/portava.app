@@ -75,17 +75,18 @@ export function confirmedFollowStatus(userId: string, response: FollowResult<Fol
   return null;
 }
 
-export async function followUser(userId: string): Promise<FollowResult<FollowReceipt>> {
+export async function followUser(userId: string, context?: OwnedApiContext): Promise<FollowResult<FollowReceipt>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
   const scope = currentDiscoveryScope();
-  const token = await freshToken();
-  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, data: null, errorKind: 'stale_request' };
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const token = context ? null : await freshToken();
+  if (!context && !isCurrentDiscoveryRequest(scope, token)) return { ok: false, data: null, errorKind: 'stale_request' };
+  if (!context && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/follow`, {
+    const path = `/api/users/${encodeURIComponent(userId)}/follow`;
+    const res = context ? await fetchOwnedApi(path, { ...context, method: 'POST' }) : await fetch(`${apiBase()}${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -127,16 +128,17 @@ export async function unfollowUser(userId: string): Promise<FollowResult<FollowR
 
 /* ---------- Follow status ---------- */
 
-export async function getFollowStatus(userId: string): Promise<FollowResult<FollowStatus>> {
+export async function getFollowStatus(userId: string, context?: OwnedApiContext): Promise<FollowResult<FollowStatus>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const token = context ? null : await freshToken();
+  if (!context && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(
-      `${apiBase()}/api/users/${encodeURIComponent(userId)}/follow-status`,
+    const path = `/api/users/${encodeURIComponent(userId)}/follow-status`;
+    const res = context ? await fetchOwnedApi(path, context) : await fetch(
+      `${apiBase()}${path}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
     if (!res.ok) {

@@ -809,7 +809,7 @@ function PassportContent({
         {/* ── Owner utility cards ── */}
         <ProfileCompletionCard profile={profile} onOpenSettings={() => openSettings('profile')} />
         <CompassStatusCard />
-        <CompassPassportSuggestions isOwner />
+        <CompassPassportSuggestions isOwner ownerId={profile.id} />
 
         {/* ── Passport detail-surface entry points (§3 / §28) ──
              Navigation into the standalone Passport surfaces (My World, Trust,

@@ -148,7 +148,7 @@
         "travel-buddy-standalone/src/services/passportProjection.ts": "5321ce4393f562beca6bdc48bdbdb0c0fc9557dc",
         "travel-buddy-standalone/src/services/passportSharedContext.ts": "02d05b35dfc32e4d5c08a6c63a2fc07a2b8aa144",
         "artifacts/api-server/src/routes/safeReturn.ts": "25bae9a2c1128e9269f2215eb4f843696f7e8e4d",
-        "travel-buddy-standalone/app/(tabs)/passport.tsx": "93f184b4048534b5ba22cf860260b06537df96a0",
+        "travel-buddy-standalone/app/(tabs)/passport.tsx": "f7796df2551a34d3e24df3e86fa90bbed2d30290",
         "travel-buddy-standalone/app/passport/[username].tsx": "5e4a5f60fb8c3df6803509802c37627e728cc4a9",
         "travel-buddy-standalone/app/passport/journeys.tsx": "6984480312166aea7d2707222e85df0a2e6d8072",
         "travel-buddy-standalone/src/features/passport/JourneysScreen.tsx": "bf16ab4425ddd6bf79642d2e0e4d891994c02275",
@@ -160,7 +160,8 @@
       "review20261217PassportDestinations": "The existing Passport and stamp destinations now consume tab, stamp and journey links. A requested journey can only highlight a trip in the viewer-scoped projection. The mounted tests cover unavailable and late replies across traveler changes. No new fields, write paths, viewer entitlements or changes to the service grouping.",
       "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. Passport place suggestions use the Discovery sheet with the selected ID. No change to profile fields or visitor scope.",
       "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed.",
-      "review20261217SafeReturnRecipient": "The existing live-share start compares a sender's optional reviewed recipient with the selected contact and the stored grant before notification. Reviewed requests acknowledge session, contact and recipient to the sender only. Recipient projections, timer and trip writes, authority checks and notification channels are unchanged. The concurrent-start experiment stays outside migrations."
+      "review20261217SafeReturnRecipient": "The existing live-share start compares a sender's optional reviewed recipient with the selected contact and the stored grant before notification. Reviewed requests acknowledge session, contact and recipient to the sender only. Recipient projections, timer and trip writes, authority checks and notification channels are unchanged. The concurrent-start experiment stays outside migrations.",
+      "review20261217PassportRequests": "The Passport owner tab passes its existing profile ID to the recommendation strip. No change to the tab shell, stamp artwork or Layover controls."
     },
     {
       "census": "census-discovery.md",
@@ -2053,12 +2054,13 @@
         "artifacts/api-server/src/routes/telegraphChat.ts": "d912a2d71c69b78f80e7bd7667fcc05253f62eca",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6",
         "artifacts/api-server/src/routes/compass.ts": "ba25d316fc07e7b04c7d2bccfabc05ef051a9262",
-        "travel-buddy-standalone/src/services/compass.ts": "3ab2ff62f87a25f5a18cc1c1850dfd2052f06aca",
+        "travel-buddy-standalone/src/services/compass.ts": "2557cedb8705820b506110d2fff9c8273fe760b1",
         "artifacts/api-server/src/compass/CompassMemoryService.ts": "66a261bd1b8225094457f468c719e6a9148ec172"
       },
       "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The existing private feed revision is compared again before returning the selected place. Mutes, both block directions, withdrawal during a read and hidden rows have mounted or handler tests.",
-      "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed. The Compass client binds private memory reads and writes to the initiating session and validates acknowledgements. Feed, location and trip behavior are unchanged. Reviewed CPH-06 against the actual list, edit, delete, teaching and injection paths. List errors now stop deduplication and never impersonate an empty result. Revision checks are applied with owner and memory ID in the same database write. The circle check repeats after model interpretation. The memory layers, prompt bounds and eligibility for injection remain intact. No coverage verdict change."
+      "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed. The Compass client binds private memory reads and writes to the initiating session and validates acknowledgements. Feed, location and trip behavior are unchanged. Reviewed CPH-06 against the actual list, edit, delete, teaching and injection paths. List errors now stop deduplication and never impersonate an empty result. Revision checks are applied with owner and memory ID in the same database write. The circle check repeats after model interpretation. The memory layers, prompt bounds and eligibility for injection remain intact. No coverage verdict change.",
+      "review20261217PassportRequests": "Passport supplies its initiating owner and abort signal to the existing recommendations call. Callers without that context retain the existing transport. Parameters, sensing, trip brief, ranking and API response are unchanged."
     },
     {
       "census": "census-media.md",
@@ -3159,11 +3161,12 @@
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",
         "artifacts/api-server/src/routes/compass.ts": "ba25d316fc07e7b04c7d2bccfabc05ef051a9262",
         "artifacts/api-server/src/routes/discovery.ts": "3d3cc9e133f8f43905f4243f7eb883b1299020f8",
-        "travel-buddy-standalone/src/services/compass.ts": "3ab2ff62f87a25f5a18cc1c1850dfd2052f06aca"
+        "travel-buddy-standalone/src/services/compass.ts": "2557cedb8705820b506110d2fff9c8273fe760b1"
       },
       "review20261217EventOfferWithdrawal": "The Events withdrawal path requests exact counts on the two batch preference reads and suppresses push if the read is incomplete. Other callers retain their previous defaults. Quiet hours, attention rules, location reads and sensing inputs are unchanged.",
       "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The linked city is a temporary choice on Discovery. It does not mutate location state, sensing mode or consent.",
-      "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed. The Compass client binds private memory reads and writes to the initiating session and validates acknowledgements. Feed, location and trip behavior are unchanged."
+      "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed. The Compass client binds private memory reads and writes to the initiating session and validates acknowledgements. Feed, location and trip behavior are unchanged.",
+      "review20261217PassportRequests": "Passport supplies its initiating owner and abort signal to the existing recommendations call. Callers without that context retain the existing transport. Parameters, sensing, trip brief, ranking and API response are unchanged."
     },
     {
       "census": "census-trips.md",
@@ -3915,7 +3918,7 @@
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "3db60f9f162b4d7af5948e9fcf5af5458d109a86",
         "artifacts/api-server/src/routes/compass.ts": "ba25d316fc07e7b04c7d2bccfabc05ef051a9262",
         "travel-buddy-standalone/src/components/TripPage.tsx": "5a63b012ccca0385c6566b86ff9703fe9ed59a0f",
-        "travel-buddy-standalone/src/services/compass.ts": "3ab2ff62f87a25f5a18cc1c1850dfd2052f06aca",
+        "travel-buddy-standalone/src/services/compass.ts": "2557cedb8705820b506110d2fff9c8273fe760b1",
         "artifacts/api-server/src/test/db/discoveryLegacyCases.ts": "2b5e1319a57918a61eedc382d0156d1b2cde7be7",
         "artifacts/api-server/src/test/db/layoverStoredCohortDb.ts": "295557ffebf171ad542b2c921d662d2574946e99",
         "artifacts/api-server/src/test/db/layoverStoredCohortRoundTrip.db.test.ts": "4fe33e999fa247f01a53308e60bb44185b7a4acc"
@@ -3939,7 +3942,8 @@
       "review20261217DiscoveryReceipts": "The local Discovery fixture now covers older save and trip-add exposures, retries, session binding and the learned-shift reader. Uses synthetic rank events and existing outcome receipts. No trip writes, booking calls or schema changes. The new discoveryLegacyCases.ts contains deterministic synthetic inputs for this fixture and the v2 replay. It imports only node:crypto.",
       "review20261217SafeReturnRecipient": "The existing live-share start compares a sender's optional reviewed recipient with the selected contact and the stored grant before notification. Reviewed requests acknowledge session, contact and recipient to the sender only. Recipient projections, timer and trip writes, authority checks and notification channels are unchanged. The concurrent-start experiment stays outside migrations.",
       "review20261217StoredLayover": "The fixtures use isolated synthetic Layover sessions and the existing decision writer. They add no Trips routes, ownership or booking behavior.",
-      "review20261217SeatComment": "The L4 explanation now points to applied migration 4357 by name. Only the comment changed. No admission, Trips or Trust behavior or test assertion changed."
+      "review20261217SeatComment": "The L4 explanation now points to applied migration 4357 by name. Only the comment changed. No admission, Trips or Trust behavior or test assertion changed.",
+      "review20261217PassportRequests": "Passport supplies its initiating owner and abort signal to the existing recommendations call. Callers without that context retain the existing transport. Parameters, sensing, trip brief, ranking and API response are unchanged."
     },
     {
       "census": "census-map.md",
@@ -5909,7 +5913,7 @@
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
         "artifacts/api-server/src/routes/notifications.ts": "4c0ac69ed3c00ba4f6bc74f5dc4635fe229855b8",
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "765b01495d7d987d2cfe6e6ab8e1b34d2cf9dc59",
-        "travel-buddy-standalone/app/(tabs)/passport.tsx": "93f184b4048534b5ba22cf860260b06537df96a0",
+        "travel-buddy-standalone/app/(tabs)/passport.tsx": "f7796df2551a34d3e24df3e86fa90bbed2d30290",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
         "travel-buddy-standalone/app/trip/[id].tsx": "6efcafb92cf719c7ef588f882c191ff4940c45b3",
         "artifacts/api-server/src/routes/compass.ts": "ba25d316fc07e7b04c7d2bccfabc05ef051a9262",
@@ -5928,7 +5932,8 @@
       "review20261217Brief": "The brief controls scroll to existing sections or open the existing meetup sheet. Layover entry and its trip binding are unchanged.",
       "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The existing city lookup still applies to layover. Exact selection adds no change to layover windows or ranking.",
       "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed.",
-      "review20261217StoredLayover": "The snapshot reader verifies the recorded version, shape, identity, verdict and deadline through the same replay as L191. Compact history rejects incompatible records. The offline comparison and database round trip exercise synthetic stored decisions. L241 still requires historical data and A-1 requires shared CI. No engine arithmetic, schema, route or grade changed."
+      "review20261217StoredLayover": "The snapshot reader verifies the recorded version, shape, identity, verdict and deadline through the same replay as L191. Compact history rejects incompatible records. The offline comparison and database round trip exercise synthetic stored decisions. L241 still requires historical data and A-1 requires shared CI. No engine arithmetic, schema, route or grade changed.",
+      "review20261217PassportRequests": "The Passport owner tab passes its existing profile ID to the recommendation strip. No change to the tab shell, stamp artwork or Layover controls."
     }
   ],
   "retired": [
