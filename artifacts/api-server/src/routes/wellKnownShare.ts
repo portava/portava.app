@@ -49,6 +49,7 @@
  * generic card at 200 instead.
  */
 
+import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -563,6 +564,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.is_revoked) return null;
       if (data.visibility !== "public") return null;
 
+      if (!await mayShowCollectedStamps(sc, data.user_id)) return null;
       let name = clamp(data.title_override, 60);
       if (!name && data.stamp_definition_id) {
         // One extra primary-key lookup, only for stamps already proven public.

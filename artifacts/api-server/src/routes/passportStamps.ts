@@ -47,7 +47,7 @@ import { measureStampsEarned } from "../services/stamps/ContentStampService.js";
 import { countUserTrips } from "../domain/trips/services/tripCounts.js";
 import { recordContribution } from "../services/passport/PassportContributionService.js";
 import type { VisibilityTier, CallerContext } from "../services/passport/PassportPrivacyGuard.js";
-import { filterStamps, filterMemories } from "../services/passport/PassportPrivacyGuard.js";
+import { filterStamps, filterMemories, mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js";
 
 import { requireAdmin } from "../lib/requireAdmin.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
 
@@ -808,6 +808,10 @@ router.get("/users/:username/passport/stamps", async (req, res) => {
     }
   }
 
+  if (callerCtx !== "owner" && !await mayShowCollectedStamps(sc, (profile as any).id)) {
+    res.json({ stamps: [] });
+    return;
+  }
   const rows = await loadStamps(sc, (profile as any).id);
   const { filterStamps } = await import("../services/passport/PassportPrivacyGuard.js");
   const visible = filterStamps(rows, callerCtx);

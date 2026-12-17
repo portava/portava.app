@@ -36,6 +36,7 @@ import {
 } from "../services/passport/StampAwardEngine.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
+import { readStampsHiddenOwners } from "../services/passport/PassportPrivacyGuard.js";
 import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js"; import { readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 
 const router = Router();
@@ -161,8 +162,12 @@ async function filterFeedByOwnerPrivacy(
   if (!blocks.ok) return []; // fail closed — an unreadable blocks table denies
   const blockedSet = blocks.ids;
 
+  const hiddenStamps = await readStampsHiddenOwners(sc, ownerIds);
+  if (!hiddenStamps) return []; // fail closed — an unread "Show stamps" opt-out exposes nothing
+
   return rows.filter(
-    (r) => r.user_id === callerId || (!privateSet.has(r.user_id) && !blockedSet.has(r.user_id)),
+    (r) => r.user_id === callerId
+      || (!privateSet.has(r.user_id) && !blockedSet.has(r.user_id) && !hiddenStamps.has(r.user_id)),
   );
 }
 
@@ -418,6 +423,10 @@ router.get("/stamps/user/:userId", async (req, res) => {
     const { data: prof } = await sc
       .from("profiles").select("passport_visibility").eq("id", userId).maybeSingle();
     if ((prof as any)?.passport_visibility === "private") { res.json({ stamps: [] }); return; }
+
+    // "Show stamps" off in Privacy hides them from everyone but the owner.
+    const hiddenStamps = await readStampsHiddenOwners(sc, [userId]);
+    if (!hiddenStamps || hiddenStamps.has(userId)) { res.json({ stamps: [] }); return; }
   }
 
   if (isSelf) {
@@ -511,6 +520,13 @@ router.get("/stamps/profile/:username", async (req, res) => {
 
       if (friendRow) callerCtx = "circle";
     }
+  }
+
+  // "Show stamps" off in Privacy hides them from everyone but the owner (an
+  // unreadable setting hides them too: an unread opt-out is not "no opt-out").
+  if (callerCtx !== "owner") {
+    const hiddenStamps = await readStampsHiddenOwners(sc, [targetUserId]);
+    if (!hiddenStamps || hiddenStamps.has(targetUserId)) { res.json({ stamps: [] }); return; }
   }
 
   // Load stamps — use OWNER_STAMP_COLS for owner (includes metadata), PUBLIC for others
@@ -656,6 +672,10 @@ router.get("/stamps/:stampId", async (req, res) => {
   // Block check
   const blocked = await isBlocked(sc, callerId, stamp.user_id);
   if (blocked) { sendError(res, "not_found", "Stamp not found"); return; }
+
+  // "Show stamps" off in Privacy hides them from everyone but the owner.
+  const hiddenStamps = await readStampsHiddenOwners(sc, [stamp.user_id]);
+  if (!hiddenStamps || hiddenStamps.has(stamp.user_id)) { sendError(res, "not_found", "Stamp not found"); return; }
 
   // friends_only — require friendship
   if (stamp.visibility === "friends_only") {

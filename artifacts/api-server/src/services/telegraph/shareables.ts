@@ -1,3 +1,4 @@
+import { mayShowCollectedStamps } from "../passport/PassportPrivacyGuard.js";
 import { readSharedPostSource } from "../sharedPostSource.js";
 import { postMediaStorageRef } from "../../lib/media/postMediaModerationHold.js";
 import { decodeObjectReference } from "./objectReference.js";
@@ -893,7 +894,7 @@ const loadStamp: Loader = async (client, id, viewerId) => {
   }
   if (r.is_revoked === true) return { state: UNAVAILABLE("deleted"), projection: null };
   const mine = r.user_id === viewerId;
-  if (!mine && (r.visibility !== "public" || r.display_on_passport === false)) {
+  if (!mine && (r.visibility !== "public" || r.display_on_passport === false || !await mayShowCollectedStamps(client, r.user_id))) {
     return { state: UNAVAILABLE("private"), projection: null };
   } const presence = await readStampPresenceView(client, [r as StampPresenceRow]); { const v = presence.verdict(r as StampPresenceRow); if (v === "unverifiable") return { state: UNAVAILABLE("unknown"), projection: null }; if (!presence.presenceClaimHolds(r as StampPresenceRow)) return { state: UNAVAILABLE("not_found"), projection: null }; } const place = presence.place(r as StampPresenceRow & { city?: unknown; country?: unknown }); // census-highlights-memories H4 (wave 5): a presence stamp — its name claims an occurrence — reaches a conversation only with its own source's evidence, and a place only then; unreadable evidence is `unknown`, never shown
   // A block, EITHER way, refuses (read first, above) — `GET /stamps/:stampId` answers not_found on

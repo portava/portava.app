@@ -415,7 +415,7 @@ router.get("/users/:username/passport", async (req, res) => {
       // Passport lane, 2026-10-03.
       //
       // The client renders the null as "—", never as 0.
-      stampsEarned = await measureStampsEarned(sc, targetId);
+      if (isMe || viewer.can_view_stamps === true) stampsEarned = await measureStampsEarned(sc, targetId);
     })(),
   ]);
 
@@ -806,9 +806,11 @@ router.get("/users/:username/profile", async (req, res) => {
   const viewerId = await getOptionalViewerId(sc, req);
 
   let visibility: string;
+  let showStamps: boolean;
   try {
     const result = await resolveProfileVisibility(sc, viewerId, profile.id, profile);
     visibility = result.visibility;
+    showStamps = viewerId === profile.id || result.privacySettings?.show_stamps !== false;
   } catch (e: any) {
     req.log.error({ err: e }, "profile card: visibility check failed");
     sendError(res, "db_error", "Visibility check failed", { exposeDetail: true });
@@ -848,7 +850,7 @@ router.get("/users/:username/profile", async (req, res) => {
 
     const [tripResult, stampResult] = await Promise.all([
       countUserTrips(sc, profile.id),
-      sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id),
+      showStamps ? sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id) : { count: 0 },
     ]);
   const tripCount = tripResult.count;
   let stampCount = (stampResult as any).error?.code === "PGRST205" ? 0 : (stampResult.count ?? 0);
@@ -860,7 +862,7 @@ router.get("/users/:username/profile", async (req, res) => {
   try {
     const { unifiedViewEnabled, getUnifiedStampCount } =
       await import("../services/passport/UnifiedStampService.js");
-    if (await unifiedViewEnabled(sc)) {
+    if (showStamps && await unifiedViewEnabled(sc)) {
       stampCount = await getUnifiedStampCount(sc, profile.id);
     }
   } catch { /* keep legacy v1 count */ }
@@ -1254,13 +1256,14 @@ router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
     if (!profile) { res.status(404).json({ error: "not_found" }); return; }
 
     // Share pages are rendered for anonymous crawlers — no viewer.
-    const { visibility } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const { visibility, privacySettings } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const showStamps = privacySettings?.show_stamps !== false;
     if (visibility !== "full" && visibility !== "followers_only") {
       res.status(404).json({ error: "not_found" });
       return;
     }
 
-      const stamp = await fetchPublicStampPreview(sc, profile.id, stampId as string);
+    const stamp = showStamps ? await fetchPublicStampPreview(sc, profile.id, stampId as string) : null;
     if (!stamp) { res.status(404).json({ error: "not_found" }); return; }
 
     // Universal display-name rule: share pages are anonymous — owner's real
@@ -1330,7 +1333,8 @@ router.get("/users/:username/og-image.png", async (req, res) => {
     }
 
     // OG image requests come from crawlers — always unauthenticated viewers.
-    const { visibility } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const { visibility, privacySettings } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const showStamps = privacySettings?.show_stamps !== false;
     if (visibility !== "full" && visibility !== "followers_only") {
       await sendPng(null);
       return;
@@ -1338,7 +1342,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
 
     // ── Stamp variant (?stamp=<id>) — falls back to the passport card ────────
     const stampId = typeof req.query.stamp === "string" ? req.query.stamp : null;
-    if (stampId) {
+    if (stampId && showStamps) {
       const stamp = await fetchPublicStampPreview(sc, profile.id, stampId as string);
       if (stamp) {
         try {
@@ -1369,7 +1373,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
 
     const [tripResult, stampResult] = await Promise.all([
       countUserTrips(sc, profile.id),
-      sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id),
+      showStamps ? sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id) : { count: 0 },
     ]);
 
     // OG image requests are always unauthenticated crawlers (no viewer to be

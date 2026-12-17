@@ -233,6 +233,19 @@ describe("GET /users/:username/stamps/:stampId/preview", () => {
     assert.equal(r.json.ownerUsername, "alice_public");
   });
 
+  it("withdrawal also hides an individually public preview", async () => {
+    const hidden = makeClient({ ...baseState, profile_privacy_settings: [{ user_id: ALICE, show_stamps: false }] });
+    _setTestServiceClient(hidden as any);
+    _setTestClient(hidden as any, true);
+    try {
+      assert.equal((await getJson(server, `/users/alice_public/stamps/${STAMP_PUBLIC}/preview`)).status, 404);
+    } finally {
+      const restored = makeClient(baseState);
+      _setTestServiceClient(restored as any);
+      _setTestClient(restored as any, true);
+    }
+  });
+
   it("friends_only stamp → 404", async () => {
     const r = await getJson(server, `/users/alice_public/stamps/${STAMP_FRIENDS_ONLY}/preview`);
     assert.equal(r.status, 404);

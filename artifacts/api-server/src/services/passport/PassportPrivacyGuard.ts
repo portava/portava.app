@@ -10,6 +10,8 @@
  *   - Visibility tiers: public > circle_only > trip_crew > private
  */
 
+import { isTableAbsentError } from "../../lib/tableAbsence.js";
+
 export type VisibilityTier = "public" | "circle_only" | "trip_crew" | "private";
 
 // ── TABLE 24 owner field opt-outs (§22) ──────────────────────────────────────
@@ -29,9 +31,11 @@ export interface OwnerFieldVisibility {
   showHomeCountry: boolean;
   /** profile_privacy_settings.show_current_city — gates any disclosure of the owner's current city. */
   showCurrentCity: boolean;
+  /** Null distinguishes an unreadable setting from an explicit opt-out. */
+  showStamps: boolean | null;
 }
 
-const OWNER_FIELDS_HIDDEN: OwnerFieldVisibility = { showHomeCountry: false, showCurrentCity: false };
+const OWNER_FIELDS_HIDDEN: OwnerFieldVisibility = { showHomeCountry: false, showCurrentCity: false, showStamps: null };
 
 /**
  * Load the owner's location opt-outs. The model is show-by-default, so an
@@ -47,14 +51,15 @@ export async function loadOwnerFieldVisibility(
   try {
     const { data, error } = await sc
       .from("profile_privacy_settings")
-      .select("show_home_country, show_current_city")
+      .select("show_home_country, show_current_city, show_stamps")
       .eq("user_id", userId)
       .maybeSingle();
-    if (error) return OWNER_FIELDS_HIDDEN;
+    if (error) return isTableAbsentError(error) ? { ...OWNER_FIELDS_HIDDEN, showStamps: true } : OWNER_FIELDS_HIDDEN;
     const row = (data as any) ?? null;
     return {
       showHomeCountry: row?.show_home_country !== false,
       showCurrentCity: row?.show_current_city !== false,
+      showStamps: row?.show_stamps !== false,
     };
   } catch {
     return OWNER_FIELDS_HIDDEN;
@@ -258,4 +263,33 @@ export function filterStampsV2<T extends { visibility: string }>(
   return stamps.filter((s) =>
     isVisibleV2(s.visibility as StampV2VisibilityTier, callerCtx),
   );
+}
+
+
+// Same default as profileVisibility. An absent settings row (or a legacy
+// installation without the table) uses the default. An unreadable result
+// withholds other people's collections. Feeds use one lookup per page.
+export async function readStampsHiddenOwners(
+  sc: { from: (table: string) => any },
+  ownerIds: readonly string[],
+): Promise<Set<string> | null> {
+  if (ownerIds.length === 0) return new Set();
+  try {
+    const { data, error } = await sc
+      .from("profile_privacy_settings")
+      .select("user_id, show_stamps")
+      .in("user_id", ownerIds)
+      .eq("show_stamps", false);
+    if (error) return isTableAbsentError(error) ? new Set() : null;
+    if (!Array.isArray(data) || data.some(row => typeof row?.user_id !== "string" || row.show_stamps !== false)) return null;
+    return new Set(data.map(row => row.user_id));
+  } catch {
+    return null;
+  }
+}
+
+export async function mayShowCollectedStamps(sc: { from: (table: string) => any }, ownerId: unknown): Promise<boolean> {
+  if (typeof ownerId !== "string" || !ownerId) return false;
+  const hidden = await readStampsHiddenOwners(sc, [ownerId]);
+  return hidden !== null && !hidden.has(ownerId);
 }
