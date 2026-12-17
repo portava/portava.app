@@ -4217,7 +4217,7 @@ and stores it at a path it DERIVES from the video: `<storage_path>.poster.jpg`.
 There are two routes, one per upload transport:
 
 - For a reserved postcard slot, the route is
-  `artifacts/api-server/src/routes/postcardMediaTransport.ts:176#"/postcards/:id/media/:mediaId/poster"`.
+  `artifacts/api-server/src/routes/postcardMediaTransport.ts:177#"/postcards/:id/media/:mediaId/poster"`.
   `/complete` admits no thumbnail path except that slot's own poster
   (`artifacts/api-server/src/routes/postcards.ts:985#admissiblePosterPath(storagePath, p.thumbnailPath)`)
   and writes it into the column the Watch feed reads
@@ -4258,11 +4258,11 @@ and memories at `travel-buddy-standalone/src/services/memories.ts:325#attachPost
 (`travel-buddy-standalone/src/components/PostcardComposer.tsx:456#await uploadVideoPoster(postId, mediaId, upload.uri)`).
 
 **§37 — resumable, retried, queued transport (ships OFF).** On the server, the
-slot is the resume token. `artifacts/api-server/src/routes/postcardMediaTransport.ts:212#"/postcards/:id/media/:mediaId/upload-session"`
+slot is the resume token. `artifacts/api-server/src/routes/postcardMediaTransport.ts:213#"/postcards/:id/media/:mediaId/upload-session"`
 lists which 4 MiB parts already landed and signs only the missing ones.
-`artifacts/api-server/src/routes/postcardMediaTransport.ts:253#"/postcards/:id/media/:mediaId/upload-session/assemble"`
+`artifacts/api-server/src/routes/postcardMediaTransport.ts:273#"/postcards/:id/media/:mediaId/upload-session/assemble"`
 concatenates the parts into the slot's own object
-(`artifacts/api-server/src/lib/postcardMediaTransport.ts:231#export async function assembleParts(`).
+(`artifacts/api-server/src/lib/postcardMediaTransport.ts:293#export async function assembleParts(`).
 Before it does, it re-checks every part's downloaded size against the listing,
 the total against the size declared at reservation, and the assembled bytes'
 kind. A part of the wrong size counts as MISSING, not received
@@ -4270,7 +4270,7 @@ kind. A part of the wrong size counts as MISSING, not received
 On the client, `travel-buddy-standalone/src/services/media/uploadRetry.ts:85#export async function withRetry`
 applies full-jitter backoff, honours `Retry-After`, retries no-answer, 408, 425,
 429 and 5xx, and never retries another 4xx.
-`travel-buddy-standalone/src/services/media/resumableUpload.ts:109#export async function uploadSlotResumable(`
+`travel-buddy-standalone/src/services/media/resumableUpload.ts:113#export async function uploadSlotResumable(`
 resumes from what landed. `travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts:148#export async function runPostcardUpload`
 persists every stage, so a new process resumes a job without re-creating the
 post.
@@ -4279,7 +4279,7 @@ is account-scoped and stops if the account changes mid-drain. Each part is an
 OS background transfer of exactly its byte range
 (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:163#sessionType: mod.FileSystemSessionType.BACKGROUND,`),
 and the queue is resumed on every foreground
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:158#export function installPostcardUploadResume`,
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:161#export function installPostcardUploadResume`,
 mounted at `travel-buddy-standalone/app/_layout.tsx:349#<MediaUploadResumeSetup />`).
 The whole path is gated by a client constant that is FALSE
 (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`).
@@ -5836,7 +5836,7 @@ deliverable as the audit, and states no ordering between phases.
    no ceiling while it reads.**
    - Every chunk was kept, and authentication ran only after the stream ended. **Fixed in §28.7:** the caller is authenticated first (`artifacts/api-server/src/routes/posts.ts:91#async (req, res, next) => { const auth = await requireUser(req, res); if (!auth) return;`),
      then the body is read bounded (`artifacts/api-server/src/routes/posts.ts:92#collectBody(Math.max(...Object.values(MEDIA_SIZE_LIMITS))),`).
-   - A bounded collector already exists, and the poster routes use it: `artifacts/api-server/src/routes/postcardMediaTransport.ts:136#export function collectBody(limitBytes: number) {`.
+   - A bounded collector already exists, and the poster routes use it: `artifacts/api-server/src/routes/postcardMediaTransport.ts:137#export function collectBody(limitBytes: number) {`.
 3. **An owner's retry parks an asset in `queued`, and nothing claims queued
    work.**
    - The retry writes `artifacts/api-server/src/services/media/MediaLifecycleService.ts:470#processing_status: "queued",`.
@@ -9850,7 +9850,7 @@ seeded FALSE and no database was touched.**
 | MD280 | N | **N** | IMPLEMENTATION, done up to the source. The ASR seam's refusing default is `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:168#export const REFUSING_CAPTION_SOURCE`. Its validated call is `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:189#export async function captionTrackFor(`. Every track must pass `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:92#export function parseWebVtt(` WHOLE, whether an ASR vendor produced it or a person typed it, and it is refused if it runs past the measured duration. A kept track is stored at a path derived from the video (`artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:149#export function captionTrackPathFor(`), with `upsert: false`. NOT built, on purpose: serving (lib/mediaAccess deciding `<path>.captions.vtt` as its video, the way posters are decided) and the player's cue renderer. Both are consumers of a track that no configuration can produce yet. §15.9 stands. ACTIVATION: 3358. EXTERNAL: an ASR vendor with a data-processing agreement covering users' speech, OR an owner decision for an authored-WebVTT flow. BLOCKER: the caption source is undecided. |
 | MD282 | N | **N** | IMPLEMENTATION, done up to the native module. The JS seam is `travel-buddy-standalone/src/services/media/videoCompression.ts:122#export async function compressVideoForUpload`. It looks for ONE module by name through `requireOptionalNativeModule` (`travel-buddy-standalone/src/services/media/videoCompression.ts:88#requireOptionalNativeModule(name)`), which returns null, not an error, when the binary lacks it. Absent, or switched off, the video passes through as the SAME object. It uses a copy only if the module returns a smaller file with its size and display dimensions. It is wired at all four client upload paths: the postcard composer (`travel-buddy-standalone/src/components/PostcardComposer.tsx:535#compressVideoForUpload(picked)`), `uploadMedia` (`travel-buddy-standalone/src/services/media.ts:200#const uploadUri = recording ? media.uri : await videoUriForUpload(`), stories (`travel-buddy-standalone/src/services/stories.ts:105#videoUriForUpload(localUri`) and memories (`travel-buddy-standalone/src/services/memories.ts:308#videoUriForUpload(localUri`). The native contract the module must implement is written in the file's header. It stays N because no build that exists re-encodes a byte. ACTIVATION: `DEFAULT_ENABLED` (`travel-buddy-standalone/src/services/media/videoCompression.ts:51#const DEFAULT_ENABLED = false;`), flipped in the same build that adds the module, after a device run. EXTERNAL: a native encoder module implementing that contract (§37.4), a native build (§37.3), and a device run showing a smaller clip that uploads, keeps its orientation and duration, and plays. BLOCKER: no native module in the client package.json (an infra or owner decision), and no build access. |
 | MD283 | W | **W** | IMPLEMENTATION, done up to the vendor. Video has its own rules in the same decider. A video-capable classifier reads the whole clip and may approve it. A frame-only classifier may REJECT or HOLD a clip, never approve it: one poster is one instant of a clip that can be minutes long (`artifacts/api-server/src/lib/media/vendors/mediaModerationClassifier.ts:112#export const FRAME_ALLOW_CLEARS_VIDEO = false;`). A general video's frame arrives after its upload, so the poster route gives the classifier its look there, and that look can only tighten (`artifacts/api-server/src/routes/mediaVideoPoster.ts:115#void moderateVideoOnFrame(sc,`, `artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:319#export async function moderateVideoOnFrame(`). Postcard `/complete` hands over the slot's own poster path. ACTIVATION: 3356. EXTERNAL: a classifier with async VIDEO moderation. With only an image classifier, every video waits for a person. BLOCKER: no classifier chosen; MD269's (a) and (b). |
-| MD284 | W | **W** | IMPLEMENTATION, JS half done. EVERY missing part is now handed to the OS at once. Every part's byte range is staged into its own cache file one at a time, to bound JS memory, and then every upload task is created and STARTED before any is awaited (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:205#export async function putPartsInBackground(`). The background transport offers the batch (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:97#putParts: (parts, contentType, onSent)`), and the resumable uploader uses it whenever it can (`travel-buddy-standalone/src/services/media/resumableUpload.ts:170#if (transport.putParts && pending.length > 1) {`). A part the batch did not deliver is never counted as sent: no answer, 408/425/429 or 5xx fall back to the one-at-a-time retries after one wait, and 400/401/403 get a fresh session. Still NOT shown: that iOS finishes the handed-over tasks while the app is suspended, and relaunches it to report them. expo-file-system registers the app-delegate hook for that, but only a device can show it happens. Android is unchanged: expo-file-system's legacy module uploads through OkHttp inside the app process and never reads the session type, so a backgrounded or killed Android process loses its parts until a foreground service keeps it alive, and that service needs a native module (§37.4). ACTIVATION: `DEFAULT_ENABLED` (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`), unchanged. EXTERNAL: an iOS device build and run (background → a multi-part upload completes → assemble); an Android foreground-service module plus `FOREGROUND_SERVICE_DATA_SYNC` in the manifest (absent from the prebuilt manifest, §37.3); a device matrix run (§37.3). BLOCKER: no macOS or EAS access for iOS; no Android SDK; no device; no foreground-service module. |
+| MD284 | W | **W** | IMPLEMENTATION, JS half done. EVERY missing part is now handed to the OS at once. Every part's byte range is staged into its own cache file one at a time, to bound JS memory, and then every upload task is created and STARTED before any is awaited (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:205#export async function putPartsInBackground(`). The background transport offers the batch (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:97#putParts: (parts, contentType, onSent)`), and the resumable uploader uses it whenever it can (`travel-buddy-standalone/src/services/media/resumableUpload.ts:191#if (transport.putParts && pending.length > 1) {`). A part the batch did not deliver is never counted as sent: no answer, 408/425/429 or 5xx fall back to the one-at-a-time retries after one wait, and 400/401/403 get a fresh session. Still NOT shown: that iOS finishes the handed-over tasks while the app is suspended, and relaunches it to report them. expo-file-system registers the app-delegate hook for that, but only a device can show it happens. Android is unchanged: expo-file-system's legacy module uploads through OkHttp inside the app process and never reads the session type, so a backgrounded or killed Android process loses its parts until a foreground service keeps it alive, and that service needs a native module (§37.4). ACTIVATION: `DEFAULT_ENABLED` (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`), unchanged. EXTERNAL: an iOS device build and run (background → a multi-part upload completes → assemble); an Android foreground-service module plus `FOREGROUND_SERVICE_DATA_SYNC` in the manifest (absent from the prebuilt manifest, §37.3); a device matrix run (§37.3). BLOCKER: no macOS or EAS access for iOS; no Android SDK; no device; no foreground-service module. |
 | MD289 | W | **W** | IMPLEMENTATION, done up to the vendor and the owner's threshold. `looksSocial=true` is a real criterion (`artifacts/api-server/src/services/media/MediaSearchService.ts:966#export async function searchMediaVisual(`, reached from `artifacts/api-server/src/routes/mediaWorld.ts:353#searchMediaVisual(`). It is APPLIED through MD63's candidates or REFUSED BY NAME with an empty answer (`artifacts/api-server/src/services/media/MediaSearchService.ts:986#if (!stageOn) return refuse("stage_off", null);`). It is never dropped: before this, "Nightlife that looks social tonight" could only be asked as "nightlife tonight". An event found by name is not served beside it (`artifacts/api-server/src/routes/mediaWorld.ts:362#results.visual ? null : str(req.query.q)`). What counts as "looks social" is a stated owner value: `busy` or `social` at a confidence of at least 0.6 (`artifacts/api-server/src/lib/media/vendors/mediaVisionProvider.ts:75#export const LOOKS_SOCIAL_LEVELS`). ACTIVATION: 3355. EXTERNAL: a vision provider (MD63). OWNER: ratify or replace the threshold. BLOCKER: no vision provider; the threshold is unratified. |
 | MD293 | N | **N** | IMPLEMENTATION, done up to the vendor. `lookLike=<media id>` first puts the SEED through the same gate as "Where was this photo taken?", so a seed the viewer cannot see never reaches the index (`artifacts/api-server/src/services/media/MediaSearchService.ts:1039#if (!seedItem) return refuse("seed_not_visible", provider.name);`). Every id the index proposes then goes back through the shared candidate loader and projector: the index can propose media, never disclose it. The proposals themselves are validated (`artifacts/api-server/src/lib/media/vendors/mediaVisionProvider.ts:234#export function validateSimilarMedia(`). It stays N because there is still no cross-place visual index. `MEDIA_SEARCH_UNSUPPORTED` keeps saying so until an index answers. ACTIVATION: 3355. EXTERNAL: an image-embedding model and a vector index keyed by media id, with deletion when the media is deleted. BLOCKER: no visual index chosen. |
 
@@ -10169,12 +10169,12 @@ probe.
 batch path and the one-at-a-time path both use
 `travel-buddy-standalone/src/services/media/backgroundTransfer.ts:102#stagedPartUri(dir, owner)`,
 from `travel-buddy-standalone/src/services/media/backgroundTransfer.ts:316#export function stagedPartUri(`.
-The key is `travel-buddy-standalone/src/services/media/resumableUpload.ts:339#export function slotOwnerKey(`,
+The key is `travel-buddy-standalone/src/services/media/resumableUpload.ts:361#export function slotOwnerKey(`,
 which the uploader passes for its own slot.
 
 **The sweep** is `travel-buddy-standalone/src/services/media/backgroundTransfer.ts:352#export async function sweepStagedParts(`.
 It runs at launch and on every foreground, before the queue resumes
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:164#await sweepOrphanedStagedParts();`).
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:167#await sweepOrphanedStagedParts();`).
 Its rules:
 - A copy whose slot belongs to a job that can still RESUME, under ANY account on
   the device (`travel-buddy-standalone/src/services/media/postcardUploadQueue.ts:259#export async function liveUploadOwners(`),
@@ -17896,7 +17896,7 @@ written to production or `portava-ci`, and no flag was changed. `head_commit` is
   - Mutants: removing both gates turns C1 and C2 red; removing only `restored` (the flags-only gate of a0951915) turns C2 red (mounts: expected 0, received 1).
   - It bears on MD286, MD419 and MD427, which all asked that the tab not open into the paging feed.
 - **Ownership isolation, pinned where a gap was (server tests).**
-  - `artifacts/api-server/src/test/mediaVideoTransport.test.ts:553#it("ISOLATION (census-media, 2026-10-24): a stranger c`
+  - `artifacts/api-server/src/test/mediaVideoTransport.test.ts:626#it("ISOLATION (census-media, 2026-10-24): a stranger c`
     covers a stranger trying to assemble, abandon or delete another user's upload. All three are refused 403, no
     object of the owner's is touched, and the row remains.
   - Two mutants are killed: the slot ownership check removed (3 cases red), and the media delete's owner check made
@@ -18194,7 +18194,7 @@ defect, each now fixed in place:
 - `artifacts/api-server/src/test/mediaLib.test.ts:22#IFD3: { GPSLatitudeRef: "N"`;
 - `artifacts/api-server/src/test/mediaUploadHardening.test.ts:240#.withExif({ IFD0: { Copyright: "x" }, IFD3:`;
 - `artifacts/api-server/src/test/mediaVideoPosterGeneral.test.ts:355#.withExif({ IFD0: { Copyright: "x" }, IFD3:`;
-- `artifacts/api-server/src/test/mediaVideoTransport.test.ts:406#.withExif({ IFD0: { Copyright: "x" }, IFD3:`.
+- `artifacts/api-server/src/test/mediaVideoTransport.test.ts:413#.withExif({ IFD0: { Copyright: "x" }, IFD3:`.
 
  The last three carried `as any`, which is how TypeScript's refusal of the key was
 silenced. No suite had ever passed a GPS IFD through the pipeline. Their EXIF-block assertions were real, because IFD0
@@ -18231,7 +18231,7 @@ cases were green on main).
 | `POST /media/upload`: memories, stories, Telegraph media, and the message-media assemble (`artifacts/api-server/src/routes/messageMediaTransport.ts:200#await storeVerifiedMediaUpload(`) | `processImage`, `makeThumbnail`, `makeFeedVariant` (`artifacts/api-server/src/routes/posts.ts:166#const img = await processImage(rawBody, sniffed);`) | original, `.thumb.jpg`, `.feed.jpg` | none |
 | `POST /postcards/:id/media/:mediaId/complete`, over the bytes the signed-URL PUT or the resumable assemble left | `processImage` (`artifacts/api-server/src/routes/postcards.ts:770#img = await processImage(rawBuf, sniffed);`), re-stored in place (`artifacts/api-server/src/routes/postcards.ts:777#.upload(storagePath, img.buffer`), then `makeFeedVariant` | original (replaced), `.feed.jpg` | none |
 | `POST /me/avatar/upload` and `POST /me/cover/upload` | `processImage` at 1024 / 2048 (`artifacts/api-server/src/routes/profile.ts:37#return { img: await processImage(rawBody, sniffed, maxDim) };`) | one each | none |
-| `POST /postcards/:id/media/:mediaId/poster` | `makeVideoPoster` (`artifacts/api-server/src/routes/postcardMediaTransport.ts:193#poster = await makeVideoPoster(`) | `.poster.jpg` | none |
+| `POST /postcards/:id/media/:mediaId/poster` | `makeVideoPoster` (`artifacts/api-server/src/routes/postcardMediaTransport.ts:194#poster = await makeVideoPoster(`) | `.poster.jpg` | none |
 | `POST /media/upload/poster` | `makeVideoPoster` (`artifacts/api-server/src/routes/mediaVideoPoster.ts:92#poster = await makeVideoPoster(`) | `.poster.jpg` | none |
 | The public OG card from a stored cover | `renderOgImagePng` (`artifacts/api-server/src/lib/ogImage.ts:141#return await sharp(bytes)`) | served, not stored | none |
 | Place-visual derivatives (provider imagery) | `buildDerivatives` | five WebP sizes | none |

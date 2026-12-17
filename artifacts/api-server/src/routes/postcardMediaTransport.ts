@@ -39,6 +39,7 @@ import {
   POSTER_MAX_DIM,
   RESUMABLE_CHUNK_BYTES,
   assembleParts,
+  verifyAssembledObject,
   listParts,
   mintPartUploadUrls,
   partPathFor,
@@ -225,7 +226,24 @@ router.post(
       sendError(res, "upstream_error", "We couldn't read the upload's progress. Please try again.");
       return;
     }
-    const summary = summarizeParts(listed.parts, totalBytes, RESUMABLE_CHUNK_BYTES);
+    let summary = summarizeParts(listed.parts, totalBytes, RESUMABLE_CHUNK_BYTES);
+    let assembled = false;
+    if (listed.parts.length === 0) {
+      // No parts at all may mean an assemble that committed (object written, parts
+      // removed) whose answer never arrived. Re-sending the whole file would only
+      // re-assemble the same bytes: when the slot's object is already the whole,
+      // verified file, the session is complete and assemble answers as before.
+      const prior = await verifyAssembledObject(bucket, slot.storage_path, totalBytes, slot.media_type);
+      if (prior && !prior.ok) {
+        req.log?.error?.({ mediaId: slot.id }, "upload session: object read failed");
+        sendError(res, "upstream_error", "We couldn't read the upload's progress. Please try again.");
+        return;
+      }
+      if (prior) {
+        assembled = true;
+        summary = { ...summary, received: summary.missing, missing: [], receivedBytes: totalBytes, complete: true };
+      }
+    }
     const renewed = summary.missing.length > 0 ? await renewPendingSlot(ctx.sc, slot.id) : { ok: true as const }; const minted = renewed.ok ? await mintPartUploadUrls(bucket, slot.storage_path, summary.missing) : { ok: false as const, failure: { kind: "infra" as const, message: `slot renewal failed: ${renewed.message}` } }; // census-discovery §81 (DV-77): the sweep must see every live authority before it exists
     if (!minted.ok) {
       req.log?.error?.({ mediaId: slot.id, err: minted.failure.message }, "upload session: signing failed");
@@ -239,6 +257,8 @@ router.post(
       receivedParts: summary.received,
       receivedBytes: summary.receivedBytes,
       complete: summary.complete,
+      // A full set of parts still requires assembly. Only the verified final object can skip it.
+      ...(assembled ? { assembled: true } : {}),
       missingParts: minted.urls.map((u) => ({
         index: u.index,
         size: partSizeFor(u.index, totalBytes, RESUMABLE_CHUNK_BYTES),
@@ -264,6 +284,19 @@ router.post(
     if (!assembled.ok) {
       const f = assembled.failure;
       if (f.kind === "incomplete") {
+        // An earlier assemble may already have committed (its answer lost): the
+        // parts are gone and the slot's object is the whole, verified file.
+        // Answer as that assemble did, without writing anything again.
+        const prior = f.emptyFolder ? await verifyAssembledObject(bucket, slot.storage_path, totalBytes, slot.media_type) : null;
+        if (prior && prior.ok) {
+          res.status(200).json({ assembled: true, totalBytes });
+          return;
+        }
+        if (prior && !prior.ok) {
+          req.log?.error?.({ mediaId: slot.id }, "upload session: assembled object read failed");
+          sendError(res, "upstream_error", "We couldn't finish the upload. Please try again.");
+          return;
+        }
         // Resumable, by construction: ask for the session again and send what is missing.
         sendError(res, "conflict", `Upload incomplete: ${f.message}.`);
         return;

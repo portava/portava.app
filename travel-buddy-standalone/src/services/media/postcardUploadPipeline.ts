@@ -214,21 +214,26 @@ export async function runPostcardUpload(
   if (job.stage === 'slot') {
     if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
     if (cancelled()) { await cancel(); return job; }
-    let file: FileLike;
-    try {
-      file = await deps.readFile(asset.uri);
-    } catch {
-      // The local file is gone (the OS reclaimed the picker's cache copy). No
-      // retry can bring it back; this is a refusal, not a pause.
-      await fail('The original file is no longer on this device.');
-      return job;
+    const readLocal = () => deps.readFile(asset.uri);
+    const readFailed = async () => {
+      if (deps.isCurrent?.() === false) await pause('Sign in again to resume this upload.');
+      else if (cancelled()) await cancel();
+      else await fail('The original file is no longer on this device.');
+    };
+    // The picker cache may have expired since the last run. Ask the slot owner
+    // first and open the original file only if Storage still needs bytes.
+    const size = job.fileSizeBytes;
+    let file: FileLike | undefined;
+    if (!(deps.resumable.enabled && job.transport === 'resumable' && typeof size === 'number' && Number.isSafeInteger(size) && size > 0)) {
+      try { file = await readLocal(); }
+      catch { await readFailed(); return job; }
     }
     const slot = { postId: job.postId!, mediaId: job.mediaId! };
     let landed = false;
     if (deps.resumable.enabled && job.transport !== 'single') {
       if (job.transport !== 'resumable') await save({ transport: 'resumable' });
       const r = await uploadSlotResumable(
-        slot, file, asset.mimeType, deps.resumable.transport,
+        slot, file ?? { size: size!, loadForParts: readLocal }, asset.mimeType, deps.resumable.transport,
         { ...deps.env, isCancelled: interrupted },
         hooks.onProgress,
       );
@@ -236,12 +241,21 @@ export async function runPostcardUpload(
       else if ('unsupported' in r && r.unsupported) await save({ transport: 'single' });
       else if (r.cancelled) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancel()); return job; }
       else if (r.retryable) { await pause(r.reason); return job; }
-      else { await fail(r.reason); return job; }
+      else {
+        if (r.fileMissing && deps.isCurrent?.() !== false) await abandonSlotSession(slot, deps.resumable.transport);
+        if (deps.isCurrent?.() === false) await pause('Sign in again to resume this upload.');
+        else if (cancelled()) await cancel();
+        else await fail(r.reason);
+        return job;
+      }
     }
     if (!landed) {
       if (!job.uploadUrl) { await fail('No upload URL for this media slot.'); return job; }
+      let whole: FileLike;
+      try { whole = file ?? await readLocal(); }
+      catch { await readFailed(); return job; }
       const put = await withRetry<true>(async () => {
-        const r = await deps.putWhole(job.uploadUrl!, file, asset.mimeType, (f) => hooks.onProgress?.(f));
+        const r = await deps.putWhole(job.uploadUrl!, whole, asset.mimeType, (f) => hooks.onProgress?.(f));
         if (r.ok) return { kind: 'done', value: true };
         // A signed-URL PUT that got NO answer, or a 5xx/408/429, is worth another try.
         const s = r.status ?? null;

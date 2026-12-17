@@ -46,6 +46,30 @@ it('owner change while binding cannot activate a late native upload', async () =
     await assert.rejects(binding, /session changed/); assert.equal(n.uploads(), 0);
   } finally { lifetime.dispose(); }
 });
+it('a notification receipt arriving while binding prevents network work and clears the job once', async () => {
+  const { lifetime } = ownerFixture(); const n = nativeFixture();
+  let receipt: string | undefined;
+  n.native.wasCancelledAsync = async key => key === receipt;
+  n.native.bindAsync = async key => { receipt = key; };
+  try {
+    await assert.rejects(androidUploadTasks(n.native, lifetime, 'https://storage.example'), /cancelled/);
+    assert.equal(lifetime.signal.reason, 'user');
+    assert.equal(n.listeners.size, 0);
+    assert.equal(n.clears(), 1);
+    assert.equal(n.uploads(), 0);
+  } finally { lifetime.dispose(); }
+});
+it('a cancel for a previous job never aborts the new job on the same account', async () => {
+  const { lifetime } = ownerFixture(); const n = nativeFixture();
+  try {
+    const make = await androidUploadTasks(n.native, lifetime, 'https://storage.example');
+    const notify = n.listeners.get('onUploadCancelled') as (event: { owner: string }) => void;
+    notify({ owner: 'earlier' });
+    assert.equal(lifetime.signal.aborted, false);
+    assert.equal((await make('https://storage.example/signed', 'file:///private/part', opts).uploadAsync())?.status, 200);
+    assert.equal(n.clears(), 0);
+  } finally { lifetime.dispose(); }
+});
 it('notification cancellation aborts this job and removes its native listener', async () => {
   const { lifetime } = ownerFixture(); const n = nativeFixture();
   try {

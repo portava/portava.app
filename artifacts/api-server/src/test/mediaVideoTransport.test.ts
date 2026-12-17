@@ -200,6 +200,7 @@ interface State {
   updates: Array<{ table: string; patch: any }>;
   objects: Map<string, Buffer>;
   signedUploads: string[];
+  objectFault?: "listing" | "metadata" | "download" | "body";
 }
 
 let state: State;
@@ -270,6 +271,10 @@ function makeClient() {
         const key = (p: string) => `${bucket}/${p}`;
         return {
           async list(folder: string) {
+            if (folder === SLOT_PATH.slice(0, SLOT_PATH.lastIndexOf("/"))) {
+              if (state.objectFault === "listing") throw new Error("listing failed");
+              if (state.objectFault === "metadata") return { data: [{ name: SLOT_PATH.split("/").pop() }], error: null };
+            }
             const prefix = key(folder) + "/";
             const data = [...state.objects.entries()]
               .filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))
@@ -285,6 +290,8 @@ function makeClient() {
             return { data: { signedUrl: `https://storage.test/object/sign/${bucket}/${path}?token=t` }, error: null };
           },
           async download(path: string) {
+            if (path === SLOT_PATH && state.objectFault === "download") throw new Error("object unavailable");
+            if (path === SLOT_PATH && state.objectFault === "body") return { data: { arrayBuffer: async () => { throw new Error("body interrupted"); } }, error: null };
             const buf = state.objects.get(key(path));
             if (!buf) return { data: null, error: { message: "Object not found" } };
             return { data: { arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) }, error: null };
@@ -510,6 +517,72 @@ describe("MD281 on the wire — a resumable part upload into the postcard slot",
     const r = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {});
     assert.equal(r.status, 409, JSON.stringify(r.body));
     assert.equal(state.objects.has(`post-media/${SLOT_PATH}`), false);
+  });
+
+  it("an assemble whose answer was lost: the session is complete, signs nothing, and assemble answers again without rewriting", async () => {
+    const bytes = payload();
+    for (let i = 0; i < 3; i++) {
+      const start = i * RESUMABLE_CHUNK_BYTES;
+      state.objects.set(`post-media/${partPathFor(SLOT_PATH, i)}`, bytes.subarray(start, start + partSizeFor(i, SIZE)!));
+    }
+    const first = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {});
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    // The app died before reading that answer. On relaunch it asks for the session again.
+    const signedBefore = state.signedUploads.length;
+    const session = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.equal(session.status, 200, JSON.stringify(session.body));
+    assert.equal(session.body.complete, true);
+    assert.equal(session.body.assembled, true);
+    assert.deepEqual(session.body.missingParts, [], "no part is re-sent");
+    assert.equal(session.body.receivedBytes, SIZE);
+    assert.equal(state.signedUploads.length, signedBefore, "nothing is signed");
+    const stored = state.objects.get(`post-media/${SLOT_PATH}`)!;
+    const again = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {});
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.deepEqual(again.body, { assembled: true, totalBytes: SIZE });
+    assert.equal(state.objects.get(`post-media/${SLOT_PATH}`), stored, "the assembled object is not written again");
+  });
+
+  it("keeps the pending slot intact and issues no URLs if the prior assembly cannot be read", async () => {
+    const path = `/api/postcards/${POST}/media/${MEDIA}/upload-session`;
+    state.objects.set(`post-media/${SLOT_PATH}`, payload());
+    for (const fault of ["listing", "metadata", "download", "body"] as const) {
+      state.objectFault = fault;
+      for (const end of ["", "/assemble"]) {
+        const r = await json("POST", path + end, {});
+        assert.ok(r.status >= 500, fault + end + ": " + r.status);
+        assert.equal(r.body.error, "upstream_error");
+      }
+    }
+    assert.equal(state.signedUploads.length, 0);
+    assert.equal(state.updates.length, 0);
+  });
+
+  it("checks actual byte length and keeps malformed or foreign parts distinct from an empty folder", async () => {
+    const path = `/api/postcards/${POST}/media/${MEDIA}/upload-session`;
+    const target = `post-media/${SLOT_PATH}`;
+    state.objects.set(target, payload().subarray(0, SIZE - 1));
+    state.listedSize.set(target, SIZE);
+    assert.equal((await json("POST", path, {})).body.complete, false);
+    state.objects.set(target, payload());
+    for (const index of [0, 99]) {
+      const part = `post-media/${partPathFor(SLOT_PATH, index)}`;
+      state.objects.set(part, Buffer.alloc(1));
+      assert.equal((await json("POST", path, {})).body.complete, false);
+      assert.equal((await json("POST", path + "/assemble", {})).status, 409);
+      state.objects.delete(part);
+    }
+  });
+
+  it("a slot object of the WRONG size, or of the wrong kind, is never mistaken for a finished assembly", async () => {
+    state.objects.set(`post-media/${SLOT_PATH}`, payload().subarray(0, SIZE - 1));
+    const short = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.deepEqual(short.body.missingParts.map((p: any) => p.index), [0, 1, 2]);
+    assert.equal((await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {})).status, 409);
+    state.objects.set(`post-media/${SLOT_PATH}`, Buffer.alloc(SIZE, 1));
+    const junk = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.deepEqual(junk.body.missingParts.map((p: any) => p.index), [0, 1, 2], "bytes that do not sniff as the declared kind are re-sent");
+    assert.equal((await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {})).status, 409, "and are not an assembly");
   });
 
   it("a part whose BYTES disagree with the listing (replaced mid-assembly) is refused, not concatenated", async () => {

@@ -906,7 +906,8 @@
         "artifacts/api-server/src/routes/compass.ts": "ba25d316fc07e7b04c7d2bccfabc05ef051a9262",
         "artifacts/api-server/src/routes/discovery.ts": "3d3cc9e133f8f43905f4243f7eb883b1299020f8",
         "travel-buddy-standalone/app/(tabs)/discovery.tsx": "468ea633e4e0f38300f80fd0938b15282d84093f",
-        "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "537f2c09cc8fcd2398e3272759c2fd16b1e6fd18"
+        "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "537f2c09cc8fcd2398e3272759c2fd16b1e6fd18",
+        "artifacts/api-server/src/routes/postcardMediaTransport.ts": "cc8e9da5ad78c695a5b9dfbfd960bdf2ff8b1cf5"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -918,7 +919,8 @@
       "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The linked trip city remains local to Discovery. Place details require the same community row and never attach a Compass tap to a Discovery exposure. Other city pages retain the 200-row retrieval and 60-row result bounds.",
       "review20261217SharedNavigation": "Opening a legacy card uses its typed identifier. A thread reference requires a fresh matching projection. Saving and adding remain under the same owners and still respect revocation.",
       "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed.",
-      "review20261217StoredLayover": "The API scripts register two Layover tests and an offline stored-decision comparison. They leave Discovery, ranking and delivery unchanged."
+      "review20261217StoredLayover": "The API scripts register two Layover tests and an offline stored-decision comparison. They leave Discovery, ranking and delivery unchanged.",
+      "review20261217PostcardRecovery": "DV-77 still renews the pending slot before issuing missing-part URLs. A previously assembled object is checked by exact path, length and media kind. It confers no visibility or publication."
     },
     {
       "census": "census-telegraph.md",
@@ -2864,12 +2866,22 @@
         "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "5d46c38b583d2d1e2dc509f2efa84c895596acc1",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "66e074ecab7ecb7848a263f6e583e50f6ed3a975",
         "travel-buddy-standalone/app/gems/submit.tsx": "9aa925e4fd07625718633e422cfa6488a33e0e28",
-        "artifacts/api-server/src/routes/compass.ts": "ba25d316fc07e7b04c7d2bccfabc05ef051a9262"
+        "artifacts/api-server/src/routes/compass.ts": "ba25d316fc07e7b04c7d2bccfabc05ef051a9262",
+        "artifacts/api-server/src/lib/postcardMediaTransport.ts": "7e5d9d61ff053bb950e4f3d45113775e2f2d99f9",
+        "artifacts/api-server/src/routes/postcardMediaTransport.ts": "cc8e9da5ad78c695a5b9dfbfd960bdf2ff8b1cf5",
+        "artifacts/api-server/src/test/mediaVideoTransport.test.ts": "8e18eaa2afe8d86b8d97088a7a7e732b9f414da4",
+        "travel-buddy-standalone/src/services/media/__tests__/androidUploadLifetime.test.ts": "3720c1598ff529d09f8791598077c201b9703f27",
+        "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "d3f20af8f9eef7bd50b869aaf16bc5d590314ddc",
+        "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "9d7c0fddf2441c3c51a32929c20101130a3c77b3",
+        "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "59064e86746a1540e238df01d386bfd27415eba1",
+        "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "0e6ff61efb80ebbfae05a016bf0fa66f4c1bf6ec",
+        "travel-buddy-standalone/src/services/media/resumableUpload.ts": "667f81b2d40533ec11441b202cea06ba188064a5"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261217PassportDestinations": "Returning from an acknowledged Gem submission now dismisses to Gems. Upload, media rendering and eligibility are unchanged.",
       "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. No photo selection, upload, playback or media publication changes.",
-      "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed."
+      "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed.",
+      "review20261217PostcardRecovery": "MD281 and MD284 reuse the existing pending slot and queue. The restart fixture covers missing picker data, lost assembly acknowledgments and cancellation. The caller still requires final confirmation. The foreground service and mobile process lifecycle still need device evidence. No new deployment or change to the media grades."
     },
     {
       "census": "census-sensing.md",
