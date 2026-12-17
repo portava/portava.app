@@ -30,17 +30,20 @@ jest.mock('../../../context/LayoverSessionContext.tsx', () => ({
 // NOTE: tile spy — counts tile renders and records the visibility each got.
 const mockTileRenders: Record<string, number> = {};
 const mockVisible: Record<string, boolean> = {};
+const mockMedia: Record<string, boolean> = {};
 jest.mock('../GridTile.tsx', () => {
   const { View } = require('react-native');
   return {
-    GridTile: ({ item, isVisible, cellWidth, cellHeight }: any) => {
+    GridTile: ({ item, isVisible, cellWidth, cellHeight, loadMedia = true }: any) => {
       mockTileRenders[item.id] = (mockTileRenders[item.id] ?? 0) + 1;
       mockVisible[item.id] = !!isVisible;
+      mockMedia[item.id] = loadMedia;
       return <View testID={`tile-${item.id}`} style={{ width: cellWidth, height: cellHeight }} />;
     },
   };
 });
 
+import { invalidateDiscoveryCaches } from '../../../services/discoveryViewerScope.ts';
 import { MasonryGrid } from '../MasonryGrid.tsx';
 import type { MediaGridItem } from '../../../types/media.ts';
 
@@ -70,6 +73,7 @@ const visibleIds = () => IDS.filter((id) => mockVisible[id]);
 
 beforeEach(() => {
   for (const k of Object.keys(mockTileRenders)) delete mockTileRenders[k];
+  for (const k of Object.keys(mockMedia)) delete mockMedia[k];
   for (const k of Object.keys(mockVisible)) delete mockVisible[k];
 });
 
@@ -92,6 +96,37 @@ describe('MasonryGrid — scroll re-renders', () => {
 
     await scrollTo(130);                                  // a/b now 112 of 240 pt in view
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
+  });
+
+  it('keeps tile geometry, opens the landing rows on a jump and reuses visited images only in scope', async () => {
+    const items = Array.from({ length: 56 }, (_, i) => item(String(i)));
+    const page = (rows: MediaGridItem[]) => (
+      <MasonryGrid items={rows} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />
+    );
+    await render(page(items));
+    await layout(390, 600);
+    expect(screen.getByTestId('tile-55')).toBeTruthy();
+    expect(mockMedia['0']).toBe(true);
+    expect(mockMedia['5']).toBe(true); // partially visible
+    expect(mockVisible['5']).toBe(false);
+    expect(mockMedia['28']).toBe(false);
+    await scrollTo(3400);
+    expect(mockMedia['28']).toBe(true);
+    expect(mockMedia['29']).toBe(true);
+    expect(mockMedia['14']).toBe(false); // skipped on the jump
+    await scrollTo(0);
+    expect(mockMedia['28']).toBe(true);
+    await screen.rerender(page(items.map((row, i) => i === 28 ? { ...row, posterUrl: 'replacement.jpg' } : row)));
+    expect(mockMedia['28']).toBe(false);
+    expect(mockMedia['29']).toBe(true);
+    await act(async () => { invalidateDiscoveryCaches(); });
+    expect(mockMedia['0']).toBe(true);
+    expect(mockMedia['29']).toBe(false);
+    await scrollTo(3400);
+    expect(mockMedia['29']).toBe(true);
+    await scrollTo(0);
+    await layout(600, 600);
+    expect(mockMedia['29']).toBe(false);
   });
 
   it('retires players on blur or background and resumes only the current viewport', async () => {
@@ -123,16 +158,21 @@ describe('MasonryGrid — scroll re-renders', () => {
       </NavigationContext.Provider>,
     );
     expect(visibleIds()).toEqual([]);
+    expect(mockMedia.a).toBe(false);
     expect(listen.mock.calls.slice(initial).filter(([name]) => name === 'change')).toHaveLength(1);
     await focus(true);
     await layout(390, 600);
     expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
+    expect(mockMedia.a).toBe(true);
     await change('inactive');
+    await act(async () => { invalidateDiscoveryCaches(); });
+    expect(mockMedia.a).toBe(false);
     expect(visibleIds()).toEqual([]);
     await change('background');
     await scrollTo(130);
     expect(visibleIds()).toEqual([]);
     await change('active');
+    expect(mockMedia.c).toBe(true);
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
     await focus(false);
     await change('active');

@@ -78,14 +78,16 @@ export interface GridTileProps {
   onPress: (item: MediaGridItem, index: number) => void;
   /** True when the active grid shows at least half this tile. */
   isVisible?: boolean;
+  /** Defer media work while preserving the tile size and accessible actions. */
+  loadMedia?: boolean;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible = false }: GridTileProps) {
+function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible = false, loadMedia = true }: GridTileProps) {
   const isVideo = item.mediaType === 'video';
   const isProcessing = item.processingStatus != null;
-  const showVideo = useInViewAutoplay(isVisible && isVideo && !isProcessing) && isLoadablePlaybackUri(item.videoUrl);
+  const showVideo = useInViewAutoplay(loadMedia && isVisible && isVideo && !isProcessing) && isLoadablePlaybackUri(item.videoUrl);
 
   const posterUri = item.posterUrl ?? item.thumbnailUrl;
   const posterWidth = posterRequestWidth(item, cellWidth, cellHeight);
@@ -104,16 +106,17 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
           : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
       }
     >
-      {/* ── Poster image (always rendered as fallback) ───────────── */}
-      <DisplayMediaImage
-        uri={posterUri}
-        width={cellWidth}
-        height={cellHeight}
-        thumbnailWidth={posterWidth}
-        videoBackdrop={showVideo && needsLetterbox}
-        resizeMode="cover" fallbackBg={color.mute}
-        style={StyleSheet.absoluteFill}
-      />
+      {loadMedia && (
+        <DisplayMediaImage
+          uri={posterUri}
+          width={cellWidth}
+          height={cellHeight}
+          thumbnailWidth={posterWidth}
+          videoBackdrop={showVideo && needsLetterbox}
+          resizeMode="cover" fallbackBg={color.mute}
+          style={StyleSheet.absoluteFill}
+        />
+      )}
 
       {/* Expo applies shouldPlay on load and unloads on unmount. The poster stays
           in place during a slow load, a failed load or a quick scroll past. */}

@@ -7425,9 +7425,9 @@ own formulas, and the test then measured each chosen value independently.
 
 | Surface | Line | Chosen | Tightest pair: before → after |
 | --- | --- | --- | --- |
-| Tile badges | `travel-buddy-standalone/src/components/media/GridTile.tsx:242#backgroundColor: 'rgba(0,0,0,0.55)',` | 0.55 | 3.18 → 4.52 |
-| Tile meta row | `travel-buddy-standalone/src/components/media/GridTile.tsx:202#const SCRIM_BOTTOM = 'rgba(0,0,0,0.55)';` | 0.55 | 3.52 → 4.52 |
-| Backing under the tile's StampButton | `travel-buddy-standalone/src/components/media/GridTile.tsx:301#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.95)',` | 0.95 | idle icon 1.00 → 3.04 |
+| Tile badges | `travel-buddy-standalone/src/components/media/GridTile.tsx:245#backgroundColor: 'rgba(0,0,0,0.55)',` | 0.55 | 3.18 → 4.52 |
+| Tile meta row | `travel-buddy-standalone/src/components/media/GridTile.tsx:205#const SCRIM_BOTTOM = 'rgba(0,0,0,0.55)';` | 0.55 | 3.52 → 4.52 |
+| Backing under the tile's StampButton | `travel-buddy-standalone/src/components/media/GridTile.tsx:304#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.95)',` | 0.95 | idle icon 1.00 → 3.04 |
 | Filter chip text: `mute` x 0.98 | `travel-buddy-standalone/src/components/media/GridFilterBar.tsx:214#color: '#696660',` | #696660 | 4.41 → 4.55 |
 | VerifiedLocationStamp (Watch and grid): opaque, on its own backing | `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:33#opacity: 1,`, `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:40#borderStyle: 'dashed', backgroundColor: 'rgba(17,17,15,0.66)',` | 0.66 | 1.00 → 4.61 |
 
@@ -7716,7 +7716,7 @@ This pass:
 | --- | --- | --- | --- |
 | `viewer.stampButton.count.idle.photoFloor` | 3.12 | 16.47 | The World viewer passes `tone="onDark"` (`travel-buddy-standalone/src/features/media/screens/MediaPerspectiveViewerScreen.tsx:549#iconSize={22} tone="onDark"`). The count draws in onInk on the existing 0.96 overlay. |
 | `gems.rail.stampButton.count.idle` | 3.07 | 16.18 | The gems rail passes the tone (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:148#iconSize={24} tone="onDark"`). |
-| `gridTile.stampButton.count.idle.photoFloor` | 3.04 | 9.77 | The grid tile passes the tone (`travel-buddy-standalone/src/components/media/GridTile.tsx:191#iconSize={16} tone="onDark"`). Its disc drops from 0.95 to 0.80 (`travel-buddy-standalone/src/components/media/GridTile.tsx:301#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.80)',`). |
+| `gridTile.stampButton.count.idle.photoFloor` | 3.04 | 9.77 | The grid tile passes the tone (`travel-buddy-standalone/src/components/media/GridTile.tsx:194#iconSize={16} tone="onDark"`). Its disc drops from 0.95 to 0.80 (`travel-buddy-standalone/src/components/media/GridTile.tsx:304#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.80)',`). |
 | `gridFeed.emptyState.retryButton` | 3.14 | 4.99 | The Grid's error state passes `primaryAction.fill` as the Media-local vermilion (`travel-buddy-standalone/src/components/media/GridFeed.tsx:161#fill: '#C43B23'`), with onInk text. |
 | `tab.appHeaderOverlay.title.photoFloor` | 1.99 | 4.62 | The Media tab passes `overlayTint` as an ink tint at 0.58, the least alpha at which the white title clears 4.5:1 over any frame (`travel-buddy-standalone/app/(tabs)/media.tsx:129#overlayTint="rgba(17,17,15,0.58)"`). |
 
@@ -7858,7 +7858,7 @@ draw. Five more had not been measured.
      shell's gem card, NOW card, contribution preview, perspective tile,
      experience mosaic and people list, and the Grid viewer.
    - The grid tile goes through DisplayMediaImage's existing one
-     (`travel-buddy-standalone/src/components/media/GridTile.tsx:114#resizeMode="cover" fallbackBg={color.mute}`).
+     (`travel-buddy-standalone/src/components/media/GridTile.tsx:116#resizeMode="cover" fallbackBg={color.mute}`).
    - Sites that pass `fallbackLabel=""` draw no caption and need nothing:
      the Watch cell, both map covers and the World viewer.
    - The caption fails the same way on every non-Media surface in the app.
@@ -12481,7 +12481,7 @@ base, `e9e0b0404`. Geometry is in CSS px at 390×844 (§40.4).
   "…K".
 - **Fix.** The disc now sits above the meta row, at the same height the
   verified-location stamp already uses:
-  `travel-buddy-standalone/src/components/media/GridTile.tsx:299#bottom: 28,`.
+  `travel-buddy-standalone/src/components/media/GridTile.tsx:302#bottom: 28,`.
 - **The slot.** The count's line box has a fixed 11-px line height. It stays
   clear of the disc up to a font scale of about 2.2×.
 
@@ -12657,7 +12657,7 @@ BUILT ON BRANCH IS NOT MERGED. MERGED IS NOT DEPLOYED.
 | File | Change |
 | --- | --- |
 | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:368#zIndex: 2` | The rail's layer and its FAB-relative bottom. Line-neutral, with one constant appended. |
-| `travel-buddy-standalone/src/components/media/GridTile.tsx:299#bottom: 28,` | The disc's slot. Line-neutral. |
+| `travel-buddy-standalone/src/components/media/GridTile.tsx:302#bottom: 28,` | The disc's slot. Line-neutral. |
 | `travel-buddy-standalone/app/media-viewer/[id].tsx:904#const PAGE_DOTS_SLOT` | The dots' slot. Line-neutral, with a constant and a helper appended. |
 | the three test suites in §40.3 | new |
 | `artifacts/api-server/src/scripts/checkCensusFreshness.ts` | census-media's scope widened by one file: the viewer's new suite, which the §40.3 table cites |
@@ -12822,9 +12822,9 @@ The disc paints over the name's end.
 - **The width.** The stamp's `maxWidth` is what the disc leaves: the tile,
   less the stamp's left 6, the disc's right 4, the disc's measured width, and
   an 8-px gap (which also absorbs the stamp's −12° turn):
-  `travel-buddy-standalone/src/components/media/GridTile.tsx:167#maxWidth: verifiedStampMaxWidth(cellWidth, discWidth)`.
+  `travel-buddy-standalone/src/components/media/GridTile.tsx:170#maxWidth: verifiedStampMaxWidth(cellWidth, discWidth)`.
 - **The measurement.** The disc's width is measured through `onLayout`
-  (`travel-buddy-standalone/src/components/media/GridTile.tsx:185#testID="grid-tile-stamp-disc" onLayout=`),
+  (`travel-buddy-standalone/src/components/media/GridTile.tsx:188#testID="grid-tile-stamp-disc" onLayout=`),
   so a wider count cannot run into it.
 - **The text.** The stamp's two lines now fill the stamp and truncate inside
   it: `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:59#alignSelf: 'stretch', textAlign: 'center',`.
@@ -12927,7 +12927,7 @@ The api-server checks are in the report that carries this section.
 | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:246#const rail = useWatchRailFit` | The rail's lift and fit. Line-neutral, with a hook and a helper appended. |
 | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:101#const tabBarClearance` | The bottom content's tab-bar clearance. Line-neutral. |
 | `travel-buddy-standalone/app/media-viewer/[id].tsx:921#function pageDotWindow` | The nine-dot window. Line-neutral, with constants and a helper appended. |
-| `travel-buddy-standalone/src/components/media/GridTile.tsx:315#function verifiedStampMaxWidth` | The verified stamp's width. Line-neutral, with a constant and a helper appended. |
+| `travel-buddy-standalone/src/components/media/GridTile.tsx:318#function verifiedStampMaxWidth` | The verified stamp's width. Line-neutral, with a constant and a helper appended. |
 | `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:51#alignSelf: 'stretch'` | The stamp's lines fill it. Line-neutral. |
 | the four new suites in §40.17, and six cases added to the viewer's suite | tests |
 

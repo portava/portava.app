@@ -63,6 +63,18 @@ async function posterFor(it: MediaGridItem, cellWidth = 192, cellHeight = 256) {
 }
 
 describe('GridTile — poster rendition width', () => {
+  it('starts neither image nor clip requests for a deferred tile and then requests the sized poster', async () => {
+    const clip = item({ mediaType: 'video', videoUrl: 'post-media/u-1/clip.mp4' });
+    const tile = (loadMedia: boolean) => (
+      <GridTile item={clip} index={0} cellWidth={192} cellHeight={256} loadMedia={loadMedia} onPress={() => {}} />
+    );
+    const ui = await render(tile(false));
+    expect(mockPosterProps).toHaveLength(0);
+    expect(mockHydrated.flat()).toHaveLength(0);
+    await ui.rerender(tile(true));
+    expect(mockPosterProps[mockPosterProps.length - 1]).toEqual({ uri: clip.posterUrl, thumbnailWidth: 576 });
+  });
+
   it('asks for a tile-sized rendition of a large original (192 pt tile at 3x -> 576 px)', async () => {
     const p = await posterFor(item({}));
     expect(p.uri).toBe('post-media/u-1/original.jpg');

@@ -35,6 +35,8 @@ import React, {
   useImperativeHandle,
   useCallback,
   useLayoutEffect,
+  useMemo,
+  useSyncExternalStore,
   useReducer,
   useRef,
   useState,
@@ -50,6 +52,7 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { GridTile } from './GridTile.tsx';
 import { ShimmerBox } from '../ui/ShimmerBox.tsx';
 import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts';
@@ -123,7 +126,13 @@ function isTileVisible(tileY: number, tileH: number, scrollY: number, viewportH:
   return visiblePx >= tileH * 0.5;
 }
 
-/** Ids of the tiles that are ≥50 % in view at `scrollY`, in layout order. */
+// Round to the nearest viewport so the next batch opens half a screen
+// before the boundary. Bounce above the first row stays in band zero.
+function mediaBand(y: number, height: number): number {
+  return Math.round(Math.max(0, y) / height);
+}
+
+/** Autoplay visibility and the media batch can change independently. */
 function visibleTileKey(
   columns: { item: MediaGridItem; h: number; tileY: number }[][],
   scrollY: number,
@@ -135,7 +144,7 @@ function visibleTileKey(
       if (isTileVisible(tileY, h, scrollY, viewportH)) ids.push(item.id);
     }
   }
-  return JSON.stringify(ids);
+  return JSON.stringify([mediaBand(scrollY, viewportH), ids]);
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -149,13 +158,13 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
     const colWidth = columnWidth(gridWidth);
     const bottomInset = useLayoverAwareBottomInset();
 
-    const { active: autoplay } = useMediaSurfaceActivity(() => {});
+    const { active } = useMediaSurfaceActivity(() => {});
     const scrollViewRef = useRef<ScrollView>(null);
 
     // ── Current scroll position ───────────────────────────────────────────────
     // The offset lives in a ref: a scroll event re-renders the grid only when
-    // the set of tiles that are ≥50 % in view (which drives video autoplay)
-    // differs from the set the last committed render showed. Re-rendering on
+    // the media band or the set of tiles that are ≥50 % in view differs
+    // from the last committed render. Re-rendering on
     // every 16 ms scroll event changed nothing on screen in between. Any other
     // re-render (new page, new width) reads the latest offset, so `isVisible`
     // is computed exactly as before.
@@ -202,10 +211,26 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
     // the visible set it showed once committed.
     const layoutRef = useRef({ columns, viewportHeight });
     const renderedY = scrollYRef.current;
+    const epoch = useSyncExternalStore(onDiscoveryScopeChange, () => currentDiscoveryScope().epoch, () => 0);
+    // Remember activation only for this viewer, rendition and exact feed item.
+    // Keep the mounted image on reversal without retaining removed items or URLs.
+    const opened = useMemo(() => new WeakSet<MediaGridItem>(), [epoch, colWidth]);
+    const band = mediaBand(renderedY, viewportHeight);
+    const start = (band - 1) * viewportHeight;
+    // Load the first screen plus a half screen. Once scrolling, leave room
+    // for a page of posters to share signing requests during fast swipes.
+    const end = (band === 0 ? 1.5 : band + 5) * viewportHeight;
+    const near = (top: number, h: number) => active && top < end && top + h > start;
+
     useLayoutEffect(() => {
       // Publish only committed geometry. A scroll between rendering and commit
       // can change visibility under the new layout even if the old one matched.
       layoutRef.current = { columns, viewportHeight };
+      for (const col of columns) {
+        for (const { item, h, tileY } of col) {
+          if (near(tileY, h)) opened.add(item);
+        }
+      }
       const latest = scrollYRef.current;
       const key = visibleTileKey(columns, latest, viewportHeight);
       shownVisibleKeyRef.current = key;
@@ -287,7 +312,8 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
                     cellWidth={colWidth}
                     cellHeight={h}
                     onPress={onTilePress}
-                    isVisible={autoplay && isTileVisible(tileY, h, renderedY, viewportHeight)}
+                    loadMedia={opened.has(item) || near(tileY, h)}
+                    isVisible={active && isTileVisible(tileY, h, renderedY, viewportHeight)}
                   />
                 </View>
               ))}
