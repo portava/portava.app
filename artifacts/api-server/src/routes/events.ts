@@ -213,7 +213,7 @@ import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
 import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion } from "../lib/exclusionSet.js";
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
-import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
+import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   recordTrustEvent,
@@ -2788,7 +2788,7 @@ router.patch("/events/:id", async (req, res) => {
   const visGuard: HostVisibilityGuard | null = visTo !== null ? { from: (current as any).visibility, ...(stateChanges ? {} : { updatedAt: (current as any).updated_at }) } : null; const { data: updated, error } = await guardHostVisibilityWrite(sc // a visibility change is conditional on what was read: a moderator's hide (it stamps updated_at) landing since the hold read wins
     .from("events").update(patch).eq("id", id), visGuard).select("*").single();
   if (error && visGuard && (error as any).code === "PGRST116") { sendError(res, "conflict", "The event changed while this request was in flight (it may have been moderated) — reload and try again"); return; } // the guarded write matched no row: nothing written by it
-  if (error) { req.log.error({ err: error }, "update event"); sendError(res, "db_error", error.message); return; } if (b.maxAttendees !== undefined) await syncEventState(sc, id); // wave 5 follow-up B2: a capacity edit runs the capacity cycle — a raised capacity is offered to the queue first (offerFreedSeatToQueue), never straight to walk-ins
+  if (error) { req.log.error({ err: error }, "update event"); sendError(res, "db_error", error.message); return; } if (b.maxAttendees !== undefined) { await syncEventState(sc, id); void pushOfferWithdrawals(sc, id); } // wave 5 follow-up B2: a capacity edit runs the capacity cycle — a raised capacity is offered to the queue first (offerFreedSeatToQueue), never straight to walk-ins
   if (visGuard) { const rec = await recordHostVisibilityChange(sc, { eventId: id, actorId: user.id, from: visGuard.from, to: visTo, via: "edit" }); if (rec.error) req.log.error({ err: rec.error, eventId: id }, "host visibility change: its record (visibility_changed) could not be written — the change stands unrecorded"); } // from / to: what a later restore reads as the host's own value (wave 5)
   // Notify attendees if key details changed (fire-and-forget)
   const changed = KEY_FIELDS.some((f) => {
@@ -7944,3 +7944,5 @@ function sendAdmissionFailure(res: import("express").Response, error: { code?: s
 function sendBanSeatUnremoved(res: import("express").Response): void {
   sendError(res, "degraded_unavailable", "The ban was recorded, but RSVP removal could not be confirmed. Refresh and try again.");
 }
+
+export { pushOfferWithdrawals };

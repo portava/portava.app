@@ -17,6 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "./logger.js";
 import { sendPushNotification, type PushPayload } from "./push.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
+import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { isFlagEnabled } from "./featureFlags.js";
 
 // ── Test seams ─────────────────────────────────────────────────────────────────
@@ -133,13 +134,19 @@ export interface EnqueueOpts {
 async function registeredDestinations(db: SupabaseClient, recipient: string, queued: string[]): Promise<string[]> {
   if (!Array.isArray(queued) || !recipient || queued.some(t => typeof t !== "string" || !t)) return [];
   const original = [...new Set(queued)];
-  const owned = new Set<string>();
+  const owners = await registeredTokenOwners(db, original);
+  return original.filter(t => owners.get(t) === recipient);
+}
+
+export async function registeredTokenOwners(db: SupabaseClient, original: string[]): Promise<Map<string, string>> {
+  const owned = new Map<string, string>();
   const conflicting = new Set<string>();
   function account(owner: unknown, token: unknown) {
     if (typeof owner !== "string" || !owner || typeof token !== "string" || !token) {
       throw new Error("push retry: invalid device registration");
     }
-    (owner === recipient ? owned : conflicting).add(token);
+    if (owned.has(token) && owned.get(token) !== owner) conflicting.add(token);
+    owned.set(token, owner);
   }
   // Keep the PostgREST filters bounded even for a legacy multi-device job.
   for (let i = 0; i < original.length; i += 32) {
@@ -155,7 +162,8 @@ async function registeredDestinations(db: SupabaseClient, recipient: string, que
     for (const row of devices.data) account(row?.user_id, row?.push_token);
     for (const row of profiles.data) account(row?.id, row?.expo_push_token);
   }
-  return original.filter(t => owned.has(t) && !conflicting.has(t));
+  for (const token of conflicting) owned.delete(token);
+  return owned;
 }
 
 export class PushRetryQueue {
@@ -287,6 +295,11 @@ export class PushRetryQueue {
         return;
       }
 
+      if (payload?.data?.type === WITHDRAWAL_PUSH &&
+          !await isCurrentWithdrawalRetry(this.db, payload.data.eventId, userId, notificationId)) {
+        await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, "withdrawal no longer current or allowed");
+        return;
+      }
       const doSend = _testSendPushFn ?? sendPushNotification;
       const result = await doSend(sendable, payload as PushPayload);
 

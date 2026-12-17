@@ -62,6 +62,10 @@ const liveOffers = (ev: string) => exec(`SELECT user_id FROM public.event_waitli
 const queued = (ev: string) => exec(`SELECT user_id FROM public.event_waitlist WHERE event_id = '${ev}' ORDER BY position;`);
 const going = (ev: string) => exec(`SELECT user_id FROM public.event_rsvps WHERE event_id = '${ev}' AND status = 'going' ORDER BY user_id;`);
 
+const notices = (ev: string) => exec(`SELECT user_id || '|' || (metadata->>'push') FROM public.notifications WHERE event_type = 'event.waitlist_offer_withdrawn' AND source_type = 'event' AND source_id = '${ev}' ORDER BY user_id;`);
+const claim = (ev: string) => exec(`SET LOCAL ROLE service_role;\nSELECT holder || '|' || outcome FROM public.event_claim_offer_withdrawal_pushes('${ev}') ORDER BY holder;`, { single: true });
+const expiry = (ev: string, u: string) => scalar(`SELECT offer_expires_at FROM public.event_waitlist WHERE event_id = '${ev}' AND user_id = '${u}';`)!;
+
 describe("events capacity — a cut withdraws the live offers it leaves without a seat", { skip: !HAVE_DB }, () => {
   before(() => {
     for (const k of ["host", "a1", "a2", "w1", "w2", "w3"]) users[k] = seedUser(`capcut${k}`);
@@ -77,16 +81,24 @@ describe("events capacity — a cut withdraws the live offers it leaves without 
     assert.equal(scalar(`SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.events'::regclass AND tgname = 'event_capacity_offers' AND tgenabled = 'O';`), "1", "event_capacity_offers is installed and enabled");
     const f = "public.event_withdraw_excess_offers()";
     assert.equal(scalar(`SELECT (NOT prosecdef AND 'search_path=pg_catalog' = ANY (proconfig))::text FROM pg_proc WHERE oid = to_regprocedure('${f}');`), "true");
-    assert.equal(scalar(`SELECT (has_function_privilege('service_role', '${f}', 'EXECUTE') AND NOT has_function_privilege('anon', '${f}', 'EXECUTE') AND NOT has_function_privilege('authenticated', '${f}', 'EXECUTE'))::text;`), "true");
+    for (const fn of [f, "public.event_claim_offer_withdrawal_pushes(uuid)"]) {
+      assert.equal(scalar(`SELECT (NOT prosecdef AND 'search_path=pg_catalog' = ANY (proconfig))::text FROM pg_proc WHERE oid = to_regprocedure('${fn}');`), "true", fn);
+      assert.equal(scalar(`SELECT (has_function_privilege('service_role', '${fn}', 'EXECUTE') AND NOT has_function_privilege('anon', '${fn}', 'EXECUTE') AND NOT has_function_privilege('authenticated', '${fn}', 'EXECUTE'))::text;`), "true", fn);
+    }
   });
 
   it("C2 — 3 → 2 with one Going and two live offers: the back offer is withdrawn, its place kept; the front offer stands", () => {
     const { a1, w1, w2, w3 } = users as Record<string, string>;
     const ev = scene(3, [a1!], [[w1!, 1, true], [w2!, 2, true], [w3!, 3, false]]);
+    const was = expiry(ev, w2!);
     cut(ev, 2);
     assert.deepEqual(liveOffers(ev), [w1], "one live offer for the one free seat, the earliest");
     assert.deepEqual(queued(ev), [w1, w2, w3], "every queue place kept, in order");
     assert.deepEqual(going(ev), [a1]);
+    assert.deepEqual(notices(ev), [`${w2}|pending`], "the withdrawn holder, and only they, is told; the push is pending");
+    const n = `FROM public.notifications WHERE event_type = 'event.waitlist_offer_withdrawn' AND source_id = '${ev}'`;
+    assert.equal(scalar(`SELECT ((metadata->>'offerExpiresAt')::timestamptz = '${was}'::timestamptz AND metadata->>'position' = '2' AND metadata->>'maxAttendees' = '2' AND metadata->>'eventId' = '${ev}' AND metadata->>'reason' = 'capacity_cut')::text ${n};`), "true", "the notice keeps what the withdrawal erased: the offer's expiry and queue position");
+    assert.equal(scalar(`SELECT (category = 'plans' AND action_url = '/event/${ev}' AND read_at IS NULL AND position('capacity cut' IN title || body) = 0)::text ${n};`), "true", "unread, opens the event, no event title in the text");
   });
 
   it("C3 — a cut below the Going count withdraws every offer and touches no Going row", () => {
@@ -96,6 +108,7 @@ describe("events capacity — a cut withdraws the live offers it leaves without 
     assert.deepEqual(liveOffers(ev), []);
     assert.deepEqual(queued(ev), [w1]);
     assert.deepEqual(going(ev), [a1, a2].sort(), "Going is history: never withdrawn");
+    assert.deepEqual(notices(ev), [`${w1}|pending`]);
   });
 
   it("C4 — nothing is withdrawn by a raise, unlimited, a cut that leaves a seat per offer, another column, or a non-live event", () => {
@@ -107,6 +120,7 @@ describe("events capacity — a cut withdraws the live offers it leaves without 
     const cancelled = scene(3, [a1!], [[w1!, 1, true], [w2!, 2, true]], "cancelled");
     cut(cancelled, 1);
     assert.deepEqual(liveOffers(cancelled), [w1, w2], "not a live event");
+    assert.deepEqual([...notices(ev), ...notices(cancelled)], [], "nothing withdrawn, nobody told");
   });
 
   it("C5 — an accept holding the event lock commits first: the cut WAITS, then counts that seat", async () => {
@@ -122,6 +136,7 @@ describe("events capacity — a cut withdraws the live offers it leaves without 
     assert.deepEqual(going(ev), [a1, w1].sort(), "two seats, two Going");
     assert.deepEqual(liveOffers(ev), [], "no seat left, so W2's offer is withdrawn");
     assert.deepEqual(queued(ev), [w2], "W2 keeps the queue place");
+    assert.deepEqual(notices(ev), [`${w2}|pending`], "W2 is told; W1, seated, is not");
   });
 
   it("C6 — a cut holding the event row commits first: the accept WAITS, then finds no offer", async () => {
@@ -136,6 +151,7 @@ describe("events capacity — a cut withdraws the live offers it leaves without 
     assert.equal(rb.stdout.trim(), "no_offer");
     assert.deepEqual(going(ev), [a1]);
     assert.deepEqual(liveOffers(ev), [w1], "the front offer stands for the one free seat");
+    assert.deepEqual(notices(ev), [`${w2}|pending`]);
   });
 
   it("C7 — unlimited to finite keeps the earliest live offer, ignoring lapsed holds and gaps", () => {
@@ -229,5 +245,61 @@ describe("events capacity — a cut withdraws the live offers it leaves without 
       assert.deepEqual(liveOffers(id), reduced ? [] : [first]);
       if (!reduced) assert.equal(deadline(first), original);
     }
+  });
+
+  it("N1 — a cut that rolls back withdraws nothing and tells nobody", async () => {
+    const { a1, w1, w2 } = users as Record<string, string>;
+    const ev = scene(3, [a1!], [[w1!, 1, true], [w2!, 2, true]]);
+    const r = await session(`UPDATE public.events SET max_attendees = 2 WHERE id = '${ev}';\nSELECT 1 / 0;`);
+    assert.notEqual(r.status, 0, "the transaction failed after the cut");
+    assert.deepEqual(liveOffers(ev), [w1, w2]);
+    assert.deepEqual(notices(ev), []);
+  });
+
+  it("N2 — the push is claimed once: a second claim racing the first WAITS, then finds nothing", async () => {
+    const { a1, w1, w2 } = users as Record<string, string>;
+    const ev = scene(3, [a1!], [[w1!, 1, true], [w2!, 2, true]]);
+    cut(ev, 2);
+    const a = session(`SELECT holder || '|' || outcome FROM public.event_claim_offer_withdrawal_pushes('${ev}');\nSELECT /* capcut-C8a */ pg_sleep(1.5);`);
+    await until(sleeping("capcut-C8a"), "the first claim holds the notice").catch(async (e: Error) => { throw new Error(`${e.message}; claim A: ${(await a).stderr.trim()}`); });
+    const b = session(`SELECT /* capcut-C8b */ holder || '|' || outcome FROM public.event_claim_offer_withdrawal_pushes('${ev}');`);
+    await until(waitingOnLock("capcut-C8b"), "the second claim is waiting on the notice row");
+    const [ra, rb] = await Promise.all([a, b]);
+    assert.equal(ra.status, 0, ra.stderr); assert.equal(rb.status, 0, rb.stderr);
+    assert.equal(ra.stdout.trim().split("\n")[0], `${w2}|claimed`);
+    assert.equal(rb.stdout.trim(), "", "nothing left to claim");
+    assert.deepEqual(claim(ev), [], "nor later");
+    assert.deepEqual(notices(ev), [`${w2}|claimed`]);
+  });
+
+  it("N3 — a holder who holds a live offer again is not pushed (superseded); one no longer queued is not returned", () => {
+    const { a1, w1, w2, w3 } = users as Record<string, string>;
+    const ev = scene(3, [a1!], [[w1!, 1, true], [w2!, 2, true], [w3!, 3, true]]);
+    cut(ev, 1); // no free seat: all three offers withdrawn
+    assert.deepEqual(notices(ev), [w1, w2, w3].sort().map((u) => `${u}|pending`));
+    exec(`SET LOCAL session_replication_role = replica;\nUPDATE public.event_waitlist SET offer_expires_at = now() + interval '1 day' WHERE event_id = '${ev}' AND user_id = '${w1}';\nDELETE FROM public.event_waitlist WHERE event_id = '${ev}' AND user_id = '${w3}';`, { single: true });
+    assert.deepEqual(claim(ev), [`${w1}|superseded`, `${w2}|claimed`].sort());
+    assert.deepEqual(notices(ev), [`${w1}|superseded`, `${w2}|claimed`, `${w3}|pending`].sort(), "the notice of a holder who left stays, unpushed");
+  });
+
+  it("N4 — an old claim cannot cross a rejoin, a dismissal or a cancelled event", () => {
+    for (const mode of ["rejoin", "dismiss", "close"]) {
+      const ev = scene(2, [users.a1!], [[users.w1!, 1, true]]);
+      cut(ev, 1);
+      if (mode === "rejoin") exec(`UPDATE public.event_waitlist SET created_at = clock_timestamp() WHERE event_id = '${ev}';`);
+      if (mode === "dismiss") exec(`UPDATE public.notifications SET dismissed_at = clock_timestamp() WHERE source_id = '${ev}';`);
+      if (mode === "close") exec(`UPDATE public.events SET state = 'cancelled' WHERE id = '${ev}';`);
+      assert.deepEqual(claim(ev), [`${users.w1}|superseded`], mode);
+    }
+  });
+
+  it("N5 — two separate cuts retain both receipts and claim only the latest withdrawal", () => {
+    const ev = scene(2, [users.a1!], [[users.w1!, 1, true]]);
+    cut(ev, 1);
+    cut(ev, 2);
+    exec(`UPDATE public.event_waitlist SET offer_expires_at = now() + interval '1 day' WHERE event_id = '${ev}';`);
+    cut(ev, 1);
+    assert.deepEqual(claim(ev).sort(), [`${users.w1}|claimed`, `${users.w1}|superseded`]);
+    assert.deepEqual(claim(ev), []);
   });
 });

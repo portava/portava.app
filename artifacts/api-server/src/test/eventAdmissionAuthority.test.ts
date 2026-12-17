@@ -26,7 +26,8 @@ import { _setTestFetch } from "../lib/push.js";
 import { logger } from "../lib/logger.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { runSweep, _resetStatus } from "../lib/eventWaitlistSweeper.js";
-import eventsRouter from "../routes/events.js";
+import { PushRetryQueue } from "../lib/pushRetryQueue.js";
+import eventsRouter, { pushOfferWithdrawals as push } from "../routes/events.js";
 import { makeSchemaStrictClient, type Seed, type Row } from "./helpers/schemaStrictSupabase.js";
 
 // ── people, event, tokens ─────────────────────────────────────────────────────
@@ -82,7 +83,7 @@ const isWrite = (calls: Call[]) => calls.some(([m]) => m === "update" || m === "
 const has = (calls: Call[], m: string, ...args: unknown[]) => calls.some(([n, a]) => n === m && args.every((x, i) => JSON.stringify(a[i]) === JSON.stringify(x)));
 const op = (calls: Call[]) => calls.find(([m]) => ["update", "insert", "upsert", "delete"].includes(m))?.[0] ?? "select";
 
-function install(seed: Seed, o: { overrides?: Record<string, Override> } = {}) {
+function install(seed: Seed, o: { overrides?: Record<string, Override>; rpc?: (fn: string, args: unknown) => Answer | Promise<Answer> } = {}) {
   const strict = makeSchemaStrictClient(seed);
   const statements: Array<{ table: string; calls: Call[] }> = [];
   const from = (table: string) => {
@@ -119,7 +120,7 @@ function install(seed: Seed, o: { overrides?: Record<string, Override> } = {}) {
   };
   const client = {
     from,
-    rpc: () => Promise.resolve({ data: null, error: { message: "no rpc in this double" } }),
+    rpc: (fn: string, args: unknown) => { statements.push({ table: `rpc:${fn}`, calls: [["rpc", [args]]] }); return Promise.resolve(o.rpc?.(fn, args) ?? { data: null, error: { message: "no rpc in this double" } }); },
     auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "bad token", status: 401 } }) },
   };
   _setTestClient(client, true);
@@ -393,4 +394,127 @@ describe("Event attendance manager decisions", () => {
     assert.equal(d.seed.event_attendee_states!.length, 0);
     assert.equal(d.seed.trust_events!.length, 0);
   });
+});
+
+const pushOfferWithdrawals = (sc: unknown, eventId: string): Promise<number> => push(sc as Parameters<typeof push>[0], eventId);
+describe("a holder whose offer a capacity cut withdrew is pushed once (A20)", () => {
+  const WITHDRAWN = "event_waitlist_offer_withdrawn";
+  const pushes = () => {
+    const sent: Array<{ to: string; type: string; text: string }> = [];
+    _setTestFetch((async (_u: any, init: any) => {
+      const msgs = JSON.parse(String(init?.body ?? "[]")) as any[];
+      for (const m of msgs) sent.push({ to: m.to, type: m.data?.type, text: `${m.title} ${m.body}` });
+      return new Response(JSON.stringify({ data: msgs.map(() => ({ status: "ok", id: "t" })) }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as any);
+    return sent;
+  };
+  const claims = (d: Rig) => d.statements.filter((s) => s.table === "rpc:event_claim_offer_withdrawal_pushes");
+
+  it("W1 — only holders the claim returns as 'claimed' are pushed; a 'superseded' holder (live offer again) is not", async () => {
+    const sent = pushes();
+    const d = install(world({ max: 2, queue: [[W1, 1, null], [W2, 2, FUTURE]] }), {
+      rpc: (fn) => (fn === "event_claim_offer_withdrawal_pushes" ? { data: [{ notification_id: "n1", holder: W1, outcome: "claimed" }, { notification_id: "n2", holder: W2, outcome: "superseded" }], error: null } : null as any),
+    });
+    assert.equal(await pushOfferWithdrawals(d.client, EV), 1);
+    assert.deepEqual(claims(d).map((s) => s.calls[0][1][0]), [{ p_event: EV }]);
+    assert.deepEqual(sent.map((m) => [m.to, m.type]), [["ExponentPushToken[w1]", WITHDRAWN]], "W1 only");
+    assert.ok(!sent[0]!.text.includes("Harbour walk"), "no event title in the push");
+  });
+
+  it("W2 — a claim that fails sends nothing, never throws, and warns; without the proposal (no function) it is silent", async () => {
+    const sent = pushes();
+    const warned: unknown[] = []; (logger as any).warn = (...a: unknown[]) => { warned.push(a); };
+    const failing = install(world({ max: 2 }), { rpc: () => ({ data: null, error: { code: "57014", message: "statement timeout" } }) });
+    assert.equal(await pushOfferWithdrawals(failing.client, EV), 0);
+    assert.equal(warned.length, 1, "a failed claim is reported");
+    const missing = install(world({ max: 2 }), { rpc: () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }) });
+    assert.equal(await pushOfferWithdrawals(missing.client, EV), 0);
+    assert.equal(warned.length, 1, "no function means no withdrawal, so nothing to report");
+    assert.equal(sent.length, 0);
+  });
+
+  it("W3 — PATCH /events/:id claims after a capacity edit, after the capacity sync; an edit without maxAttendees does not claim", async () => {
+    pushes();
+    const d = install(world({ max: 3, state: "waitlist", going: [A1], queue: [[W1, 1, FUTURE], [W2, 2, null]] }), { rpc: () => ({ data: [], error: null }) });
+    const r = await call("PATCH", `/events/${EV}`, "host", { maxAttendees: 2 });
+    assert.equal(r.status, 200, r.raw);
+    await settle();
+    assert.equal(claims(d).length, 1, "one claim for the capacity edit");
+    const lastSync = d.statements.map((s, i) => [s, i] as const).filter(([s]) => s.table === "events" && op(s.calls) === "select").map(([, i]) => i).pop() ?? -1;
+    assert.ok(d.statements.indexOf(claims(d)[0]!) > firstIndex(d, "events", "update"), "after the capacity write");
+    assert.ok(d.statements.indexOf(claims(d)[0]!) > lastSync, "after the capacity sync's reads");
+    const t = install(world({ max: 3 }), { rpc: () => ({ data: [], error: null }) });
+    assert.equal((await call("PATCH", `/events/${EV}`, "host", { title: "Harbour walk at dawn" })).status, 200);
+    await settle();
+    assert.equal(claims(t).length, 0, "no capacity edit, no claim");
+  });
+
+  it("W6 — the saved capacity edit returns while the push claim is held", async () => {
+    let release!: (result: Answer) => void;
+    const held = new Promise<Answer>(resolve => { release = resolve; });
+    const d = install(world({ max: 3, state: "waitlist", going: [A1], queue: [[W1, 1, FUTURE], [W2, 2, null]] }),
+      { rpc: fn => fn === "event_claim_offer_withdrawal_pushes" ? held : { data: [], error: null } });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("capacity response blocked by push")), 3000);
+    });
+    try {
+      const result = await Promise.race([call("PATCH", `/events/${EV}`, "host", { maxAttendees: 2 }), deadline]);
+      assert.equal(result.status, 200);
+      assert.equal(claims(d).length, 1);
+      assert.equal(ev(d.seed).max_attendees, 2);
+    } finally {
+      clearTimeout(timer);
+      release({ data: [], error: null });
+      await settle();
+    }
+  });
+
+  const one = () => ({data: [{ notification_id: "n1", holder: W1, outcome: "claimed", queue_since: at(10) }], error: null});
+  for (const mode of ["mute", "plans", "quiet", "ambiguous", "rejoined", "offered", "truncated", "unavailable"]) {
+    it(`W4 — no withdrawal push after ${mode}`, async () => {
+      const sent = pushes();
+      const seed = world({queue: [[W1, 1, mode === "offered" ? FUTURE : null]]});
+      if (mode === "mute") seed.notification_preferences = [{ user_id: W1, push_enabled: false }];
+      if (mode === "plans") seed.notification_category_preferences = [{ user_id: W1, category: "plans", push_enabled: false }];
+      if (mode === "quiet") seed.notification_preferences = [{ user_id: W1, quiet_hours_enabled: true, quiet_start: "00:00", quiet_end: "00:00" }];
+      if (mode === "ambiguous") seed.notification_devices = [{ user_id: W2, push_token: "ExponentPushToken[w1]" }];
+      if (mode === "rejoined") queueRow(seed, W1)!.created_at = at(11);
+      const d = install(seed, { rpc: one, overrides: {
+        notification_category_preferences: () => mode === "truncated" ? { data: [], count: 1, error: null } : null,
+        notification_preferences: () => mode === "unavailable" ? { data: null, error: {code: "57014"} } : null,
+      } });
+      assert.equal(await pushOfferWithdrawals(d.client, EV), 0);
+      assert.deepEqual(sent, []);
+    });
+  }
+
+  for (const mode of ["current", "mute", "offered", "rejoined", "read", "newer", "ended"]) {
+    it(`W5 — transient delivery checks its own notice and audience again on retry (${mode})`, async () => {
+      const seed = world({queue: [[W1, 1, null]]});
+      seed.push_retry_queue = [];
+      seed.notifications = [{id: "n1", user_id: W1, source_type: "event", source_id: EV, created_at: at(12),
+        event_type: "event.waitlist_offer_withdrawn", metadata: {push: "claimed", queueCreatedAt: at(10)} }];
+      const d = install(seed, {rpc: one});
+      _setTestFetch(async () => new Response("temporary", { status: 503 }));
+      assert.equal(await pushOfferWithdrawals(d.client, EV), 0);
+      assert.equal(d.seed.push_retry_queue!.length, 1);
+      const job = d.seed.push_retry_queue![0]!;
+      assert.equal(job.notification_id, "n1");
+      job.id = "j1";
+      job.next_retry_at = PAST;
+      if (mode === "mute") d.seed.notification_preferences = [{user_id: W1, push_enabled: false}];
+      if (mode === "offered") queueRow(d.seed, W1)!.offer_expires_at = FUTURE;
+      if (mode === "rejoined") queueRow(d.seed, W1)!.created_at = at(13);
+      if (mode === "read") d.seed.notifications![0]!.read_at = at(13);
+      if (mode === "newer") d.seed.notifications!.push({...d.seed.notifications![0], id: "n2", created_at: at(14)});
+      if (mode === "ended") ev(d.seed).state = "cancelled";
+      const sent = pushes();
+      const queue = new PushRetryQueue(d.client as any);
+      await queue.processQueue();
+      await queue.processQueue();
+      assert.deepEqual(sent.map(m => m.to), mode === "current" ? ["ExponentPushToken[w1]"] : []);
+      assert.equal(d.seed.push_retry_queue![0]!.status, mode === "current" ? "sent" : "failed");
+    });
+  }
 });

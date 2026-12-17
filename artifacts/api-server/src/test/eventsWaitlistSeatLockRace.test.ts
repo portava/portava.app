@@ -146,6 +146,16 @@ async function world(o: WorldOpts): Promise<Rig> {
 }
 
 // ── what happened ─────────────────────────────────────────────────────────────
+// During the missing-seat-function TTL the offer still has its inbox write.
+// Assert the entire call list so a new seat probe or claim cannot slip through.
+function assertOnlyOfferNotice(d: Rig, holder: string) {
+  assert.deepEqual(d.rpcs.map(c => c.fn), ["notification_insert_unless_duplicate"],
+    "one guarded notice only, no seat probe or locked claim during ABSENT_TTL_MS");
+  const row = d.rpcs[0]!.args.p_row as Record<string, unknown>;
+  assert.equal(row.user_id, holder);
+  assert.equal(row.event_type, "event.waitlist_offer");
+  assert.equal(row.action_url, `/event/${EV}`);
+}
 const q1 = async (d: Rig, s: string) => (await d.db.query(s)).rows;
 const liveOffers = async (d: Rig) => (await q1(d, `SELECT user_id FROM public.event_waitlist WHERE event_id = '${EV}' AND offer_expires_at > now() ORDER BY position`)).map((r) => r.user_id);
 const goingIds = async (d: Rig) => (await q1(d, `SELECT user_id FROM public.event_rsvps WHERE event_id = '${EV}' AND status = 'going' ORDER BY user_id`)).map((r) => r.user_id);
@@ -499,7 +509,8 @@ describe("B4.4 — PRESENT, a failed locked call is a failure: never a fall-back
     await d.db.exec(`UPDATE public.event_waitlist SET offer_expires_at = NULL; INSERT INTO public.event_rsvps (event_id, user_id, status) VALUES ('${EV}', '${A2}', 'going');`);
     const again = await call("DELETE", `/events/${EV}/rsvp`, "a2");
     assert.equal(again.status, 200, again.raw);
-    assert.deepEqual(d.rpcs.map((c) => c.fn), [], "within the absent TTL the probe is not repeated and no locked call is made");
+    assertOnlyOfferNotice(d, W1);
+    assert.deepEqual(await liveOffers(d), [W1]);
   });
 });
 
@@ -940,7 +951,7 @@ describe("sweeper lock lane — PRESENT, a failed locked claim HOLDS the seat an
     d.rpcs.length = 0;
     await d.db.exec(`UPDATE public.event_waitlist SET offer_expires_at = '${LAPSED}' WHERE user_id = '${W1}'`);
     await sweepWith(d.client);
-    assert.deepEqual(d.rpcs.map((c) => c.fn), [], "within ABSENT_TTL_MS: no probe, no locked call");
+    assertOnlyOfferNotice(d, W2);
     assert.deepEqual(await liveOffers(d), [W2]);
   });
 

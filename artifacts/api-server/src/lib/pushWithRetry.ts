@@ -29,6 +29,7 @@ export function _setTestClearDeadTokens(
 }
 
 export interface PushRecipient {
+  notificationId?: string;
   userId: string;
   tokens: (string | null | undefined)[];
 }
@@ -62,7 +63,7 @@ export async function sendPushWithRetry(
   }
 
   const list = (Array.isArray(recipients) ? recipients : [recipients])
-    .map((r) => ({ userId: r.userId, tokens: validTokens(r.tokens) }))
+    .map((r) => ({ userId: r.userId, notificationId: r.notificationId, tokens: validTokens(r.tokens) }))
     .filter((r) => r.tokens.length > 0);
 
   if (list.length === 0) return { sent: 0, errors: [] };
@@ -81,7 +82,7 @@ export async function sendPushWithRetry(
     const queue = new PushRetryQueue(db);
     for (const r of list) {
       await queue.enqueue({
-        notificationId: null,
+        notificationId: r.notificationId ?? null,
         userId: r.userId,
         tokens: r.tokens,
         payload,
