@@ -1,7 +1,7 @@
 import React from 'react';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 import { render, fireEvent, act } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, FlatList } from 'react-native';
 import { router } from 'expo-router';
 import { rsvpMeetup } from '../../../services/meetups.ts';
 import TelegraphThread from '../../../../app/messages/[id].tsx';
@@ -11,6 +11,11 @@ import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewer
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 
 import { blockUser } from '../../../services/blocks.ts';
+let mockDrawer: any;
+jest.mock('../drawer/ContentDrawerSheet.tsx', () => ({
+  ...jest.requireActual('../drawer/ContentDrawerSheet.tsx'),
+  ContentDrawerSheet: (props: any) => { mockDrawer = props; return null; },
+}));
 const mockBlocked = new Set<string>();
 let mockPending = false;
 const mockStart = jest.fn();
@@ -320,4 +325,26 @@ it('keeps translation and ordinary message actions independent', async () => {
   await fireEvent.press(view.getByRole('button', { name: /Message actions/ }));
   expectSeparateAction(view.getByRole('button', { name: 'Copy text' }));
   expect(view.getByText('Hello')).toBeTruthy();
+});
+
+it('opens a current message at its grouped list position and never jumps to a deleted or missing row', async () => {
+  const scroll = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  for (const id of ['first','second','deleted']) {
+    mockMessages.push({id, senderId:'other', threadId:'thread', createdAt:'2026-01-05T15:00:00Z',
+      msgType:'text', body:id, deleted:id==='deleted', reactions:[]});
+  }
+  const view = await render(<TelegraphThread />);
+  const open = async (id:string) => {
+    await fireEvent.press(view.getByTestId('telegraph-open-content-drawer'));
+    expect(mockDrawer.visible).toBe(true);
+    await act(async () => mockDrawer.onOpenMessage(id));
+    expect(mockDrawer.visible).toBe(false);
+  };
+  await open('second');
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({index:2,viewPosition:0.5}));
+  await open('deleted');
+  await open('missing');
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenCalledTimes(2);
 });
