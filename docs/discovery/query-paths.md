@@ -165,7 +165,7 @@ Retrieval reads reviewed source facts by source identity or place. A selected la
 
 ### QP-32 Trail funding, recovery and departure
 
-Payment review follows the exact native booking and payer. One quote line can have several payer shares. Personal history is paged by payer, trip, creation time and instruction ID. Group budget checks must account for all current obligations, including older unclosed instructions. Recovery looks up an existing instruction, credit, owner receipt or posted movement. The local mounted examples verify uniqueness and replay. Production cardinality and query plans require measurements on a populated target.
+Payment review follows the exact native booking and payer. One quote line can have several payer shares. Personal history is paged by payer, trip, creation time and instruction ID. Group budget checks must account for all current obligations, including older unclosed instructions. Recovery looks up an existing instruction, credit, owner receipt or posted movement. The private fare history and budget snapshot read dispute states by instruction. Webhook replay checks processor, dispute and observed state. The local mounted examples verify uniqueness and replay. Production cardinality and query plans require measurements on a populated target.
 
 ## 3. Findings this document does not fix
 
@@ -304,6 +304,8 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `trail_fare_credit_requests` | `trail_fare_credit_requests` | 4285 | QP-32 | One refund request per instruction and authorized credit. |
 | index | `trail_fare_credit_requests_instruction_operation_key` | `trail_fare_credit_requests` | 4285 | QP-32 | Prevents recording one processor refund operation as distinct credits on one instruction. |
 | table | `trail_service_observations` | `trail_service_observations` | 4296 | QP-32 | One confirmed service receipt per itinerary version and stop. |
+| table | `trail_fare_disputes` | `trail_fare_disputes` | 4320 | QP-32 | Records the processor dispute observations that affect the fare budget. |
+| index | `trail_fare_disputes_instruction` | `trail_fare_disputes` | 4320 | QP-32 | Finds the dispute history for one payment instruction. |
 
 ## 5. What would turn this red
 
