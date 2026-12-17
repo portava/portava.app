@@ -2874,7 +2874,7 @@ list already renders on place, trip, event and gem detail
 (`travel-buddy-standalone/app/trip/[id].tsx:901#<ReviewsSection`), the Worth-It vote row on place
 and gem detail (`travel-buddy-standalone/app/place/[id].tsx:477#<WorthItVoteRow entityId={canonicalPlace.id} entityType="place" />`),
 and host reviews on a profile's About tab
-(`travel-buddy-standalone/app/u/[username].tsx:1208#<HostReviewsSummary userId={profile.id} />`).
+(`travel-buddy-standalone/app/u/[username].tsx:1211#<HostReviewsSummary userId={profile.id} />`).
 What was wrong was what those lists did with blocks and with failure.
 
 ### 27.2 Server — a block holds on every reviews list

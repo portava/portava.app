@@ -47,6 +47,12 @@ function findItem(key: string) {
 
 describe('ExplorePortavaScreen SECTIONS — live route wiring', () => {
   const LIVE_ROUTES: Array<{ key: string; label: string; expectedRoute: string }> = [
+    { key: 'memories', label: 'Memories', expectedRoute: '/(tabs)/passport?tab=memories' },
+    { key: 'pp-stamps', label: 'Stamps', expectedRoute: '/(tabs)/passport?tab=stamps' },
+    { key: 'pp-posts', label: 'Posts', expectedRoute: '/(tabs)/passport?tab=postcards' },
+    { key: 'pp-memories-tab', label: 'Memories', expectedRoute: '/(tabs)/passport?tab=memories' },
+    { key: 'pp-plans', label: 'Plans', expectedRoute: '/(tabs)/passport?tab=plans' },
+    { key: 'pp-trips-tab', label: 'Trips', expectedRoute: '/(tabs)/passport?tab=plans' },
     { key: 'travelers',    label: 'Travelers',        expectedRoute: '/discover' },
     { key: 'neighborhoods',label: 'Neighborhoods',    expectedRoute: '/map?entry=unknown' },
     { key: 'hidden-gems',  label: 'Hidden Gems',      expectedRoute: '/gems' },

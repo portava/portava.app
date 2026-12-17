@@ -57,7 +57,7 @@ import { PassportSectionReorderSheet } from '../../src/components/passport/Passp
 import { resolveSectionOrder, resolveHiddenSections, type PassportSectionKey } from '../../src/components/passport/passportSections';
 import { PassportTabReorderSheet } from '../../src/components/passport/PassportTabReorderSheet';
 import { TrustScoreInfoSheet } from '../../src/components/passport/TrustScoreInfoSheet';
-import { resolveTabOrder, type PassportTabKey, TAB_LABELS } from '../../src/components/passport/passportTabs';
+import { CANONICAL_TAB_ORDER, resolveTabOrder, type PassportTabKey, TAB_LABELS } from '../../src/components/passport/passportTabs';
 import { MapTab } from '../../src/components/MapTab';
 import { DestinationsTab } from '../../src/components/passport/DestinationsTab';
 import { groupByDestination } from '../../src/utils/destinationGrouping';
@@ -73,15 +73,17 @@ export default function PassportScreen() {
   const { markFirstContent, epoch } = useScreenTiming('Passport');
   const { userId: ownUserId, signOut } = useSession();
   // Deep links (e.g. the stamp-earned toast) can request a specific tab via
-  // ?tab=stamps — honor it on first mount, falling back to the default when
-  // absent or invalid so normal in-app navigation is unaffected.
+  // ?tab=stamps. Consume each request once, including on a mounted tab.
+  // Legacy trips links refer to the existing plans section.
   const { tab: deepLinkTab, layoverPostcard: layoverPostcardRaw } = useLocalSearchParams<{ tab?: string; layoverPostcard?: string }>(); const [layoverPostcardId, setLayoverPostcardId] = useState<string | null>(null); useEffect(() => { const id = layoverPostcardParam(layoverPostcardRaw); if (id) setLayoverPostcardId(id); }, [layoverPostcardRaw]); // census-layover L275 / LP-2: the layover screen hands its COMPLETED layover's id here; Passport owns the composer
   const initialTab: PassportTabKey =
-    deepLinkTab === 'stamps' || deepLinkTab === 'postcards' || deepLinkTab === 'memories'
-      || deepLinkTab === 'trips' || deepLinkTab === 'map' || deepLinkTab === 'destinations'
-      ? (deepLinkTab as PassportTabKey)
-      : 'postcards';
+    CANONICAL_TAB_ORDER.find(key => key === (deepLinkTab === 'trips' ? 'plans' : deepLinkTab)) ?? 'postcards';
   const [tab, setTab] = useState<PassportTabKey>(initialTab);
+  useEffect(() => {
+    if (deepLinkTab == null) return;
+    if (deepLinkTab === 'trips' || deepLinkTab === initialTab) setTab(initialTab);
+    router.setParams({ tab: undefined });
+  }, [deepLinkTab, initialTab]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [tripsLoaded, setTripsLoaded] = useState(false); const [tripsError, setTripsError] = useState(false);

@@ -1017,7 +1017,8 @@ export function MapEntityCard({
 
     if (entity.type === 'stamps') {
       onBeforeNavigate?.();
-      router.push('/(tabs)/passport' as any);
+      const country = passportCardPayload(entity.payload)?.country.trim();
+      router.push(country ? `/passport/country/${encodeURIComponent(country)}` : '/(tabs)/passport');
       return;
     }
 

@@ -9,7 +9,7 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
 
-const params = { current: {} as { userId?: string; username?: string } };
+const params = { current: {} as { userId?: string; username?: string; tripId?: string } };
 // NOTE: intentionally exhaustive — expo-router needs native navigation modules; only useLocalSearchParams is used.
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => params.current,
@@ -68,4 +68,10 @@ it('owner view (no param) passes no target', async () => {
   expect(mockTrustProps).toHaveBeenCalledWith(expect.objectContaining({ userId: undefined }));
   expect(mockJourneysProps).toHaveBeenCalledWith(expect.objectContaining({ targetUserId: null }));
   expect(mockTravelIdentityProps).toHaveBeenCalledWith(expect.objectContaining({ targetUserId: null }));
+});
+
+it('keeps the viewed traveler and stamp trip together', async () => {
+  params.current = { userId: '@mai', tripId: 'trip-2' };
+  await render(<JourneysRoute />);
+  expect(mockJourneysProps).toHaveBeenCalledWith(expect.objectContaining({targetUserId:'mai',focusTripId:'trip-2'}));
 });

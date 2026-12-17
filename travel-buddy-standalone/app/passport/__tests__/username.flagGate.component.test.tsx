@@ -28,7 +28,8 @@ jest.mock('expo-router', () => ({
     canGoBack: jest.fn(() => false),
     navigate: jest.fn(),
   },
-  useLocalSearchParams: () => ({ username: 'traveler42' }),
+  useLocalSearchParams: () => ({ username: 'traveler42', stamp: mockStampId }),
+  Redirect: ({href}: {href: unknown}) => { mockRedirect(href); return null; },
   usePathname:          () => '/',
   useSegments:          () => [],
   useFocusEffect: (cb: () => (() => void) | void) => {
@@ -118,11 +119,7 @@ jest.mock('../../../src/lib/availabilityChip', () => ({
 }));
 
 // ── passport utilities ────────────────────────────────────────────────────────
-// NOTE: intentionally exhaustive — transitively imports RN components needing native modules.
-jest.mock('../../../src/components/passport/passportTabs', () => ({
-  resolveTabOrder: () => ['postcards'],
-  TAB_LABELS: { postcards: 'Postcards' },
-}));
+
 
 // ── Sub-component stubs ───────────────────────────────────────────────────────
 const Null = () => null;
@@ -257,6 +254,12 @@ describe('public passport showcase — stamp_showcase_enabled flag gate (real sc
     await act(async () => {});
   });
 
+  it('does not offer the owner-only destinations panel to a visitor', async () => {
+    await render(<PassportDeepLinkScreen />);
+    expect(screen.getByText('POSTCARDS')).toBeTruthy();
+    expect(screen.queryByText('DESTINATIONS')).toBeNull();
+  });
+
   it('hides the showcase when the flag is off — even when items have loaded', async () => {
     mockIsEnabled.mockReturnValue(false);
     mockGetPublicShowcase.mockResolvedValue(ITEMS);
@@ -297,4 +300,14 @@ describe('public passport showcase — stamp_showcase_enabled flag gate (real sc
 
     expect(screen.queryByTestId('public-showcase-section')).toBeNull();
   });
+});
+
+let mockStampId: string | undefined;
+const mockRedirect = jest.fn();
+it('opens the shared stamp through its permission-checked detail route', async () => {
+  mockStampId = 'stamp-72';
+  try {
+    await render(<PassportDeepLinkScreen />);
+    expect(mockRedirect).toHaveBeenCalledWith({pathname: '/stamp/[stampId]', params: { stampId: 'stamp-72' }});
+  } finally { mockStampId = undefined; }
 });

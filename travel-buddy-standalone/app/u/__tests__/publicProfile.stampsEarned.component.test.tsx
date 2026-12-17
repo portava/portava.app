@@ -18,7 +18,8 @@ const mockReloadPassport = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router:               { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
-  useLocalSearchParams: () => ({ username: 'traveler42' }),
+  useLocalSearchParams: () => ({ username: 'traveler42', stamp: mockStampId }),
+  Redirect: ({href}: {href: unknown}) => { mockRedirect(href); return null; },
   useFocusEffect: (cb: () => (() => void) | void) => {
     require('react').useEffect(() => {
       const cleanup = cb();
@@ -240,4 +241,14 @@ describe('Public profile screen — Stamps Earned', () => {
     await act(async () => {});
     expect(screen.getByTestId('stats-n-Stamps Earned').props.children).toBe('—');
   });
+});
+
+let mockStampId: string | undefined;
+const mockRedirect = jest.fn();
+it('opens the shared stamp through its permission-checked detail route', async () => {
+  mockStampId = 'stamp-72';
+  try {
+    await render(<PublicPassportScreen />);
+    expect(mockRedirect).toHaveBeenCalledWith({pathname: '/stamp/[stampId]', params: { stampId: 'stamp-72' }});
+  } finally { mockStampId = undefined; }
 });

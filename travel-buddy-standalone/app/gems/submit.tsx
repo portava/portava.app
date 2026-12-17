@@ -655,7 +655,7 @@ export default function SubmitGemScreen() {
         Alert.alert(
           'Gem Submitted!',
           'Thanks for sharing! Your gem will appear once it is reviewed by the community.',
-          [{ text: 'Back to Gems', onPress: () => router.replace('/gems') }],
+          [{ text: 'Back to Gems', onPress: () => router.dismissTo('/gems') }],
         );
       } catch (e: any) {
         Alert.alert('Error', e.message ?? 'Failed to submit gem. Please try again.');

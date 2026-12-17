@@ -58,9 +58,10 @@ jest.mock('../../../src/platform/input-assistance/services/selectionRecorder.ts'
   recordSuggestionSelection: jest.fn(),
   recordExplicitSelection: jest.fn(),
 }));
+const mockDismissTo = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ dismissTo: mockDismissTo, back: jest.fn(), push: jest.fn(), replace: jest.fn() }),
 }));
 // NOTE: intentionally exhaustive — requireActual pulls native-module internals
 // that are not safe under jest.
@@ -290,6 +291,10 @@ describe('G90 — the empty Gem location field: map point and add-new', () => {
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. Tokyo'), 'Hoi An');
     await finishWizard();
     const payload = await submitFromPrivacy();
+    const success = jest.mocked(Alert.alert).mock.calls.find(([title]) => title === 'Gem Submitted!');
+    expect(success).toBeDefined();
+    await act(async () => { success![2]![0]!.onPress?.(); });
+    expect(mockDismissTo).toHaveBeenCalledWith('/gems');
     expect(payload).toMatchObject({ city: 'Hoi An', latitude: 15.8777, longitude: 108.3262 });
   });
 
