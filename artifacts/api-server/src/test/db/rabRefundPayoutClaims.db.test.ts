@@ -41,7 +41,7 @@ type Json = Record<string, any>;
 const POLICY = { minimumByCurrency: { USD: 100 } };
 
 describe("a Buddy refund and payout claim the same charge (review follow-up A–D)", { skip: !HAVE_DB }, () => {
-  let w: World, worker: Worker, maya: Buddy;
+  let w: World, worker: Worker, maya: Buddy, start: Json | null = null;
   const period = () => new Date().toISOString().slice(0, 7);
   const later = () => new Date(Date.now() + 40 * 86_400_000).toISOString();
 
@@ -55,8 +55,18 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     await w.deliver(worker);
     // Completed, and its dispute window closed: what a payout needs.
     await w.db.query("UPDATE public.rent_buddy_bookings SET status='completed', completed_at=now(), dispute_window_expires_at=now() WHERE id=$1", [maya.booking]);
+    start = await records();
   });
-  afterEach(async () => { await w?.close(); });
+  // Every case's records at its start and as it ended, written even when the case fails: run against code without the
+  // fix, this is what that code did. The processor's refunds are listed as it saw them; payouts are in its balances.
+  afterEach(async (t) => {
+    try {
+      if (w && start) {
+        const end = await records().catch(() => null);
+        w.evidence(`records/${t.name.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 72)}`, { case: t.name, start, end, refundCalls: w.operations.filter((o) => o.method === "refundPayment") });
+      }
+    } finally { start = null; await w?.close(); }
+  });
 
   /** Support decides a refund of `amountMinor` under `requestKey`. */
   const back = (by: Worker, amountMinor: number, requestKey = "refund", b = maya) =>
