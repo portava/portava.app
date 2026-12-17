@@ -63,7 +63,7 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     try {
       if (w && start) {
         const end = await records().catch(() => null);
-        w.evidence(`records/${t.name.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 72)}`, { case: t.name, start, end, refundCalls: w.operations.filter((o) => o.method === "refundPayment") });
+        w.evidence(`records-${t.name.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 72)}`, { case: t.name, start, end, refundCalls: w.operations.filter((o) => o.method === "refundPayment") });
       }
     } finally { start = null; await w?.close(); }
   });
