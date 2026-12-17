@@ -102,6 +102,47 @@ describe("certify:migrations stage 4 — every declared amendment, at the chain 
     });
   }
 
+  it("2401 re-pins the four, five and six policy states and rejects substituted restrictions", () => {
+    const a = declOf("2401_telegraph_messages_rls_latent_disclosure.sql", 127)!;
+    const membership = "2402_telegraph_membership_rls_recursion.sql";
+    const restrictions = [
+      ["4324_telegraph_live_reference_visibility.sql", "messages_live_reference_service_read"],
+      ["4329_trip_chat_departure.sql", "trip_chat_return_history"],
+    ] as const;
+    const { sql, b } = blockOf(a);
+    for (const mask of [0, 1, 2, 3]) {
+      const applied = new Set([membership]);
+      const fixture: string[] = [];
+      restrictions.forEach(([file, name], i) => {
+        if (mask & (1 << i)) applied.add(file);
+        else fixture.push(`DROP POLICY ${name} ON public.messages;`);
+      });
+      const variant = a.forApplied!(applied);
+      const amended = amendBlock(sql, b, variant.drops);
+      assert.ok(amended.ok);
+      const r = run([...fixture, amended.text, variant.reassert ?? ""].join("\n"));
+      assert.equal(r.status, 0, r.stderr);
+    }
+    for (const table of ["message_thread_members", "message_threads"]) {
+      const r = run(`CREATE POLICY unexpected ON public.${table} AS RESTRICTIVE FOR SELECT USING (false);\n${a.reassert}`);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /expected two member policies and one thread policy/);
+    }
+    for (const change of [
+      "CREATE POLICY unexpected ON public.messages AS RESTRICTIVE FOR SELECT USING (false)",
+      "ALTER POLICY trip_chat_return_history ON public.messages TO service_role",
+      ...restrictions.flatMap(([, name]) => [
+        `DROP POLICY ${name} ON public.messages`,
+        `ALTER POLICY ${name} ON public.messages RENAME TO other_restriction`,
+        `ALTER POLICY ${name} ON public.messages USING (false)`,
+      ]),
+    ]) {
+      const r = run(`${change};\n${a.reassert}`);
+      assert.notEqual(r.status, 0, change);
+      assert.match(r.stderr, /public.messages requires RLS and exactly 6 matching policies/);
+    }
+  });
+
   it("the 2274/3002 re-assertion fails when intel_observations_select_own is widened", () => {
     const a = declOf("2274_intel_claim_observation_model.sql", 223)!;
     const r = psql(`BEGIN;\nALTER POLICY intel_observations_select_own ON public.intel_observations USING (true);\n${a.reassert}\nROLLBACK;\n`);

@@ -59,7 +59,7 @@
  *   object restored) fails the db test: delete it. One that drifts from the
  *   file's text is refused by certify itself (blockSha256) and the stage fails.
  */
-import type { PostconditionAmendment } from "./migrationSqlBlocks.js";
+import type { AmendmentDrop, PostconditionAmendment } from "./migrationSqlBlocks.js";
 
 const P = "POSTCONDITION FAILED";
 
@@ -185,6 +185,64 @@ const KERNEL_COUNTS_WHY =
   "its own postcondition (amended here in turn where a still later transform moved its counts) asserts the kernel " +
   "it installed, with 3826 adding the flight-status engine command; KERNEL_COUNTS_REASSERT re-pins every dropped count at its chain-end value.";
 
+const MEMBERSHIP = "2402_telegraph_membership_rls_recursion.sql";
+const LIVE_REFERENCE = "4324_telegraph_live_reference_visibility.sql";
+const TRIP_RETURN = "4329_trip_chat_departure.sql";
+
+// 2401 pinned four policies. Never infer which successors are required from
+// the catalog under test. A missing or substituted policy must fail closed.
+const FULL_TELEGRAPH = new Set([MEMBERSHIP, LIVE_REFERENCE, TRIP_RETURN]);
+
+function messagePolicies(applied: ReadonlySet<string>, membershipBlock = false) {
+  const live = applied.has(LIVE_REFERENCE);
+  const trip = applied.has(TRIP_RETURN);
+  const drops: AmendmentDrop[] = membershipBlock ? [] : [{
+    lines: [139, 141],
+    failsWith: `${P}: msg_select is not correlated on messages.thread_id: authz.is_active_thread_member(thread_id)`,
+    supersededBy: MEMBERSHIP,
+  }];
+  const reassertedBy = !membershipBlock && applied.has(MEMBERSHIP) ? [MEMBERSHIP] : [];
+  if (!live && !trip) return { drops, reassertedBy, reassert: undefined };
+
+  const supersededBy = live ? LIVE_REFERENCE : TRIP_RETURN;
+  drops.push(membershipBlock ? {
+    lines: [225, 229],
+    failsWith: `${P}: policy counts on the three Telegraph tables no longer match rlsDispositions`,
+    supersededBy,
+  } : {
+    lines: [160, 162],
+    failsWith: `${P}: public.messages must carry exactly 4 policies`,
+    supersededBy,
+  });
+  const policies = [
+    "policyname IN ('msg_select', 'msg_insert', 'msg_update', 'messages_hide_blocked_sender')",
+  ];
+  if (live) policies.push(`(policyname = 'messages_live_reference_service_read'
+      AND cmd = 'SELECT' AND permissive = 'RESTRICTIVE' AND roles = '{public}'::name[]
+      AND qual = '(subtype IS DISTINCT FROM ''live_reference''::text)')`);
+  if (trip) policies.push(`(policyname = 'trip_chat_return_history'
+      AND cmd = 'SELECT' AND permissive = 'RESTRICTIVE' AND roles = '{authenticated}'::name[]
+      AND qual = '((sender_id = auth.uid()) OR authz.trip_chat_return_visible(thread_id, created_at))')`);
+  const expected = 4 + Number(live) + Number(trip);
+  const threadCounts = membershipBlock || applied.has(MEMBERSHIP) ? `
+  IF (SELECT count(*) FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND tablename = 'message_thread_members') <> 2
+     OR (SELECT count(*) FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND tablename = 'message_threads') <> 1 THEN
+    RAISE EXCEPTION '${P}: expected two member policies and one thread policy';
+  END IF;` : "";
+  const reassert = `DO $$
+DECLARE total integer; matched integer;
+BEGIN
+  SELECT count(*), count(*) FILTER (WHERE ${policies.join("\n    OR ")})
+    INTO total, matched FROM pg_catalog.pg_policies
+   WHERE schemaname = 'public' AND tablename = 'messages';
+  IF total <> ${expected} OR matched <> ${expected}
+     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE oid = 'public.messages'::regclass AND relrowsecurity) THEN
+    RAISE EXCEPTION '${P}: public.messages requires RLS and exactly ${expected} matching policies, found % of %', matched, total;
+  END IF;${threadCounts}
+END $$;`;
+  return { drops, reassertedBy, reassert };
+}
+
 export const POSTCONDITION_AMENDMENTS: readonly PostconditionAmendment[] = [
   {
     file: "2151_passport_postcards_write_boundary.sql",
@@ -300,18 +358,25 @@ $reassert$;`,
     blockLine: 127,
     blockSha256: "9ff726269d144abe",
     kind: "superseded",
-    drops: [
-      {
-        lines: [139, 141],
-        failsWith: `${P}: msg_select is not correlated on messages.thread_id: authz.is_active_thread_member(thread_id)`,
-        supersededBy: "2402_telegraph_membership_rls_recursion.sql",
-      },
-    ],
+    ...messagePolicies(FULL_TELEGRAPH),
+    forApplied: messagePolicies,
     why:
       "2401 corrected msg_select's correlation in place; 2402 (Telegraph §26, the 42P17 repair) then rewrote msg_select " +
       "to authz.is_active_thread_member(thread_id), a SECURITY DEFINER membership test that is correlated by its " +
       "argument rather than by an EXISTS on mtm.thread_id. 2402's postconditions assert the new policies; the " +
-      "self-compare and blocked-sender checks of this block are still re-run.",
+      "self-compare and blocked-sender checks of this block are still re-run. 4324 and 4329 each add a " +
+      "restrictive SELECT policy. Re-pin the exact set for the applied ledger, including both predicates.",
+  },
+  {
+    file: MEMBERSHIP,
+    blockLine: 186,
+    blockSha256: "3ea7914ff4d86ab3",
+    kind: "superseded",
+    ...messagePolicies(FULL_TELEGRAPH, true),
+    forApplied: (applied) => messagePolicies(applied, true),
+    why:
+      "4324 and 4329 add restrictive reads to messages. Re-pin the original 2402 member and thread counts " +
+      "and the exact message policies for each applied successor. Re-run the recursion and helper checks.",
   },
   {
     file: "2420_trip_kernel_foundation.sql",
