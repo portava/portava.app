@@ -122,24 +122,57 @@ def vehicle_window_conflict(job, scenario):
     Fixed visits, mandatory vehicles and protected time alone can rule out
     the reviewed selection. Waiting is allowed, so the earliest compatible
     pickup never constrains a later vehicle more than a later pickup would.
-    Finding room in this relaxation cannot prove a day feasible.
+    Finding room in this relaxation cannot prove a day feasible. Returns the
+    kind of contradiction, or None.
     """
     b, now = job['binding'], scenario['now']
     if (b.get('until', now) <= now or any(stop['until'] <= now for stop in b['stops'])
             or any('observed' not in leg or not leg['observed'] <= now < leg['until'] for leg in job['legs'])):
-        return False
+        return None
     places, departures, passengers, paths = personal_routes(job, {})
-    if None in paths.values():
-        return False  # seat assignment itself still needs reconciliation
     members = {p['id']: p for p in scenario['participants']}
-    if any(not (p['calendar_complete'] and p['recurrence_complete'] and p['origin']['confirmed'])
-           for p in members.values()):
-        return False
+    parties = b.get('stop_attendees', [job['attendees']] * len(b['stops']))
+    # Seats that each join two consecutive visits of their passenger still
+    # have to be used there, even when a gap between them was never quoted.
+    for person, path in paths.items():
+        sequence = [b['origin_stop'], *(s['stop'] for s, party in zip(b['stops'], parties) if person in party), b['return_stop']]
+        hops = {pair: n for n, pair in enumerate(zip(sequence, sequence[1:]))}
+        mine = sorted((hops.get((leg['from_stop'], leg['to_stop']), -1), i)
+                      for i, leg in enumerate(job['legs']) if person in passengers[i])
+        if path is None and mine and mine[0][0] >= 0 and len({n for n, _ in mine}) == len(mine):
+            paths[person] = [i for _, i in mine]
+    # Coverage and the start come from the confirmed facts. An unproved
+    # onward connection after a personal return, or a start left open by an
+    # elapsed entry elsewhere, changes nothing this relaxation relies on:
+    # it never uses a start place, and no ride departs before the clock.
+    for m in job['people']:
+        f, native = m['facts'], m['calendar']
+        usable = {w['key'] for w in native.get('private_walks', [])
+                  if w['key'] in f.get('private_walks', []) and w['observed'] <= now < w['until']}
+        start_key = f.get('private_origin_walk')
+        if not (f['calendar_complete'] and native['complete'] and not native['unassigned_commitment']
+                and f['recurrence_complete'] and native['recurrence_complete'] and f['origin_confirmed']
+                and (not start_key or start_key in usable)):
+            return None
+    # A calendar import may be a required ride itself. Until an occurrence
+    # link says otherwise, it stops the sweep below at that ride, and no
+    # other kind of contradiction is claimed for the selection.
+    imported = {i for i, (leg, party) in enumerate(zip(job['legs'], passengers)) if any(
+        c['place'] == departures[leg['from_stop']] and c.get('end_place') == places[leg['to_stop']]
+        and c['end'] - c['start'] == leg['seconds'] and leg['depart_from'] <= c['start'] < leg['depart_until']
+        for person in party if person in members for c in members[person]['commitments'])}
+    # Terms of a current reviewed stop that no personal fact can repair.
+    for stop, party in zip(b['stops'], parties) if not imported else ():
+        start, end = stop['start'], stop['start'] + stop['duration']
+        movement = stop.get('booking_service', {}).get('movement')
+        if (start < now or end > b['deadline'] or not (stop['window'][0] <= start and end <= stop['window'][1])
+                or stop.get('capacity') is not None and stop['capacity'] < len(party)
+                or movement and any(movement['mode'] not in members[p]['modes'] for p in party)):
+            return 'stop terms'
     # Use occurrence indices, never place equality, for split and through rides.
     order = {key: i for i, key in enumerate(places)}
-    parties = b.get('stop_attendees', [job['attendees']] * len(b['stops']))
     visits = {}
-    ready, due, busy = {}, {}, {}
+    ready, due, busy, fixed = {}, {}, {}, {}
     for person in job['attendees']:
         p = members[person]
         clock = ready[person] = p['origin']['ready_at']
@@ -147,25 +180,64 @@ def vehicle_window_conflict(job, scenario):
         due[person] = endpoint['deadline'] - endpoint['prep']
         visits[person] = [(order[s['stop']], s['start'], s['start'] + s['duration'])
                           for s, party in zip(b['stops'], parties) if person in party]
+        fixed[person] = [(s['start'], s['start'] + s['duration'], 0, places[s['stop']], departures[s['stop']], True)
+                         for s, party in zip(b['stops'], parties) if person in party]
         intervals = busy[person] = []
         for c in p['commitments']:
             if c['end'] <= clock or c['start'] >= endpoint['deadline']:
                 continue
-            if c['start'] < clock or c['end'] > endpoint['deadline']:
-                return False  # in-progress or spanning a return
+            if c['start'] < clock:
+                # Inside an entry flagged as running at the confirmed start:
+                # the traveler is busy until it ends. Anything else is open.
+                if not (c.get('in_progress') and c['place'] == p['origin']['place'] and p['origin']['confirmed']):
+                    return None
+            elif c['end'] > endpoint['deadline']:
+                continue  # spans the return: ambiguous, so it constrains nothing here
             intervals.append((c['start'] - c.get('prep', 0), c['end']))
+            # As the planner reads it, a running entry starts at the clock without preparation.
+            start, prep = (c['start'], c.get('prep', 0)) if c['start'] >= clock else (clock, 0)
+            fixed[person].append((start, c['end'], prep, c['place'], c.get('end_place', c['place']), False))
     if any(m['id'] in paths and paths[m['id']] and not m['facts']['use_group_route']
            for m in job['people']):
-        return False
+        return None
+    # A reviewed visit or the return that needs a traveler in two places at
+    # once, or leaves no time to arrive and prepare. One stay at a single
+    # place may serve both, identical records may be one obligation, and two
+    # calendar entries alone only contradict each other: none is claimed.
+    for person in job['attendees'] if not imported else ():
+        endpoint = members[person]['endpoint']
+        events = sorted(fixed[person])
+        finish = (endpoint['deadline'], endpoint['deadline'], endpoint['prep'], endpoint['place'], endpoint['place'], True)
+        for n, (start, end, _, src, dst, visit) in enumerate(events):
+            for other in [*events[n + 1:], finish]:
+                later, until, prep, origin, destination, required = other
+                if not (visit or required):
+                    continue
+                if (start, end, src, dst) == (later, until, origin, destination):
+                    continue
+                same_stay = src == dst == origin == destination
+                if other is not finish and end > later and not same_stay:
+                    return 'fixed events'
+                if dst != origin and end > later - prep:
+                    return 'fixed events'
 
     legs = sorted(enumerate(job['legs']), key=lambda item: order[item[1]['from_stop']])
     for i, leg in legs:
         src, dst = leg['from_stop'], leg['to_stop']
         if leg['mode'] == 'walk' or departures[src] == places[dst] or leg['seconds'] <= 0:
             continue
-        riders = passengers[i]
-        if not riders or any(person not in paths or i not in paths[person] for person in riders):
-            return False
+        # A passenger whose own seats still need reconciliation adds nothing.
+        # Each other passenger has to use this very vehicle.
+        listed = passengers[i]
+        riders = [person for person in listed if paths.get(person) is not None]
+        if not listed or any(person not in paths for person in listed) or any(i not in paths[person] for person in riders):
+            return None
+        if not riders:
+            continue
+        if i in imported:
+            return None
+        if not imported and any(leg['mode'] not in members[person]['modes'] for person in riders):
+            return 'vehicle mode'
         earliest, latest = leg['depart_from'], leg['depart_until'] - 1
         blocked = []
         for person in riders:
@@ -176,13 +248,6 @@ def vehicle_window_conflict(job, scenario):
                     earliest = max(earliest, end)
                 elif idx >= order[dst]:
                     latest = min(latest, start - leg['seconds'])
-            # A calendar import may be this very ride. Without an occurrence
-            # link it cannot independently occupy the passenger's time.
-            for c in members[person]['commitments']:
-                if (c['place'] == departures[src] and c.get('end_place') == places[dst]
-                        and c['end'] - c['start'] == leg['seconds']
-                        and leg['depart_from'] <= c['start'] < leg['depart_until']):
-                    return False
             blocked.extend(busy[person])
         # Equal arrival and prep-start, or departure and commitment-end,
         # are both allowed. The quoted departure upper bound is exclusive.
@@ -191,10 +256,27 @@ def vehicle_window_conflict(job, scenario):
                 break
             earliest = max(earliest, end)
         if earliest > latest:
-            return True
+            return 'vehicle window'
         for person in riders:
             ready[person] = earliest + leg['seconds']
-    return False
+    return None
+
+
+def one_obligation(scenario, chosen):
+    """Read identical records as one obligation, with the weaker preparation."""
+    starts = {a['id']: a['start'] for a in chosen}
+    people = []
+    for p in scenario['participants']:
+        visits = {(starts[a['id']], starts[a['id']] + a['duration'], a['place'], a.get('end_place', a['place']))
+                  for a in scenario['activities'] if p['id'] in a['attendees'] and a['id'] in starts}
+        kept = {}
+        for c in p['commitments']:
+            key = c['start'], c['end'], c['place'], c.get('end_place', c['place'])
+            if key in visits or key in kept and kept[key].get('prep', 0) <= c.get('prep', 0):
+                continue
+            kept[key] = c
+        people.append(dict(p, commitments=list(kept.values())))
+    return dict(scenario, participants=people)
 
 
 def ambiguous_overlap(scenario, chosen):
@@ -555,7 +637,10 @@ def evaluate_selection(job, now, scenario, chosen):
             result = dict(valid=True, feasible=True, unknown=False)
     if result['valid'] and not result['feasible']:
         if ambiguous_overlap(scenario, chosen):
-            result = dict(valid=True, feasible=False, unknown=True)
+            # Two identical records may describe one obligation. Only a
+            # contradiction that survives that reading is certain.
+            certain = vehicle_window_conflict(job, one_obligation(scenario, chosen))
+            result = dict(valid=True, feasible=False, unknown=not certain)
         elif result['unknown'] and vehicle_window_conflict(job, scenario):
             result = dict(valid=True, feasible=False, unknown=False)
     status = ('INVALID' if not result['valid'] else 'NEEDS_INFORMATION' if result['unknown']
@@ -580,8 +665,9 @@ def replan_reviewed_trail(job, now, node_limit=512):
     # A native search can reuse a same-place route. The application's named
     # passengers still need every exact transfer even when the baseline wins.
     exact, boarded = evaluate_selection(job, now, scenario, chosen)
-    if (status in ('NEEDS_INFORMATION', 'OPTIMAL', 'FEASIBLE') and exact['status'] == 'INFEASIBLE'
-            and vehicle_window_conflict(job, scenario)):
+    ambiguous = ambiguous_overlap(scenario, chosen)
+    if (exact['status'] == 'INFEASIBLE' and (status in ('NEEDS_INFORMATION', 'OPTIMAL', 'FEASIBLE') or ambiguous)
+            and vehicle_window_conflict(job, one_obligation(scenario, chosen) if ambiguous else scenario)):
         # A conflict between required appointments and a fixed quote does
         # not certify that the native route search completed.
         return dict(status='INFEASIBLE', complete=False, certificate=None, nodes=plan['work']['native_reported_search_nodes'])
@@ -589,7 +675,7 @@ def replan_reviewed_trail(job, now, node_limit=512):
         # A witnessed fixed selection has no certificate of optimality.
         return dict(status='FEASIBLE', complete=False, certificate=None, nodes=plan['work']['native_reported_search_nodes'])
     if ((status in ('FEASIBLE', 'OPTIMAL') and exact['status'] != 'FEASIBLE')
-            or (status == 'INFEASIBLE' and ambiguous_overlap(scenario, chosen))):
+            or (status == 'INFEASIBLE' and ambiguous)):
         return dict(status='NEEDS_INFORMATION', complete=False, certificate=None, nodes=plan['work']['native_reported_search_nodes'])
     return dict(status=status, complete=result.get('search', {}).get('complete', False),
                 certificate=(plan['certificate'] or {}).get('kind'), nodes=plan['work']['native_reported_search_nodes'])

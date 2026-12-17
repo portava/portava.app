@@ -98,6 +98,29 @@ it('leaves a possible duplicate required booking unresolved while unrelated choi
   assert.ok('status' in omitted && omitted.status==='OPTIMAL',JSON.stringify(omitted));
   assert.deepEqual(omitted.optional,[]);
 });
+it('checks the same fixed pickup across a calendar copy and all funded choices',async()=>{
+  for (const surface of ['pulse','trip_planning']) {
+    const sample=example(surface,120);
+    const {job,now}=sample;
+    const [first]=job.binding.stops;
+    const [ride]=job.legs;
+    const copy={id:'copy',place:first.place,start:first.start,end:first.start+first.duration,prep:1};
+    job.people[0].calendar.commitments.push(copy);
+    const original=structuredClone(sample.snapshot);
+    for (const delay of [1,0]) {
+      ride.depart_from=first.start-ride.seconds+delay;
+      const expected=delay?'INFEASIBLE':'NEEDS_INFORMATION';
+      const fixed=await shadowReplanReviewedTrip(job,now);
+      assert.ok('status' in fixed && fixed.status===expected,JSON.stringify(fixed));
+      const result=await search(sample);
+      assert.ok('status' in result && result.status===expected,JSON.stringify(result));
+      assert.deepEqual(result.optional,[]);
+      assert.equal(result.complete,false);
+      assert.equal(result.certificate,null);
+      assert.deepEqual(sample.snapshot,original);
+    }
+  }
+});
 it('keeps mixed currency limits and sponsor authority independent',async()=>{
   const sample=example();
   const sponsor=sample.job.people[2];

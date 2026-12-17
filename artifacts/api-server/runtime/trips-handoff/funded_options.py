@@ -2,7 +2,7 @@
 from copy import deepcopy
 from pde.common import PDEError, canonical, identifier, integer
 from pde.handoff import trips_module
-from whole_trail import ambiguous_overlap, build_scenario, evaluate_selection, vehicle_window_conflict
+from whole_trail import ambiguous_overlap, build_scenario, evaluate_selection, one_obligation, vehicle_window_conflict
 
 
 def require(condition):
@@ -104,11 +104,15 @@ def compare_options(job, now, snapshot, node_limit):
     complete = search.get('complete', False)
     # Every optional selection retains the same named vehicles and fixed
     # visits. Removing every optional visit still cannot repair this conflict.
-    if (status in ('NEEDS_INFORMATION', 'OPTIMAL', 'FEASIBLE')
-            and not ambiguous_overlap(scenario, original) and vehicle_window_conflict(job, scenario)):
-        status, complete = 'INFEASIBLE', False
-    elif status == 'INFEASIBLE' and ambiguous_overlap(scenario, original):
-        status, complete = 'NEEDS_INFORMATION', False
+    ambiguous = ambiguous_overlap(scenario, original)
+    if status in ('NEEDS_INFORMATION', 'OPTIMAL', 'FEASIBLE') or (status == 'INFEASIBLE' and ambiguous):
+        # A possible copy can only weaken a proof. Never use the relaxed
+        # calendar to validate a selection, transfer credit or grant a seat.
+        fixed = one_obligation(scenario, original) if ambiguous else scenario
+        if vehicle_window_conflict(job, fixed):
+            status, complete = 'INFEASIBLE', False
+        elif ambiguous:
+            status, complete = 'NEEDS_INFORMATION', False
     if status in ('OPTIMAL', 'FEASIBLE'):
         selected = {row['id'] for row in result['selections']}
         gross = account(scenario, exposure, credits, selected)

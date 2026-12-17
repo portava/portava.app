@@ -119,8 +119,26 @@ it('retains uncertainty for unconfirmed coverage, expired vehicle evidence and a
   b.calendar.recurrence_complete=false;
   await verdict(d,'NEEDS_INFORMATION');
   b.calendar.recurrence_complete=true;
-  a.calendar.commitments.push({id:'possible-copy',place:first.place,start:first.start,end:first.start+first.duration});
+  // A possible copy of the first visit may be one obligation with it. The late
+  // ride fails under that reading too, so the copy cannot change the answer.
+  const copy={id:'possible-copy',place:first.place,start:first.start,end:first.start+first.duration,prep:0};
+  a.calendar.commitments.push(copy);
+  await verdict(d,'INFEASIBLE');
+  // On time, only the copy's own preparation could make the ride late.
+  ride.depart_from=first.start-ride.seconds-20;
+  copy.prep=21;
   await verdict(d,'NEEDS_INFORMATION');
+});
+it('reads identical entries as one obligation with the weaker preparation',async()=>{
+  const d=day();
+  const {a,second}=d;
+  const after=second.start+second.duration;
+  const entry={place:'elsewhere',start:after+30,end:after+90};
+  a.facts.commitments.push({...entry,id:'c1',prep:30},{...entry,id:'c2',prep:31});
+  // Only the second record's preparation would overlap the visit.
+  await verdict(d,'NEEDS_INFORMATION');
+  for (const c of a.facts.commitments) c.prep++;
+  await verdict(d,'INFEASIBLE');
 });
 
 it('leaves an imported copy of the only possible ride unresolved until reconciled',async()=>{
@@ -134,6 +152,168 @@ it('leaves an imported copy of the only possible ride unresolved until reconcile
   imported.end_place=home;
   await verdict(d,'INFEASIBLE');
   a.calendar.commitments=[];
+  await verdict(d,'FEASIBLE');
+});
+
+// A proof of impossibility uses only confirmed facts. Each case below adds one
+// unrelated open question to a day that fails on its own, and a control one
+// second away that the open question keeps undecided.
+function lateFirstRide(d:ReturnType<typeof day>) {
+  d.job.legs[0].depart_from=d.first.start-d.job.legs[0].seconds+1;
+  return d;
+}
+function openStart(d:ReturnType<typeof day>) {
+  // An entry that ended elsewhere leaves b's position open, as in the test above.
+  d.b.calendar.commitments.push({id:'connector',place:d.home,end_place:d.first.place,start:d.ready-60,end:d.ready-30});
+  d.b.facts.ready_at=d.ready-100;
+  return d;
+}
+it('proves a late reviewed ride while a start, an onward connection or a spanning entry stays open',async()=>{
+  let d=openStart(lateFirstRide(day()));
+  await verdict(d,'INFEASIBLE');
+  d.job.legs[0].depart_from--;
+  await verdict(d,'NEEDS_INFORMATION');
+  // A later entry after the personal return, reached by no quoted connection.
+  d=lateFirstRide(day());
+  const finish=d.job.binding.deadline;
+  d.a.calendar.commitments.push({id:'dinner',place:'elsewhere',start:finish+600,end:finish+900});
+  await verdict(d,'INFEASIBLE');
+  d.job.legs[0].depart_from--;
+  await verdict(d,'NEEDS_INFORMATION');
+  // An entry spanning the return constrains nothing here, so it cannot help either.
+  d=lateFirstRide(day());
+  d.b.calendar.commitments.push({id:'overnight',place:d.home,start:finish-60,end:finish+3600});
+  await verdict(d,'INFEASIBLE');
+  d.job.legs[0].depart_from--;
+  await verdict(d,'NEEDS_INFORMATION');
+});
+it('keeps a rider in an entry running at the confirmed start until it ends',async()=>{
+  const d=day();
+  const {a,home,first,ready}=d;
+  d.now=ready;
+  const desk={id:'desk',place:home,start:ready-600,end:first.start-d.job.legs[0].seconds+1,in_progress:true};
+  a.calendar.commitments.push(desk);
+  await verdict(d,'INFEASIBLE');
+  desk.end--;
+  await verdict(d,'FEASIBLE');
+  desk.end++;
+  // Running somewhere else, the traveler's start is open.
+  desk.place='elsewhere';
+  await verdict(d,'NEEDS_INFORMATION');
+});
+it('binds a rider’s own seats across an unquoted gap but not an unreconciled through ride',async()=>{
+  const busy=(d:ReturnType<typeof day>,end:number)=>{
+    d.b.calendar.commitments.push({id:'packing',place:d.home,start:d.ready,end});
+    return d;
+  };
+  // b holds no seat from the second to the last stop. The seats b holds join b's own visits.
+  let d=day();
+  d.job.legs[2].passengers=[d.a.id];
+  busy(d,d.first.start-d.job.legs[0].seconds+1);
+  await verdict(d,'INFEASIBLE');
+  d.b.calendar.commitments[0].end--;
+  await verdict(d,'NEEDS_INFORMATION');
+  // b rides through the second stop without attending it: b's seats need reconciling.
+  d=day();
+  d.job.binding.stop_attendees=[[d.a.id,d.b.id],[d.a.id],[d.a.id,d.b.id]];
+  busy(d,d.first.start-d.job.legs[0].seconds+1);
+  await verdict(d,'NEEDS_INFORMATION');
+  // a's own seat on the same late ride still proves it.
+  d.b.calendar.commitments=[];
+  lateFirstRide(d);
+  await verdict(d,'INFEASIBLE');
+});
+it('rejects reviewed stop terms and ride modes that confirmed facts contradict',async()=>{
+  let d=openStart(day());
+  d.second.window[1]=d.second.start+d.second.duration-1;
+  await verdict(d,'INFEASIBLE');
+  d.second.window[1]++;
+  await verdict(d,'NEEDS_INFORMATION');
+  d.second.capacity=1;
+  await verdict(d,'INFEASIBLE');
+  d.second.capacity=2;
+  await verdict(d,'NEEDS_INFORMATION');
+  d=openStart(day());
+  d.job.binding.deadline=d.last.start+d.last.duration-1;
+  for (const p of d.job.people) p.facts.deadline=d.job.binding.deadline;
+  await verdict(d,'INFEASIBLE');
+  d=openStart(day());
+  d.a.facts.modes=['walk'];
+  await verdict(d,'INFEASIBLE');
+  d.a.facts.modes.push('transit');
+  await verdict(d,'NEEDS_INFORMATION');
+});
+it('proves a visit or the return conflicts with a confirmed entry elsewhere, not with one stay',async()=>{
+  const d=openStart(day());
+  const {a,b,second}=d;
+  const end=second.start+second.duration;
+  const call:{id:string,place:string,end_place?:string,start:number,end:number,prep?:number}=
+    {id:'call',place:'elsewhere',start:end-1,end:end+40};
+  a.facts.commitments.push(call);
+  await verdict(d,'INFEASIBLE');
+  // An instantaneous private transfer is never ruled out between place IDs.
+  call.start++;
+  await verdict(d,'NEEDS_INFORMATION');
+  // One stay at the visit's own place may serve both: that is ruling R2.
+  call.start--;
+  call.place=second.place;
+  await verdict(d,'NEEDS_INFORMATION');
+  call.end_place='elsewhere';
+  await verdict(d,'INFEASIBLE');
+  // The entry's preparation needs the traveler elsewhere before the visit ends.
+  Object.assign(call,{place:'elsewhere',end_place:'elsewhere',start:end+30,end:end+60,prep:31});
+  await verdict(d,'INFEASIBLE');
+  call.prep=30;
+  await verdict(d,'NEEDS_INFORMATION');
+  // The return needs its preparation at home.
+  const finish=d.job.binding.deadline;
+  a.facts.endpoint_prep=50;
+  Object.assign(call,{start:finish-200,end:finish-49,prep:0});
+  await verdict(d,'INFEASIBLE');
+  call.end--;
+  await verdict(d,'NEEDS_INFORMATION');
+  // Two entries that only contradict each other: which one stands is missing.
+  a.facts.endpoint_prep=0;
+  const gap=d.first.start+d.first.duration;
+  a.facts.commitments=[{id:'x',place:'p1',start:gap+5,end:gap+40},{id:'y',place:'p2',start:gap+30,end:gap+55}];
+  await verdict(d,'NEEDS_INFORMATION');
+  // A visit b does not attend never binds b.
+  a.facts.commitments=[];
+  d.job.binding.stop_attendees=[[a.id,b.id],[a.id],[a.id,b.id]];
+  d.job.legs[1].passengers=[a.id];
+  d.job.legs[2].passengers=[a.id];
+  d.job.legs.splice(2,0,{...d.job.legs[1],from_stop:d.first.stop,to_stop:d.last.stop,passengers:[b.id],
+    depart_from:d.first.start+d.first.duration,depart_until:d.last.start-119});
+  d.job.allocations.splice(d.job.binding.stops.length+2,0,{});
+  b.facts.commitments.push({...call,start:end-1,end:end+40});
+  await verdict(d,'NEEDS_INFORMATION');
+  a.facts.commitments.push(b.facts.commitments.pop());
+  await verdict(d,'INFEASIBLE');
+});
+it('uses the late joiner’s first ride even when another traveler has a possible copy',async()=>{
+  const d=day();
+  const {a,b,first,second,job}=d;
+  job.binding.stop_attendees=[[a.id],[a.id,b.id],[a.id,b.id]];
+  for (const leg of job.legs.slice(0,2)) Object.assign(leg,{passengers:[a.id],party:1});
+  const join={...job.legs[0],to_stop:second.stop,passengers:[b.id],depart_until:second.start+1,receipt:'late-join'};
+  job.legs.push(join);
+  job.allocations.push({});
+  const latest=second.start-join.seconds;
+  b.facts.ready_at=latest;
+  await verdict(d,'FEASIBLE');
+  a.calendar.commitments.push({id:'copy',place:first.place,start:first.start,end:first.start+first.duration});
+  for (const offset of [-1,0,1]) {
+    b.facts.ready_at=latest+offset;
+    await verdict(d,offset>0?'INFEASIBLE':'NEEDS_INFORMATION');
+  }
+  // A possible import of the joiner's own ride still needs an occurrence link.
+  b.facts.ready_at=latest;
+  join.depart_from=latest;
+  join.depart_until=latest+1;
+  b.calendar.commitments.push({id:'imported-join',place:d.home,end_place:second.place,start:latest,end:second.start});
+  await verdict(d,'NEEDS_INFORMATION');
+  a.calendar.commitments=[];
+  b.calendar.commitments=[];
   await verdict(d,'FEASIBLE');
 });
 
