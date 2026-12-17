@@ -19,7 +19,7 @@ import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
 
 type Row = Record<string, any>;
-interface FakeTable { rows: Row[]; nextInsertError?: string; nextReadError?: string; }
+interface FakeTable { rows: Row[]; reads?: number; nextInsertError?: string; nextReadError?: string; }
 
 const OWNER_ID   = "11111111-1111-1111-1111-111111111111";
 const OTHER_ID   = "22222222-2222-2222-2222-222222222222";
@@ -67,7 +67,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       update(patch: Row) { _update = patch; return obj; },
       delete() { _delete = true; return obj; },
       eq(col: string, val: any) {
-        filters.push((r) => r[col] === val);
+        filters.push((r) => (col === "collections.owner_id" ? r.collections?.owner_id : r[col]) === val);
         return obj;
       },
       lt(col: string, val: any) {
@@ -100,10 +100,15 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     }
 
     function filteredRows(): Row[] {
-      return getTable().rows.filter((r) => filters.every((f) => f(r)));
+      let rows = getTable().rows;
+      if (tableName === "collection_items" && _selectCols?.includes("collections!inner(owner_id)")) {
+        rows = rows.map(row => ({ ...row, collections: db.collections.rows.find(c => c.id === row.collection_id) }))
+          .filter(row => row.collections);
+      }
+      return rows.filter((r) => filters.every((f) => f(r)));
     }
 
-    async function resolve(): Promise<{ data: any; error: any }> {
+    async function resolve(): Promise<{ data: any; error: any; count?: number }> {
       const table = getTable();
 
       // DELETE
@@ -158,6 +163,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       }
 
       // SELECT: a resolved database error must not become an empty read.
+      table.reads = (table.reads ?? 0) + 1;
       if (table.nextReadError) {
         const message = table.nextReadError;
         delete table.nextReadError;
@@ -171,10 +177,11 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           return 0;
         });
       }
+      const count = rows.length;
       if (_limitN !== null) rows = rows.slice(0, _limitN);
       if (_single)      return { data: rows[0] ?? null, error: null };
       if (_maybeSingle) return { data: rows[0] ?? null, error: null };
-      return { data: rows, error: null };
+      return { data: rows, error: null, count };
     }
 
     return obj;
@@ -355,6 +362,57 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ name: "Hacked" }),
     });
     assert.equal(res.status, 404, "other user should get 404");
+  });
+
+  it("hydrates one private place page in a single bounded read with no collection details", async () => {
+    const other = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    const ids = Array.from({ length: 8 }, (_, i) => ENTITY_ID.slice(0, -1) + i);
+    const items: FakeTable = { rows: [
+      { collection_id: COL_ID, entity_type: "place", entity_id: ids[3] },
+      { collection_id: OTHER_ID, entity_type: "place", entity_id: ids[3] },
+      { collection_id: COL_ID, entity_type: "event", entity_id: ids[4] },
+      { collection_id: other, entity_type: "place", entity_id: ids[4] },
+    ] };
+    ({ url, close } = await startServer({
+      collections: { rows: [
+        { id: COL_ID, owner_id: OWNER_ID }, { id: OTHER_ID, owner_id: OWNER_ID },
+        { id: other, owner_id: OTHER_ID },
+      ] },
+      collection_items: items,
+    }));
+    const path = url + "/api/users/me/saves?entity_type=place&entity_ids=" + ids.join(",");
+    const first = await fetch(path, { headers: auth("owner-token") });
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get("cache-control") ?? "", /no-store/);
+    assert.deepEqual(await first.json(), { places: ids.map((id, i) => ({ id, saved: i === 3 })) });
+    assert.equal(items.reads, 1);
+    const second = await fetch(path, { headers: auth("other-token") });
+    assert.deepEqual(await second.json(), { places: ids.map((id, i) => ({ id, saved: i === 4 })) });
+    assert.equal(items.reads, 2);
+    assert.equal((await fetch(path)).status, 401);
+    items.nextReadError = "private database diagnostic";
+    const failed = await fetch(path, { headers: auth("owner-token") });
+    assert.equal(failed.status, 500);
+    assert.doesNotMatch(await failed.text(), /private database diagnostic|places":/);
+    items.rows = Array.from({ length: 257 }, () => ({ ...items.rows[0] }));
+    assert.equal((await fetch(path, { headers: auth("owner-token") })).status, 500);
+  });
+
+  it("rejects ambiguous, unsupported or oversized batches before reading saved items", async () => {
+    const items: FakeTable = { rows: [] };
+    ({ url, close } = await startServer({ collection_items: items }));
+    const many = Array.from({ length: 9 }, (_, i) => ENTITY_ID.slice(0, -1) + i);
+    for (const query of [
+      "entity_type=place&entity_ids=", "entity_type=place&entity_ids=bad",
+      `entity_type=event&entity_ids=${ENTITY_ID}`, `entity_type=place&entity_ids=${many.join(",")}`,
+      `entity_type=place&entity_ids=${ENTITY_ID},${ENTITY_ID.toUpperCase()}`,
+      `entity_type=place&entity_ids=${ENTITY_ID}&entity_id=${ENTITY_ID}`,
+      `entity_type=place&entity_ids=${ENTITY_ID}&entity_ids=${ENTITY_ID}`,
+    ]) {
+      const response = await fetch(url + "/api/users/me/saves?" + query, { headers: auth("owner-token") });
+      assert.equal(response.status, 400, query);
+    }
+    assert.equal(items.reads ?? 0, 0);
   });
 
   // ── GET /users/me/saves reports saved state correctly ────────────────────

@@ -263,9 +263,10 @@ export function CompassRemembers({
                   accessibilityLabel="Memory text"
                 />
                 {/* Names carry no memory text or id. The slop stays inside half the
-                    gap to the neighbouring control, so no tap lands on the wrong one. */}
+                    gap to the neighbouring control, so no tap lands on the wrong one;
+                    Save is 8 points wider than the icon button to reach 44. */}
                 <Pressable
-                  style={styles.iconBtn}
+                  style={styles.saveBtn}
                   testID={`edit-save-${m.id}`}
                   onPress={submitEdit}
                   hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
@@ -355,4 +356,5 @@ const styles = StyleSheet.create({
   editRow:      { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   editInput:    { flex: 1, ...t.body, color: color.ink, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm },
   iconBtn:      { padding: 6 },
+  saveBtn:      { paddingVertical: 6, paddingHorizontal: 10 },
 });

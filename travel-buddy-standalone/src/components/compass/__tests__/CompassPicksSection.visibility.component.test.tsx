@@ -92,7 +92,7 @@ it('separates a clipped pick, a confirmed view and opening a detail',async()=>{
   expect(analytics).toHaveBeenCalledTimes(1);
   expect(analytics).toHaveBeenCalledWith(expect.objectContaining({event_name:'compass_card_viewed',item_id:event.id}),
     expect.objectContaining({sessionId:'a1'}));
-  await fireEvent.press(view.getByText('Join'));
+  await fireEvent.press(view.getByText('View event'));
   expect(router.push).toHaveBeenCalledWith('/event/event-a');
   expect(post).toHaveBeenLastCalledWith('/api/compass/outcomes',expect.objectContaining({
     owner:expect.objectContaining({sessionId:'a1'}),body:{recommendationId:event.recommendationToken,stage:'viewed'},
@@ -116,7 +116,7 @@ it('does not count a refused view or a late acknowledgement for a corrected pick
 
 it.each(['sign-in','corrected page','withdrawn page'])('ignores retained actions and measurements after %s',async reason=>{
   const view=await render(rail());
-  const button=view.getByText('Join');
+  const button=view.getByText('View event');
   let target=button;
   while(!target.props.onPress && !target.props.onClick && target.parent) target=target.parent;
   const press=target.props.onPress ?? target.props.onClick;
@@ -147,7 +147,7 @@ it('restores an optimistic hide on a negative acknowledgement and emits no succe
   let finish!:(value:{ok:true;status:number;json:()=>Promise<{updated:boolean}>})=>void;
   post.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
   const view=await render(rail());
-  let target=view.getByText('Join');
+  let target=view.getByText('View event');
   while(!target.props.onPress && !target.props.onClick && target.parent) target=target.parent;
   const retained=target.props.onPress ?? target.props.onClick;
   await fireEvent.press(view.getAllByLabelText('More options')[0]!);

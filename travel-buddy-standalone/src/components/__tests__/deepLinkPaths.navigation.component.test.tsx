@@ -323,8 +323,8 @@ describe('CompassPicksSection — navigateToItem paths', () => {
 
     await render(<CompassPicksSection city="Tokyo" enabled />);
 
-    // The "Join" action button triggers handleActionTap → navigateToItem.
-    fireEvent.press(screen.getByText('Join'));
+    // The "View event" action button triggers handleActionTap → navigateToItem.
+    fireEvent.press(screen.getByText('View event'));
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     const pushed = mockPush.mock.calls[0][0] as string;
@@ -370,8 +370,8 @@ describe('CompassPicksSection — navigateToItem paths', () => {
 
     await render(<CompassPicksSection city="Tokyo" enabled />);
 
-    // "Follow" is the action label for traveler type.
-    fireEvent.press(screen.getByText('Follow'));
+    // A traveler's button says where it goes: their profile.
+    fireEvent.press(screen.getByText('View profile'));
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     const pushed = mockPush.mock.calls[0][0] as string;

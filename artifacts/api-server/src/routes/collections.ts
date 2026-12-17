@@ -812,7 +812,7 @@ router.delete("/saves", async (req, res) => {
 });
 
 // =============================================================================
-// GET /users/me/saves  — check saved state for a specific item
+// GET /users/me/saves  — one item or a bounded list of places
 // =============================================================================
 router.get("/users/me/saves", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -821,6 +821,36 @@ router.get("/users/me/saves", async (req, res) => {
 
   const entity_type = req.query.entity_type as unknown;
   const entity_id   = req.query.entity_id   as unknown;
+
+  const entityIds = req.query.entity_ids;
+  if (entityIds !== undefined) {
+    // A Compass page displays at most eight cards. Only return the bits for
+    // those places, never the viewer's collection IDs or full save inventory.
+    const ids = typeof entityIds === "string" ? entityIds.split(",") : [];
+    if (entity_type !== "place" || entity_id !== undefined || ids.length < 1 || ids.length > 8 ||
+        !ids.every(isValidUuid) || new Set(ids.map(id => id.toLowerCase())).size !== ids.length) {
+      sendError(res, "invalid_payload", "Expected one to eight distinct place IDs");
+      return;
+    }
+    res.set("Cache-Control", "private, no-store");
+    const sc = getServiceClient();
+    if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+    const { data, count, error } = await sc.from("collection_items")
+      .select("entity_id,collections!inner(owner_id)", { count: "exact" })
+      .eq("collections.owner_id", user.id)
+      .eq("entity_type", "place")
+      .in("entity_id", ids)
+      .limit(256);
+    // A place may occur in many collections. A capped or refused query
+    // cannot establish that an absent ID is unsaved.
+    if (error || !data || count !== data.length) {
+      sendError(res, "db_error", "Saved places could not be checked");
+      return;
+    }
+    const saved = new Set(data.map(row => row.entity_id));
+    res.json({ places: ids.map(id => ({ id, saved: saved.has(id.toLowerCase()) })) });
+    return;
+  }
 
   if (!isValidEntityType(entity_type)) {
     sendError(res, "invalid_payload", `entity_type must be one of: ${VALID_ENTITY_TYPES.join(", ")}`);

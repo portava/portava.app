@@ -10,13 +10,15 @@
  *   • Type label + title
  *   • Reason / explanation text
  *   • Source label + optional trust label
- *   • Context-appropriate action button (Save / Join / Follow / View)
+ *   • An action button that does what it says: a place's Save saves it; every
+ *     other pick's button names where it opens (View event, View profile, View,
+ *     Open Discovery, Open Compass) and opens exactly that
  *   • "Why this?" button → CompassWhySheet
  *   • Overflow menu → CompassFeedbackMenu (not now / hide / report …)
  */
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator,
+  View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, AccessibilityInfo,
 } from 'react-native';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx';
@@ -33,33 +35,168 @@ import { postCompassAnalyticsEvent, reportCompassViewed, COMPASS_ENGINE_VERSION 
 import type { CompassFeedItem } from '../../services/compass.ts';
 import { resolveCompassTitle, formatCompassSubtitle, formatCompassContext, resolveCompassCategory, resolveCompassImageUrl } from '../../utils/compassFormat.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
+import { checkSaved, checkSavedPlaces, saveItem, unsaveItem } from '../../services/collections.ts';
 
-// ── Action label mapping ──────────────────────────────────────────────────────
+// ── Where a pick opens, and what its button says ──────────────────────────────
 
-const ACTION_LABELS: Record<string, string> = {
-  event:    'Join',
-  traveler: 'Follow',
-  place:    'Save',
-  trip:     'View',
-  buddy:    'Connect',
-};
+/** A buddy pick's id is the buddy's user id (8-4-4-4-12 hex). */
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function actionLabel(type: string): string {
-  return ACTION_LABELS[type] ?? 'View';
+interface Destination {
+  path:   string;
+  /** Said by a screen reader on the title and the button. */
+  hint:   string;
+  /** The button's words: they name what pressing it does. */
+  action: string;
 }
 
-/** Where opening a pick goes, said as it is (mirrors navigateToItem). */
-function destinationHint(item: CompassFeedItem): string {
+/**
+ * Where opening a pick goes. The card, its title and its button all take this
+ * one answer, so a button can no longer say Join, Follow or Connect and only
+ * open a page. A place pick's button saves instead (PickSaveButton).
+ */
+function destinationOf(item: CompassFeedItem): Destination {
   const type = item.type ?? '';
-  if (type === 'event') return 'Opens the event';
-  if (type === 'hidden_gem') return 'Opens the hidden gem';
-  if (type === 'place') return 'Opens Discovery';
+  if (type === 'event') {
+    // Joining happens on the event, where its capacity, approval, waitlist and
+    // eligibility rules are shown and applied; the pick only opens it.
+    return { path: `/event/${encodeURIComponent(item.id)}`, hint: 'Opens the event', action: 'View event' };
+  }
+  if (type === 'hidden_gem') {
+    return { path: `/gems/${encodeURIComponent(compassDestinationId(item))}`, hint: 'Opens the hidden gem', action: 'View' };
+  }
+  if (type === 'place') return { path: '/(tabs)/discovery', hint: 'Opens Discovery', action: 'Open Discovery' };
   if (type === 'traveler' || type === 'user') {
     const handle = (item.data?.username as string | undefined) ?? (item.data?.handle as string | undefined);
-    return handle ? 'Opens their profile' : 'Opens Discovery';
+    // No handle (a private profile not yet followed) keeps the old route: the
+    // id is not turned into a handle the server chose to withhold.
+    return handle
+      ? { path: `/u/${encodeURIComponent(handle)}`, hint: 'Opens their profile', action: 'View profile' }
+      : { path: '/(tabs)/discovery', hint: 'Opens Discovery', action: 'Open Discovery' };
   }
-  if (type === 'post') return 'Opens the post';
-  return 'Opens Compass';
+  if (type === 'buddy' && USER_ID.test(item.id)) {
+    // A buddy is a public Rent a Buddy listing. Their profile shows it, and
+    // booking stays on those screens with their own rules.
+    return { path: `/u/${encodeURIComponent(item.id)}`, hint: 'Opens their profile', action: 'View profile' };
+  }
+  if (type === 'post') return { path: `/post/${encodeURIComponent(item.id)}`, hint: 'Opens the post', action: 'View' };
+  return { path: '/(tabs)/ai', hint: 'Opens Compass', action: 'Open Compass' };
+}
+
+function announce(message: string) {
+  try { AccessibilityInfo.announceForAccessibility(message); } catch { /* not available */ }
+}
+
+// ── A place pick's Save ───────────────────────────────────────────────────────
+
+// Only coalesce mounts within the same page and render. Retain no saved-state
+// cache across later mounts, account changes, or a reconciliation after a write.
+function placeReader(page: ReturnType<typeof useCompassCards>) {
+  const waiting = new Set<string>();
+  let pending: Promise<ReadonlySet<string> | null> | undefined;
+  return async (id: string) => {
+    waiting.add(id);
+    pending ??= Promise.resolve().then(async () => {
+      const ids = [...waiting];
+      waiting.clear();
+      pending = undefined;
+      if (!page.session?.isCurrent()) return null;
+      if (ids.length > 1) return checkSavedPlaces(ids);
+      const result = await checkSaved('place', ids[0]);
+      return result.ok === false ? null : new Set(result.saved ? ids : []);
+    });
+    const saved = await pending;
+    return page.current() && saved ? saved.has(id) : null;
+  };
+}
+
+interface SaveProps {
+  readPlace: ReturnType<typeof placeReader>;
+  placeId: string;
+  title:   string;
+  /** Viewer whose saves are shown; a change starts the button over. */
+  viewer:  string | null;
+  /** A press may act: mounted, current page, visible surface. */
+  canAct:  () => boolean;
+  /** A reply may still be shown: mounted and current page. */
+  live:    () => boolean;
+  onTap:   () => void;
+}
+
+/**
+ * Saves the place, as the button says, through the service Discovery's place
+ * card uses. Saved shows only after the server acknowledged the save, and a
+ * second press removes it. It never opens anything.
+ */
+function PickSaveButton({ placeId, title, viewer, readPlace, canAct, live, onTap }: SaveProps) {
+  const [saved, setSaved] = useState(false);
+  const [pending, setPending] = useState<'save' | 'remove' | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const busy = useRef(false);
+  const revision = useRef(0);
+  const current = useRef({ live, readPlace });
+  useLayoutEffect(() => { current.current = { live, readPlace }; }, [live, readPlace]);
+
+  const read = useCallback(async (ticket: number, desired?: boolean) => {
+    try {
+      const confirmed = await current.current.readPlace(placeId);
+      if (ticket !== revision.current || !current.current.live() || confirmed === null) return;
+      setSaved(confirmed);
+      if (confirmed === desired) {
+        setFailure(null);
+        announce(confirmed ? `Saved ${title}` : `Removed ${title} from saved`);
+      }
+    } catch { /* An unreadable answer cannot replace the last known state. */ }
+  }, [placeId, title]);
+
+  // A refresh can retain a card, including its in-flight write. A different
+  // viewer or place gets a new button instance and cannot inherit this state.
+  useEffect(() => {
+    if (viewer && !busy.current) void read(++revision.current);
+  }, [viewer, readPlace, read]);
+
+  async function press() {
+    if (!viewer || busy.current || !canAct()) return;
+    busy.current = true;
+    const ticket = ++revision.current;
+    const adding = !saved;
+    setPending(adding ? 'save' : 'remove'); setFailure(null);
+    onTap();
+    let acknowledged = false;
+    try {
+      acknowledged = await (adding ? saveItem('place', placeId) : unsaveItem('place', placeId));
+    } catch { acknowledged = false; }
+    if (ticket !== revision.current || !current.current.live()) return;
+    busy.current = false;
+    setPending(null);
+    if (acknowledged) {
+      setSaved(adding);
+      announce(adding ? `Saved ${title}` : `Removed ${title} from saved`);
+      return;
+    }
+    const message = adding ? 'Could not save. Try again.' : 'Could not remove. Try again.';
+    setFailure(message);
+    announce(`${title}: ${message}`);
+    // A lost reply may still have been applied: ask again rather than guess.
+    void read(ticket, adding);
+  }
+
+  const words = pending === 'save' ? 'Saving…' : pending === 'remove' ? 'Removing…' : saved ? 'Saved' : 'Save';
+  return (
+    <>
+      <Pressable
+        style={[s.actionBtn, saved && !pending ? s.actionBtnSaved : null]}
+        onPress={() => { void press(); }}
+        accessibilityRole="button"
+        accessibilityLabel={`${saved ? 'Saved' : 'Save'} ${title}`}
+        accessibilityHint={saved ? 'Removes it from your saved places' : 'Adds it to your saved places'}
+        accessibilityState={{ selected: saved, busy: pending !== null }}
+      >
+        <Text style={[s.actionText, saved && !pending ? s.actionTextSaved : null]}>{words}</Text>
+      </Pressable>
+      {failure ? <Text style={s.saveFailure} numberOfLines={2}>{failure}</Text> : null}
+    </>
+  );
 }
 
 // ── Skeleton placeholder card ─────────────────────────────────────────────────
@@ -114,6 +251,7 @@ function resolveCompassFallbackCategory(item: CompassFeedItem): string {
 // ── Individual compass pick card ──────────────────────────────────────────────
 
 interface CardProps {
+  readPlace: ReturnType<typeof placeReader>;
   page:        ReturnType<typeof useCompassCards>;
   item:        CompassFeedItem;
   sectionName: string;
@@ -122,7 +260,7 @@ interface CardProps {
   onRestore:   () => void;
 }
 
-function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRestore }: CardProps) {
+function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDismiss, onRestore }: CardProps) {
   const { isCurrent } = useMediaSurfaceActivity(() => {});
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -148,32 +286,19 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
   // Track hero image load errors so we can fall back to the emoji/color strip
   const [imageError, setImageError] = useState(false);
 
+  const destination = destinationOf(item);
+  const live = () => mounted.current && page.current();
+
   function navigateToItem() {
     if (!canAct()) return;
     // Fire-and-forget "viewed" outcome — the user actually opened the card.
     if (item.recommendationToken && page.session) {
       reportCompassViewed(item.recommendationToken, item.id, page.session);
     }
-    const type = item.type ?? '';
-    if (type === 'event') {
-      router.push(`/event/${encodeURIComponent(item.id)}` as any);
-    } else if (type === 'hidden_gem') {
-      const rawId = compassDestinationId(item);
-      router.push(`/gems/${encodeURIComponent(rawId)}` as any);
-    } else if (type === 'place') {
-      router.push('/(tabs)/discovery' as any);
-    } else if (type === 'traveler' || type === 'user') {
-      const handle = (item.data?.username as string | undefined) ?? (item.data?.handle as string | undefined);
-      router.push((handle ? `/u/${encodeURIComponent(handle)}` : '/(tabs)/discovery') as any);
-    } else if (type === 'post') {
-      router.push(`/post/${encodeURIComponent(item.id)}` as any);
-    } else {
-      router.push('/(tabs)/ai' as any);
-    }
+    router.push(destination.path as any);
   }
 
-  function handleActionTap() {
-    if (!canAct()) return;
+  function recordTap() {
     postCompassAnalyticsEvent({
       event_name:             'compass_card_tapped',
       compass_engine_version: COMPASS_ENGINE_VERSION,
@@ -182,6 +307,11 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
       section_name:           sectionName,
       city:                   city ?? undefined,
     }, page.session);
+  }
+
+  function handleActionTap() {
+    if (!canAct()) return;
+    recordTap();
     navigateToItem();
   }
 
@@ -242,7 +372,7 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
         numberOfLines={2}
         accessible
         accessibilityRole="button"
-        accessibilityHint={destinationHint(item)}
+        accessibilityHint={destination.hint}
         accessibilityActions={[{ name: 'activate' }]}
         onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') navigateToItem(); }}
       >{title}</Text>
@@ -288,16 +418,29 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
         </View>
       ) : null}
 
-      {/* Action button */}
-      <Pressable
-        style={s.actionBtn}
-        onPress={handleActionTap}
-        accessibilityRole="button"
-        accessibilityLabel={`${actionLabel(item.type ?? '')} ${title}`}
-        accessibilityHint={destinationHint(item)}
-      >
-        <Text style={s.actionText}>{actionLabel(item.type ?? '')}</Text>
-      </Pressable>
+      {/* Action button: a place's saves it; any other opens what it names. */}
+      {isPlace ? (
+        <PickSaveButton
+          placeId={compassDestinationId(item)}
+          title={title}
+          key={JSON.stringify([page.session?.ownerId, page.session?.sessionId, item.id])}
+          viewer={page.session?.sessionId ?? null}
+          readPlace={readPlace}
+          canAct={canAct}
+          live={live}
+          onTap={recordTap}
+        />
+      ) : (
+        <Pressable
+          style={s.actionBtn}
+          onPress={handleActionTap}
+          accessibilityRole="button"
+          accessibilityLabel={`${destination.action} ${title}`}
+          accessibilityHint={destination.hint}
+        >
+          <Text style={s.actionText}>{destination.action}</Text>
+        </Pressable>
+      )}
     </Pressable>
   );
 }
@@ -314,16 +457,19 @@ function SectionHeader({ city, onSwitchCity }: SectionHeaderProps) {
     <View style={s.header}>
       <Sparkles size={12} color={color.signal} />
       <Text style={s.sectionTitle}>Compass Picks</Text>
-      {city ? (
-        <Pressable style={s.cityPill} onPress={onSwitchCity} hitSlop={6}>
-          <Navigation size={9} color={color.signal} />
-          <Text style={s.cityPillText}>{city}</Text>
+      {city && onSwitchCity ? (
+        <Pressable style={s.cityTarget} onPress={onSwitchCity}
+          accessibilityRole="button" accessibilityLabel={`Change city, ${city}`}>
+          <View style={s.cityPill}>
+            <Navigation size={9} color={color.signal} />
+            <Text style={s.cityPillText} numberOfLines={1}>{city}</Text>
+          </View>
         </Pressable>
-      ) : null}
+      ) : city ? <Text style={s.cityPillText} numberOfLines={1}>{city}</Text> : null}
       <Pressable
         style={s.gearBtn}
         onPress={() => router.push('/compass-preferences' as any)}
-        hitSlop={8}
+        accessibilityRole="button"
         accessibilityLabel="Compass settings"
       >
         <Settings2 size={14} color={color.mute} />
@@ -356,6 +502,7 @@ export function CompassPicksSection({
   });
 
   const page = useCompassCards(compass, enabled);
+  const readPlace = useMemo(() => placeReader(page), [page]);
   const [hidden, setHidden] = useState<Set<CompassFeedItem>>(new Set());
   const [explaining, setExplaining] = useState<CompassFeedItem | null>(null);
   const displayItems = page.items.filter(item => !hidden.has(item)).slice(0, 8);
@@ -424,6 +571,7 @@ export function CompassPicksSection({
               item={item.id} token={item.recommendationToken} page={page}
               onConfirmed={() => confirmed(item)}>
               <CompassPickCard
+                readPlace={readPlace}
                 page={page}
                 item={item}
                 sectionName="compass_picks"
@@ -463,6 +611,13 @@ const s = StyleSheet.create({
     textTransform: 'uppercase' as const,
     flex: 1,
   },
+  cityTarget: {
+    minWidth: 44,
+    minHeight: 44,
+    maxWidth: '50%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   cityPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -474,12 +629,16 @@ const s = StyleSheet.create({
   },
   cityPillText: {
     ...t.small,
+    flexShrink: 1,
     color: color.signal,
     fontSize: 10,
     fontWeight: '600' as const,
   },
   gearBtn: {
-    padding: 4,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginLeft: space.xs,
   },
   row: {
@@ -618,5 +777,18 @@ const s = StyleSheet.create({
     color: color.onInk,
     fontWeight: '700' as const,
     fontSize: 11,
+  },
+  actionBtnSaved: {
+    backgroundColor: color.paperRaised,
+    borderWidth: 1,
+    borderColor: color.ink,
+  },
+  actionTextSaved: {
+    color: color.ink,
+  },
+  saveFailure: {
+    ...t.small,
+    color: color.signalStrong,
+    fontSize: 10,
   },
 });

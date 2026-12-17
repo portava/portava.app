@@ -277,6 +277,28 @@ export async function unsaveItem(
   }
 }
 
+/** A page of private collection flags. Null means there was no reliable answer. */
+export async function checkSavedPlaces(ids: readonly string[]): Promise<ReadonlySet<string> | null> {
+  if (!isSupabaseConfigured || !apiBase() || !ids.length || ids.length > 8 ||
+      ids.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) ||
+      new Set(ids.map(id => id.toLowerCase())).size !== ids.length) return null;
+  const headers = await authHeaders();
+  if (!headers) return null;
+  try {
+    const params = new URLSearchParams({ entity_type: 'place', entity_ids: ids.join(',') });
+    const res = await ownedFetch(`${apiBase()}/api/users/me/saves?${params}`, { headers });
+    if (!res.ok) return null;
+    const rows = (await res.json())?.places;
+    if (!Array.isArray(rows) || rows.length !== ids.length) return null;
+    const saved = new Set<string>();
+    for (const [i, id] of ids.entries()) {
+      if (rows[i]?.id !== id || typeof rows[i].saved !== 'boolean') return null;
+      if (rows[i].saved) saved.add(id);
+    }
+    return saved;
+  } catch { return null; }
+}
+
 export async function checkSaved(
   entityType: EntityType,
   entityId: string,

@@ -12,8 +12,8 @@
  * Checks:
  *  - the title, More options, the explanation and the action are separate stops;
  *  - the explanation opens Why for this pick only and never navigates or sends feedback;
- *  - the action button navigates once, as before (Join/View only open the pick:
- *    pinned here, see the owner question in the report);
+ *  - the action button opens the pick once and names where it goes (View event,
+ *    View); what each button does is pinned in CompassPicksSection.buttons;
  *  - the title opens the pick by touch on the card and by the screen-reader action;
  *  - feedback goes to the pick whose menu was opened, never its neighbour;
  *  - Cancel, the tap-away layer, system back and the escape gesture send nothing;
@@ -137,7 +137,7 @@ describe('CompassPicksSection — separate pick actions', () => {
     for (const el of [
       title,
       button('Why am I seeing Night market? Popular with food lovers nearby'),
-      button('Join Night market'),
+      button('View event Night market'),
       screen.getAllByRole('button', { name: 'More options' })[0]!,
       button('Why am I seeing Cafe? Recommended for you'),
       button('View Cafe'),
@@ -162,13 +162,13 @@ describe('CompassPicksSection — separate pick actions', () => {
 
   it('the action button opens this pick once and records the tap, as before', async () => {
     await render(<CompassPicksSection city="Paris" enabled />);
-    await fireEvent.press(button('Join Night market'));
+    await fireEvent.press(button('View event Night market'));
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith('/event/synthetic-event-a');
     expect(analytics).toHaveBeenCalledTimes(1);
     expect(analytics).toHaveBeenCalledWith(expect.objectContaining({ event_name: 'compass_card_tapped', item_id: 'synthetic-event-a' }),
       expect.objectContaining({ sessionId: 'a1' }));
-    // "Join" only opens the event: it does not RSVP (owner question in the report).
+    // "View event" opens the event; joining happens there, under its rules.
     expect(posted()).toEqual(['/api/compass/outcomes']);
   });
 

@@ -53,7 +53,9 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session }:
               <Sparkles size={18} color={color.signal} />
               <Text style={styles.title}>Why am I seeing this?</Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
+            {/* 4 points of padding, taken back by the margin, bring the target
+                to 44 without moving the X or the header. */}
+            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
@@ -145,6 +147,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: space.lg,
+  },
+  closeBtn: {
+    padding: 4,
+    margin: -4,
   },
   headerLeft: {
     flexDirection: 'row',
