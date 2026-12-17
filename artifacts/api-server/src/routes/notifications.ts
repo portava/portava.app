@@ -423,13 +423,13 @@ router.delete('/me/devices/:id', async (req, res) => {
   const { data: device, error: lookupError } = await ownedDevice();
   if (lookupError) return unavailable();
   if (!device) { res.json({ ok: true }); return; }
-
-  // Clear the matching legacy copy first. If either write loses its reply, a
-  // retry can still find the token, or the device is already gone and clean.
+  // Clear both copies before deleting the device so a retry can still find its address.
   const { error: legacyError } = await sc.from('profiles').update({ expo_push_token: null })
     .eq('id', user.id).in('expo_push_token', [device.push_token]);
   if (legacyError) return unavailable();
-
+  const { error: buddyError } = await sc.from('rent_buddy_profiles').update({ expo_push_token: null })
+    .eq('user_id', user.id).in('expo_push_token', [device.push_token]);
+  if (buddyError) return unavailable();
   // A registration renewed during this request belongs to a later sign-in.
   const { data: removed, error } = await sc.from('notification_devices')
     .delete()

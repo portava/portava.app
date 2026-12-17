@@ -1825,7 +1825,7 @@
         "travel-buddy-standalone/app/messages/[id].tsx": "8a428e85666cda1357940a1848d3c68bd93a4eee",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
-        "artifacts/api-server/src/routes/notifications.ts": "4c0ac69ed3c00ba4f6bc74f5dc4635fe229855b8",
+        "artifacts/api-server/src/routes/notifications.ts": "18c8b2351708ce2325ef6bdcbc67822054f220e1",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "0cc34e0e2bfb3845ac4d8794b67b373ed50e7202",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
         "artifacts/api-server/src/routes/events.ts": "da2980e20532a92111e8192b3e79b854ad07a3e8",
@@ -1874,7 +1874,8 @@
       "review20261217MergeCodexTip": "The Phase 0 inventory was regenerated on the merged tree: 63 of 1061 migration files reference messaging tables (origin/main's 4025 and 4039 join; Codex's 4365 is not in the merged tree, so its 1041 denominator note was removed). The only other change is compass.ts at 46 messaging routes, Codex's one added GET.",
       "review20261217CombinedCandidate": "The inventory is regenerated on the combined tree with explicit admin recovery. No retired worker or scheduled checkpoint is active.",
       "review20261217CompassCommit": "Migration 4367 changes the total file count. The 61 messaging migrations are unchanged. T366 now recognizes the new Compass creation procedure.",
-      "review20261217WithdrawalDeadline": "Only outgoing status and cancellation use the bounded request. An uncertain write reconciles by reading. The timing sample excludes session setup and an incomplete body cannot emit a second result. No change to acceptance, media access or Trips authority."
+      "review20261217WithdrawalDeadline": "Only outgoing status and cancellation use the bounded request. An uncertain write reconciles by reading. The timing sample excludes session setup and an incomplete body cannot emit a second result. No change to acceptance, media access or Trips authority.",
+      "review20261217DeviceRemoval": "On device removal, the notification route clears the matching Buddy profile address for the same owner before the conditional delete. The new tests cover a failed clear, retry, no Buddy profile and other owners. Message delivery, Layover timing, device identity and retry queue selection are unchanged. This does not establish physical push delivery."
     },
     {
       "census": "census-compass.md",
@@ -6473,7 +6474,7 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "49c2bab767605d65d5fbd49edd4c773afaacfebb",
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
-        "artifacts/api-server/src/routes/notifications.ts": "4c0ac69ed3c00ba4f6bc74f5dc4635fe229855b8",
+        "artifacts/api-server/src/routes/notifications.ts": "18c8b2351708ce2325ef6bdcbc67822054f220e1",
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "765b01495d7d987d2cfe6e6ab8e1b34d2cf9dc59",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "eb6f3003ea52d46eaf1095980ba2fb12dcb9acb6",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
@@ -6499,7 +6500,8 @@
       "review20261217PassportRequests": "The Passport owner tab passes its existing profile ID to the recommendation strip. No change to the tab shell, stamp artwork or Layover controls.",
       "review20261217CurrentSuggestions": "Compass recommendations apply current choices and dismissals, batch source checks, and recheck the audience before a serve. The context, feed, section and preload respect manual and GPS choices separately. Existing Passport refusal behavior and trip priority remain in place.",
       "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round.",
-      "review20261217StampPaging": "Changing viewers closes the prior Passport and its stamp sheet. The completed Layover route parameter and postcard composer remain on the current screen."
+      "review20261217StampPaging": "Changing viewers closes the prior Passport and its stamp sheet. The completed Layover route parameter and postcard composer remain on the current screen.",
+      "review20261217DeviceRemoval": "On device removal, the notification route clears the matching Buddy profile address for the same owner before the conditional delete. The new tests cover a failed clear, retry, no Buddy profile and other owners. Message delivery, Layover timing, device identity and retry queue selection are unchanged. This does not establish physical push delivery."
     }
   ],
   "retired": [
