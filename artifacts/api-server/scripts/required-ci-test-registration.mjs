@@ -134,6 +134,22 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/tripContinuity.http.db.test.ts",
     "src/test/db/tripInviteResponse.db.test.ts",
     "src/test/db/tripReusableOuting.db.test.ts",
+    // The payment and paid-change suites: several worker processes on one disposable database, so
+    // they can only run here. Listed so the job fails if one of them goes missing.
+    "src/test/db/buddyReviewedRefund.db.test.ts",
+    "src/test/db/moneyPathBoundaries.db.test.ts",
+    "src/test/db/paidDayRecovery.db.test.ts",
+    "src/test/db/paidDayViews.db.test.ts",
+    "src/test/db/rabRefundPayoutClaims.db.test.ts",
+    "src/test/db/trailCompetingFunds.db.test.ts",
+    "src/test/db/trailFareRollbackReceipt.db.test.ts",
+    "src/test/db/trailFreshFundingEvidence.db.test.ts",
+    "src/test/db/trailPaidChangeTerms.db.test.ts",
+    "src/test/db/trailPaidInterruptions.db.test.ts",
+    "src/test/db/trailPaidReconciliation.db.test.ts",
+    "src/test/db/trailPaidReplacement.db.test.ts",
+    "src/test/db/trailPartyFundingMix.db.test.ts",
+    "src/test/db/trailWithdrawalFence.db.test.ts",
   ];
   const races = [
     "src/test/trailPartyFundingRace.test.ts",
