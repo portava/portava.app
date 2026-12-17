@@ -284,7 +284,8 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     const changed = await payoutChangedSincePlan(deps, payout);
     if (changed) { results.push({ payoutId: id, result: changed }); continue; }
     // Say it is leaving, then look again. A refund does the same the other way round, so one of the two always sees the other.
-    const leaving = await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, updatedAt: deps.now().toISOString() });
+    // The marker is compared with the one read: a hold that landed first wins, and so does another worker's first claim.
+    const leaving = await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, updatedAt: deps.now().toISOString() }, { failureCode: payout.failureCode });
     if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed" }); continue; }
     const since = await payoutChangedSincePlan(deps, payout);
     if (since) { results.push({ payoutId: id, result: since }); continue; }
@@ -325,6 +326,15 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
  * same single UPDATE as the state change, so a hold that happened always says
  * who placed it and why — and a refused transition records nothing.
  * A reason is required both ways (at least 5 characters).
+ *
+ * Only a payout that was never sent can be held. A planned row that carries the
+ * dispatch marker may already be with the provider: its worker died, or the
+ * answer was lost. Holding it would report as stopped money that may have left,
+ * and the provider's own receipt would then arrive for a payout the books call
+ * held. The hold compares the marker in the same UPDATE, so a hold and a
+ * dispatch that race cannot both win. An uncertain payout is reconciled first:
+ * running it again asks under the same key and records the provider's real
+ * answer without paying twice, and the provider's signed event does the same.
  */
 export async function holdOrReleasePayout(
   deps: PaymentSliceDeps,
@@ -338,6 +348,7 @@ export async function holdOrReleasePayout(
   if (!r.ok) return refusal(503, "degraded_unavailable", "The payout could not be read.");
   if (!r.value) return refusal(404, "not_found", "Payout not found.");
   const from: readonly MonthlyPayoutState[] = input.action === "hold" ? ["planned"] : ["held"];
+  if (input.action === "hold" && dispatchUncertain(r.value)) return UNCERTAIN(r.value);
   const now = deps.now().toISOString();
   const reason = input.reason.trim();
   const w = await deps.store.transitionPayout(
@@ -346,11 +357,23 @@ export async function holdOrReleasePayout(
     input.action === "hold"
       ? { state: "held", holdReason: reason, heldBy: input.actorUserId, heldAt: now, updatedAt: now }
       : { state: "planned", releaseReason: reason, releasedBy: input.actorUserId, releasedAt: now, updatedAt: now },
+    input.action === "hold" ? { failureCode: null } : undefined,
   );
   if (!w.ok) {
-    return w.conflict
-      ? refusal(409, "payout_not_in_state", `Only a ${from[0]} payout can be ${input.action === "hold" ? "held" : "released"}.`, { state: r.value.state })
-      : refusal(503, "degraded_unavailable", "The payout could not be updated.");
+    if (!w.conflict) return refusal(503, "degraded_unavailable", "The payout could not be updated.");
+    // Say why from the row as it is now: a dispatch may have claimed it between the read and the hold.
+    const now2 = await deps.store.getPayout(input.payoutId);
+    const current = now2.ok && now2.value ? now2.value : r.value;
+    if (input.action === "hold" && dispatchUncertain(current)) return UNCERTAIN(current);
+    return refusal(409, "payout_not_in_state", `Only a ${from[0]} payout can be ${input.action === "hold" ? "held" : "released"}.`, { state: current.state });
   }
   return outcome(200, { payoutId: input.payoutId, state: input.action === "hold" ? "held" : "planned" });
 }
+
+/** Planned, with the marker a dispatch writes before it asks the provider: it may have been paid. */
+export function dispatchUncertain(payout: Pick<MonthlyPayoutRecord, "state" | "payoutRef" | "failureCode">): boolean {
+  return payout.state === "planned" && payout.payoutRef === null && payout.failureCode === NO_ANSWER;
+}
+
+const UNCERTAIN = (payout: Pick<MonthlyPayoutRecord, "state" | "failureCode">): SliceOutcome =>
+  refusal(409, "payout_outcome_unknown", "This payout may already be with the payment provider: it was sent and no answer was recorded. Nothing was held. Run it again to record the provider's answer (the same request cannot pay twice), or wait for the provider's event.", { state: payout.state, failureCode: payout.failureCode });

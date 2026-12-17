@@ -4,7 +4,7 @@
  * that passes here cannot rely on a laxer double:
  *
  *   store   unique idempotency key on payments, refunds and payouts (conflict),
- *           compare-and-swap payout transitions, 4344's dispute CHECK (a state
+ *           compare-and-swap payout transitions (state and dispatch marker), 4344's dispute CHECK (a state
  *           the held dispute evidence forbids is refused for EVERY writer, as
  *           the database refuses it), webhook events recorded once
  *           and marked processed separately, and any operation can be made to
@@ -184,10 +184,11 @@ export function createMemoryStore(): MemoryStore {
     getPayout: (id) => r("getPayout", () => clone(payouts.get(id) ?? null)),
     findPayoutByRef: (_provider, ref) => r("findPayoutByRef", () => clone([...payouts.values()].find((x) => x.payoutRef === ref) ?? null)),
     findPayoutByKey: (key) => r("findPayoutByKey", () => clone([...payouts.values()].find((x) => x.idempotencyKey === key) ?? null)),
-    transitionPayout: (id, from: readonly MonthlyPayoutState[], patch) => w("transitionPayout", () => {
+    transitionPayout: (id, from: readonly MonthlyPayoutState[], patch, expect) => w("transitionPayout", () => {
       const x = payouts.get(id);
       if (!x) return { ok: false, conflict: false, detail: "no payout" };
       if (!from.includes(x.state)) return { ok: false, conflict: true, detail: `state is ${x.state}` };
+      if (expect && x.failureCode !== expect.failureCode) return { ok: false, conflict: true, detail: `marker is ${x.failureCode}` };
       payouts.set(id, { ...x, ...clone(patch) });
       return ok;
     }),
