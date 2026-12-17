@@ -63,15 +63,32 @@ export function GridFeed() {
 
   // ── Pull-to-refresh ─────────────────────────────────────────────────────────
   const [refreshing, setRefreshing] = useState(false);
+  const masonryRef = useRef<MasonryGridHandle>(null);
+  const hasRestored = useRef(false);
+  const restoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelRestore = useCallback(() => {
+    if (restoreTimer.current !== null) clearTimeout(restoreTimer.current);
+    restoreTimer.current = null;
+  }, []);
+  useEffect(() => () => {
+    cancelRestore();
+    hasRestored.current = false;
+  }, [cancelRestore]);
 
   const handleRefresh = useCallback(async () => {
+    // Refresh replaces the pages and their ScrollView. Retire any saved
+    // position and reset the current view before the first page takes over.
+    cancelRestore();
+    hasRestored.current = true;
+    setModeState('grid', { scrollOffset: 0 });
+    masonryRef.current?.scrollToOffset(0);
     setRefreshing(true);
     try {
       await loadFeed();
     } finally {
       setRefreshing(false);
     }
-  }, [loadFeed]);
+  }, [cancelRestore, loadFeed, setModeState]);
 
   // ── Initial load ────────────────────────────────────────────────────────────
   const hasFetched = useRef(false);
@@ -83,15 +100,14 @@ export function GridFeed() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Scroll restoration ──────────────────────────────────────────────────────
-  const masonryRef = useRef<MasonryGridHandle>(null);
-  const hasRestored = useRef(false);
 
   useEffect(() => {
     if (items.length > 0 && !hasRestored.current) {
       hasRestored.current = true;
       const savedOffset = getModeState('grid').scrollOffset;
       if (savedOffset > 0) {
-        setTimeout(() => {
+        restoreTimer.current = setTimeout(() => {
+          restoreTimer.current = null;
           masonryRef.current?.scrollToOffset(savedOffset);
         }, 60);
       }
@@ -100,9 +116,10 @@ export function GridFeed() {
 
   const handleScrollOffsetChange = useCallback(
     (offset: number) => {
+      cancelRestore();
       setModeState('grid', { scrollOffset: offset });
     },
-    [setModeState],
+    [cancelRestore, setModeState],
   );
 
   // ── Tile press → fullscreen viewer ──────────────────────────────────────────
@@ -128,11 +145,12 @@ export function GridFeed() {
   // ── Filter change ───────────────────────────────────────────────────────────
   const handleFilterChange = useCallback(
     (f: GridFilter, coords?: { lat: number; lng: number }) => {
+      cancelRestore();
       hasRestored.current = false;
       setModeState('grid', { scrollOffset: 0 });
       setFilter(f, coords);
     },
-    [setFilter, setModeState],
+    [cancelRestore, setFilter, setModeState],
   );
 
   // ── States ──────────────────────────────────────────────────────────────────

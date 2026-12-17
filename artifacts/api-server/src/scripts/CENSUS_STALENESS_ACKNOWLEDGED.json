@@ -2392,6 +2392,7 @@
         "travel-buddy-standalone/app/media-viewer/[id].tsx",
         "travel-buddy-standalone/src/components/CachedImage.tsx",
         "travel-buddy-standalone/src/components/media/GridFeed.tsx",
+        "travel-buddy-standalone/src/components/media/__tests__/GridFeed.component.test.tsx",
         "travel-buddy-standalone/src/components/stamps/StampButton.tsx",
         "travel-buddy-standalone/src/components/ui/AppHeader.tsx",
         "travel-buddy-standalone/src/components/ui/EmptyState.tsx",
@@ -3020,7 +3021,9 @@
         "travel-buddy-standalone/src/components/media/__tests__/VideoPosterDelivery.component.test.tsx": "47e45442183798fda8d052e3d576f03bebb70a55",
         "travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx": "0bbf4cb0ec84ca31532c20803df20304bb61c643",
         "travel-buddy-standalone/src/components/ui/SharedVideoPlayer.tsx": "59066a168e4c4c44de12198245151f4facc214c6",
-        "travel-buddy-standalone/src/components/media/__tests__/GridTile.videoUrl.component.test.tsx": "d5efe0ad5fc7157b84cedd7a1232e1f34e7beaa7"
+        "travel-buddy-standalone/src/components/media/__tests__/GridTile.videoUrl.component.test.tsx": "d5efe0ad5fc7157b84cedd7a1232e1f34e7beaa7",
+        "travel-buddy-standalone/src/components/media/GridFeed.tsx": "d3f2fd8c8777e223f8a76574089aea82c0a23a02",
+        "travel-buddy-standalone/src/components/media/__tests__/GridFeed.component.test.tsx": "c9fa98ec3e24937d77b7b77dc070d930a9595499"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -3158,7 +3161,8 @@
       "review20261217GridPlayback": "The active Grid still autoplays muted loops at half visibility. One grid subscription now retires players when the route or app leaves the foreground. Eligible clips start on load and unload on exit. Posters, tile sizing, navigation, viewer authorization and the signing owner stay in place. No surface or eligibility rule moved.",
       "review20261217GridPreview": "Grid retains the same half-visible rule and immediate first-screen previews. Clips scrolled into view must remain there for 150 ms before mounting. Leaving still releases the player immediately. The test exercises interrupted entry and the 149/150 ms boundary.",
       "review20261217GridActivity": "Grid shares useMediaSurfaceActivity with the other media surfaces. The preview hook now owns only the 150 ms entry timer. One grid listener covers initial blur, app background and navigation across the same visibility threshold. Viewer authorization and poster access are unchanged.",
-      "review20261217GridPosters": "Grid delays distant posters and media activation on the existing tile. Dimensions, accessibility, half-visible playback, the stamp disc and verified-label constraints are unchanged. The current viewer and width delimit reuse. New checks cover jump, reversal, inactive and changed audiences. Updated eleven citations without changing any grades."
+      "review20261217GridPosters": "Grid delays distant posters and media activation on the existing tile. Dimensions, accessibility, half-visible playback, the stamp disc and verified-label constraints are unchanged. The current viewer and width delimit reuse. New checks cover jump, reversal, inactive and changed audiences. Updated eleven citations without changing any grades.",
+      "review20261217GridRefresh": "Reviewed GridFeed and its two new restoration checks. Pull-to-refresh clears the old offset on both the view and the store. A newer scroll or filter retires the delayed restore. Loading, item access, tap and feed contracts are unchanged. Updated the retry color citation only. No grade change."
     },
     {
       "census": "census-sensing.md",
