@@ -288,6 +288,8 @@ function ReplyRow({
   }, [editSaving, editText, postId, reply.id, onEdit, beginMutation]);
 
   const isEdited = !!(reply.updatedAt && reply.updatedAt !== reply.createdAt);
+  // Names say which reply an icon acts on, using only the identity the row shows.
+  const whose = isOwner ? 'your reply' : `${primaryIdentityText({ name: reply.author.name, handle: reply.author.handle })}'s reply`;
 
   return (
     <>
@@ -341,7 +343,8 @@ function ReplyRow({
           )}
         </View>
         <View style={s.commentActions}>
-          <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}>
+          <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}
+            accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }}>
             <StampIcon size={12} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
           </Pressable>
           {likeCount > 0 && (
@@ -355,6 +358,8 @@ function ReplyRow({
               hitSlop={8}
               onPress={() => { setEditText(reply.body); setIsEditing(true); }}
               style={s.deleteBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Edit your reply"
             >
               <Pencil size={12} color={color.mute} />
             </Pressable>
@@ -362,6 +367,8 @@ function ReplyRow({
           {reply.canDelete && (
             <Pressable
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${whose}`}
               onPress={() =>
                 Alert.alert('Delete reply?', 'This cannot be undone.', [
                   { text: 'Cancel', style: 'cancel' },
@@ -522,6 +529,8 @@ function CommentItem({
   }, [editSaving, editText, postId, comment.id, onEdit, beginMutation]);
 
   const isEdited = !!(comment.updatedAt && comment.updatedAt !== comment.createdAt);
+  // Names say which comment an icon acts on, using only the identity the row shows.
+  const whose = isOwner ? 'your comment' : `${primaryIdentityText({ name: comment.author.name, handle: comment.author.handle })}'s comment`;
 
   return (
     <View>
@@ -593,7 +602,8 @@ function CommentItem({
             )}
           </View>
           <View style={s.commentActions}>
-            <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}>
+            <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}
+              accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }}>
               <StampIcon size={13} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
             </Pressable>
             {likeCount > 0 && (
@@ -604,6 +614,8 @@ function CommentItem({
             {comment.canDelete && (
               <Pressable
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${whose}`}
                 onPress={() =>
                   Alert.alert('Delete comment?', 'This cannot be undone.', [
                     { text: 'Cancel', style: 'cancel' },
@@ -1346,7 +1358,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
           {/* Header */}
           <View style={s.header}>
             <Text style={s.title}>Comments</Text>
-            <Pressable onPress={doClose} hitSlop={10}>
+            <Pressable onPress={doClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close comments">
               <X size={20} color={color.ink} />
             </Pressable>
           </View>

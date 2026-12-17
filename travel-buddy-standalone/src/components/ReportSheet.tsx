@@ -10,6 +10,7 @@
  * If the subject is already blocked (BlockedIdsContext), shows "Unblock".
  */
 import React, { useState } from 'react';
+import { useReportOpening } from '../hooks/useReportOpening.ts';
 import {
   View, Text, Pressable, Modal, StyleSheet, TextInput,
   ActivityIndicator, ScrollView, Alert, Linking,
@@ -74,6 +75,7 @@ export function ReportSheet({
   const [details, setDetails] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
+  const { dismiss, begin } = useReportOpening(visible, JSON.stringify([subjectType, subjectId, subjectUserId, threadId]), reset);
 
   const { blockedIds, addBlock, removeBlock } = useBlockedIds();
   const isBlocked = subjectUserId ? blockedIds.has(subjectUserId) : false;
@@ -91,12 +93,14 @@ export function ReportSheet({
   }
 
   function handleClose() {
+    dismiss();
     onClose();
-    reset();
   }
 
   async function handleSubmit() {
     if (!category || submitting) return;
+    const opening = begin();
+    if (!opening) return;
     setSubmitting(true);
 
     // For safety concerns, ensure the attached photo URL is included even on retry
@@ -110,14 +114,20 @@ export function ReportSheet({
       if (doneItem?.uploadedUrl) {
         imageUrl = doneItem.uploadedUrl;
       } else {
-        // Upload idle item (first attempt).
-        const uploadResults = await safetyPhotoComposer.uploadAll();
-        for (const res of uploadResults.values()) {
-          if (res?.ok && res.url) { imageUrl = res.url; break; }
-        }
+        const uploaded = await safetyPhotoComposer.uploadAll().catch(() => null);
+        const result = uploaded?.get(safetyPhotoComposer.items[0].id);
+        if (result?.ok && result.url) imageUrl = result.url;
+      }
+      if (!opening.active()) return;
+      if (!imageUrl) {
+        opening.finish();
+        setSubmitting(false);
+        Alert.alert('Photo not uploaded', 'Retry or remove the photo before submitting your report.');
+        return;
       }
     }
 
+    if (!opening.active()) return;
     const res = await submitModerationReport({
       subjectType,
       subjectId,
@@ -125,7 +135,12 @@ export function ReportSheet({
       details: details.trim() || undefined,
       threadId: threadId ?? undefined,
       imageUrl,
-    });
+    }, opening.canSend).catch(() => ({ ok: false, error: 'Could not submit report' }));
+    opening.finish();
+    if (!opening.active()) {
+      if (res.ok && opening.same()) onReported?.();
+      return;
+    }
     setSubmitting(false);
     if (res.ok) {
       setStep(3);
@@ -177,7 +192,7 @@ export function ReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close">
+                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -188,6 +203,9 @@ export function ReportSheet({
                     key={cat}
                     testID={`report-cat-${cat}`}
                     style={[rs.optionRow, category === cat && rs.optionRowSelected]}
+                    accessibilityRole="button"
+                    accessibilityLabel={MODERATION_CATEGORY_LABELS[cat]}
+                    accessibilityState={{ selected: category === cat }}
                     onPress={() => setCategory(cat)}
                   >
                     <Text style={[rs.optionLabel, category === cat && rs.optionLabelSelected]}>
@@ -200,6 +218,7 @@ export function ReportSheet({
               <Pressable
                 testID="report-sheet-next"
                 style={[rs.primaryBtn, !category && rs.btnDisabled]}
+                accessibilityRole="button"
                 onPress={() => setStep(2)}
                 disabled={!category}
               >
@@ -212,10 +231,11 @@ export function ReportSheet({
           {step === 2 && (
             <>
               <View style={rs.header}>
-                <Pressable onPress={() => setStep(1)} hitSlop={8} style={rs.backBtn}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Back"
+                  disabled={submitting} onPress={() => setStep(1)} hitSlop={8} style={rs.backBtn}>
                   <Text style={rs.backLabel}>← Back</Text>
                 </Pressable>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close-2">
+                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -223,6 +243,8 @@ export function ReportSheet({
               <Text style={rs.sub}>Optional — helps our team understand the issue.</Text>
               <TextInput
                 testID="report-sheet-details"
+                accessibilityLabel="Additional report details (optional)"
+                editable={!submitting}
                 style={rs.detailInput}
                 placeholder="Describe what happened…"
                 placeholderTextColor={color.mute}
@@ -239,6 +261,7 @@ export function ReportSheet({
                 <View style={rs.photoRow}>
                   <Text style={rs.photoLabel}>Photo evidence (optional)</Text>
                   <MediaPickerButton
+                    disabled={submitting}
                     composer={safetyPhotoComposer}
                     label={safetyPhotoComposer.items.length > 0 ? 'Replace photo' : 'Add photo'}
                   />
@@ -249,6 +272,9 @@ export function ReportSheet({
               <Pressable
                 testID="report-sheet-submit"
                 style={[rs.primaryBtn, submitting && rs.btnDisabled]}
+                accessibilityRole="button"
+                accessibilityLabel="Submit report"
+                accessibilityState={{ busy: submitting, disabled: submitting }}
                 onPress={handleSubmit}
                 disabled={submitting}
               >
@@ -264,7 +290,7 @@ export function ReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report submitted</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-done-close">
+                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -284,7 +310,7 @@ export function ReportSheet({
                     <Text style={rs.safetySub}>
                       Contact local emergency services (911 / 999 / 112) or reach out via Safe Return in your settings.
                     </Text>
-                    <Pressable onPress={() => Linking.openURL('https://www.travel.state.gov/content/travel/en/international-travel/emergencies.html')}>
+                    <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://www.travel.state.gov/content/travel/en/international-travel/emergencies.html')}>
                       <Text style={rs.safetyLink}>Emergency resources →</Text>
                     </Pressable>
                   </View>
@@ -296,6 +322,9 @@ export function ReportSheet({
                 <Pressable
                   testID="report-sheet-block-cta"
                   style={[rs.blockBtn, blockBusy && rs.btnDisabled]}
+                  accessibilityRole="button"
+                  accessibilityLabel={isBlocked ? `Unblock ${displayName}` : `Also block ${displayName}`}
+                  accessibilityState={{ busy: blockBusy, disabled: blockBusy }}
                   onPress={handleBlock}
                   disabled={blockBusy}
                 >
@@ -307,7 +336,7 @@ export function ReportSheet({
                 </Pressable>
               )}
 
-              <Pressable style={rs.doneBtn} onPress={handleClose}>
+              <Pressable accessibilityRole="button" style={rs.doneBtn} onPress={handleClose}>
                 <Text style={rs.doneBtnLabel}>Done</Text>
               </Pressable>
             </>

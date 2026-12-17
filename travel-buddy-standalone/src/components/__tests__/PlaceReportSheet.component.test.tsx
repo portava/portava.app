@@ -4,7 +4,7 @@
  * Covers:
  *  1. Tapping a category + submit calls submitModerationReport with
  *     subjectType: 'place' and the correct subjectId.
- *  2. API error still shows step-3 confirmation (fail-soft — never crashes).
+ *  2. API error still shows step-3 result (fail-soft — never crashes).
  *
  * ## Act strategy
  * All fireEvent calls are bare. waitFor used between step transitions.
@@ -90,7 +90,7 @@ describe('PlaceReportSheet — submit calls moderation service correctly', () =>
 
     await waitFor(() => {
       expect(mockSubmitReport).toHaveBeenCalledTimes(1);
-      expect(mockSubmitReport).toHaveBeenCalledWith(
+      expect(mockSubmitReport.mock.calls[0][0]).toEqual(
         expect.objectContaining({
           subjectType: 'place',
           subjectId:   PLACE_ID,
@@ -103,25 +103,25 @@ describe('PlaceReportSheet — submit calls moderation service correctly', () =>
     await renderAndSubmit();
 
     await waitFor(() => {
-      expect(mockSubmitReport).toHaveBeenCalledWith(
+      expect(mockSubmitReport.mock.calls[0][0]).toEqual(
         expect.objectContaining({ category: 'wrong_place' }),
       );
     });
   });
 
-  it('shows step-3 confirmation after a successful submit', async () => {
+  it('shows step-3 result after a successful submit', async () => {
     const utils = await renderAndSubmit({ submitResult: { ok: true } });
     await utils.findByTestId('place-report-sheet-done-close');
     expect(utils.getByTestId('place-report-sheet-done-btn')).toBeTruthy();
   });
 });
 
-describe('PlaceReportSheet — API error shows confirmation (fail-soft)', () => {
+describe('PlaceReportSheet — API error shows a result (fail-soft)', () => {
   afterEach(() => {
     jest.clearAllMocks();
   });
 
-  it('shows step-3 confirmation even when the API returns ok:false — never crashes', async () => {
+  it('shows step-3 result even when the API returns ok:false — never crashes', async () => {
     const utils = await renderAndSubmit({
       submitResult: { ok: false, error: 'Subject type not supported' },
     });
@@ -131,7 +131,7 @@ describe('PlaceReportSheet — API error shows confirmation (fail-soft)', () => 
     expect(utils.getByTestId('place-report-sheet-done-btn')).toBeTruthy();
   });
 
-  it('shows step-3 confirmation even when submitModerationReport throws', async () => {
+  it('shows step-3 result even when submitModerationReport throws', async () => {
     mockSubmitReport.mockImplementation(() =>
       deferred(null).then(() => { throw new Error('Network error'); }),
     );

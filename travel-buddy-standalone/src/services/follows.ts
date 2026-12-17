@@ -55,7 +55,16 @@ export interface FollowUser {
 
 /* ---------- Follow ---------- */
 
-export async function followUser(userId: string): Promise<FollowResult<{ following: boolean }>> {
+// Private profiles may return a connection request or a reciprocal
+// friendship. Neither receipt establishes a follow.
+interface FollowReceipt {
+  following: boolean;
+  userId?: string;
+  friendRequest?: boolean;
+  status?: 'outgoing_pending' | 'friends';
+}
+
+export async function followUser(userId: string): Promise<FollowResult<FollowReceipt>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
@@ -80,7 +89,7 @@ export async function followUser(userId: string): Promise<FollowResult<{ followi
 
 /* ---------- Unfollow ---------- */
 
-export async function unfollowUser(userId: string): Promise<FollowResult<{ following: boolean }>> {
+export async function unfollowUser(userId: string): Promise<FollowResult<FollowReceipt>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
