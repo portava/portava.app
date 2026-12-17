@@ -148,7 +148,7 @@
         "travel-buddy-standalone/src/services/passportProjection.ts": "5321ce4393f562beca6bdc48bdbdb0c0fc9557dc",
         "travel-buddy-standalone/src/services/passportSharedContext.ts": "02d05b35dfc32e4d5c08a6c63a2fc07a2b8aa144",
         "artifacts/api-server/src/routes/safeReturn.ts": "25bae9a2c1128e9269f2215eb4f843696f7e8e4d",
-        "travel-buddy-standalone/app/(tabs)/passport.tsx": "f7796df2551a34d3e24df3e86fa90bbed2d30290",
+        "travel-buddy-standalone/app/(tabs)/passport.tsx": "2ea34cd8ad636e16e314220774e68246ef15fe65",
         "travel-buddy-standalone/app/passport/[username].tsx": "5e4a5f60fb8c3df6803509802c37627e728cc4a9",
         "travel-buddy-standalone/app/passport/journeys.tsx": "6984480312166aea7d2707222e85df0a2e6d8072",
         "travel-buddy-standalone/src/features/passport/JourneysScreen.tsx": "bf16ab4425ddd6bf79642d2e0e4d891994c02275",
@@ -164,7 +164,8 @@
       "review20261217PassportRequests": "The Passport owner tab passes its existing profile ID to the recommendation strip. No change to the tab shell, stamp artwork or Layover controls.",
       "review20261217CurrentSuggestions": "Compass recommendations apply current choices and dismissals, batch source checks, and recheck the audience before a serve. The context, feed, section and preload respect manual and GPS choices separately. Existing Passport refusal behavior and trip priority remain in place.",
       "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round.",
-      "review20261217GridStamps": "The existing artwork and share capture retain their fallback. Only the redundant prefetch is removed. Verification, journey links and stamp permissions are unchanged."
+      "review20261217GridStamps": "The existing artwork and share capture retain their fallback. Only the redundant prefetch is removed. Verification, journey links and stamp permissions are unchanged.",
+      "review20261217StampPaging": "The full collection and tab share the existing owner page with a fresh lifetime per viewer. Retry, overlap and late page checks preserve the collection. The server total controls paging while the collected count excludes revoked stamps. Public profiles retain their own reader."
     },
     {
       "census": "census-discovery.md",
@@ -5953,7 +5954,7 @@
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
         "artifacts/api-server/src/routes/notifications.ts": "4c0ac69ed3c00ba4f6bc74f5dc4635fe229855b8",
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "765b01495d7d987d2cfe6e6ab8e1b34d2cf9dc59",
-        "travel-buddy-standalone/app/(tabs)/passport.tsx": "f7796df2551a34d3e24df3e86fa90bbed2d30290",
+        "travel-buddy-standalone/app/(tabs)/passport.tsx": "2ea34cd8ad636e16e314220774e68246ef15fe65",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
         "travel-buddy-standalone/app/trip/[id].tsx": "6efcafb92cf719c7ef588f882c191ff4940c45b3",
         "artifacts/api-server/src/routes/compass.ts": "6405de6f3bd259a8677a41a5bf79a35df8222aa1",
@@ -5975,7 +5976,8 @@
       "review20261217StoredLayover": "The snapshot reader verifies the recorded version, shape, identity, verdict and deadline through the same replay as L191. Compact history rejects incompatible records. The offline comparison and database round trip exercise synthetic stored decisions. L241 still requires historical data and A-1 requires shared CI. No engine arithmetic, schema, route or grade changed.",
       "review20261217PassportRequests": "The Passport owner tab passes its existing profile ID to the recommendation strip. No change to the tab shell, stamp artwork or Layover controls.",
       "review20261217CurrentSuggestions": "Compass recommendations apply current choices and dismissals, batch source checks, and recheck the audience before a serve. The context, feed, section and preload respect manual and GPS choices separately. Existing Passport refusal behavior and trip priority remain in place.",
-      "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round."
+      "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round.",
+      "review20261217StampPaging": "Changing viewers closes the prior Passport and its stamp sheet. The completed Layover route parameter and postcard composer remain on the current screen."
     }
   ],
   "retired": [

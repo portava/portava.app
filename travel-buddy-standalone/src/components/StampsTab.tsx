@@ -128,6 +128,8 @@ interface StampsTabProps {
   dataTotal?: number;
   /** True while the parent pipeline is fetching the next page. */
   dataLoadingMore?: boolean;
+  dataLoading?: boolean;
+  dataError?: 'initial' | 'more' | null;
   /** Parent pipeline's load-more (guards itself: in-flight + total sentinel). */
   onLoadMore?: () => void;
   /** Propagate a stamp edit (e.g. visibility change) back to the parent store. */
@@ -138,7 +140,7 @@ interface StampsTabProps {
 
 export function StampsTab({
   stamps: _legacyStamps = [], viewingUsername, viewingUserId, isOwner = false, loadMoreRef,
-  data, dataTotal, dataLoadingMore, onLoadMore, onStampUpdated, onRetry,
+  data, dataTotal, dataLoadingMore, dataLoading, dataError, onLoadMore, onStampUpdated, onRetry,
 }: StampsTabProps) {
   // External mode: parent owns fetching/pagination; this tab is render-only.
   const external = data !== undefined;
@@ -246,10 +248,12 @@ export function StampsTab({
   // paged request per page (single fetch pipeline).
   useEffect(() => {
     if (isBlocked) return;
-    if (!loadMoreRef) return;
+    if (!loadMoreRef || viewingUsername) return;
+    // After a failed page, scrolling must not trigger a retry loop.
+    if (external && (dataError || dataLoading || dataLoadingMore || data.length >= (dataTotal ?? 0))) return;
     loadMoreRef.current = external ? (onLoadMore ?? null) : loadMore;
     return () => { loadMoreRef.current = null; };
-  }, [loadMoreRef, loadMore, external, onLoadMore, isBlocked]);
+  }, [loadMoreRef, loadMore, external, onLoadMore, isBlocked, viewingUsername, dataError, dataLoading, dataLoadingMore, data, dataTotal]);
 
   useEffect(() => {
     if (isBlocked) return;
@@ -280,8 +284,8 @@ export function StampsTab({
 
   // Effective values — external mode reads the parent-owned pipeline.
   const effStamps      = external ? data! : allStamps;
-  const effLoading     = external ? false : loading;
-  const effError       = external ? null : error;
+  const effLoading     = external ? !!dataLoading : loading;
+  const effError       = external ? (dataError === 'initial' ? 'Could not load stamps.' : null) : error;
   const effLoadingMore = external ? !!dataLoadingMore : loadingMore;
   const effTotal       = external ? Math.max(dataTotal ?? 0, data!.length) : serverTotal;
 
@@ -483,6 +487,16 @@ export function StampsTab({
           <ActivityIndicator size="small" color={color.signal} />
         </View>
       )}
+
+      {/* A short filtered collection may have no scroll range. */}
+      {external && isOwner && !viewingUsername && onLoadMore && !effLoading && !effLoadingMore &&
+        !effError && effStamps.length < effTotal && (
+          <Pressable accessibilityRole="button" onPress={onLoadMore} style={styles.loadingMore}>
+            <Text style={{ ...t.bodyStrong, color: color.signal }}>
+              {dataError === 'more' ? 'Retry loading more stamps' : 'Load more stamps'}
+            </Text>
+          </Pressable>
+        )}
 
       {/* Detail modal */}
       <StampDetailModal

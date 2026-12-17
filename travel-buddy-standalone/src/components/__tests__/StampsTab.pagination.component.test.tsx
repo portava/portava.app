@@ -17,8 +17,9 @@
 import React from 'react';
 import fs from 'fs';
 import path from 'path';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StampsTab } from '../StampsTab.tsx';
+import { PassportStampsFullView } from '../passport/PassportStampsFullView.tsx';
 
 // ── Service mocks ─────────────────────────────────────────────────────────────
 
@@ -191,5 +192,62 @@ describe('passport.tsx wiring — owner Stamps tab stays on the paginated path',
       expect(block).toContain('isOwner');
       expect(block).toContain('loadMoreRef={stampsLoadMoreRef}');
     }
+  });
+});
+
+describe('shared stamp page in full view', () => {
+  const more = jest.fn();
+  const props = {
+    visible: true, isOwner: true, stamps: [], onClose: jest.fn(), viewingUserId: 'owner-1',
+    page: { data: PAGE_1 as any, dataTotal: TOTAL, onLoadMore: more },
+  };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetMyPassportStamps.mockResolvedValue({ ok: true, data: [], total: 0 });
+  });
+  const scroll = async (y: number) => {
+    await fireEvent.scroll(screen.getByTestId('passport-full-stamps-scroll'), {
+      nativeEvent: { contentOffset: { x: 0, y }, layoutMeasurement: { width: 360, height: 500 },
+        contentSize: { width: 360, height: 1500 } },
+    });
+  };
+  it('uses the existing page, pages near the end and retains the expanded list across reopen', async () => {
+    await render(<PassportStampsFullView {...props} />);
+    expect(mockGetMyPassportStamps).not.toHaveBeenCalled();
+    expect(screen.getByTestId('grid-count')).toHaveTextContent('1');
+    await scroll(599);
+    expect(more).not.toHaveBeenCalled();
+    await scroll(600);
+    expect(more).toHaveBeenCalledTimes(1);
+    const page = { ...props.page, data: [...PAGE_1, ...PAGE_2] as any };
+    await screen.rerender(<PassportStampsFullView {...props} visible={false} />);
+    expect(screen.queryByTestId('grid-count')).toBeNull();
+    await screen.rerender(<PassportStampsFullView {...props} page={page} />);
+    expect(screen.getByTestId('grid-count')).toHaveTextContent('2');
+    expect(screen.queryByRole('button', { name: 'Load more stamps' })).toBeNull();
+    await scroll(700);
+    expect(more).toHaveBeenCalledTimes(1);
+    expect(mockGetMyPassportStamps).not.toHaveBeenCalled();
+  });
+  it('offers manual continuation for short lists and explicit retry after a failure', async () => {
+    await render(<PassportStampsFullView {...props} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Load more stamps' }));
+    expect(more).toHaveBeenCalledTimes(1);
+    await screen.rerender(<PassportStampsFullView {...props} page={{ ...props.page, dataLoadingMore: true }} />);
+    expect(screen.getByTestId('stamps-loading-more')).toBeTruthy();
+    await screen.rerender(<PassportStampsFullView {...props} page={{ ...props.page, dataError: 'more' }} />);
+    await scroll(700);
+    expect(more).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry loading more stamps' }));
+    expect(more).toHaveBeenCalledTimes(2);
+  });
+  it('never passes the owner page to a public profile', async () => {
+    mockGetUserStampsByUsername.mockResolvedValueOnce({ ok: true, data: [] });
+    await render(<PassportStampsFullView {...props} isOwner={false} viewingUsername="guest" />);
+    await scroll(700);
+    expect(mockGetUserStampsByUsername).toHaveBeenCalledWith('guest');
+    expect(screen.getByTestId('grid-count')).toHaveTextContent('0');
+    expect(more).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Load more stamps' })).toBeNull();
   });
 });

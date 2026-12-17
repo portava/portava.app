@@ -21,11 +21,15 @@ interface Props {
   totalCount?: number;
   viewingUsername?: string;
   viewingUserId?: string;
+  page?: Pick<React.ComponentProps<typeof StampsTab>,
+    'data' | 'dataTotal' | 'dataLoading' | 'dataLoadingMore' | 'dataError' | 'onLoadMore' | 'onStampUpdated' | 'onRetry'>;
 }
 
 export function PassportStampsFullView({
-  visible, onClose, stamps, isOwner, totalCount, viewingUsername, viewingUserId,
+  visible, onClose, stamps, isOwner, totalCount, viewingUsername, viewingUserId, page,
 }: Props) {
+  const loadMoreRef = React.useRef<(() => void) | null>(null);
+  const shared = isOwner && !viewingUsername ? page : undefined;
   return (
     <Modal
       visible={visible}
@@ -55,17 +59,30 @@ export function PassportStampsFullView({
         {/* Top rule */}
         <View style={s.topRule} />
 
-        {/* Stamp grid — existing StampsTab handles its own fetching + category filter.
-            ScrollView here is required: StampGrid has scrollEnabled={false} and
-            defers scrolling to its parent container. */}
-        <ScrollView style={s.content} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-          <StampsTab
-            stamps={stamps}
-            isOwner={isOwner}
-            viewingUsername={viewingUsername}
-            viewingUserId={viewingUserId}
-          />
-        </ScrollView>
+        {/* The sheet owns its scroll position. The tab and sheet share one stamp list. */}
+        {visible && (
+          <ScrollView
+            testID="passport-full-stamps-scroll"
+            style={s.content}
+            contentContainerStyle={{ flexGrow: 1 }}
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={100}
+            onScroll={({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
+              if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 400) {
+                loadMoreRef.current?.();
+              }
+            }}
+          >
+            <StampsTab
+              stamps={stamps}
+              isOwner={isOwner}
+              viewingUsername={viewingUsername}
+              viewingUserId={viewingUserId}
+              loadMoreRef={loadMoreRef}
+              {...shared}
+            />
+          </ScrollView>
+        )}
 
         {/* Bottom collectible tagline */}
         <View style={s.footer}>
