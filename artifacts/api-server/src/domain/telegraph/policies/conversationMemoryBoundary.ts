@@ -881,7 +881,7 @@ export const REVIEWED_CLIENT_JSX_NON_FLOWS: readonly ReviewedClientJsxNonFlow[] 
   { file: "src/features/telegraph/memory/RecapCurationScreen.tsx", unit: "function OwnedSelection(", components: ["saveMessageAsMemoryDraft"], why: "The recap screen presents eligible individual messages. The person selects one radio item and presses Save private draft. The handler requires that selected id to remain in the current choices and uses the same explicit single-message private-draft endpoint as the long-press action. It never creates a Memory for the whole recap.", pinnedBy: "src/test/telegraphConversationMemoryBoundary.test.ts" },
   {
     file: "app/messages/[id].tsx",
-    unit: "export default function TelegraphThread()",
+    unit: "function ThreadContent({ params, userId, sessionRevision }",
     components: ["LongPressActionSheet", "MessageBubble"],
     why:
       "The sheet's ONLY memory creation is saveMessageAsMemoryDraft(message.id) behind its own 'Save to Memory' press: " +

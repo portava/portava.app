@@ -859,10 +859,10 @@ describe("T366 — the mobile app (§45c: 'the mobile app is not scanned at all'
 
   it("§64: the reviewed exceptions are narrow — another file, another unit or one more creation is NOT excepted", () => {
     const thread = join(CLIENT, "app/messages/[id].tsx");
-    assert.equal(isReviewedClient(thread, { unit: "export default function TelegraphThread() {", creates: ["call:LongPressActionSheet"] }), true, "CONTROL");
-    assert.equal(isReviewedClient(thread, { unit: "export default function TelegraphThread() {", creates: ["call:LongPressActionSheet", "call:createMemory"] }), false);
+    assert.equal(isReviewedClient(thread, { unit: "function ThreadContent({ params, userId, sessionRevision }: {", creates: ["call:LongPressActionSheet"] }), true, "CONTROL");
+    assert.equal(isReviewedClient(thread, { unit: "function ThreadContent({ params, userId, sessionRevision }: {", creates: ["call:LongPressActionSheet", "call:createMemory"] }), false);
     assert.equal(isReviewedClient(thread, { unit: "function SomethingElse() {", creates: ["call:LongPressActionSheet"] }), false);
-    assert.equal(isReviewedClient(join(CLIENT, "app/other.tsx"), { unit: "export default function TelegraphThread() {", creates: ["call:LongPressActionSheet"] }), false);
+    assert.equal(isReviewedClient(join(CLIENT, "app/other.tsx"), { unit: "function ThreadContent({ params, userId, sessionRevision }: {", creates: ["call:LongPressActionSheet"] }), false);
   });
 
   it("a synthetic screen that loads a thread and creates a memory from it is caught (the scan can fire)", () => {
@@ -1048,6 +1048,9 @@ describe("T366 hardening, round 3 — the verifier's three shapes (verification 
     });
     it("PIN — the thread screen's LongPressActionSheet creates ONE message's private draft, only on its own press", () => {
       const src = stripComments(readFileSync(join(CLIENT, "app/messages/[id].tsx"), "utf8"));
+      assert.match(src, /<ThreadContent key=\{JSON\.stringify\(\[params\.id, userId, sessionRevision\]\)\}/);
+      assert.match(src, /<LongPressActionSheet\s+message=\{actionMsg\}/);
+      assert.equal(src.match(/\bsaveMessageAsMemoryDraft\(/g)?.length, 1);
       const sheet = src.slice(src.indexOf("function LongPressActionSheet("), src.indexOf("export default function TelegraphThread("));
       const creations = [...sheet.matchAll(/\b(saveMessageAsMemoryDraft|createMemory|createMemoryDraft|executeMemoryCommand)\s*\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
       assert.deepEqual(creations, ["saveMessageAsMemoryDraft(message.id)"]);

@@ -295,6 +295,7 @@ export const KNOWN: Record<string, Known> = {
     classification: "guarded",
     objects: [
       "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
     ],
     note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },
@@ -309,6 +310,7 @@ export const KNOWN: Record<string, Known> = {
     classification: "guarded",
     objects: [
       "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
     ],
     note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },
@@ -316,6 +318,7 @@ export const KNOWN: Record<string, Known> = {
     classification: "guarded",
     objects: [
       "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
     ],
     note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },
@@ -323,13 +326,30 @@ export const KNOWN: Record<string, Known> = {
     classification: "guarded",
     objects: [
       "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
     ],
     note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  telegraph_history_bound_enabled: {
+    classification: "guarded",
+    objects: ["message_thread_members.trip_return_from_at"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access.",
+  },
+  telegraph_link_previews_enabled: {
+    classification: "guarded",
+    objects: ["message_thread_members.trip_return_from_at"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access.",
+  },
+  telegraph_structured_schemas_enabled: {
+    classification: "guarded",
+    objects: ["message_thread_members.trip_return_from_at"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access.",
   },
   trip_flight_segments_enabled: {
     classification: "guarded",
     objects: [
       "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
     ],
     note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },
@@ -337,9 +357,12 @@ export const KNOWN: Record<string, Known> = {
     classification: "guarded",
     objects: [
       "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
       "event_menu_legacy_add()",
       "trip_confirm_reviewed_reservation()",
       "trip_continuity_view()",
+      "trip_legacy_invitation_response()",
+      "trip_open_return_invite()",
     ],
     note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },
@@ -429,6 +452,7 @@ export const KNOWN: Record<string, Known> = {
     classification: "guarded",
     objects: [
       "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
     ],
     note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },

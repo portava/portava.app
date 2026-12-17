@@ -70,6 +70,27 @@ function makeStub(opts: { fail?: Record<string, Record<string, any>> } = {}) {
   };
 }
 
+describe("account deletion and Telegraph introductions", () => {
+  it("clears only this sender's request text before purging their messages", async () => {
+    const c = makeStub();
+    const result = await executeAccountDeletion(c as any, USER_ID, { actorId: null });
+    assert.equal(result.ok, true);
+    const preview = c._ops.find(o => o.table === "message_requests");
+    assert.ok(preview);
+    assert.equal(preview.op, "update");
+    assert.deepEqual(preview.payload, { preview_text: null });
+    assert.deepEqual(preview.filters, [["eq", "sender_id", USER_ID]]);
+    assert.ok(c._ops.indexOf(preview) < c._ops.findIndex(o => o.table === "messages" && o.op === "delete"));
+  });
+
+  it("reports an unconfirmed preview purge and still attempts the message purge", async () => {
+    const c = makeStub({ fail: { "message_requests:update": {code:"57014", message:"timeout"} } });
+    const result = await executeAccountDeletion(c as any, USER_ID, { actorId: null });
+    assert.ok(result.warnings.includes("message request previews may remain"));
+    assert.ok(c._ops.some(o => o.table === "messages" && o.op === "delete"));
+  });
+});
+
 const LAYOVER = ["layover_events", "layover_crew_members", "layover_sessions"];
 const layoverOps = (c: ReturnType<typeof makeStub>) => c._ops.filter((o) => LAYOVER.includes(o.table));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

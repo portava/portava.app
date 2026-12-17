@@ -63,6 +63,7 @@ import {
   MAX_HIGHLIGHT_SOURCES,
   type SourceLinkFailure,
 } from "../services/highlights/highlightSources.js";
+import { findDirectThreadBetween, ensureDirectPair } from "../services/telegraph/directConversation.js";
 import { canMessage } from "../lib/messagingPermissions"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; // the shared send gates (lane T2, OD-TRUST-5 wave) — on this line so no line below moves
 import { isFlagEnabled } from "../lib/featureFlags";
 import {
@@ -2703,52 +2704,16 @@ router.post("/highlights/:id/reply", async (req, res) => {
   }
 
   // Find or create a DM thread between replier and highlight owner.
-  // Mirrors the pattern used by POST /api/users/:userId/open-thread in messaging.ts:
-  //   - look up all threads the replier is in
-  //   - find one where BOTH users are members (2-person DM)
-  //   - create a new one if none exists
-  // These two reads decide whether a DM thread ALREADY EXISTS. `?? []` on an
-  // errored read is an empty membership list, which is indistinguishable from
-  // "these two have never spoken" — so a transient failure here did not lose a
-  // message, it CREATED A SECOND THREAD between the same two people, splitting
-  // their conversation permanently. A duplicate thread cannot be undone by
-  // retrying, so this refuses rather than guesses.
-  const { data: myMemberships, error: myMemErr } = await sc
-    .from("message_thread_members")
-    .select("thread_id")
-    .eq("user_id", user.id);
-  if (myMemErr) {
-    req.log.error({ err: myMemErr, ownerId }, "highlight reply: thread lookup failed — refusing rather than creating a duplicate DM thread");
-    sendError(res, "degraded_unavailable", "We could not open the conversation right now. Please try again.");
+  // Use the same bounded lookup as open-thread and accept. A chat for an
+  // event can look like a direct thread until a third attendee joins it.
+  const decidedAt = new Date().toISOString();
+  const lookup = await findDirectThreadBetween(sc, user.id, ownerId, req.log);
+  if ("undecided" in lookup) {
+    sendError(res, "degraded_unavailable", "We could not verify this conversation. Please try again.");
     return;
   }
-
-  const myThreadIds = (myMemberships ?? []).map((m: any) => m.thread_id as string);
-  let threadId: string | null = null; let createdHere = false; // a thread THIS request creates is removed again if the send gates then refuse
-
-  if (myThreadIds.length > 0) {
-    const { data: allMembers, error: allMemErr } = await sc
-      .from("message_thread_members")
-      .select("thread_id, user_id")
-      .in("thread_id", myThreadIds);
-    if (allMemErr) {
-      req.log.error({ err: allMemErr, ownerId }, "highlight reply: thread member lookup failed — refusing rather than creating a duplicate DM thread");
-      sendError(res, "degraded_unavailable", "We could not open the conversation right now. Please try again.");
-      return;
-    }
-
-    const membersByThread: Record<string, Set<string>> = {};
-    for (const m of (allMembers ?? []) as any[]) {
-      if (!membersByThread[m.thread_id]) membersByThread[m.thread_id] = new Set();
-      membersByThread[m.thread_id].add(m.user_id as string);
-    }
-    for (const [tid, members] of Object.entries(membersByThread)) {
-      if (members.size === 2 && members.has(user.id) && members.has(ownerId)) {
-        threadId = tid;
-        break;
-      }
-    }
-  }
+  let threadId = lookup.threadId;
+  let createdHere = false;
 
   // Create a new DM thread if none exists (same schema as messaging route)
   if (!threadId) {
@@ -2763,25 +2728,30 @@ router.post("/highlights/:id/reply", async (req, res) => {
       sendError(res, "db_error", "Could not create message thread", { exposeDetail: true });
       return;
     }
-    threadId = (newThread as any).id as string; createdHere = true;
-    const now2 = new Date().toISOString();
-    // supabase-js resolves rather than throws on a write error — membership is
-    // the only gate on the thread, so an unchecked failure here creates a
-    // permanently-unreadable orphan thread (same defect as audit M1 in
-    // messaging.ts). Check it and roll the just-created thread back.
-    const { error: memErr } = await sc.from("message_thread_members").insert([
-      { thread_id: threadId, user_id: user.id, joined_at: now2 },
-      { thread_id: threadId, user_id: ownerId, joined_at: now2 },
-    ]);
-    if (memErr) {
-      req.log.error({ err: memErr, threadId }, "highlight reply: thread members insert failed — rolling back orphan thread");
-      await sc.from("message_threads").delete().eq("id", threadId);
+    const ownId = (newThread as any).id as string;
+    const pair = await ensureDirectPair(sc, req.log, ownId, user.id, ownerId, decidedAt);
+    if (pair === "ready") {
+      threadId = ownId;
+      createdHere = true;
+    } else if (pair === "taken") {
+      // A reply never reopens a departed member. The ordinary write guard
+      // checks both people in the conversation the concurrent writer formed.
+      const winner = await findDirectThreadBetween(sc, user.id, ownerId, req.log);
+      if (!("undecided" in winner)) threadId = winner.threadId;
+    } else if (pair === "blocked" || pair === "departed") {
+      sendError(res, "forbidden", "Cannot reply to this highlight");
+      return;
+    } else if (pair === "rejected") {
       sendError(res, "db_error", "Could not create message thread", { exposeDetail: true });
+      return;
+    }
+    if (!threadId) {
+      sendError(res, "degraded_unavailable", "We could not verify this conversation. Please try again.");
       return;
     }
   }
 
-  const guard = await guardTelegraphThreadWrite(sc, threadId, user.id, { groupSend: { text: message } }); if (!guard.ok) { if (createdHere) { const { error: rollbackErr } = await sc.from("message_threads").delete().eq("id", threadId); if (rollbackErr) req.log.error({ err: rollbackErr, threadId }, "highlight reply: refused send — the empty thread it created could not be removed"); } sendThreadWriteRefusal(res, guard); return; } // the six send gates: stop, membership, block, E2EE, Trust restriction, burst limit. Then a system context message linking to the highlight (cosmetic — a
+  const guard = await guardTelegraphThreadWrite(sc, threadId, user.id, { directRecipient: ownerId, groupSend: { text: message } }); if (!guard.ok) { if (createdHere) { const { error: rollbackErr } = await sc.from("message_threads").delete().eq("id", threadId); if (rollbackErr) req.log.error({ err: rollbackErr, threadId }, "highlight reply: refused send — the empty thread it created could not be removed"); } sendThreadWriteRefusal(res, guard); return; } // the six send gates: stop, membership, block, E2EE, Trust restriction, burst limit. Then a system context message linking to the highlight (cosmetic — a
   // failure is logged but does not block the actual reply below).
   const { error: ctxErr } = await sc.from("messages").insert({
     thread_id: threadId,

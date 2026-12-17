@@ -329,7 +329,7 @@ describe("§30A.12 the LINK restriction reaches every door that carries text (V-
     const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
     // The poll door scans what the CALLER sent (question, options) — V-TG2 R1; its behaviour is tested below.
     assert.match(read("routes/telegraphChat.ts"), /groupSend: \{ text: textOfPayload\(\{ question, options, title: /);
-    assert.match(read("routes/highlights.ts"), /guardTelegraphThreadWrite\(sc, threadId, user\.id, \{ groupSend: \{ text: message \} \}\)/);
+    assert.match(read("routes/highlights.ts"), /guardTelegraphThreadWrite\(sc, threadId, user\.id, \{ directRecipient: ownerId, groupSend: \{ text: message \} \}\)/);
     assert.match(read("routes/hiddenGems.ts"), /guardTelegraphThreadWrite\(client, threadId, user\.id, \{ groupSend: \{ text: textOfPayload\(req\.body\) \} \}\)/);
     assert.match(read("server/telegraph/commandRoute.ts"), /refuseGuardedWrite\(res, sc, type, conversationId, user\.id, textOfPayload\(body\)\)/);
     assert.match(read("routes/telegraphShare.ts"), /groupSend: \{ text: caption \?\? null \}/);

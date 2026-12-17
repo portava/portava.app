@@ -150,6 +150,23 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  it("requires the exact Telegraph receipt before writing a request introduction", async () => {
+    for (const mode of ["missing", "wrong", "unreadable", "verified"]) {
+      let sent = 0;
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger")) {
+          if (mode === "unreadable") throw new Error("ledger unavailable");
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4352_") && mode !== "verified"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        }
+        sent++;
+        return Response.json("written");
+      });
+      const response = await guarded(url + "rpc/telegraph_request_introduction", { method: "POST", body: "{}" });
+      assert.equal(response.status, mode === "verified" ? 200 : 503);
+      assert.equal(sent, mode === "verified" ? 1 : 0);
+    }
+  });
   it("requires verified filing status while keeping consent and offer inspection available", async () => {
     for (const mode of ["missing", "old", "current"]) {
       const sent: string[] = [];

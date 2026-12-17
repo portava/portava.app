@@ -94,6 +94,8 @@ export async function guardTelegraphThreadWrite(
   userId: string,
   opts: {
     sendBucket?: SendBucket;
+    /** A reply addressed to one person must still reach exactly that person. */
+    directRecipient?: string;
     /**
      * A send safety needs (the §6.2 SAFETY kind, the NEED_HELP quick state). The
      * restriction gate never refuses it and does not even read the restriction.
@@ -141,6 +143,9 @@ export async function guardTelegraphThreadWrite(
     };
   }
   const otherMemberIds = ((others as any[]) ?? []).map((m) => m.user_id as string).filter(Boolean);
+  if (opts.directRecipient && (otherMemberIds.length !== 1 || otherMemberIds[0] !== opts.directRecipient)) {
+    return { ok: false, code: "forbidden", message: "This conversation is no longer available" };
+  }
   if (otherMemberIds.length === 1 && otherMemberIds[0]) {
     const blockSc = getServiceClient() ?? client;
     if (await isBlockedBetween(blockSc, userId, otherMemberIds[0])) {

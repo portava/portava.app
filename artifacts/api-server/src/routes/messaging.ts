@@ -152,15 +152,6 @@ const LanguageSettingsPatchSchema = z.object({
  */
 export const BUDDY_BOOKING_SCAN_CAP = 1000;
 
-/**
- * Hard cap on the thread-membership scans that find an EXISTING direct thread
- * between two people. Same PostgREST row cap as above (Supabase ships
- * db-max-rows = 1000): an unbounded scan is truncated server-side, the existing
- * DM falls off the end, and the caller then CREATES A SECOND one — permanently
- * splitting a conversation. The cap is ours and hitting it is reported.
- */
-const DM_THREAD_SCAN_CAP = 1000;
-
 /** Default number of cumulative offenses (including the current one) that suspends a buddy. */
 export const OFF_APP_SUSPENSION_THRESHOLD_DEFAULT = 3;
 
@@ -226,85 +217,8 @@ export function offAppSuspensionThreshold(log?: ThresholdLogger): number {
   return parsed;
 }
 
-interface DedupeLogger { error: (obj: unknown, msg: string) => void; warn: (obj: unknown, msg: string) => void }
-
-/**
- * Find an existing 1:1 direct thread shared by two people.
- *
- * Returns `{ threadId }` on a decided answer (a thread, or a proven absence) and
- * `{ undecided: true }` when a read failed. The distinction is the whole point:
- * all three reads used to drop their `.error`, so a single unreadable table
- * produced "no existing thread" — and both callers respond to that by CREATING
- * one. A transient database blip therefore left two people with two DM threads
- * and their history split across both, which no user action undoes. Absence of
- * evidence was being spent as evidence of absence, irreversibly.
- */
-export async function findDirectThreadBetween(
-  sc: any,
-  userA: string,
-  userB: string,
-  log: DedupeLogger,
-): Promise<{ threadId: string | null } | { undecided: true }> {
-  const { data: aMemberships, error: aErr } = await sc
-    .from('message_thread_members')
-    .select('thread_id')
-    .eq('user_id', userA)
-    .limit(DM_THREAD_SCAN_CAP);
-  if (aErr) {
-    log.error({ err: aErr, userA }, 'direct-thread lookup: membership read failed — cannot prove no thread exists');
-    return { undecided: true };
-  }
-
-  const aThreadIds = ((aMemberships ?? []) as any[]).map((m) => m.thread_id as string);
-  if (aThreadIds.length === 0) return { threadId: null };
-  if (aThreadIds.length >= DM_THREAD_SCAN_CAP) {
-    // Beyond the cap the scan can no longer prove absence, and the caller's
-    // response to "absent" is to create a duplicate. Refuse instead.
-    log.error({ userA, cap: DM_THREAD_SCAN_CAP },
-      'direct-thread lookup: membership scan hit the cap — cannot prove no thread exists, refusing rather than creating a duplicate');
-    return { undecided: true };
-  }
-
-  const { data: allMembers, error: mErr } = await sc
-    .from('message_thread_members')
-    .select('thread_id, user_id')
-    .in('thread_id', aThreadIds);
-  if (mErr) {
-    log.error({ err: mErr, userA, userB }, 'direct-thread lookup: roster read failed — cannot prove no thread exists');
-    return { undecided: true };
-  }
-
-  const membersByThread: Record<string, string[]> = {};
-  for (const m of (allMembers ?? []) as any[]) {
-    if (!membersByThread[m.thread_id]) membersByThread[m.thread_id] = [];
-    membersByThread[m.thread_id]!.push(m.user_id);
-  }
-
-  const candidateIds: string[] = [];
-  for (const [tid, members] of Object.entries(membersByThread)) {
-    if (members.length === 2 && members.includes(userA) && members.includes(userB)) {
-      candidateIds.push(tid);
-    }
-  }
-  if (candidateIds.length === 0) return { threadId: null };
-
-  // Only reuse true DM threads. Trip/circle group threads can also have exactly
-  // two members — matching those would hijack a group chat as the DM. The create
-  // paths rely on the DB default thread_type='direct', so accept 'direct' (or
-  // NULL for legacy rows).
-  const { data: candidateThreads, error: tErr } = await sc
-    .from('message_threads')
-    .select('id, thread_type')
-    .in('id', candidateIds);
-  if (tErr) {
-    log.error({ err: tErr, userA, userB }, 'direct-thread lookup: thread-type read failed — cannot prove no thread exists');
-    return { undecided: true };
-  }
-  const direct = ((candidateThreads ?? []) as any[]).find(
-    (t) => t.thread_type === 'direct' || t.thread_type == null,
-  );
-  return { threadId: direct ? (direct.id as string) : null };
-}
+import { findDirectThreadBetween, ensureDirectPair, provenRejection, type DedupeLogger } from '../services/telegraph/directConversation.js';
+export { findDirectThreadBetween };
 
 /* ---------------------------------------------------------------------------
  * GET /api/me/message-settings
@@ -526,7 +440,7 @@ router.post('/users/:userId/open-thread', async (req, res) => {
     return;
   }
 
-  const lookup = await findDirectThreadBetween(sc, user.id, recipientId, req.log);
+  const openedAt = new Date().toISOString(), lookup = await findDirectThreadBetween(sc, user.id, recipientId, req.log);
   if ('undecided' in lookup) {
     sendError(res, 'degraded_unavailable', 'We could not open this conversation right now. Please try again shortly.');
     return;
@@ -546,9 +460,9 @@ router.post('/users/:userId/open-thread', async (req, res) => {
     // 403 "You no longer have access to this thread". The endpoint's whole
     // contract is "here is a conversation you can use", so a failure here has to
     // be reported rather than papered over with the thread id.
-    const pair = await ensureDirectPair(sc, req.log, existingThreadId, user.id, recipientId);
+    const pair = await ensureDirectPair(sc, req.log, existingThreadId, user.id, recipientId, undefined, openedAt);
     if (pair !== 'ready') {
-      sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
+      sendOpenRefusal(res, pair);
       return;
     }
 
@@ -556,7 +470,7 @@ router.post('/users/:userId/open-thread', async (req, res) => {
     return;
   }
 
-  const now = new Date().toISOString();
+  const now = openedAt;
   const { data: thread, error: tErr } = await sc
     .from('message_threads')
     .insert({ created_at: now, updated_at: now })
@@ -569,14 +483,14 @@ router.post('/users/:userId/open-thread', async (req, res) => {
     return;
   }
 
-  const threadId = (thread as any).id;
-  const pair = await ensureDirectPair(sc, req.log, threadId, user.id, recipientId, now);
+  const opened = await openDirectPair(sc, req.log, (thread as any).id, user.id, recipientId, now, now);
+  const pair = opened.pair, threadId = opened.threadId, created = threadId === (thread as any).id;
   if (pair !== 'ready') {
-    sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
+    sendOpenRefusal(res, pair);
     return;
   }
 
-  res.status(201).json({ threadId, created: true });
+  res.status(created ? 201 : 200).json({ threadId, created });
 });
 
 /* ---------------------------------------------------------------------------
@@ -918,7 +832,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
   if (!mr) { sendError(res, 'not_found', 'Message request not found'); return; }
   const req_ = mr as any;
   if (req_.recipient_id !== user.id) { sendError(res, 'forbidden', 'Only the recipient can accept this request'); return; }
-  if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
+  if (req_.status !== 'pending' && req_.status !== 'accepted') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
 
   const now = new Date().toISOString();
 
@@ -928,24 +842,41 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     return;
   }
 
+  // An accepted request is one that finished, or one whose process stopped
+  // between two of the writes below. Only what is stored can tell them apart;
+  // readAcceptProgress (end of this file) reads it.
+  const progress = req_.status === 'accepted' ? await readAcceptProgress(sc, req.log, req_) : null;
+  if (progress?.state === 'answered') { sendError(res, 'invalid_payload', 'Request is already accepted'); return; }
+  if (progress?.state === 'wait') { sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE); return; }
+  if (progress?.state === 'finished') { await finishAccept(sc, req, res, { ...req_, responded_at: progress.decidedAt }, progress.threadId, 'again'); return; }
+
   // Compare-and-swap the status transition FIRST so a double-submit (or two
   // concurrent accepts) can only win once. Only the request that flips
   // pending → accepted proceeds with thread creation / preview message.
-  const { data: casRows, error: casErr } = await sc
+  // Taking over an abandoned accept is the same swap, from the decision that was
+  // read to this one, so the old process's restore below can no longer match.
+  const swap = sc
     .from('message_requests')
-    .update({ status: 'accepted', responded_at: now })
+    .update({ status: 'accepted', responded_at: progress ? progress.decidedAt : now, updated_at: now })
     .eq('id', requestId)
     .eq('recipient_id', user.id)
     .eq('sender_id', req_.sender_id)
-    .eq('status', 'pending')
-    .select('id');
+    .eq('status', req_.status);
+  // Recovery renews the lease only. The decision time governs replay, departures and disclosure.
+  if (progress) swap.eq('updated_at', progress.leaseAt);
+  const { data: casRows, error: casErr } = await (!progress ? swap
+    : progress.decidedAt == null ? swap.is('responded_at', null) : swap.eq('responded_at', progress.decidedAt)).select('id');
 
   if (casErr) {
     req.log.error({ err: casErr }, 'message_requests accept update failed');
-    sendError(res, 'db_error', casErr.message);
+    // Without a refusal from the database itself the decision may be stored.
+    if (provenRejection(casErr)) sendError(res, 'db_error', casErr.message);
+    else sendError(res, 'degraded_unavailable', 'Could not confirm the request status. Refresh your conversations and requests.');
     return;
   }
 
+  if (progress && casRows?.length !== 1) { sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE); return; }
+  if (progress) req.log.warn({ requestId, previousRespondedAt: progress.decidedAt }, 'message-request accept: finishing an accept that was cut short');
   if (!casRows || (casRows as any[]).length === 0) {
     // Lost the race — another submit already transitioned this request. T344/T363:
     const { data: current, error: currentErr } = await sc.from('message_requests').select('status').eq('id', requestId).maybeSingle();
@@ -960,10 +891,15 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
   // Restore only our decision after a proven setup failure. Never overwrite
   // a later response or promise the user a retry until the restore is confirmed.
   const restoreRequest = async () => {
+    // A failed recovery cannot retract a prior decision or restart the preview window.
+    if (progress) {
+      sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE);
+      return false;
+    }
     const restored = await sc.from('message_requests')
       .update({ status: 'pending', responded_at: null })
       .eq('id', requestId).eq('recipient_id', user.id).eq('sender_id', req_.sender_id)
-      .eq('status', 'accepted').eq('responded_at', now).select('id');
+      .eq('status', 'accepted').eq('responded_at', now).eq('updated_at', now).select('id');
     if (!restored.error && restored.data?.length === 1 && restored.data[0]?.id === requestId) return true;
     req.log.error({ requestId }, 'message-request accept: restore not confirmed');
     sendError(res, 'degraded_unavailable', 'Could not confirm the request status. Refresh your conversations and requests.');
@@ -976,6 +912,15 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     return;
   }
   const existingDirectThreadId: string | null = acceptLookup.threadId;
+
+  // A block that landed since the first check is newer than this decision. Nobody
+  // is added or put back across one, and the request is not offered again.
+  const blockedSince = await identityWithheldAcrossBlocks(sc, user.id, [req_.sender_id]);
+  if (blockedSince.unreadable || blockedSince.withhold(req_.sender_id)) {
+    if (!blockedSince.unreadable) sendError(res, 'forbidden', 'Cannot accept this message request');
+    else if (await restoreRequest()) sendError(res, 'degraded_unavailable', 'Cannot accept this message request');
+    return;
+  }
 
   let threadId: string;
 
@@ -995,8 +940,24 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     }
 
     threadId = (thread as any).id;
+
+    // Held up for long enough, another process takes the accept over. Only the
+    // holder of the decision adds people; a thread with no members was never seen.
+    const held = await sc.from('message_requests').update({ updated_at: now })
+      .eq('id', requestId).eq('status', 'accepted').eq('updated_at', now).select('id');
+    if (held.error || held.data?.length !== 1) {
+      const cleanup = await sc.from('message_threads').delete().eq('id', threadId);
+      if (cleanup.error) req.log.error({ threadId }, 'message-request accept: unused empty thread could not be removed');
+      if (await restoreRequest()) sendError(res, 'degraded_unavailable', 'We could not accept this request right now. Please try again shortly.');
+      return;
+    }
   }
-  const pair = await ensureDirectPair(sc, req.log, threadId, req_.sender_id, user.id, existingDirectThreadId ? undefined : now);
+  const decision = progress?.decidedAt ?? now;
+  const opened = await openDirectPair(sc, req.log, threadId, req_.sender_id, user.id, existingDirectThreadId ? undefined : decision, decision);
+  const pair = opened.pair;
+  threadId = opened.threadId;
+  if (pair === 'blocked') { sendError(res, 'forbidden', 'Cannot accept this message request'); return; }
+  if (pair === 'departed') { sendError(res, 'invalid_payload', 'Request is already accepted'); return; }
   if (pair === 'unknown') {
     sendError(res, 'degraded_unavailable', 'Could not confirm the conversation. Refresh your conversations and requests.');
     return;
@@ -1006,109 +967,76 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     return;
   }
 
-  res.status(200).json({ status: 'accepted', threadId, requestId });
+  await finishAccept(sc, req, res, { ...req_, responded_at: progress ? progress.decidedAt : now }, threadId, progress ? 'resumed' : 'accepted');
+});
 
-  // Feed connection event into Trust Engine for both parties (fire-and-forget; flag-gated)
-  void recordTrustEvent(sc, {
-    userId: user.id,
-    eventType: "telegraph_connection_accepted",
-    category: "communication",
-    delta: 1,
-    severity: "minor",
-    sourceType: "message_request",
-    sourceId: requestId,
-    // Each side's counterpart is the other side — this is the reciprocal shape
-    // a connection ring farms, so the mutual-ring scan needs to see the pair.
-    counterpartyUserId: req_.sender_id,
-    dedupWindowHours: 72,
-  });
-  void recordTrustEvent(sc, {
-    userId: req_.sender_id,
-    eventType: "telegraph_connection_accepted",
-    category: "communication",
-    delta: 1,
-    severity: "minor",
-    sourceType: "message_request",
-    sourceId: requestId,
-    counterpartyUserId: user.id,
-    dedupWindowHours: 72,
-  });
+/**
+ * The end of an accept, and all that is left of one that stopped after both
+ * people were in the conversation. What the reply promises is stored before it
+ * is sent. What follows happens once, for the process that made the decision: an
+ * award or announcement lost to a crash stays lost, because nothing stored says
+ * whether it went out.
+ *
+ *   accepted — this process took the request from pending
+ *   resumed  — this process finished an accept another one abandoned
+ *   again    — the accept had finished; the caller did not hear, or asked twice
+ */
+async function finishAccept(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, req: Request, res: Response,
+  req_: any, threadId: string, step: 'accepted' | 'resumed' | 'again',
+): Promise<void> {
+  const requestId = req_.id as string, recipientId = req_.recipient_id as string;
 
-  // Realtime: notify the original sender that their request was accepted and a
-  // thread now exists. Members of the (possibly new) thread get a thread.updated.
-  void publishToUsers([req_.sender_id], {
-    type: 'request.accepted',
-    threadId,
-    payload: { requestId, threadId, byUserId: user.id },
-  });
-  void publishToThread(sc, threadId, { type: 'thread.updated', payload: { threadId } });
-
-  // After response: if there is a preview message, insert it as a real message and translate.
-  // Only run if the preview_text was not already inserted (new thread creation path or no messages yet).
-  const previewBody = typeof req_.preview_text === 'string' ? req_.preview_text.trim() : '';
-  // Never persist server-readable plaintext into an e2ee thread. A message
-  // request can be accepted into a reused existing direct thread that is e2ee;
-  // inserting the plaintext preview_text there would break the E2EE invariant
-  // (audit MSG-3). Skip the preview insert for e2ee threads.
-  //
-  // The E2EE invariant makes this read a WRITE PRECONDITION, and the unsafe
-  // direction is the permissive one: supabase-js resolves on a DB error, so an
-  // unreadable message_threads yields `{ data: null }`, `?.is_e2ee === true`
-  // evaluates to FALSE, and the plaintext preview is inserted into what may
-  // well be an e2ee thread — server-readable plaintext persisted into an
-  // end-to-end-encrypted conversation, exactly the breach MSG-3 forbids, and
-  // not undoable once written. Treat "cannot prove this thread is not e2ee" as
-  // e2ee and skip the preview; the accept itself has already succeeded and been
-  // responded to, so nothing else is lost.
-  const { data: acceptThreadMeta, error: acceptThreadMetaErr } = await sc
-    .from('message_threads')
-    .select('is_e2ee')
-    .eq('id', threadId)
-    .maybeSingle();
-  if (acceptThreadMetaErr) {
-    req.log.error(
-      { err: acceptThreadMetaErr, threadId },
-      'message-request accept: could not read thread e2ee flag; skipping preview insert',
-    );
+  const blocked = await identityWithheldAcrossBlocks(sc, recipientId, [req_.sender_id]);
+  if (blocked.unreadable || blocked.withhold(req_.sender_id)) {
+    sendError(res, blocked.unreadable ? 'degraded_unavailable' : 'forbidden', 'Cannot accept this message request');
     return;
   }
-  const threadIsE2ee = (acceptThreadMeta as any)?.is_e2ee === true;
-  if (previewBody && !threadIsE2ee) {
-    const { data: senderProfile, error: senderProfileErr } = await sc
-      .from('profiles')
-      .select('preferred_language, preferred_message_language')
-      .eq('id', req_.sender_id)
-      .maybeSingle();
-    // T344/T363 — the error is BOUND. supabase-js RESOLVES on a database
-    // failure, so the old `?? 'en'` turned an unreadable `profiles` into a
-    // durable stored claim that this sender had chosen English. One shared
-    // interpreter now decides what the read actually established.
-    const senderLanguage = senderLanguageFrom(senderProfile, senderProfileErr);
 
-    const { data: previewMsg, error: previewErr } = await sc.from('messages').insert({ thread_id: threadId, sender_id: req_.sender_id, body: previewBody, created_at: now }).select('id').single();
-    // T344/T363 — the insert's error is BOUND. The 200 was ALREADY sent further up this handler, so this log is the only record this
-    // write can leave: with the error discarded, a preview that never landed left the thread created, the accept reported, the first
-    // message missing, and nothing anywhere saying why. It stays best-effort — the accept has succeeded and is not undone by this.
-    if (previewErr) req.log.error({ err: previewErr, threadId, requestId }, 'message-request accept: preview message insert failed — the thread exists but carries no first message');
+  const translate = await writeIntroduction(sc, req.log, req_, threadId, step);
+  if (translate === 'blocked') { sendError(res, 'forbidden', 'Cannot accept this message request'); return; }
+  if (translate === 'changed') { sendError(res, 'invalid_payload', 'Request is already accepted'); return; }
+  if (translate === 'unconfirmed') { sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE); return; }
+  res.status(200).json({ status: 'accepted', threadId, requestId });
 
-    await sc
-      .from('message_threads')
-      .update({ last_message_at: now, updated_at: now })
-      .eq('id', threadId);
+  if (step === 'accepted') {
+    // Feed connection event into Trust Engine for both parties (fire-and-forget; flag-gated)
+    void recordTrustEvent(sc, {
+      userId: recipientId,
+      eventType: "telegraph_connection_accepted",
+      category: "communication",
+      delta: 1,
+      severity: "minor",
+      sourceType: "message_request",
+      sourceId: requestId,
+      // Each side's counterpart is the other side — this is the reciprocal shape
+      // a connection ring farms, so the mutual-ring scan needs to see the pair.
+      counterpartyUserId: req_.sender_id,
+      dedupWindowHours: 72,
+    });
+    void recordTrustEvent(sc, {
+      userId: req_.sender_id,
+      eventType: "telegraph_connection_accepted",
+      category: "communication",
+      delta: 1,
+      severity: "minor",
+      sourceType: "message_request",
+      sourceId: requestId,
+      counterpartyUserId: recipientId,
+      dedupWindowHours: 72,
+    });
 
-    if (previewMsg) {
-      translateMessageForThread(sc, {
-        messageId: (previewMsg as any).id,
-        body: previewBody,
-        senderId: req_.sender_id,
-        threadId,
-        senderPreferredLanguage: senderLanguage.preferredLanguage,
-        senderPreferenceUnreadable: senderLanguage.unreadable,
-        logger: req.log,
-      }).catch(() => {});
-    }
+    // Realtime: notify the original sender that their request was accepted and a
+    // thread now exists. Members of the (possibly new) thread get a thread.updated.
+    void publishToUsers([req_.sender_id], {
+      type: 'request.accepted',
+      threadId,
+      payload: { requestId, threadId, byUserId: recipientId },
+    });
   }
-});
+  if (step !== 'again' || translate) void publishToThread(sc, threadId, { type: 'thread.updated', payload: { threadId } });
+  translate?.();
+}
 
 /* ---------------------------------------------------------------------------
  * POST /api/message-requests/:requestId/decline
@@ -4518,34 +4446,201 @@ function messageReportReasonCode(raw: unknown): ReportReasonCode | null {
 // built under the thread reader's rules. Declared at the tail so no cited line moves.
 import { replyQuoteForSender } from '../services/telegraph/replyQuote.js';
 
-/** Both direct entry points need the same proof of an active pair. Re-read
- * an uncertain write by thread and both participants before naming a thread.
- * A confirmed SQL rejection of the two-row insert is the only safe cleanup. */
-async function ensureDirectPair(
+// The accept handler's helpers. Declared at the tail so no cited line moves.
+import type { Request, Response } from 'express';
+
+/** How long an accept may be unfinished before another process takes it over. updated_at is the lease. responded_at remains the decision. */
+const ACCEPT_LEASE_MS = 120_000;
+/** How long after the decision a missing introduction is still put in. Past it, absence says nothing: messages are also erased with their sender's account. */
+const INTRODUCTION_WINDOW_MS = 24 * 60 * 60_000;
+const ACCEPT_UNFINISHED_MESSAGE = 'We could not confirm this conversation yet. Please try again in a moment.';
+
+/** A uuid made from the request, so every process writes the one introduction under the one id. */
+function introductionId(requestId: string): string {
+  const h = createHash('sha256').update(`message-request:introduction:${requestId}`).digest();
+  h[6] = (h[6]! & 0x0f) | 0x50;
+  h[8] = (h[8]! & 0x3f) | 0x80;
+  return h.toString('hex', 0, 16).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
+/**
+ * How far an accepted request got, read from what is stored.
+ *
+ *   finished   both people are in their conversation
+ *   answered   a newer decision stands: someone left the conversation since, or
+ *              another request between the two was declined or withdrawn since
+ *   wait       unfinished, and its process may still be running; or unreadable
+ *   abandoned  unfinished for longer than any running accept takes
+ */
+async function readAcceptProgress(sc: any, log: DedupeLogger, req_: any): Promise<
+  { state: 'finished'; threadId: string; decidedAt: string | null } | { state: 'abandoned'; decidedAt: string; leaseAt: string } | { state: 'answered' } | { state: 'wait' }
+> {
+  const { data: request, error: requestErr } = await sc.from('message_requests').select('status, responded_at, updated_at').eq('id', req_.id).maybeSingle();
+  if (requestErr || request?.status !== 'accepted') {
+    if (requestErr) log.error({ err: requestErr, requestId: req_.id }, 'message-request accept: cannot read when the request was accepted');
+    return { state: 'wait' };
+  }
+  const decidedAt = (request.responded_at ?? null) as string | null, decided = Date.parse(decidedAt ?? '');
+  const leaseAt = request.updated_at;
+  if (!decidedAt || !Number.isFinite(decided) || !Number.isFinite(Date.parse(leaseAt))) return { state: 'wait' };
+  let finishedId: string | undefined;
+  const lookup = await findDirectThreadBetween(sc, req_.sender_id, req_.recipient_id, log);
+  if ('undecided' in lookup) return { state: 'wait' };
+  if (lookup.threadId) {
+    const { data, error } = await sc.from('message_thread_members').select('user_id, left_at').eq('thread_id', lookup.threadId).limit(3);
+    if (error || data?.length !== 2) {
+      log.error({ err: error, threadId: lookup.threadId }, 'message-request accept: cannot read who is in the conversation');
+      return { state: 'wait' };
+    }
+    const left = (data as any[]).filter((m) => m.left_at != null);
+    if (left.length === 0) finishedId = lookup.threadId;
+    if (left.some((m) => !(Date.parse(m.left_at) < decided))) return { state: 'answered' };
+  }
+  if (!finishedId && Date.now() - Math.max(decided, Date.parse(leaseAt)) < ACCEPT_LEASE_MS) return { state: 'wait' };
+  const pair = [req_.sender_id, req_.recipient_id];
+  const { data: others, error: othersErr } = await sc.from('message_requests').select('id, created_at, responded_at')
+    .in('sender_id', pair).in('recipient_id', pair).in('status', ['declined', 'cancelled']).neq('id', req_.id)
+    .order('created_at', { ascending: false }).limit(100);
+  if (othersErr || !Array.isArray(others) || others.length >= 100) {
+    log.error({ err: othersErr, requestId: req_.id }, 'message-request accept: cannot read whether a newer request was refused');
+    return { state: 'wait' };
+  }
+  // A withdrawal stores no time of its own, so only its request's can date it.
+  const newer = ((others ?? []) as any[]).some((o) => !(Date.parse(o.responded_at ?? o.created_at) < decided));
+  if (newer) return { state: 'answered' };
+  if (finishedId) return { state: 'finished', threadId: finishedId, decidedAt };
+  return { state: 'abandoned', decidedAt, leaseAt };
+}
+
+/**
+ * The sender's introduction becomes the conversation's first real message. Run
+ * before the reply, so an accept that was reported carries it. Returns the
+ * translation to start afterwards when this call is the one that wrote it, and
+ * null when there was nothing to write or it is already there.
+ */
+async function writeIntroduction(
   sc: NonNullable<ReturnType<typeof getServiceClient>>, log: DedupeLogger,
-  threadId: string, first: string, second: string, createdAt?: string,
-): Promise<'ready' | 'rejected' | 'unknown'> {
-  const ids = [first, second];
-  const columns = 'thread_id,user_id,joined_at,left_at';
-  const active = (rows: {thread_id: string; user_id: string; joined_at: string; left_at: string | null}[]) =>
-    first !== second && rows.length === 2 && ids.every(id => rows.some(row =>
-      row.thread_id === threadId && row.user_id === id && row.left_at == null &&
-      (!createdAt || Date.parse(row.joined_at) === Date.parse(createdAt))));
-  const result = createdAt
-    ? await sc.from('message_thread_members').insert(ids.map(user_id => ({thread_id:threadId, user_id, joined_at:createdAt})))
-    : await sc.from('message_thread_members').update({left_at:null}).eq('thread_id', threadId).in('user_id', ids).select(columns);
-  if (!result.error && (createdAt || (result.data && active(result.data)))) return 'ready';
-  if (createdAt && /^(22|23|40|42|P0|XX)[0-9A-Z]{3}$/.test(result.error?.code ?? '')) {
-    const cleanup = await sc.from('message_threads').delete().eq('id', threadId);
-    if (cleanup.error) log.error({threadId}, 'direct thread: orphan cleanup unconfirmed');
-    return 'rejected';
+  req_: any, threadId: string, step: 'accepted' | 'resumed' | 'again',
+): Promise<(() => void) | 'blocked' | 'changed' | 'unconfirmed' | null> {
+  const requestId = req_.id as string, decidedAt = req_.responded_at as string;
+  const previewBody = typeof req_.preview_text === 'string' ? req_.preview_text.trim() : '';
+  // Never persist server-readable plaintext into an e2ee thread. A message
+  // request can be accepted into a reused existing direct thread that is e2ee;
+  // inserting the plaintext preview_text there would break the E2EE invariant
+  // (audit MSG-3). Skip the preview insert for e2ee threads.
+  //
+  // The E2EE invariant makes this read a WRITE PRECONDITION, and the unsafe
+  // direction is the permissive one: supabase-js resolves on a DB error, so an
+  // unreadable message_threads yields `{ data: null }`, `?.is_e2ee === true`
+  // evaluates to FALSE, and the plaintext preview is inserted into what may
+  // well be an e2ee thread — server-readable plaintext persisted into an
+  // end-to-end-encrypted conversation, exactly the breach MSG-3 forbids, and
+  // not undoable once written. Treat "cannot prove this thread is not e2ee" as
+  // e2ee and skip the preview; the accept itself has already succeeded, so nothing
+  // else is lost.
+  const { data: acceptThreadMeta, error: acceptThreadMetaErr } = await sc
+    .from('message_threads')
+    .select('is_e2ee')
+    .eq('id', threadId)
+    .maybeSingle();
+  if (acceptThreadMetaErr) {
+    log.error(
+      { err: acceptThreadMetaErr, threadId },
+      'message-request accept: could not read thread e2ee flag; skipping preview insert',
+    );
+    return null;
   }
-  const check = await sc.from('message_thread_members').select(columns).eq('thread_id', threadId).limit(3);
-  if (!check.error && check.data) {
-    if (active(check.data)) return 'ready';
-    if (!createdAt && check.data.length === 2 && ids.every(id => check.data.some(row => row.user_id === id))
-        && check.data.some(row => row.left_at != null)) return 'rejected';
+  if (!previewBody || (acceptThreadMeta as any)?.is_e2ee !== false) return null;
+  if (step === 'accepted' ? !(Date.now() - Date.parse(decidedAt) < INTRODUCTION_WINDOW_MS) : !(await introductionMissing(sc, log, req_, threadId))) return null;
+
+  const { data: senderProfile, error: senderProfileErr } = await sc
+    .from('profiles')
+    .select('account_status, preferred_language, preferred_message_language')
+    .eq('id', req_.sender_id)
+    .maybeSingle();
+  // Account deletion removes the sender's messages and leaves this request, text
+  // included. Nothing is written in the name of an account that is gone.
+  if (senderProfileErr || !senderProfile || (senderProfile as any)?.account_status === 'deleted') return null;
+  // T344/T363 — the error is BOUND. supabase-js RESOLVES on a database
+  // failure, so the old `?? 'en'` turned an unreadable `profiles` into a
+  // durable stored claim that this sender had chosen English. One shared
+  // interpreter now decides what the read actually established.
+  const senderLanguage = senderLanguageFrom(senderProfile, senderProfileErr);
+
+  // Recheck the decision and both people's authority in the transaction
+  // that persists the text. Never fall back to a plaintext table insert.
+  const messageId = introductionId(requestId);
+  const { data: outcome, error: previewErr } = await sc.rpc('telegraph_request_introduction', {
+    p_request: requestId, p_thread: threadId, p_decided: decidedAt,
+    p_sender: req_.sender_id, p_recipient: req_.recipient_id, p_message: messageId, p_body: previewBody,
+  });
+  if (previewErr) {
+    log.error({ code: previewErr.code, threadId, requestId }, 'message-request accept: preview not confirmed');
+    // A definitive SQL refusal only loses the optional first message. Preserve
+    // the stored acceptance if the recipient can still see the conversation.
+    if (!provenRejection(previewErr)) return 'unconfirmed';
+    const blocked = await identityWithheldAcrossBlocks(sc, req_.recipient_id, [req_.sender_id]);
+    return blocked.unreadable ? 'unconfirmed' : blocked.withhold(req_.sender_id) ? 'blocked' : null;
   }
-  log.warn({threadId}, 'direct thread: pair unconfirmed');
-  return 'unknown';
+  if (outcome === 'blocked' || outcome === 'changed') return outcome;
+  if (outcome === 'already' || outcome === 'withheld') return null;
+  if (outcome !== 'written') return 'unconfirmed';
+
+  await sc
+    .from('message_threads')
+    .update({ last_message_at: decidedAt, updated_at: decidedAt })
+    .eq('id', threadId)
+    .or(`last_message_at.is.null,last_message_at.lt.${decidedAt}`); // never back past a message sent since
+
+  return () => {
+    translateMessageForThread(sc, {
+      messageId,
+      body: previewBody,
+      senderId: req_.sender_id,
+      threadId,
+      senderPreferredLanguage: senderLanguage.preferredLanguage,
+      senderPreferenceUnreadable: senderLanguage.unreadable,
+      logger: log as any,
+    }).catch(() => {});
+  };
+}
+
+/** Only asked when an accept is repeated. A message by the sender stamped with
+ * the decision's own time is the introduction, whatever id an older server gave
+ * it. Unreadable is not missing. */
+async function introductionMissing(sc: any, log: DedupeLogger, req_: any, threadId: string): Promise<boolean> {
+  if (!(Date.now() - Date.parse(req_.responded_at ?? '') < INTRODUCTION_WINDOW_MS)) return false;
+  const { data, error } = await sc.from('messages').select('id')
+    .eq('thread_id', threadId).eq('sender_id', req_.sender_id).eq('created_at', req_.responded_at).limit(1);
+  if (error) log.error({ err: error, threadId }, 'message-request accept: cannot read whether the introduction is there');
+  return !error && Array.isArray(data) && data.length === 0;
+}
+
+/**
+ * ensureDirectPair, and when the guard says the two already have a conversation,
+ * that conversation, rejoined only as far as `leftBy` allows: a departure stored
+ * after the decision stands. A winner that cannot be read or named is 'unknown',
+ * never 'rejected': the two have a conversation, so the request is not offered again.
+ */
+async function openDirectPair(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, log: DedupeLogger,
+  threadId: string, first: string, second: string, createdAt?: string, leftBy?: string,
+): Promise<{ pair: 'ready' | 'rejected' | 'unknown' | 'blocked' | 'departed'; threadId: string }> {
+  const pair = await ensureDirectPair(sc, log, threadId, first, second, createdAt, leftBy);
+  if (pair !== 'taken') return { pair, threadId };
+  const winner = await findDirectThreadBetween(sc, first, second, log);
+  if ('undecided' in winner || !winner.threadId) {
+    log.warn({ threadId }, 'direct thread: refused as taken, and the conversation that took it cannot be named');
+    return { pair: 'unknown', threadId };
+  }
+  const joined = await ensureDirectPair(sc, log, winner.threadId, first, second, undefined, leftBy);
+  return { pair: joined === 'ready' || joined === 'departed' ? joined : 'unknown', threadId: winner.threadId };
+}
+
+/** open-thread's answer when no conversation can be handed over. A decision newer
+ * than this open is not undone by it, and is not retryable: opening again is a new decision. */
+function sendOpenRefusal(res: Response, pair: 'rejected' | 'unknown' | 'departed' | 'blocked' | 'taken'): void {
+  if (pair === 'blocked') { sendError(res, 'forbidden', 'Cannot open this conversation'); return; }
+  if (pair === 'departed') { sendError(res, 'conflict', 'This conversation changed while it was being opened. Open it again to continue.'); return; }
+  sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
 }

@@ -966,6 +966,12 @@ export async function executeAccountDeletion(
   // messages CASCADEs to message_translations (decrypted/translated copies)
   // and saved_messages. This is the "message ciphertext" the policy promises
   // to remove.
+  // Clear the source before purging messages. An introduction already holding
+  // the request row finishes before the purge. A delayed one sees no text.
+  const previewOk = await step(steps, "erase_request_previews", async () => {
+    must(await sc.from("message_requests").update({ preview_text: null }).eq("sender_id", userId), "erase request previews");
+  });
+  if (!previewOk) warnings.push("message request previews may remain");
   const msgOk = await step(steps, "delete_messages", async () => {
     must(await sc.from("messages").delete().eq("sender_id", userId), "delete messages");
   });

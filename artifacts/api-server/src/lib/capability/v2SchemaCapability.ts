@@ -226,27 +226,38 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
 const dependencies: Record<string, readonly string[]> = {
   airport_mode_enabled: [
     "event_menu_kernel_add()",
+    "trip_invitation_response_once()",
   ],
   external_places_enabled: [
     "claim_native_trips_detail()",
   ],
   hidden_gems_enabled: [
     "event_menu_kernel_add()",
+    "trip_invitation_response_once()",
   ],
   layover_flight_connections_enabled: [
     "event_menu_kernel_add()",
+    "trip_invitation_response_once()",
   ],
   layover_plans_enabled: [
     "event_menu_kernel_add()",
+    "trip_invitation_response_once()",
   ],
+  telegraph_history_bound_enabled: ["message_thread_members.trip_return_from_at"],
+  telegraph_link_previews_enabled: ["message_thread_members.trip_return_from_at"],
+  telegraph_structured_schemas_enabled: ["message_thread_members.trip_return_from_at"],
   trip_flight_segments_enabled: [
     "event_menu_kernel_add()",
+    "trip_invitation_response_once()",
   ],
   trip_kernel_enabled: [
     "event_menu_kernel_add()",
+    "trip_invitation_response_once()",
     "event_menu_legacy_add()",
     "trip_confirm_reviewed_reservation()",
     "trip_continuity_view()",
+    "trip_legacy_invitation_response()",
+    "trip_open_return_invite()",
   ],
   rent_buddy_enabled: [
     "rab_accept_team_role()",
@@ -327,6 +338,7 @@ const dependencies: Record<string, readonly string[]> = {
   ],
   trip_operational_projections_enabled: [
     "event_menu_kernel_add()",
+    "trip_invitation_response_once()",
   ],
 };
 

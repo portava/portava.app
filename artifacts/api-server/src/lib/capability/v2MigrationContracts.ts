@@ -132,4 +132,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4349_trail_title_history.sql", "4f66daace736fe92b1c17f5266070d1ea514f1a4aab1cc4f15d652be549acc24", ["open_trail_itinerary()", "trail_review_action()", "trail_review_binding_matches()"]],
   ["4350_roam_inbox_receipts.sql", "f6f471b98f72242b3404fb701223fa7e9d8361babcd8915250908d8f674938be", ["roam_delivery_step()", "roam_inbox_delivery()", "roam_unscoped_delivery_step()"]],
   ["4351_roam_filing_status.sql", "975338381401ee04cf9ebdf406a7e2a0630d70fdc08ac3a471058840ae69a087", ["roam_recovery_action()"]],
+  ["4352_telegraph_direct_conversations.sql", "ff97d5676ac3c91833d056f858b31838aa0c61fd4c4966463451e1bda7acf821", ["complete_stranded_message_request()", "message_request_is_stranded()", "stranded_message_requests()", "telegraph_request_introduction()"]],
 ];
