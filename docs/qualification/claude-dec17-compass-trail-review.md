@@ -1,6 +1,6 @@
 # Claude handoff review · December 17
 
-**Only Compass was integrated in this review.** The local checkout moved from `c7df43555` to `ec4d0f714`. No shared release, target update, phone installation, ranking change or live rescue activation. The [previous review](claude-dec17-review.md) still governs RAB and Payments.
+**Compass and Trail changes are integrated locally.** See the [Trail results](#integrated-trail-checks) and the [50 open roadmap items](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/outstanding.md) at this revision. The initial Compass review moved the local checkout from `c7df43555` to `ec4d0f714`. No shared release, target update, phone installation, ranking change or live rescue activation. The [previous review](claude-dec17-review.md) still governs RAB and Payments.
 
 [Evidence and reproduction](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-memory-controls/README.md) · [Local commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-memory-controls/COMMANDS.md) · [147 hashes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-memory-controls/SHA256SUMS) · [Branch and lab snapshot](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-memory-controls/review-snapshot.log)
 
@@ -24,7 +24,13 @@ Verified in isolation. The candidate plus the combined proposal matched the work
 | 437 | The separate possible duplicate-ride controls remained uncertain. |
 | 23 | Additional changes on deliberately modified inputs. Count these separately. |
 
-Review proof assumptions and compare fresh counterexamples before integrating the two parts. The existing planner remains in place. The 511 owner cases awaiting rulings and 73 validation differences are unchanged.
+### Integrated Trail checks
+
+At `0984592aa`, the existing Trips review and replan paths now reject a selection when confirmed visits and named rides already prove a conflict. The [local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/README.md) retains the original [seven failing tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-red.log). Codex also reproduced [one more failure](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-options-red.log) where adding funded options hid a required ride arriving one second late. The comparison now uses the same proof for the fixed stops on Pulse and Trips/Plan. A possible copy still withholds approval if resolving its identity matters.
+
+- [All 40,048 reviews](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-compare.log) agreed with the verified proposal and 2,660 replans matched the classifications, with the 437 separate possible ride copies still open. Among 37,608 in-contract cases, 36,155 now match. The 869 still uncertain, 511 requiring rulings and 73 validation differences remain separate.
+- [Fresh duplicate controls](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-witness-final.log) preserved uncertainty for all 9,507 known feasible schedules with one added calendar copy. The original feasible schedule remained a possible interpretation. Both builds passed the [39 new examples and 15 frozen controls](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-controls.log), the [2,048-case pickup grid](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-grid.log) and [fresh reference cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-current-days.log). The [local PostgreSQL test](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-pg.log) verified mixed replacement recovery.
+- [331 application tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-mounted.log) passed. Local results do not establish deployment, physical-device or provider behavior. The separate notification and Payments issues below and in the [first review](claude-dec17-review.md) remain open.
 
 ## Notifications
 
@@ -35,7 +41,7 @@ The proposed production patch applied in isolation. The [test patch](/Users/arey
 
 ## Performance and pending handoffs
 
-Recomputed [six journey medians](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-memory-controls/draft-evidence.log) on the recorded revisions `fd9a88d93` and `8139ae4e2`. Conflict reconciliation on payer approval increased from 11.63 to 13.92 ms in the local test harness with four owner calls on both sides. A formatter variant produced identical output on 8,640 recorded labels. Verify full-screen impact with the Payments owner before adoption. There is no physical-device timing result here.
+Recomputed [six journey medians](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-memory-controls/draft-evidence.log) on the recorded revisions `fd9a88d93` and `8139ae4e2`. Conflict reconciliation on payer approval increased from 11.63 to 13.92 ms in the local test harness with four owner calls on both sides. A formatter variant produced identical output on 8,640 recorded labels. The [independent formatter replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-conflict-proofs/proof-formatter.log) confirmed identical output and three isolated tests. Verify full-screen impact with the Payments owner before adoption. There is no physical-device timing result here.
 
 At the evidence snapshot, [mixed funding](claude-mixed-funding-handoff.md) reproduced an invalid `paid` enum, and [Telegraph withdrawal](claude-telegraph-withdrawal-handoff.md) had ten passing baseline checks with seven React warnings. Neither delivery directory had a repair. No [legacy credit](claude-discovery-legacy-credit-handoff.md) or [start audit](claude-safe-return-start-audit-handoff.md) package was present at the assigned paths. Recheck for subsequent deliveries.
 
