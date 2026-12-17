@@ -22,6 +22,7 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  PixelRatio,
 } from 'react-native';
 import { Video } from 'expo-av';
 import { Video as VideoIcon, MapPin } from 'lucide-react-native';
@@ -49,6 +50,26 @@ function formatViewCount(n: number): string {
   return String(n);
 }
 
+/**
+ * Pixel width to ask the private-media signer for, so a tile gets a rendition
+ * of its own size instead of the uploaded original (an image post's poster is
+ * the original, up to 4096 px on its long edge). The poster is drawn with
+ * `cover`, so the width must also fill the tile's height at the image's
+ * aspect ratio. Undefined keeps the original: when the item's dimensions are
+ * unknown (cover could otherwise upscale) or when the original is no wider
+ * than the rendition would be. Public URLs ignore it (DisplayMediaImage).
+ */
+export function posterRequestWidth(
+  item: Pick<MediaGridItem, 'width' | 'height'>,
+  cellWidth: number,
+  cellHeight: number,
+): number | undefined {
+  if (!item.width || !item.height || item.width <= 0 || item.height <= 0 || cellWidth <= 0 || cellHeight <= 0) return undefined;
+  const coverWidth = Math.max(cellWidth, (cellHeight * item.width) / item.height);
+  const px = PixelRatio.getPixelSizeForLayoutSize(Math.ceil(coverWidth));
+  return px < item.width ? px : undefined;
+}
+
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface GridTileProps {
@@ -69,6 +90,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
   const hasVideoUrl = isVideo && isLoadablePlaybackUri(item.videoUrl) && !isProcessing; // 2026-10-24: only a loadable source mounts a player; otherwise the poster
 
   const posterUri = item.posterUrl ?? item.thumbnailUrl;
+  const posterWidth = posterRequestWidth(item, cellWidth, cellHeight);
   const qualifiedViews = item.qualifiedViewCount > 0 ? item.qualifiedViewCount : item.viewCount; const [discWidth, setDiscWidth] = useState(DISC_IDLE_WIDTH); // census-media §40.14: the stamp disc's measured width
 
   // Video ref for imperative play/pause control
@@ -92,6 +114,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
         uri={posterUri}
         width={cellWidth}
         height={cellHeight}
+        thumbnailWidth={posterWidth}
         resizeMode="cover" fallbackBg={color.mute}
         style={StyleSheet.absoluteFill}
       />

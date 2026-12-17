@@ -34,6 +34,8 @@ import React, {
   forwardRef,
   useImperativeHandle,
   useCallback,
+  useLayoutEffect,
+  useReducer,
   useRef,
   useState,
 } from 'react';
@@ -120,6 +122,21 @@ function isTileVisible(tileY: number, tileH: number, scrollY: number, viewportH:
   return visiblePx >= tileH * 0.5;
 }
 
+/** Ids of the tiles that are ≥50 % in view at `scrollY`, in layout order. */
+function visibleTileKey(
+  columns: { item: MediaGridItem; h: number; tileY: number }[][],
+  scrollY: number,
+  viewportH: number,
+): string {
+  const ids: string[] = [];
+  for (const col of columns) {
+    for (const { item, h, tileY } of col) {
+      if (isTileVisible(tileY, h, scrollY, viewportH)) ids.push(item.id);
+    }
+  }
+  return JSON.stringify(ids);
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
@@ -133,8 +150,16 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
 
     const scrollViewRef = useRef<ScrollView>(null);
 
-    // ── Current scroll position (updated on every scroll event) ──────────────
-    const [scrollY, setScrollY] = useState(0);
+    // ── Current scroll position ───────────────────────────────────────────────
+    // The offset lives in a ref: a scroll event re-renders the grid only when
+    // the set of tiles that are ≥50 % in view (which drives video autoplay)
+    // differs from the set the last committed render showed. Re-rendering on
+    // every 16 ms scroll event changed nothing on screen in between. Any other
+    // re-render (new page, new width) reads the latest offset, so `isVisible`
+    // is computed exactly as before.
+    const scrollYRef = useRef(0);
+    const shownVisibleKeyRef = useRef('');
+    const [, rerenderForVisibility] = useReducer((n: number) => n + 1, 0);
 
     useImperativeHandle(
       ref,
@@ -171,6 +196,22 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
       colHeights[shortest] += h + GUTTER;
     });
 
+    // The layout and viewport this render used, for the scroll handler, and
+    // the visible set it showed once committed.
+    const layoutRef = useRef({ columns, viewportHeight });
+    const renderedY = scrollYRef.current;
+    useLayoutEffect(() => {
+      // Publish only committed geometry. A scroll between rendering and commit
+      // can change visibility under the new layout even if the old one matched.
+      layoutRef.current = { columns, viewportHeight };
+      const latest = scrollYRef.current;
+      const key = visibleTileKey(columns, latest, viewportHeight);
+      shownVisibleKeyRef.current = key;
+      if (latest !== renderedY && key !== visibleTileKey(columns, renderedY, viewportHeight)) {
+        rerenderForVisibility();
+      }
+    });
+
     // ── Scroll handlers ───────────────────────────────────────────────────────
 
     const lastSaveRef = useRef(0);
@@ -180,7 +221,13 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
         const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
         const y = contentOffset.y;
 
-        setScrollY(y);
+        scrollYRef.current = y;
+        const { columns: laidOut, viewportHeight: vh } = layoutRef.current;
+        const key = visibleTileKey(laidOut, y, vh);
+        if (key !== shownVisibleKeyRef.current) {
+          shownVisibleKeyRef.current = key;
+          rerenderForVisibility();
+        }
 
         // Offset save (throttled to 200 ms)
         const now = Date.now();
@@ -238,7 +285,7 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
                     cellWidth={colWidth}
                     cellHeight={h}
                     onPress={onTilePress}
-                    isVisible={isTileVisible(tileY, h, scrollY, viewportHeight)}
+                    isVisible={isTileVisible(tileY, h, renderedY, viewportHeight)}
                   />
                 </View>
               ))}

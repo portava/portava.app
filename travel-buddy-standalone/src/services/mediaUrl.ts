@@ -143,21 +143,54 @@ export function isPrivateMediaRef(url: string): boolean {
   //
 }
 
+// A page of sibling images mounts in one turn. Share only that turn's
+// single-ref lookups. The signer still owns verification, chunking, expiry
+// and retries. Never join a request already on the wire.
+type HydrationBatch = {
+  refs: Set<string>;
+  result: Promise<Record<string, string | null>>;
+};
+const pendingTiles = new Map<string, HydrationBatch>();
+
+function hydrateMountedMedia(
+  refs: string[],
+  transform?: { width?: number; quality?: number },
+): Promise<Record<string, string | null>> {
+  const uri = refs[0];
+  if (refs.length !== 1 || !uri || !isPrivateMediaRef(uri)) {
+    return hydrateMediaUrls(refs, transform);
+  }
+  const scope = currentDiscoveryScope();
+  // The epoch changes on account, audience and consent changes.
+  const key = `${scope.epoch}:${transform?.width ?? ''}:${transform?.quality ?? ''}`;
+  let batch = pendingTiles.get(key);
+  if (!batch) {
+    const members = new Set<string>();
+    const result = Promise.resolve().then(() => {
+      pendingTiles.delete(key);
+      if (!isCurrentDiscoveryScope(scope)) return {};
+      return hydrateMediaUrls([...members], transform);
+    });
+    batch = { refs: members, result };
+    pendingTiles.set(key, batch);
+  }
+  batch.refs.add(uri);
+  return batch.result.then(
+    answers => ({ [uri]: isCurrentDiscoveryScope(scope) ? answers[uri] ?? null : null }),
+    () => ({ [uri]: null }),
+  );
+}
+
 /**
  * React hook that resolves a URL list through the signed-URL layer.
  *
  * - Deduplicates the URL list.
- * - Re-fires only when the SET of non-null URLs changes (stable serialised key),
- *   not on every array identity change.
+ * - Rechecks when the unique references, audience or transform change.
  * - Returns `{ resolved, loading }`:
  *     resolved  — Record<originalUrl, signedUrl | null>
  *     loading   — true while the first async call is in-flight
  *
- * @param transform  Optional image-transform options forwarded to the sign
- *   endpoint.  When supplied, the server generates a `/render/image/sign/` URL
- *   that Supabase resizes on the fly.  The transform is treated as stable for
- *   the lifetime of the hook instance — changes to `transform` do NOT trigger a
- *   re-fetch (use a new hook instance or a new component mount for that).
+ * @param transform Optional size and quality for the authorized image request.
  */
 export function useHydratedMedia(
   urls: (string | null | undefined)[],
@@ -196,7 +229,7 @@ export function useHydratedMedia(
 
     let cancelled = false;
     setLoading(true);
-    hydrateMediaUrls(unique, transformRef).then((result) => {
+    hydrateMountedMedia(unique, transformRef).then((result) => {
       if (!cancelled) {
         setAnswer({ epoch, resolved: result });
         setLoading(false);

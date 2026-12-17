@@ -1,0 +1,116 @@
+/**
+ * MasonryGrid — a scroll event re-renders the grid only when the set of tiles
+ * that are at least half in view changes.
+ *
+ * Every scroll event (scrollEventThrottle 16) used to set state and re-render
+ * the grid and every tile element, although only `isVisible` (video autoplay)
+ * depends on the offset. The offset now lives in a ref; the grid re-renders
+ * when the visible set differs from the one the last committed render showed.
+ * `isVisible` must still follow the ≥50 % rule at the latest offset, also
+ * after a re-layout (width change) between scrolls.
+ *
+ * Run with: pnpm --dir travel-buddy-standalone run test:component
+ */
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+// NOTE: intentional stubs — insets and layover clearance are covered by
+// MasonryGrid.layout; here they are fixed.
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+// NOTE: intentional stub — no layover session; clearance is covered by MasonryGrid.layout.
+jest.mock('../../../context/LayoverSessionContext.tsx', () => ({
+  useLayoverSessionContext: () => ({ session: null }),
+}));
+
+// NOTE: tile spy — counts tile renders and records the visibility each got.
+const mockTileRenders: Record<string, number> = {};
+const mockVisible: Record<string, boolean> = {};
+jest.mock('../GridTile.tsx', () => {
+  const { View } = require('react-native');
+  return {
+    GridTile: ({ item, isVisible, cellWidth, cellHeight }: any) => {
+      mockTileRenders[item.id] = (mockTileRenders[item.id] ?? 0) + 1;
+      mockVisible[item.id] = !!isVisible;
+      return <View testID={`tile-${item.id}`} style={{ width: cellWidth, height: cellHeight }} />;
+    },
+  };
+});
+
+import { MasonryGrid } from '../MasonryGrid.tsx';
+import type { MediaGridItem } from '../../../types/media.ts';
+
+function item(id: string): MediaGridItem {
+  return {
+    id, mediaType: 'video', thumbnailUrl: null, posterUrl: `post-media/${id}.jpg`,
+    width: 1080, height: 1350, durationMs: 1000, contentType: null, creatorId: 'c-1',
+    locationLabel: null, placeId: null, viewCount: 0, qualifiedViewCount: 0,
+    processingStatus: null, videoUrl: `post-media/${id}.mp4`,
+  } as MediaGridItem;
+}
+const IDS = ['a', 'b', 'c', 'd', 'e', 'f'];
+
+const scrollView = () => screen.getByTestId('masonry-grid-scroll');
+async function layout(width: number, height: number) {
+  await act(async () => { fireEvent(scrollView(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height } } }); });
+}
+async function scrollTo(y: number) {
+  await act(async () => {
+    fireEvent.scroll(scrollView(), {
+      nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 390, height: 5000 }, layoutMeasurement: { width: 390, height: 600 } },
+    });
+  });
+}
+const totalRenders = () => Object.values(mockTileRenders).reduce((a, b) => a + b, 0);
+const visibleIds = () => IDS.filter((id) => mockVisible[id]);
+
+beforeEach(() => {
+  for (const k of Object.keys(mockTileRenders)) delete mockTileRenders[k];
+  for (const k of Object.keys(mockVisible)) delete mockVisible[k];
+});
+
+describe('MasonryGrid — scroll re-renders', () => {
+  it('does not re-render tiles while the visible set is unchanged, and does when it changes', async () => {
+    await render(
+      <MasonryGrid items={IDS.map(item)} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />,
+    );
+    // 390 wide: two 192 pt columns, 4:5 tiles 240 tall at y = 2, 244, 486.
+    await layout(390, 600);
+    expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
+
+    const settled = totalRenders();
+    for (let y = 1; y <= 5; y++) await scrollTo(y);   // e/f stay below half (115..119 of 240 pt)
+    expect(totalRenders()).toBe(settled);
+
+    await scrollTo(10);                                   // e/f now 124 of 240 pt in view
+    expect(visibleIds()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(totalRenders()).toBe(settled + IDS.length);
+
+    await scrollTo(130);                                  // a/b now 112 of 240 pt in view
+    expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
+  });
+
+  it('keeps isVisible on the ≥50 % rule across a re-layout between scrolls', async () => {
+    await render(
+      <MasonryGrid items={IDS.map(item)} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />,
+    );
+    await layout(390, 600);
+    await scrollTo(130);
+    expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
+
+    // 600 wide: 297 pt columns, tiles clamp to 340 tall at y = 2, 344, 686.
+    await layout(600, 600);
+    expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
+    await scrollTo(131);                                  // same set: nothing to change
+    expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
+
+    await layout(390, 600);                               // back to 240 pt tiles at offset 131
+    expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
+    // The set at offset 0 equals the one last seen by a scroll event (at 600
+    // wide), but not the one on screen: the grid must still re-render.
+    await scrollTo(0);
+    expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
