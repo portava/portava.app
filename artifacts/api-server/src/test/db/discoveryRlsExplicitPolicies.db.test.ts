@@ -145,6 +145,7 @@ const SNAPSHOT = `SELECT json_build_object(
 let A = "";       // viewer A
 let B = "";       // viewer B
 let PLACE = "";   // an active discovery place, submitted by A
+const SAVEABLE = randomUUID(); // unused active place for authenticated and service inserts after 4355
 let PENDING = ""; // a pending place, submitted by A
 let TRAIL = "";   // an active trail
 let TRAIL2 = "";  // a second trail (edges need two)
@@ -159,6 +160,7 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
     exec(`
       INSERT INTO public.discovery_places (id, name, place_type, submitted_by, status) VALUES
         ('${PLACE}', 'p9 active', 'restaurant', '${A}', 'active'),
+        ('${SAVEABLE}', 'p9 saveable', 'restaurant', '${A}', 'active'),
         ('${PENDING}', 'p9 pending', 'restaurant', '${A}', 'pending');
       INSERT INTO public.discovery_place_saves (user_id, place_id) VALUES ('${A}', '${PLACE}'), ('${B}', '${PLACE}');
       INSERT INTO public.discovery_place_reports (place_id, reporter_id, reason) VALUES ('${PLACE}', '${A}', 'a'), ('${PLACE}', '${B}', 'b');
@@ -181,7 +183,7 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
       DELETE FROM public.trails WHERE id IN ('${TRAIL}', '${TRAIL2}', '${ARCHIVED}');
       DELETE FROM public.discovery_place_photos WHERE place_key = 'p9:${RE_B}';
       DELETE FROM public.rank_events WHERE user_id IN ('${A}', '${B}');
-      DELETE FROM public.discovery_places WHERE id IN ('${PLACE}', '${PENDING}');
+      DELETE FROM public.discovery_places WHERE id IN ('${PLACE}', '${PENDING}', '${SAVEABLE}');
     `);
     deleteUser(A);
     deleteUser(B);
@@ -250,8 +252,12 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
   it("R1a. discovery_place_saves: A reads only A's, inserts only as A, and updates or deletes nothing", () => {
     const a: Who = { role: "authenticated", uid: A };
     assert.deepEqual(okAs(a, `SELECT user_id FROM public.discovery_place_saves WHERE place_id = '${PLACE}';`), [A]);
-    rlsDenied(a, "discovery_place_saves", `INSERT INTO public.discovery_place_saves (user_id, place_id) VALUES ('${B}', '${PENDING}');`);
-    okAs(a, `INSERT INTO public.discovery_place_saves (user_id, place_id) VALUES ('${A}', '${PENDING}');`); // the owner's path (removed with the place in after())
+    const save = (who: string, place: string) => `INSERT INTO public.discovery_place_saves (user_id, place_id) VALUES ('${who}', '${place}');`;
+    rlsDenied(a, "discovery_place_saves", save(B, SAVEABLE));
+    const pending = runAs(a, save(A, PENDING));
+    assert.notEqual(pending.status, 0);
+    assert.match(pending.stderr, /Community place unavailable/);
+    okAs(a, save(A, SAVEABLE));
     privilegeDenied(a, "discovery_place_saves", `UPDATE public.discovery_place_saves SET saved_at = now() WHERE user_id = '${B}';`);
     privilegeDenied(a, "discovery_place_saves", `UPDATE public.discovery_place_saves SET saved_at = now() WHERE user_id = '${A}';`);
     privilegeDenied(a, "discovery_place_saves", `DELETE FROM public.discovery_place_saves WHERE user_id = '${B}';`);
@@ -346,7 +352,7 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
     for (const t of TABLES) assert.ok(holds(t, "SELECT") && holds(t, "INSERT"), `${t}: service_role must read and insert`);
     const ins: Record<Table, string> = {
       discovery_places: `INSERT INTO public.discovery_places (name, place_type) VALUES ('svc', 'bar') RETURNING ctid`,
-      discovery_place_saves: `INSERT INTO public.discovery_place_saves (user_id, place_id) VALUES ('${B}', '${PENDING}') RETURNING ctid`,
+      discovery_place_saves: `INSERT INTO public.discovery_place_saves (user_id, place_id) VALUES ('${B}', '${SAVEABLE}') RETURNING ctid`,
       discovery_place_reports: `INSERT INTO public.discovery_place_reports (place_id, reporter_id, reason) VALUES ('${PENDING}', '${B}', 'svc') RETURNING ctid`,
       discovery_cache: `INSERT INTO public.discovery_cache (cache_key, destination, category, radius_km, expires_at) VALUES ('p9:${RE_B}', 'x', 'x', 1, now()) RETURNING ctid`,
       discovery_geocode_cache: `INSERT INTO public.discovery_geocode_cache (location_key, lat, lng, display_name, expires_at) VALUES ('p9:${RE_B}', 0, 0, 'x', now()) RETURNING ctid`,
