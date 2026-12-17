@@ -58,6 +58,26 @@ for (const route of ['send', 'edit', 'retry', 'preview', 'group-edit'] as const)
     test(`mounted ${route} ${revoked ? 'stops after first-fragment revocation' : 'retains healthy background translation'}`, async () => {
       const client = database();
       if (route === 'send' || route === 'preview') client._store.messages = [];
+      if (route === 'preview') {
+        // 4352 commits this introduction through the guarded RPC. Only a
+        // confirmed write gives the translator a message it can re-read.
+        for (const profile of client._store.profiles) profile.account_status = 'active';
+        const fallback = client.rpc.bind(client);
+        client.rpc = async (name, args) => {
+          if (name !== 'telegraph_request_introduction') return fallback(name, args);
+          const request = client._store.message_requests[0];
+          assert.equal(request.status, 'accepted');
+          assert.ok(Number.isFinite(Date.parse(request.responded_at)));
+          assert.deepEqual(args, {
+            p_request: requestId, p_sender: senderId, p_recipient: recipientId, p_thread: threadId,
+            p_decided: request.responded_at, p_body: body, p_message: '64a380b8-f945-5d30-95cb-0e02ee18de47',
+          });
+          assert.equal(client._store.messages.length, 0);
+          client._store.messages.push({ ...messageDefaults, id: args.p_message, sender_id: senderId,
+            thread_id: threadId, created_at: args.p_decided, body: args.p_body });
+          return { data: 'written', error: null };
+        };
+      }
       _setTestClient(client, true);
       const fragments: string[] = [];
       let release!: () => void;
@@ -104,6 +124,7 @@ for (const route of ['send', 'edit', 'retry', 'preview', 'group-edit'] as const)
         }
         assert.ok(client._store.messages.every(message => message.body === body));
         if (!revoked) {
+          if (route === 'preview') assert.equal(writes[0].rows[0].message_id, '64a380b8-f945-5d30-95cb-0e02ee18de47');
           assert.equal(writes[0].rows[0].recipient_id, recipientId);
           assert.equal(writes[0].rows[0].provider_version, 'one');
           assert.match(writes[0].rows[0].translated_body, /@alice/);
