@@ -274,6 +274,9 @@ describe('SearchScreen — a refusal is not an empty result set', () => {
 
     await render(<SearchScreen />);
     await waitFor(() => { expect(mockFetchCompass).toHaveBeenCalled(); }, PAST_DEBOUNCE);
+    // The primary search uses device context. The fallback must never
+    // relabel it as a city the traveler explicitly chose in the query.
+    expect(mockFetchCompass.mock.calls[0]![0].city).toBeUndefined();
   });
 
   // ── The partial that carries NO rows ───────────────────────────────────────

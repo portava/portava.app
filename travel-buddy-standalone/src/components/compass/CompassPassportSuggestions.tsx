@@ -10,8 +10,8 @@
  *   - No items returned
  *   - Network / auth error
  */
-import { compassPlaceRoute } from '../../hooks/compass/useCompassCards.ts';
-import React, { useState, useEffect, useCallback } from 'react';
+import { compassPlaceId, compassPlaceRoute, unambiguousCompassItems } from '../../hooks/compass/useCompassCards.ts';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
@@ -19,10 +19,15 @@ import { router } from 'expo-router';
 import { Sparkles, UserPlus, UserCheck, MapPin, Calendar } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { fetchCompassRecommendations, type CompassRecommendation } from '../../services/compass.ts';
-import { getFollowStatus, followUser } from '../../services/follows.ts';
+import { useSession } from '../../context/SessionContext.tsx';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
+import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
+import type { OwnedApiContext } from '../../services/ownedApiRequest.ts';
+import { getFollowStatus, followUser, confirmedFollowStatus } from '../../services/follows.ts';
 import { resolveCompassTitle, formatCompassSubtitle } from '../../utils/compassFormat.ts';
 
-type FollowState = 'none' | 'following' | 'requested' | 'loading';
+type FollowState = 'none' | 'following' | 'requested' | 'friends' | 'loading' | 'readFailed' | 'writeFailed';
 
 // ── Action label + icon per type (base — follow state overrides for travelers) ─
 
@@ -37,6 +42,8 @@ function getMeta(type: string) {
 }
 
 function travelerMeta(state: FollowState): { label: string; icon: React.ReactNode; bg: string } {
+  if (state === 'readFailed' || state === 'writeFailed') return { label: 'Retry', icon: null, bg: color.ink };
+  if (state === 'friends') return { label: 'Friends', icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
   if (state === 'following') return { label: 'Following', icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
   if (state === 'requested') return { label: 'Requested', icon: <UserCheck size={10} color={color.onInk} />, bg: color.mute };
   if (state === 'loading')   return { label: '…',         icon: <ActivityIndicator size="small" color={color.onInk} />, bg: color.ink };
@@ -58,51 +65,61 @@ function Skeleton() {
 
 // ── Individual suggestion card ────────────────────────────────────────────────
 
-function SuggestionCard({
-  item,
-  followState,
-  onFollowStateChange,
-}: {
-  item: CompassRecommendation;
-  followState?: FollowState;
-  onFollowStateChange?: (id: string, state: FollowState) => void;
-}) {
-  const isTraveler = item.type === 'traveler' || item.type === 'user';
-  const meta = isTraveler ? travelerMeta(followState ?? 'none') : getMeta(item.type);
+type PassportRequest = Required<OwnedApiContext>;
+const isPerson = (item: CompassRecommendation) => item.type === 'traveler' || item.type === 'user';
+
+function SuggestionCard({ item, request }: { item: CompassRecommendation; request: PassportRequest }) {
+  const isTraveler = isPerson(item);
+  const [followState, setFollowState] = useState<FollowState>(isTraveler ? 'loading' : 'none');
+  const busy = useRef(false);
+  const title = resolveCompassTitle(item);
+  const meta = isTraveler ? travelerMeta(followState) : getMeta(item.type);
+
+  const checkStatus = useCallback(async () => {
+    if (!request.isCurrent() || busy.current) return;
+    busy.current = true;
+    setFollowState('loading');
+    try {
+      const result = await getFollowStatus(item.id, request).catch(() => null);
+      if (!request.isCurrent()) return;
+      const status = result?.ok ? result.data : null;
+      setFollowState(status?.userId === item.id && typeof status.isFollowing === 'boolean'
+        ? status.isFollowing ? 'following' : 'none'
+        : 'readFailed');
+    } finally {
+      busy.current = false;
+    }
+  }, [item.id, request]);
+
+  useEffect(() => {
+    if (isTraveler) void checkStatus();
+  }, [isTraveler, checkStatus]);
 
   async function handlePress() {
-    if (item.type === 'event' && item.id) {
-      router.push(`/event/${item.id}` as any);
-    } else if (item.type === 'hidden_gem') {
-      // data.id is the raw UUID; item.id is prefixed "gem:<uuid>"
-      const rawId = (item.data as any)?.id ?? item.id.replace(/^gem:/, '');
-      router.push(`/gems/${rawId}` as any);
+    if (!request.isCurrent() || busy.current || followState === 'loading') return;
+    if (item.type === 'event') {
+      router.push(`/event/${encodeURIComponent(item.id)}` as any);
     } else if (item.type === 'place') {
       router.push(compassPlaceRoute(item) as any);
     } else if (isTraveler) {
-      const handle = (item.data as any)?.handle ?? (item.data as any)?.username;
-      if (followState === 'following' || followState === 'requested') {
-        // Already following → go to profile
-        if (handle) router.push(`/u/${encodeURIComponent(handle)}` as any);
+      if (followState === 'readFailed') return checkStatus();
+      if (followState === 'following' || followState === 'requested' || followState === 'friends') {
+        const handle = item.data?.handle ?? item.data?.username;
+        if (typeof handle === 'string' && handle) router.push(`/u/${encodeURIComponent(handle)}` as any);
         else router.push('/(tabs)/discovery' as any);
-      } else if (followState === 'none' && item.id) {
-        // Follow the user
-        onFollowStateChange?.(item.id, 'loading');
-        const res = await followUser(item.id);
-        if (res.ok) {
-          onFollowStateChange?.(item.id, res.data?.following ? 'following' : 'requested');
-        } else {
-          onFollowStateChange?.(item.id, 'none');
-          if (handle) router.push(`/u/${encodeURIComponent(handle)}` as any);
-          else router.push('/(tabs)/discovery' as any);
-        }
-      } else {
-        // Unknown state — navigate to profile
-        if (handle) router.push(`/u/${encodeURIComponent(handle)}` as any);
-        else router.push('/(tabs)/discovery' as any);
+        return;
       }
-    } else {
-      router.push('/(tabs)/discovery' as any);
+
+      busy.current = true;
+      setFollowState('loading');
+      try {
+        const result = await followUser(item.id, request).catch(() => null);
+        if (!request.isCurrent()) return;
+        const status = confirmedFollowStatus(item.id, result);
+        setFollowState(status === 'outgoing_pending' ? 'requested' : status ?? 'writeFailed');
+      } finally {
+        busy.current = false;
+      }
     }
   }
 
@@ -113,7 +130,7 @@ function SuggestionCard({
           <Text style={[s.typeText, { color: meta.bg }]}>{item.type.replace('_', ' ')}</Text>
         </View>
       </View>
-      <Text style={s.cardTitle} numberOfLines={2}>{resolveCompassTitle(item)}</Text>
+      <Text style={s.cardTitle} numberOfLines={2}>{title}</Text>
       {(() => {
         const subtitle = formatCompassSubtitle(item);
         return subtitle ? (
@@ -127,7 +144,15 @@ function SuggestionCard({
         <Sparkles size={8} color={color.signal} />
         <Text style={s.reasonText} numberOfLines={2}>{item.reason}</Text>
       </View>
+      {(followState === 'readFailed' || followState === 'writeFailed') && (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.cityText}>
+          {followState === 'readFailed' ? 'Couldn’t load follow status.' : 'Couldn’t confirm follow.'}
+        </Text>
+      )}
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${followState === 'loading' ? 'Checking' : meta.label} ${title}`}
+        accessibilityState={{ disabled: followState === 'loading', busy: followState === 'loading' }}
         style={[s.actionBtn, { backgroundColor: meta.bg }]}
         onPress={handlePress}
         disabled={followState === 'loading'}
@@ -141,12 +166,12 @@ function SuggestionCard({
 
 // ── Section header ────────────────────────────────────────────────────────────
 
-function Header() {
+function Header({ current }: { current: () => boolean }) {
   return (
     <View style={s.header}>
       <Sparkles size={12} color={color.signal} />
       <Text style={s.sectionTitle}>Suggested for You</Text>
-      <Pressable style={s.allBtn} onPress={() => router.push('/(tabs)/ai')} hitSlop={6}>
+      <Pressable style={s.allBtn} accessibilityRole="button" onPress={() => { if (current()) router.push('/(tabs)/ai'); }} hitSlop={6}>
         <Text style={s.allBtnText}>Ask Compass</Text>
       </Pressable>
     </View>
@@ -156,86 +181,71 @@ function Header() {
 // ── Public component ──────────────────────────────────────────────────────────
 
 interface CompassPassportSuggestionsProps {
-  /** Must be true — this section is owner-only. Pass false to suppress. */
   isOwner: boolean;
+  ownerId: string;
 }
 
-export function CompassPassportSuggestions({ isOwner }: CompassPassportSuggestionsProps) {
-  const [items, setItems]               = useState<CompassRecommendation[]>([]);
-  const [loading, setLoading]           = useState(true);
-  const [done, setDone]                 = useState(false);
-  const [followStates, setFollowStates] = useState<Record<string, FollowState>>({});
+const LIMIT = 8;
 
-  const handleFollowStateChange = useCallback((id: string, state: FollowState) => {
-    setFollowStates((prev) => ({ ...prev, [id]: state }));
-  }, []);
+export function CompassPassportSuggestions({ isOwner, ownerId }: CompassPassportSuggestionsProps) {
+  const { userId, sessionRevision } = useSession();
+  const audience = useInputAccountEpoch();
+  const activity = useMediaSurfaceActivity(() => {});
+  if (!isOwner || !ownerId || userId !== ownerId || !activity.active) return null;
+  return (
+    <OwnerSuggestions
+      key={JSON.stringify([ownerId, sessionRevision, audience, activity.epoch])}
+      ownerId={ownerId}
+      isActive={activity.isCurrent}
+    />
+  );
+}
+
+function OwnerSuggestions({ ownerId, isActive }: { ownerId: string; isActive: () => boolean }) {
+  const [owner] = useState(captureObservedOwnerSnapshot);
+  const [page, setPage] = useState<{ items: CompassRecommendation[]; request: PassportRequest } | null>(null);
 
   useEffect(() => {
-    if (!isOwner) { setLoading(false); setDone(true); return; }
-    fetchCompassRecommendations({ surface: 'passport', limit: 8 })
-      .then(async (res) => {
-        if (res.ok && res.data) {
-          const recs = res.data.recommendations;
-          setItems(recs);
+    if (!owner?.isCurrent() || owner.ownerId !== ownerId || !isActive()) return;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && owner.isCurrent() && isActive();
+    // The transport can retire this snapshot on a failed token refresh
+    // before the session provider publishes a replacement. Hide the strip then.
+    const request: PassportRequest = {
+      owner: { ...owner, invalidate() {
+        owner.invalidate();
+        if (!controller.signal.aborted) setPage({ items: [], request });
+      } },
+      signal: controller.signal, isCurrent,
+    };
+    void fetchCompassRecommendations({ surface: 'passport', limit: LIMIT }, request).then(result => {
+      if (!isCurrent()) return;
+      const raw = result?.ok && result.data?.surface === 'passport' ? result.data.recommendations : null;
+      // Apply the server's Passport allowlist before starting any relationship reads.
+      const items = Array.isArray(raw) && raw.length <= LIMIT ? unambiguousCompassItems(raw, item => {
+        if (item.reason != null && typeof item.reason !== 'string') return false;
+        if (item.type === 'place') return compassPlaceId(item) !== null;
+        if (!/^[a-zA-Z0-9_-]+$/.test(item.id)) return false;
+        return item.type === 'event' || (isPerson(item) && item.id !== ownerId
+          && (item.data?.userId == null || item.data.userId === item.id));
+      }) : [];
+      setPage({ items, request });
+    }).catch(() => {
+      if (isCurrent()) setPage({ items: [], request });
+    });
+    return () => controller.abort();
+  }, [isActive, owner, ownerId]);
 
-          // Batch-fetch follow state for traveler/user suggestions
-          const travelerItems = recs.filter(
-            (r) => (r.type === 'traveler' || r.type === 'user') && r.id,
-          );
-          if (travelerItems.length > 0) {
-            const initial: Record<string, FollowState> = {};
-            for (const r of travelerItems) initial[r.id] = 'loading';
-            setFollowStates(initial);
-
-            const settled: Record<string, FollowState> = {};
-            await Promise.allSettled(
-              travelerItems.map(async (r) => {
-                try {
-                  const sr = await getFollowStatus(r.id);
-                  settled[r.id] = sr.ok && sr.data
-                    ? (sr.data.isFollowing ? 'following' : 'none')
-                    : 'none';
-                } catch {
-                  settled[r.id] = 'none';
-                }
-              }),
-            );
-            setFollowStates((prev) => ({ ...prev, ...settled }));
-          }
-        }
-      })
-      .catch(() => {})
-      .finally(() => { setLoading(false); setDone(true); });
-  }, [isOwner]);
-
-  // Never render for non-owners
-  if (!isOwner) return null;
-
-  if (loading && !done) {
-    return (
-      <View style={s.container}>
-        <Header />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
-          <Skeleton /><Skeleton /><Skeleton />
-        </ScrollView>
-      </View>
-    );
-  }
-
-  if (done && items.length === 0) return null;
+  if (!owner?.isCurrent() || owner.ownerId !== ownerId || !isActive()) return null;
+  if (page && (!page.request.isCurrent() || !page.items.length)) return null;
 
   return (
     <View style={s.container}>
-      <Header />
+      <Header current={() => owner.isCurrent() && isActive() && (!page || page.request.isCurrent())} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
-        {items.map((item) => (
-          <SuggestionCard
-            key={item.id}
-            item={item}
-            followState={followStates[item.id]}
-            onFollowStateChange={handleFollowStateChange}
-          />
-        ))}
+        {page ? page.items.map(item => (
+          <SuggestionCard key={item.id} item={item} request={page.request} />
+        )) : <><Skeleton /><Skeleton /><Skeleton /></>}
       </ScrollView>
     </View>
   );

@@ -27,7 +27,7 @@ import { priorCompassCards, compassReasoningPolicy, compassFocusLines } from "..
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { COMPASS_QUICK_ACTION_TYPES } from "../lib/compassDecisionActions.js";
-import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js"; import { readBlockExclusions, readBlockDirection } from "../lib/exclusionSet.js";
+import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js"; import { readBlockExclusions } from "../lib/exclusionSet.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
   tripKernelClient,
@@ -440,16 +440,13 @@ router.get("/compass/me/context", async (req, res) => {
       sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
       return;
     }
-    const base = await getCompassProfile(sc, user.id, false, privacy.audience);
-    const profile = {
-      ...base,
-      ...(!privacy.settings.use_location && !privacy.settings.use_chosen_city ? {currentCity:null, currentCountry:null} : {}),
-      ...(!privacy.settings.use_trip_data ? {hasActiveTrip:false, hasActiveBooking:false,
-        upcomingTripWithin48h:false, hasFutureTripScheduled:false} : {}),
-    };
+    const profile = await profileForChoices(sc, user.id, privacy);
 
     // Build signals from profile (traveler's local clock + profile booleans)
-    const signals = defaultSignals(profile, await localHourForRequest(sc, user.id, req));
+    const signals = defaultSignals(
+      profile,
+      await localHourForRequest(sc, user.id, req),
+    );
 
     // Compute context and intent mode
     const context    = buildCompassContext(profile, signals);
@@ -534,12 +531,15 @@ async function feedPrivacy(sc: SupabaseClient, userId: string) {
 // A second process may commit a withdrawal while this worker hydrates a page,
 // verifies its sources or writes a preload. Discard the late result and retire
 // any old preload rows before replying. No per-item permission reads.
-async function stillAuthorized(sc: SupabaseClient, userId: string, revision: string, res: Response) {
+async function stillAuthorized(
+  sc: SupabaseClient, userId: string, revision: string, res: Response, onWithdrawal?: () => void,
+) {
   const latest = await feedPrivacy(sc, userId);
   if (latest && typeof latest !== "string" && latest.revision === revision) return true;
   invalidateCompassProfile(userId);
   await invalidateCompassFeed(sc, userId, "audience_changed_during_read");
-  sendError(res, "degraded_unavailable", "Recommendations changed. Please try again.");
+  if (onWithdrawal) onWithdrawal();
+  else sendError(res, "degraded_unavailable", "Recommendations changed. Please try again.");
   return false;
 }
 
@@ -633,7 +633,7 @@ router.get("/compass/feed", async (req, res) => {
       return;
     }
 
-    const profile = await getCompassProfile(sc, user.id, false, privacy.audience);
+    const profile = await profileWithCity(sc, user.id, privacy);
 
     // Apply compass_settings toggles to signals so disabled data sources are
     // not used in the ranking pipeline for this request.
@@ -771,7 +771,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       return;
     }
 
-    const profile = await getCompassProfile(sc, user.id, false, privacy.audience);
+    const profile = await profileWithCity(sc, user.id, privacy);
 
     const sectionRawSignals = defaultSignals(profile, sectionLocalHour);
     if (sectionSettings.use_trip_data === false) {
@@ -949,7 +949,7 @@ router.get("/compass/frontload", async (req, res) => {
       return;
     }
     // Tier zero carries current booking and safety state, even on a hot cache.
-    const profile = await getCompassProfile(sc, user.id, true, privacy.audience);
+    const profile = await profileWithCity(sc, user.id, privacy, true);
     const payload = await buildFrontLoadPayload(sc, user.id, cacheBuild, profile, {
       tierZeroOnly: parsed.data.maxTier === "0",
       privacy,
@@ -3958,6 +3958,7 @@ const recommendationsQuerySchema = z.object({
 });
 
 router.get("/compass/recommendations", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -4000,11 +4001,10 @@ router.get("/compass/recommendations", async (req, res) => {
   }
 
   try {
-    const profile = await getCompassProfile(sc, user.id);
-
     // ── surface=buddy ─────────────────────────────────────────────────────────
     // Separate query pipeline — skip the full Compass feed entirely.
     if (surface === "buddy") {
+      const profile = await getCompassProfile(sc, user.id);
       // Settings gate (defense-in-depth; frontend also checks before calling)
       const { data: settingsRow } = await sc
         .from("compass_settings")
@@ -4179,7 +4179,7 @@ router.get("/compass/recommendations", async (req, res) => {
 
     // ── surface=traveler ──────────────────────────────────────────────────────
     if (surface === "traveler") {
-      // Settings gate
+      const profile = await getCompassProfile(sc, user.id);
       const { data: travSettingsRow, error: settingsError } = await sc
         .from("compass_settings")
         .select("show_people_recommendations")
@@ -4593,8 +4593,21 @@ router.get("/compass/recommendations", async (req, res) => {
       return;
     }
 
+    // The ordinary recommendation surfaces use the same current decisions
+    // as the feed. Keep Passport's existing empty answer for a withheld audience.
+    const privacy = await feedPrivacy(sc, user.id);
+    if (typeof privacy === "string") {
+      res.json({ recommendations: [], surface });
+      return;
+    }
+    if (!privacy) {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
+      return;
+    }
+    const profile = await profileForChoices(sc, user.id, privacy);
     // Allow caller to override the context city.
-    const effectiveProfile = city ? { ...profile, currentCity: city } : profile;
+    // A chosen city is available only while its own setting is enabled.
+    const effectiveProfile = city && privacy.settings.use_chosen_city ? { ...profile, currentCity: city } : profile;
 
     const signals = defaultSignals(
       effectiveProfile as typeof profile,
@@ -4608,7 +4621,11 @@ router.get("/compass/recommendations", async (req, res) => {
     // the k-anonymity aggregation, so it can only reorder what a user may
     // already see, never widen it.
     if (temporaryIntent) context.temporaryIntent = temporaryIntent;
-    const items   = await hydrateCompassItems(sc, effectiveProfile as typeof profile);
+    const items = (await hydrateCompassItems(sc, effectiveProfile)).filter(item =>
+      !privacy.suppressed.has(item.id) &&
+      (privacy.settings.show_buddy_recommendations || item.type !== "buddy") &&
+      (privacy.settings.show_people_recommendations || (item.type !== "user" && item.type !== "traveler"))
+    );
 
     // Choose section and type whitelist by surface
     const sectionName: SectionName =
@@ -4639,9 +4656,9 @@ router.get("/compass/recommendations", async (req, res) => {
         try {
           // census-compass CT-02: the trip's member ids from Trips' projection — every
           // membership row, as this signal always read them; unread is no signal.
-          const members = await buildTripCompassTripMemberIdsProjection(sc, tripId);
+          const members = privacy.settings.use_trip_data ? await buildTripCompassTripMemberIdsProjection(sc, tripId) : null;
           const memberSet = new Set<string>(
-            members.ok && acceptTripProjection(members.projection, {
+            members?.ok && acceptTripProjection(members.projection, {
               acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassTripMemberIdsProjection",
             }).accepted ? members.projection.memberIds : [],
           );
@@ -4682,28 +4699,9 @@ router.get("/compass/recommendations", async (req, res) => {
         attentionWithheld = held.withheld;
       }
     } else if (surface === "passport") {
-      // Load block list — fail-CLOSED: on any error, return empty to prevent leaking blocked users
-      let blockedIds: Set<string>;
-      try {
-        // census-telegraph T220: still ONE direction — blocked_id where blocker_id is the
-        // viewer (widening it is a product decision) — through the shared reader:
-        // read WHOLE by key, where one range-less read was cut at db-max-rows.
-        const blocks = await readBlockDirection(sc, user.id, "outgoing");
-        if (!blocks.ok) {
-          req.log.warn({ err: blocks.reason }, "compass/recommendations: block-list fetch failed; returning empty");
-          res.json({ recommendations: [], surface });
-          return;
-        }
-        blockedIds = new Set<string>(blocks.ids);
-        // Every failure — a returned error, a thrown read, an answer that is not a
-        // row list, a row naming nobody — is `!ok` and takes the empty answer above;
-        // `(blocks ?? [])` read a non-list as "blocked nobody" and served everyone.
-      } catch (err) {
-        req.log.warn({ err }, "compass/recommendations: block-list fetch threw; returning empty");
-        res.json({ recommendations: [], surface });
-        return;
-      }
-
+      // Preserve the Passport-specific outgoing filter. The profile safety
+      // check already considers both directions and mutes for all surfaces.
+      const blockedIds = new Set(privacy.audience.blocks.outgoing);
       candidateItems = candidateItems.filter((fi: any) => passesPassportFilter(fi, blockedIds));
     }
 
@@ -4732,8 +4730,8 @@ router.get("/compass/recommendations", async (req, res) => {
         type,
         category: String(inner.category ?? fi.category ?? ""),
         title:    inner.title ?? fi.title ?? null,
-        reason:   buildReasonText(type, fi.explanationKey, city ?? profile.currentCity ?? null),
-        city:     inner.city ?? (inner.data?.city as string | undefined) ?? city ?? profile.currentCity ?? null,
+        reason:   buildReasonText(type, fi.explanationKey, effectiveProfile.currentCity ?? null),
+        city:     inner.city ?? (inner.data?.city as string | undefined) ?? effectiveProfile.currentCity ?? null,
         data,
       };
     });
@@ -4741,7 +4739,7 @@ router.get("/compass/recommendations", async (req, res) => {
     // ── Static trip-surface items: safety note + language tip ─────────────────
     // Appended after scored items, up to limit. Scope to trip surface only.
     if (surface === "trip") {
-      const effectiveCity = city ?? profile.currentCity ?? null;
+      const effectiveCity = effectiveProfile.currentCity ?? null;
       const remaining = limit - recommendations.length;
 
       if (remaining > 0 && effectiveCity) {
@@ -4814,6 +4812,15 @@ router.get("/compass/recommendations", async (req, res) => {
         }
       }
     }
+
+    // Revalidate the selected sources in one batch per kind before any
+    // exposure is recorded. Static trip tips have no backing source row.
+    if (topItems.length && !await currentCompassSources(sc, user.id, { sections: [{ items: topItems }] })) {
+      sendError(res, "degraded_unavailable", "Suggested items changed. Please try again.");
+      return;
+    }
+    if (!await stillAuthorized(sc, user.id, privacy.revision, res,
+      surface === "passport" ? () => res.json({ recommendations: [], surface }) : undefined)) return;
 
     void logCompassImpression(recommendations, user.id, effectiveSessionId);
     res.json({
@@ -5346,3 +5353,41 @@ router.get("/compass/places/:id", async (req, res) => {
 });
 
 export default router;
+
+type CurrentPrivacy = Exclude<Awaited<ReturnType<typeof feedPrivacy>>, string | null>;
+
+// A manual selection can coexist with an older GPS city. Clearing it must
+// not turn the old city into a new selection. Keep the unfiltered profile
+// cache separate from these decisions, including on the tier-zero read.
+async function profileWithCity(sc: SupabaseClient, userId: string, privacy: CurrentPrivacy, fresh = false) {
+  const base = await getCompassProfile(sc, userId, fresh, privacy.audience);
+  const row = privacy.audience.location.data;
+  const { use_location, use_chosen_city } = privacy.settings;
+  const noCity = { ...base, currentCity: null, currentCountry: null };
+  if (!row) return noCity;
+  const manual = typeof row.manual_city === "string" ? row.manual_city.trim() : "";
+  if (manual || row.source === "manual_city") {
+    return manual && use_chosen_city
+      ? { ...base, currentCity: manual, currentCountry: row.manual_country ?? null }
+      : noCity;
+  }
+  if (["gps", "gps_fresh", "gps_cached", "last_known"].includes(row.source)) {
+    return use_location && row.permission_status === "granted" ? base : noCity;
+  }
+  // A legacy city with no provenance needs both choices. Never reuse
+  // an unclassified city after one choice or device permission was withdrawn.
+  return !row.source && use_location && use_chosen_city &&
+    (row.permission_status == null || row.permission_status === "granted") ? base : noCity;
+}
+
+// Use the same decisions for context and cold or cached recommendations.
+async function profileForChoices(sc: SupabaseClient, userId: string, privacy: CurrentPrivacy) {
+  const base = await profileWithCity(sc, userId, privacy);
+  const { settings } = privacy;
+  return {
+    ...base,
+    ...(!settings.use_trip_data ? { hasActiveTrip: false, hasActiveBooking: false,
+      upcomingTripWithin48h: false, hasFutureTripScheduled: false } : {}),
+    ...(!settings.use_history ? { categoryWeights: null } : {}),
+  };
+}

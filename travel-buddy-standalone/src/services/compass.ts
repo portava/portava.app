@@ -1068,7 +1068,7 @@ export async function fetchCompassRecommendations(params: {
   intentEnergy?:   number;
   intentNovelty?:  number;
   intentExpiresAt?: string;
-} = {}): Promise<{ ok: boolean; data?: CompassRecommendationsResponse; error?: string }> {
+} = {}, context?: OwnedApiContext): Promise<{ ok: boolean; data?: CompassRecommendationsResponse; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
     const qs = new URLSearchParams();
@@ -1084,7 +1084,8 @@ export async function fetchCompassRecommendations(params: {
     if (params.intentNovelty != null) qs.set('intentNovelty', String(params.intentNovelty));
     if (params.intentExpiresAt)      qs.set('intentExpiresAt', params.intentExpiresAt);
     qs.set('tzOffsetMinutes', String(deviceTzOffsetMinutes()));
-    const r = await authedFetch(`/api/compass/recommendations?${qs.toString()}`);
+    const path = `/api/compass/recommendations?${qs.toString()}`;
+    const r = context ? await fetchOwnedApi(path, context) : await authedFetch(path);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     return { ok: true, data: await r.json() };
   } catch {
