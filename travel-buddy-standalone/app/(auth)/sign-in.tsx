@@ -194,8 +194,9 @@ export default function SignIn() {
   const { isAuthed } = useSession();
   const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
 
-  // ── Existing auth state (UNCHANGED) ────────────────────────────────────────
-  const [mode,         setMode]         = useState<Mode>('signin');
+  const resetLink = modeParam === 'forgot-password';
+  const previousResetLink = useRef(resetLink);
+  const [mode,         setMode]         = useState<Mode>(resetLink ? 'forgot-password' : 'signin');
   const [name,         setName]         = useState('');
   const [email,        setEmail]        = useState('');
   const [password,     setPassword]     = useState('');
@@ -229,11 +230,25 @@ export default function SignIn() {
   const resumeTimer   = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const rotationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // ── Redirect once authenticated (suppressed during any in-flight SSO request
-  //    so the handler can make onboarding/tabs routing decisions itself) ───────
+  const switchMode = useCallback((next: Mode) => {
+    formRevision.current++;
+    setMode(next);
+    setError(null);
+    setNotice(null);
+  }, []);
+
+  // An expired link can arrive while an ordinary session is being restored.
+  // Apply each route change once, so Back can still leave the email request.
   useEffect(() => {
-    if (isAuthed && !busy && !oauthBusy) router.replace(postAuthDestination() as any);
-  }, [isAuthed, busy, oauthBusy]);
+    if (previousResetLink.current !== resetLink) {
+      previousResetLink.current = resetLink;
+      switchMode(resetLink ? 'forgot-password' : 'signin');
+      if (resetLink) return;
+    }
+    if (mode !== 'forgot-password' && isAuthed && !busy && !oauthBusy) {
+      router.replace(postAuthDestination() as any);
+    }
+  }, [resetLink, mode, isAuthed, busy, oauthBusy, switchMode]);
 
   // Ask whether sign-up is open each time the sign-up form is shown.
   useEffect(() => {
@@ -253,12 +268,6 @@ export default function SignIn() {
     getAuthProviderAvailability().then((p) => { if (alive) setBackendProviders(p); });
     return () => { alive = false; };
   }, []);
-
-  // Honour ?mode=forgot-password deep links (e.g. from the expired reset screen)
-  useEffect(() => {
-    if (modeParam === 'forgot-password') switchMode('forgot-password');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modeParam]);
 
   // ── Background rotation ─────────────────────────────────────────────────────
   const scheduleNextRef = useRef<(() => void) | undefined>(undefined);
@@ -301,15 +310,6 @@ export default function SignIn() {
     clearTimeout(resumeTimer.current);
     resumeTimer.current = setTimeout(() => { isPaused.current = false; }, 5000);
   }, []);
-
-  // ── Existing auth functions (UNCHANGED logic) ───────────────────────────────
-
-  function switchMode(next: Mode) {
-    formRevision.current++;
-    setMode(next);
-    setError(null);
-    setNotice(null);
-  }
 
   async function submit() {
     const form = formRevision.current;

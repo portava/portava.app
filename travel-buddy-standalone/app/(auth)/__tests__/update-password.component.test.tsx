@@ -64,7 +64,9 @@ it('does not treat an ordinary session or a later sign-in as password recovery',
   await act(async () => { emit('SIGNED_IN', session('sam')); });
   expect(ui.queryByLabelText('New password')).toBeNull();
   await act(async () => { jest.advanceTimersByTime(5000); });
-  expect(ui.getByLabelText('Go to forgot password')).toBeTruthy();
+  await fireEvent.press(ui.getByLabelText('Go to forgot password'));
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/(auth)/sign-in', params: { mode: 'forgot-password' } });
+  expect(update).not.toHaveBeenCalled();
 });
 
 it.each(['sam', 'alex', null])('retires the reset form on a new session for %s or logout', async name => {

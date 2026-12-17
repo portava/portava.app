@@ -29,10 +29,11 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 // ── Session context ───────────────────────────────────────────────────────────
-// NOTE: intentionally exhaustive — the signed-out view requires only this fixed shape;
+const mockSignInSession = { isAuthed: false, loading: false, configured: true };
+// NOTE: intentionally exhaustive — the sign-in view only reads this session state;
 // spreading requireActual would import the real context's Supabase subscription.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ isAuthed: false, loading: false, configured: true }),
+  useSession: () => mockSignInSession,
 }));
 
 // ── Supabase guard ────────────────────────────────────────────────────────────
@@ -366,6 +367,65 @@ describe('SignIn screen — a Google browser session that closes without returni
     await fireEvent.press(await screen.findByLabelText('Continue with Google'));
     expect(await screen.findByLabelText('Continue with Google')).toBeTruthy();
     expect(closedLine).toHaveBeenCalledWith('Google', 'cancel', 'travelbuddy://auth/callback');
+  });
+});
+
+describe('Expired password link', () => {
+  const {router, useLocalSearchParams} = jest.requireMock('expo-router');
+  const {requestPasswordReset} = jest.requireMock('../../../src/services/auth');
+  const redirect = jest.requireActual('../../../src/lib/postAuthRedirect.ts');
+  beforeEach(() => {
+    router.replace.mockClear();
+    useLocalSearchParams.mockReturnValue({ mode: 'forgot-password' });
+    redirect.setPostAuthRedirect('/trips/test-invite');
+  });
+  afterEach(() => {
+    mockSignInSession.isAuthed = false;
+    useLocalSearchParams.mockReturnValue({});
+    redirect.clearPostAuthRedirect();
+  });
+
+  it.each([false, true])('keeps reset open through acknowledgement with signed-in=%s', async signedIn => {
+    mockSignInSession.isAuthed = signedIn;
+    requestPasswordReset.mockClear();
+    await render(<SignIn />);
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    expect(router.replace).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    await fireEvent.press(screen.getByRole('button', {name: 'Send reset email'}));
+    expect(requestPasswordReset).toHaveBeenCalledWith('test@example.invalid');
+    expect(screen.getByText(/check your inbox/i)).toBeTruthy();
+    expect(router.replace).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Back to sign in'));
+    if (signedIn) {
+      expect(router.replace).toHaveBeenCalledTimes(1);
+      expect(router.replace).toHaveBeenCalledWith('/trips/test-invite');
+    } else {
+      expect(screen.getByLabelText('Password')).toBeTruthy();
+      expect(router.replace).not.toHaveBeenCalled();
+    }
+  });
+
+  it('handles a warm reset link during session restoration and returns to ordinary routing on removal', async () => {
+    useLocalSearchParams.mockReturnValue({});
+    const ui = await render(<SignIn />);
+    mockSignInSession.isAuthed = true;
+    useLocalSearchParams.mockReturnValue({ mode: 'forgot-password' });
+    await ui.rerender(<SignIn />);
+    expect(screen.getByRole('button', {name: 'Send reset email'})).toBeTruthy();
+    expect(router.replace).not.toHaveBeenCalled();
+    useLocalSearchParams.mockReturnValue({});
+    await ui.rerender(<SignIn />);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/trips/test-invite');
+  });
+
+  it('preserves ordinary authenticated entry, including unsupported mode parameters', async () => {
+    mockSignInSession.isAuthed = true;
+    useLocalSearchParams.mockReturnValue({ mode: 'unsupported' });
+    await render(<SignIn />);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/trips/test-invite');
   });
 });
 
