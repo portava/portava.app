@@ -153,6 +153,71 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  const reviewedRequests: [string, string[]][] = [
+    ['4202', ['rent_buddy_bookings?select=rab_accepted_version','rent_buddy_bookings?select=rab_quote_retired',
+      'rent_buddy_bookings?select=rab_quote_version','rent_buddy_bookings?select=rab_starts_at']],
+    ['4297', ['rank_events?select=item_id,first_visible_at','rpc/discovery_save_community_place']],
+    ['4355', ['rpc/discovery_save_community_place']],
+    ['4337', ['rpc/event_manage_rsvp']],
+    ['4356', ['rpc/event_manage_rsvp']],
+    ['4357', ['rpc/event_manage_rsvp']],
+    ['4358', ['rpc/event_manage_rsvp','rpc/event_remove_cohost']],
+    ['4359', ['rpc/event_claim_offer_withdrawal_pushes']],
+    ['4360', ['rpc/publish_safe_return_starts','rpc/start_reviewed_safe_return']],
+    ['4361', ['rpc/start_reviewed_safe_return']],
+    ['4362', ['notification_dispatch_pending?select=notification_id,notice:notifications!inner(*)','rpc/notification_dispatch_start']],
+    ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],
+    ['4367', ['rpc/compass_commit_memory']],
+  ];
+  for (const [prefix, paths] of reviewedRequests) {
+    it(`checks the ${prefix} dependency before sending integrated requests`, async () => {
+      for (const mode of ['missing', 'wrong', 'unknown', 'verified']) {
+        const sent: string[] = [];
+        let reads = 0;
+        const guarded = withV2SchemaCapability(base, async input => {
+          const path = input instanceof Request ? input.url : String(input);
+          if (path.includes('schema_migration_ledger')) {
+            reads++;
+            if (mode === 'unknown') throw Error('Synthetic ledger unavailable');
+            return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix + '_') && mode !== 'verified'
+              ? mode === 'missing' ? [] : [{...row, checksum: 'mismatch'}] : [row]));
+          }
+          sent.push(path);
+          return Response.json([]);
+        });
+        // Use the service client's URL + init form so the requests actually
+        // overlap even when the ledger immediately rejects. A Request body
+        // clone may finish after that failure, starting a legitimate retry.
+        const replies = await Promise.all(paths.map(path => guarded(url + path,
+          path.startsWith('rpc/') ? {method:'POST', body:'{}'} : {})));
+        for (const [i,response] of replies.entries()) {
+          assert.equal(response.status, mode === 'verified' ? 200 : 503, `${mode} ${paths[i]}`);
+        }
+        assert.deepEqual(sent, mode === 'verified' ? paths.map(path => url + path) : [], mode);
+        assert.equal(reads, 1);
+        // A schema problem must not disable unrelated legacy reads or updates.
+        for (const path of ['rank_events?select=served_at', 'rent_buddy_bookings?select=booking_date', 'notifications?select=read_at'])
+          assert.equal((await guarded(url + path)).status, 200);
+        assert.equal(reads, 1);
+      }
+    });
+  }
+  it("checks admission on Going while preserving removals under the same management authority", async () => {
+    for (const missing of ['4337_', '4356_', '4357_', '4358_']) {
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.filter(row => !row.filename.startsWith(missing)));
+        return Response.json({});
+      });
+      for (const [action, status] of [['remove', null], ['status', 'cant_go'], ['status', 'going'], ['other', null]]) {
+        const request = new Request(url + 'rpc/event_manage_rsvp', {
+          method: 'POST', body: JSON.stringify({p_action: action, p_status: status}),
+        });
+        const allowed = missing !== '4358_' && (action === 'remove' || status === 'cant_go');
+        assert.equal((await guarded(request)).status, allowed ? 200 : 503);
+      }
+    }
+  });
   it("requires the exact Telegraph receipt before writing a request introduction", async () => {
     for (const mode of ["missing", "wrong", "unreadable", "verified"]) {
       let sent = 0;

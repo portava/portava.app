@@ -237,7 +237,13 @@ export class NotificationService {
     const guarded = await insertUnlessDuplicate(this.db, row, dedupResult.fence ?? [],
       mode === 'send' ? { senderId, tripId, isLiveShare } : undefined);
     if (guarded.kind === 'duplicate') { logger.debug({ reason: guarded.reason }, 'NotificationService: deduped at insert'); return { row: null, refusal: 'duplicate' }; }
-    const { data, error } = guarded;
+    // The fallback is allowed only when the guarded insert could not have
+    // executed. Keep it beside the exact row used for the atomic path.
+    if (guarded.kind === 'missing') logger.warn({ fn: GUARDED_INSERT_FN, why: guarded.why },
+      'NotificationService: guarded insert unavailable; plain insert (no cross-process duplicate guard)');
+    const { data, error } = guarded.kind === 'missing'
+      ? await this.db.from('notifications').insert(row).select('*').single()
+      : guarded;
 
     if (error || typeof data?.id !== 'string' || !data.id.trim() || data.user_id !== input.userId) {
       logger.error('NotificationService.create: DB insert unconfirmed');
@@ -245,7 +251,7 @@ export class NotificationService {
     }
 
     logger.info('NotificationService: created');
-    return { row: rowToDto(data), refusal: null, ...(guarded.queued ? { dispatchQueued: true as const } : {}) };
+    return { row: rowToDto(data), refusal: null, ...(guarded.kind === 'written' && guarded.queued ? { dispatchQueued: true as const } : {}) };
   }
 
   async list(opts: ListNotificationsOptions): Promise<{ notifications: NotificationRow[]; total: number; hasMore: boolean }> {
@@ -341,7 +347,7 @@ export class NotificationService {
     const column = action === "read" ? "read_at" : "dismissed_at";
     try {
       const write = await this.db.from("notifications")
-        .update({ [column]: new Date().toISOString() })
+        .update(action === "read" ? { read_at: new Date().toISOString() } : { dismissed_at: new Date().toISOString() })
         .eq("id", notificationId).eq("user_id", userId)
         .is(column, null).select("id").maybeSingle();
       if (write.error) return "unavailable";
@@ -397,7 +403,7 @@ export class NotificationService {
  * by the ledger.
  */
 const GUARDED_INSERT_FN = 'notification_insert_unless_duplicate';
-type GuardedInsert = { kind: 'duplicate'; reason: string } | { kind: 'written'; data: any; error: unknown; queued?: boolean };
+type GuardedInsert = { kind: 'missing'; why: string } | { kind: 'duplicate'; reason: string } | { kind: 'written'; data: any; error: unknown; queued?: boolean };
 
 function guardedInsertMissing(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
@@ -409,13 +415,13 @@ function guardedInsertMissing(error: unknown): boolean {
 async function insertUnlessDuplicate(db: SupabaseClient, row: Record<string, unknown>, fence: NotificationLedgerFence[],
   dispatch?: Pick<CreateNotificationInput, 'senderId' | 'tripId' | 'isLiveShare'>): Promise<GuardedInsert> {
   let answer: { data: any; error: unknown };
-  if (typeof (db as { rpc?: unknown }).rpc !== 'function') return plainInsert(db, row, 'client has no rpc');
+  if (typeof (db as { rpc?: unknown }).rpc !== 'function') return { kind: 'missing', why: 'client has no rpc' };
   try {
     answer = await db.rpc(GUARDED_INSERT_FN, { p_row: row, p_fence: fence, ...(dispatch ? { p_dispatch: dispatch } : {}) });
   } catch (err) {
     return { kind: 'written', data: null, error: err };
   }
-  if (answer.error && guardedInsertMissing(answer.error)) return plainInsert(db, row, 'function not installed');
+  if (answer.error && guardedInsertMissing(answer.error)) return { kind: 'missing', why: 'function not installed' };
   if (answer.error) return { kind: 'written', data: null, error: answer.error };
   const out = answer.data as { outcome?: unknown; reason?: unknown; row?: unknown; queued?: unknown } | null;
   if (out?.outcome === 'duplicate') return { kind: 'duplicate', reason: typeof out.reason === 'string' ? out.reason : 'duplicate' };
@@ -423,11 +429,4 @@ async function insertUnlessDuplicate(db: SupabaseClient, row: Record<string, unk
     return { kind: 'written', data: out.row ?? null, error: null, queued: !!dispatch };
   }
   return { kind: 'written', data: null, error: new Error('guarded insert: unrecognised answer') };
-}
-
-/** The insert this file made before the guard: used only when the guarded call never ran. */
-async function plainInsert(db: SupabaseClient, row: Record<string, unknown>, why: string): Promise<GuardedInsert> {
-  logger.warn({ fn: GUARDED_INSERT_FN, why }, 'NotificationService: guarded insert unavailable; plain insert (no cross-process duplicate guard)');
-  const { data, error } = await db.from('notifications').insert(row).select('*').single();
-  return { kind: 'written', data, error };
 }

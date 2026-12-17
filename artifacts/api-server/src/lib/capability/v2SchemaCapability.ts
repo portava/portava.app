@@ -40,6 +40,19 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
   if (path.startsWith("rpc/")) {
     if (path === "rpc/trip_kernel_execute" && outsideInvitations(body)) return files;
     need(path.slice(4) + "()");
+    // The manager must always be authorized by 4358. Only a Going decision
+    // needs the additional seat guards. Keep removals available during rollout.
+    if (path === "rpc/event_manage_rsvp" && typeof body === "string") {
+      try {
+        const { p_action, p_status } = JSON.parse(body);
+        if ((p_action === "remove" && p_status === null) ||
+            (p_action === "status" && ["maybe", "interested", "cant_go"].includes(p_status))) {
+          files.delete("4337_event_admission.sql");
+          files.delete("4356_event_admission_standing.sql");
+          files.delete("4357_event_offer_holder_seat.sql");
+        }
+      } catch { /* Keep the full check for unrecognized commands. */ }
+    }
     // A rollout must not strand an existing decision or prevent withdrawal.
     if (path === "rpc/trail_review_action" && typeof body === "string") {
       try {
@@ -196,7 +209,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return send(input, init);
     const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
     const inspectBody = fields.has(path) || menuPublishers.has(path) || path === "rpc/roam_admission_command"
-      || path === "rpc/roam_recovery_action"
+      || path === "rpc/roam_recovery_action" || path === "rpc/event_manage_rsvp"
       || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);
