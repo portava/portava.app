@@ -464,7 +464,7 @@ export function isAdultOnlyVenue(
   return adultTypes.has(venueKey(place.type)) || adultTypes.has(venueKey(place.category));
 }
 
-/** Early refusal for a retained card. Migration 4353 repeats the decision at the write.
+/** Early refusal for a retained card. Migration 4355 repeats the decision at the write.
  * Use the joined profile from the place read, just as the community list does. */
 export async function communityPlaceAccess(
   sc: any, viewer: string, id: string,

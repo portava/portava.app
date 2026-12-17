@@ -3901,7 +3901,7 @@
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6",
         "travel-buddy-standalone/app/messages/[id].tsx": "8a428e85666cda1357940a1848d3c68bd93a4eee",
         "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
-        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "b6076d6d11114de729da61f2129d6bd361e50d72",
+        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "8a42f76a010e3dc3c6132fdc5e3c8811af6afc05",
         "artifacts/api-server/src/test/db/eventCapacityCutOffers.db.test.ts": "fdc6c9900cd83d74b8143f978c22eb8cec430b75",
         "artifacts/api-server/src/test/db/trailMixedNative.db.test.ts": "148ccf04d8ae1f474a24cc3a5d072f4d8adc15e4",
         "artifacts/api-server/src/test/db/safeReturnTimerRecovery.db.test.ts": "5950b5538b0031bce508339207a784722c05ff8d",
@@ -3938,7 +3938,8 @@
       "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed. The Compass client binds private memory reads and writes to the initiating session and validates acknowledgements. Feed, location and trip behavior are unchanged.",
       "review20261217DiscoveryReceipts": "The local Discovery fixture now covers older save and trip-add exposures, retries, session binding and the learned-shift reader. Uses synthetic rank events and existing outcome receipts. No trip writes, booking calls or schema changes. The new discoveryLegacyCases.ts contains deterministic synthetic inputs for this fixture and the v2 replay. It imports only node:crypto.",
       "review20261217SafeReturnRecipient": "The existing live-share start compares a sender's optional reviewed recipient with the selected contact and the stored grant before notification. Reviewed requests acknowledge session, contact and recipient to the sender only. Recipient projections, timer and trip writes, authority checks and notification channels are unchanged. The concurrent-start experiment stays outside migrations.",
-      "review20261217StoredLayover": "The fixtures use isolated synthetic Layover sessions and the existing decision writer. They add no Trips routes, ownership or booking behavior."
+      "review20261217StoredLayover": "The fixtures use isolated synthetic Layover sessions and the existing decision writer. They add no Trips routes, ownership or booking behavior.",
+      "review20261217SeatComment": "The L4 explanation now points to applied migration 4357 by name. Only the comment changed. No admission, Trips or Trust behavior or test assertion changed."
     },
     {
       "census": "census-map.md",
@@ -4798,7 +4799,7 @@
         "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76",
         "artifacts/api-server/src/routes/events.ts": "da2980e20532a92111e8192b3e79b854ad07a3e8",
-        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "b6076d6d11114de729da61f2129d6bd361e50d72",
+        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "8a42f76a010e3dc3c6132fdc5e3c8811af6afc05",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "ea6c745c8d588b57de1ffd987873eed15be6c670",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "5956c3d69aab6a746b6e77efe1ec9b5261ec70bf",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "8d1067db61a6f3ac5b6b3ebb3523409b492c914a",
@@ -4823,7 +4824,8 @@
       "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. No rating, review or trust mutation or change to withholding rules.",
       "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed.",
       "review20261217SafeReturnRecipient": "The existing live-share start compares a sender's optional reviewed recipient with the selected contact and the stored grant before notification. Reviewed requests acknowledge session, contact and recipient to the sender only. Recipient projections, timer and trip writes, authority checks and notification channels are unchanged. The concurrent-start experiment stays outside migrations.",
-      "review20261217DeletionStatus": "Settings withholds account changes during deletion and after a conflicting response. The Privacy information link and its destination in TV-7c remain unchanged. No Trust reversal or retention rules change. AccountStatusGate replaces the reactivation button with status and sign-out controls after deletion starts. It refreshes on cancellation conflicts. This does not implement suspension appeals (TV-4b), alter review visibility or decide TRV2-10."
+      "review20261217DeletionStatus": "Settings withholds account changes during deletion and after a conflicting response. The Privacy information link and its destination in TV-7c remain unchanged. No Trust reversal or retention rules change. AccountStatusGate replaces the reactivation button with status and sign-out controls after deletion starts. It refreshes on cancellation conflicts. This does not implement suspension appeals (TV-4b), alter review visibility or decide TRV2-10.",
+      "review20261217SeatComment": "The L4 explanation now points to applied migration 4357 by name. Only the comment changed. No admission, Trips or Trust behavior or test assertion changed."
     },
     {
       "census": "census-wall.md",

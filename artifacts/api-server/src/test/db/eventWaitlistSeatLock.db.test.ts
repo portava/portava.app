@@ -30,7 +30,7 @@
  *   - L1, L3, L4 and L5 run with 4337 on. L4's state (two live offers, one free seat) must still seat the first
  *     holder to accept, as 3906 decides it. 4337 as installed counts the other holder's live offer as a taken
  *     seat and refuses BOTH holders ("Seat unavailable"), leaving the seat empty; L4 fails on a chain without the
- *     offer-holder fix to event_guard_seat (unnumbered proposal event_offer_holder_seat.sql, for review).
+ *     offer-holder fix to event_guard_seat in 4357_event_offer_holder_seat.sql.
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
