@@ -3,7 +3,7 @@ import {
   View, Text, FlatList, StyleSheet, Pressable, Alert,
   TextInput, Modal, RefreshControl, ScrollView,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
@@ -363,6 +363,7 @@ function RequestCard({
 
 export default function BuddyRequests() {
   const insets = useSafeAreaInsets();
+  const { decline } = useLocalSearchParams<{ decline?: string }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [requests, setRequests] = useState<BuddyBooking[]>([]);
@@ -385,6 +386,18 @@ export default function BuddyRequests() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // `decline=<booking id>` (Live Pulse's "Decline") opens that request's own
+  // Decline sheet, with its reason, once the list has loaded. A request that
+  // is no longer waiting for an answer is not in the list, so say so.
+  const declineArrival = useRef(typeof decline === 'string' && decline ? decline : null);
+  useEffect(() => {
+    const target = declineArrival.current;
+    if (!target || loading || error) return;
+    declineArrival.current = null;
+    if (requests.some((r) => r.id === target)) setDeclineId(target);
+    else Alert.alert('Request not found', 'This request is no longer waiting for your answer.');
+  }, [loading, error, requests]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

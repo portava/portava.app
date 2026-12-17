@@ -393,10 +393,14 @@ export default function BookingDetail() {
   const {id}=useLocalSearchParams<{id:string}>();
   return <BookingForViewer key={[userId,id].join('/')} />;
 }
+/** The statuses this page offers "Cancel booking" for. */
+function cancellable(booking: BuddyBooking): boolean {
+  return booking.status === 'requested' || booking.status === 'scheduled';
+}
 function BookingForViewer() {
   const insets = useSafeAreaInsets();
   const plainInset = usePlainBottomInset();
-  const { id, fromCheckout } = useLocalSearchParams<{ id: string; fromCheckout?: string }>();
+  const { id, fromCheckout, intent } = useLocalSearchParams<{ id: string; fromCheckout?: string; intent?: string }>();
   const [planManagedBooking, setPlanManagedBooking] = useState<string|null>(null);
   const [confirmingOffer, setConfirmingOffer] = useState(false);
   const [booking, setBooking] = useState<BuddyBooking | null>(null);
@@ -443,6 +447,18 @@ function BookingForViewer() {
   }, [id,userId]);
 
   useEffect(() => { void load(); return ()=>{reads.current++;}; }, [load]);
+
+  // `intent=cancel` (Live Pulse's "Cancel" on a pending request) opens this
+  // page's own "Cancel booking?" confirmation once the booking has loaded, so
+  // the button does what it says and nothing is cancelled until the traveller
+  // confirms here. A booking this page would not offer to cancel says so.
+  const cancelArrival = useRef(intent === 'cancel');
+  useEffect(() => {
+    if (!cancelArrival.current || !booking || booking.id !== id) return;
+    cancelArrival.current = false;
+    if (cancellable(booking)) setCancelVisible(true);
+    else Alert.alert('Cannot cancel this booking', 'This booking can no longer be cancelled. Its current status is shown on this page.');
+  }, [booking, id]);
 
   // Auto-dismiss the post-checkout confirmation banner after 4 seconds.
   useEffect(() => {
@@ -511,7 +527,7 @@ function BookingForViewer() {
   const party = bookingParty(booking, userId);
   const isActive = booking.status === 'in_progress';
   const isCompleted = booking.status === 'completed';
-  const isCancellable = booking.status === 'requested' || booking.status === 'scheduled';
+  const isCancellable = cancellable(booking);
   const cashBalance = booking.cashBalanceUsd ?? 0;
   const cashReminder = !booking.settlementHold && cashBalance > 0 && ['scheduled', 'confirmed', 'in_progress'].includes(booking.status)
     && !booking.cashBalanceConfirmedByBuddy && !booking.cashBalanceConfirmedByTraveler;
