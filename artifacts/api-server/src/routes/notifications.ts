@@ -103,10 +103,13 @@ function readInboxPosition(value: unknown, scope: string) {
   return null;
 }
 
+// The app signs out through Auth directly. Each worker must check current
+// access before serving private inbox data, opening a stream or changing a
+// delivery address, even when another request warmed this worker's cache.
 /** GET /me/notifications */
 router.get('/me/notifications', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -155,7 +158,7 @@ router.get('/me/notifications', async (req, res) => {
 
 /** GET /me/notifications/unread-count */
 router.get('/me/notifications/unread-count', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -168,7 +171,7 @@ router.get('/me/notifications/unread-count', async (req, res) => {
 
 /** POST /me/notifications/read-all  (must come before /:id/read) */
 router.post('/me/notifications/read-all', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -185,7 +188,7 @@ router.post('/me/notifications/read-all', async (req, res) => {
 
 /** POST /me/notifications/:id/read */
 router.post('/me/notifications/:id/read', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -202,7 +205,7 @@ router.post('/me/notifications/:id/read', async (req, res) => {
 
 /** POST /me/notifications/:id/dismiss */
 router.post('/me/notifications/:id/dismiss', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -222,7 +225,7 @@ router.post('/me/notifications/:id/dismiss', async (req, res) => {
 
 /** GET /me/notification-preferences */
 router.get('/me/notification-preferences', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -264,7 +267,7 @@ const UpdatePrefsSchema = z.object({
 
 /** PUT /me/notification-preferences */
 router.put('/me/notification-preferences', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -310,7 +313,7 @@ const RegisterDeviceSchema = z.object({
 
 /** POST /me/devices */
 router.post('/me/devices', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -409,7 +412,7 @@ router.post('/me/devices', async (req, res) => {
 
 /** DELETE /me/devices/:id */
 router.delete('/me/devices/:id', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -451,7 +454,7 @@ router.delete('/me/devices/:id', async (req, res) => {
  * Client should reconnect on connection drop (standard SSE behaviour).
  */
 router.get('/me/notifications/stream', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
