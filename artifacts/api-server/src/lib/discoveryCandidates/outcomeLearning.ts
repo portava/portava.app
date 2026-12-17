@@ -25,6 +25,8 @@
  * production measurement the §12 instrument (§55) exists to take.
  */
 
+import { hasDiscoveryVisibility } from "../discoveryRecommendationRecord.js";
+
 export const LEARNING_MODEL_VERSION = "discovery-outcome-rate-v1";
 export const LEARNING_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 export const LEARNING_MIN_SERVED = 20;
@@ -85,7 +87,7 @@ export async function loadLearnedShifts(
   let data: any[] = [];
   try {
     const r = await sc.from("rank_events")
-      .select("item_id, outcome, served_at")
+      .select("item_id, outcome, served_at, recommendation_id, first_visible_at, outcome_at")
       .eq("surface", "discovery")
       .neq("outcome", "analytics")
       .in("item_id", list)
@@ -102,7 +104,13 @@ export async function loadLearnedShifts(
     if (!id) continue;
     const c = counts.get(id) ?? { served: 0, positive: 0 };
     c.served += 1;
-    if (LEARNING_POSITIVE_OUTCOMES.has(String(row.outcome))) c.positive += 1;
+    // Old outcomes remain part of the served denominator. A later viewport
+    // event cannot retroactively qualify a save or trip add for credit.
+    const needsVisible = row.outcome === "save" || row.outcome === "trip_add";
+    if (LEARNING_POSITIVE_OUTCOMES.has(String(row.outcome)) && (!needsVisible ||
+        hasDiscoveryVisibility(row.recommendation_id, row.served_at, row.first_visible_at, Date.parse(row.outcome_at), nowMs))) {
+      c.positive += 1;
+    }
     counts.set(id, c);
   }
   const shifts = learnedShifts(counts);

@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { rankForViewer } from "../lib/discoveryPde.js";
 import { inertModifiers, invalidateDiscoveryModifiersFlagCache } from "../lib/discoveryModifiers.js";
 import { PIPELINE_FLAGS_OFF, type PipelineFlags } from "../lib/discoveryCandidates/pipelineFlags.js";
-import { applyLearnedShifts, learnedShifts, LEARNING_MAX_SHIFT, LEARNING_MIN_SERVED } from "../lib/discoveryCandidates/outcomeLearning.js";
+import { applyLearnedShifts, loadLearnedShifts, learnedShifts, LEARNING_MAX_SHIFT, LEARNING_MIN_SERVED } from "../lib/discoveryCandidates/outcomeLearning.js";
 import { registerEngagementIntegrityDetector, type EngagementIntegrityDetector } from "../lib/discoveryCandidates/integrity.js";
 import { loadGraphReadingProvenance } from "../lib/discoveryCandidates/graphReadingProvenance.js";
 import { pdeFeatureProvenanceFeatures } from "../lib/discoveryRankProvenance.js";
@@ -29,7 +29,9 @@ beforeEach(() => invalidateDiscoveryModifiersFlagCache());
 afterEach(() => registerEngagementIntegrityDetector(null));
 
 const served = (id: string, n: number, positive: number): Row[] =>
-  Array.from({ length: n }, (_, k) => ({ item_id: id, surface: "discovery", outcome: k < positive ? "save" : "impression", served_at: iso(60_000 * (k + 1)) }));
+  Array.from({ length: n }, (_, k) => ({ item_id: id, surface: "discovery", outcome: k < positive ? "save" : "impression",
+    served_at: iso(60_000 * (k + 1)), first_visible_at: iso(40_000), outcome_at: k < positive ? iso(20_000) : null,
+    recommendation_id: String(k).padStart(22, "0") }));
 
 describe("DC-11 — learn from outcomes", () => {
   it("L1. only an item with LEARNING_MIN_SERVED served rows moves, and never more than LEARNING_MAX_SHIFT places", () => {
@@ -56,6 +58,23 @@ describe("DC-11 — learn from outcomes", () => {
     assert.ok(pos(on, "node/107") < pos(off, "node/107"), "the converting row rises");
     assert.ok(Math.abs(pos(on, "node/107") - pos(off, "node/107")) <= LEARNING_MAX_SHIFT + 1);
     assert.equal(off.stages.outcomeLearning, undefined);
+  });
+
+  it("keeps the denominator and excludes unproved historical save and trip-add credit", async () => {
+    const w = world();
+    const rows = served("node/107", 20, 8);
+    Object.assign(rows[0]!, { first_visible_at: null });
+    Object.assign(rows[1]!, { first_visible_at: iso(1), outcome: "trip_add" });
+    Object.assign(rows[2]!, { first_visible_at: iso(240_000) });
+    Object.assign(rows[3]!, { recommendation_id: null, outcome: "trip_add" });
+    Object.assign(rows[4]!, { outcome_at: null });
+    Object.assign(rows[5]!, { outcome_at: iso(-1), outcome: "trip_add" });
+    Object.assign(rows[6]!, { outcome_at: iso(40_000), outcome: "trip_add" });
+    Object.assign(rows[8]!, { outcome: "tap", first_visible_at: null });
+    w["rank_events"] = rows;
+    const result = await loadLearnedShifts(makeFakeCandidateDb(w), ["node/107"], NOW);
+    assert.equal(result.shifts.get("node/107")?.served, 20);
+    assert.equal(result.shifts.get("node/107")?.positive, 3, "visible trip add and save, plus the existing tap");
   });
 
   it("L3. a failed read leaves DRS's order and says read_failed", async () => {
