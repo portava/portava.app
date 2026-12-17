@@ -59,7 +59,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-
+import { changedReviews } from "./lib/censusReviewedBlobs.js";
 import { readHeadCommit, HEAD_COMMIT_ROW_SHAPE } from "./lib/censusHeadCommit.js";
 
 const REPO = new URL("../../../../", import.meta.url).pathname.replace(/\/$/, "");
@@ -5094,6 +5094,9 @@ interface Ack {
    * that changed and is NOT named makes the census stale again.
    */
   files?: readonly string[];
+  // Older entries name paths only. A reviewed blob narrows that permission,
+  // including when a later edit keeps exactly the same pathname.
+  reviewedBlobs?: Record<string, string>;
 }
 
 function git(args: string[]): string {
@@ -5265,12 +5268,21 @@ for (const f of files) {
     continue;
   }
 
+  const ack = acks.find((a) => a.census === f);
+  // Check reviewed versions even on a complete revert to the original tree.
+  if (ack?.since === commit && ack.reviewedBlobs !== undefined) {
+    const moved = changedReviews(ack.files ?? [], ack.reviewedBlobs, git);
+    if (moved.length) {
+      stale++;
+      problems.push(`::error::${f} is STALE. Review the changed or missing source before renewing its acknowledgement:\n    ${moved.join("\n    ")}`);
+      continue;
+    }
+  }
   if (changed.length === 0) {
     rows.push(`  ${f.padEnd(34)} FRESH at ${commit.slice(0, 8)} (0 counted files changed)`);
     continue;
   }
 
-  const ack = acks.find((a) => a.census === f);
   if (ack && ack.since === commit) {
     // An acknowledgement covers the paths it NAMES and nothing else. An entry
     // with no `files` covers nothing, which is the honest reading of a ledger
@@ -5344,7 +5356,7 @@ console.log(
 console.log(
   `NOTE: DOES NOT COVER — (1) whether a census's verdicts are RIGHT; this checks age, not accuracy, and ` +
     `check:census-integrity checks only that a census agrees with itself. Neither checks a census against the code. ` +
-    `(2) Renames: git reports the new path, so a file moved out of a counted directory stops ageing its census.`,
+    `(2) Legacy acknowledgements without reviewedBlobs cover names only. A rename out of scope may escape those older entries.`,
 );
 
 if (problems.length > 0) {

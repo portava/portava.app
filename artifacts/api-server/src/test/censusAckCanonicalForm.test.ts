@@ -39,11 +39,12 @@
  * TO FIX A FAILURE: re-serialise the file; do not hand-edit it.
  *   python3 -c "import json,io;p='artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json';d=json.load(io.open(p,encoding='utf-8'));io.open(p,'w',encoding='utf-8').write(json.dumps(d,indent=2,ensure_ascii=True)+'\n')"
  *
- * WHAT THIS DOES NOT COVER: anything the ledger SAYS. Whether an entry's
+ * WHAT THE BYTE CHECK DOES NOT COVER: anything the ledger SAYS. Whether an entry's
  * argument is sound, whether it names the files that changed — those are
  * `check:census-freshness`'s and a reader's. This pins spelling only.
  */
 import { describe, it } from "node:test";
+import { changedReviews } from "../scripts/lib/censusReviewedBlobs.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -120,5 +121,39 @@ describe("CENSUS_STALENESS_ACKNOWLEDGED.json — one byte form", () => {
     const text = readFileSync(LEDGER, "utf8");
     const hit = /[\u0080-\uffff]/.exec(text);
     assert.equal(hit, null, hit ? `raw non-ASCII character U+${hit[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")} at offset ${hit.index}` : "");
+  });
+});
+
+describe("Census acknowledgement scope after review", () => {
+  const path = "app/trip/[id].tsx";
+  const blob = "a".repeat(40);
+  const pins = { [path]: blob };
+  const entry = (id = blob, stage = 0) => `100644 ${id} ${stage}\t${path}\0`;
+  function check(index: string, dirty = "") {
+    return changedReviews([path], pins, args => {
+      assert.equal(args[0], "--literal-pathspecs");
+      assert.equal(args.at(-1), path);
+      assert.ok(args.includes("-z"));
+      return args[1] === "ls-files" ? index : dirty;
+    });
+  }
+
+  it("accepts the reviewed source, including literal route brackets", () => {
+    assert.deepEqual(check(entry()), []);
+  });
+  it("rejects edits staged under the same name even with a clean checkout", () => {
+    assert.deepEqual(check(entry("b".repeat(40))), [path]);
+  });
+  it("rejects an unstaged edit, a deletion, an unmerged entry or a symlink", () => {
+    assert.deepEqual(check(entry(), path + "\0"), [path]);
+    for (const index of ["", entry(blob, 1), entry().replace("100644", "120000")]) {
+      assert.deepEqual(check(index), [path]);
+    }
+  });
+  it("a missing, malformed or unlisted pin cannot expand a review", () => {
+    const unexpected = (): never => assert.fail("unexpected lookup");
+    assert.deepEqual(changedReviews([], pins, unexpected), [path]);
+    assert.deepEqual(changedReviews([path], { [path]: "abc" }, unexpected), [path]);
+    assert.ok(changedReviews([path], {}, unexpected).length);
   });
 });
