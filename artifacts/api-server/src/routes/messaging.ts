@@ -1205,8 +1205,8 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
   }
 
   res.status(200).json({ status: 'cancelled', requestId });
+  publishToUsers([user.id], { type: 'request.cancelled', payload: { requestId: cancelled[0].id } });
 });
-
 /* ---------------------------------------------------------------------------
  * GET /api/me/unread-counts
  * ---------------------------------------------------------------------------

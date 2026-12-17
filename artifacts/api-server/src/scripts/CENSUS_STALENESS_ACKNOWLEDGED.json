@@ -1830,9 +1830,9 @@
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "0cc34e0e2bfb3845ac4d8794b67b373ed50e7202",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
         "artifacts/api-server/src/routes/events.ts": "da2980e20532a92111e8192b3e79b854ad07a3e8",
-        "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "4c3a93eccd4040979febe7b67b0e86e7f080017a",
+        "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f42dd44cd4954872fcc98303a298ab28e89c43be",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "17a9dcf9dc3d0d83390fb11b640daac774dead02",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "cc75f4736940de37032bfff417568b58a133a08d",
         "artifacts/api-server/src/routes/safeReturn.ts": "25bae9a2c1128e9269f2215eb4f843696f7e8e4d",
         "artifacts/api-server/src/services/safeReturn/SafeReturnService.ts": "a3ead4f80d3491919e69846da5266312c1fd15f3",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",
@@ -1877,7 +1877,8 @@
       "review20261217CompassCommit": "Migration 4367 changes the total file count. The 61 messaging migrations are unchanged. T366 now recognizes the new Compass creation procedure.",
       "review20261217WithdrawalDeadline": "Only outgoing status and cancellation use the bounded request. An uncertain write reconciles by reading. The timing sample excludes session setup and an incomplete body cannot emit a second result. No change to acceptance, media access or Trips authority.",
       "review20261217DeviceRemoval": "On device removal, the notification route clears the matching Buddy profile address for the same owner before the conditional delete. The new tests cover a failed clear, retry, no Buddy profile and other owners. Message delivery, Layover timing, device identity and retry queue selection are unchanged. This does not establish physical push delivery.",
-      "review20261217MixedRecovery": "The generated inventory now covers 1,065 migrations. The same 63 touch messaging. The three Trail migrations leave every Telegraph path and verdict unchanged."
+      "review20261217MixedRecovery": "The generated inventory now covers 1,065 migrations. The same 63 touch messaging. The three Trail migrations leave every Telegraph path and verdict unchanged.",
+      "review20261217SenderWithdrawal": "TEL-F03 retains the pending-only sender action and rereads status after a withdrawal. TG-03 W3 adds a private refresh for the sender\u2019s sessions, with no recipient notification. O1 explains a superseded confirmation only to its initiating viewer. The mounted cases cover both orders of the response and signal, stale reads and replaced sessions."
     },
     {
       "census": "census-compass.md",

@@ -188,6 +188,104 @@ async function comeToForeground() {
   await act(async () => { for (const listener of [...foreground]) listener('active'); });
 }
 
+async function withdrawnElsewhere(requestId: string) {
+  await act(async () => {
+    for (const listener of [...realtime]) listener({ type: 'request.cancelled', payload: { requestId }, ts: 'now' });
+  });
+}
+
+describe('sender withdrawal across sessions', () => {
+  it('rechecks an earlier session’s commit in the newer session without using its old response', async () => {
+    const view = await mount();
+    const reply = hold();
+    mockCancel.mockReturnValueOnce(reply.promise);
+    await confirmCancel(view);
+    await act(async () => {
+      emitObservedAuthEvent('SIGNED_OUT', null);
+      emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('viewer', 'next-session'));
+    });
+    mockSession.sessionRevision++;
+    await view.rerender(<TelegraphThread />);
+    expect(banner(view)).toEqual(WAITING_WITH_CANCEL);
+    const reads = mockRead.mock.calls.length;
+    server.pending = null;
+    await withdrawnElsewhere('req-7');
+    expect(mockRead).toHaveBeenCalledTimes(reads + 1);
+    expect(banner(view)).toEqual(NO_BANNER);
+    await release(reply, { ok: true, data: { status: 'cancelled', requestId: 'req-7' } });
+    expect(mockRead).toHaveBeenCalledTimes(reads + 1);
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+    expect(titles()).toEqual(['Cancel request?']);
+  });
+
+  it('ignores unrelated or malformed signals and reads the new request once for duplicate delivery', async () => {
+    const view = await mount();
+    const reads = mockRead.mock.calls.length;
+    await withdrawnElsewhere('req-other');
+    await emit('request.cancelled');
+    expect(mockRead).toHaveBeenCalledTimes(reads);
+    const next = holdRead();
+    await withdrawnElsewhere('req-7');
+    await withdrawnElsewhere('req-7');
+    expect(mockRead).toHaveBeenCalledTimes(reads + 1);
+    expect(banner(view)).toEqual(WAITING_PENDING);
+    server.pending = 'req-8';
+    await release(next);
+    await withdrawnElsewhere('req-7');
+    expect(mockRead).toHaveBeenCalledTimes(reads + 1);
+    await confirmCancel(view);
+    expect(mockCancel.mock.calls).toEqual([['req-8']]);
+  });
+
+  it.each([true, false])('shares one reread between local confirmation and the event, event first %s', async eventFirst => {
+    const view = await mount();
+    const reply = hold();
+    mockCancel.mockReturnValueOnce(reply.promise);
+    await confirmCancel(view);
+    const reads = mockRead.mock.calls.length;
+    const next = holdRead();
+    const confirmed = () => release(reply, { ok: true, data: { status: 'cancelled', requestId: 'req-7' } });
+    server.pending = null;
+    if (eventFirst) await withdrawnElsewhere('req-7');
+    await confirmed();
+    if (!eventFirst) await withdrawnElsewhere('req-7');
+    expect(mockRead).toHaveBeenCalledTimes(reads + 1);
+    expect(banner(view)).toEqual(WAITING_PENDING);
+    await release(next);
+    expect(banner(view)).toEqual(NO_BANNER);
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('catches up after missing the event while offline and discards a late pre-commit read', async () => {
+    const view = await mount();
+    const old = hold();
+    mockRead.mockReturnValueOnce(old.promise);
+    const snapshot = status();
+    await comeToForeground();
+    server.pending = null;
+    await emit('stream.resumed');
+    expect(banner(view)).toEqual(NO_BANNER);
+    await release(old, snapshot);
+    expect(banner(view)).toEqual(NO_BANNER);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  it('rechecks a cancellation that overtakes the first read and leaves failures recoverable', async () => {
+    const old = hold();
+    const snapshot = status();
+    mockRead.mockReturnValueOnce(old.promise);
+    const view = await render(<TelegraphThread />);
+    server.pending = null;
+    mockRead.mockResolvedValueOnce({ ok: false, errorKind: 'db_error' });
+    await withdrawnElsewhere('req-7');
+    await release(old, snapshot);
+    expect(view.queryByTestId('telegraph-cancel-request')).toBeNull();
+    await fireEvent.press(view.getByText('Retry'));
+    expect(banner(view)).toEqual(NO_BANNER);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+});
+
 describe('the waiting banner after a withdrawal (parent rendering)', () => {
   it('stays pending through the cancellation AND the status reread, then clears because the server says so', async () => {
     const view = await mount();
@@ -256,13 +354,40 @@ describe('the waiting banner after a withdrawal (parent rendering)', () => {
     expect(banner(view)).toEqual(WAITING_PENDING);
     await pressPrompt(0, 'Cancel request');
     expect(mockCancel).not.toHaveBeenCalled();
+    expect(titles()).toEqual(['Cancel request?', 'Check request status']);
+    expect(alert.mock.calls[1]?.[1]).toContain('No cancellation was sent');
     await release(current);
     expect(banner(view)).toEqual(WAITING_WITH_CANCEL);
     await pressPrompt(0, 'Cancel request');
     expect(mockCancel).not.toHaveBeenCalled();
+    expect(titles()).toEqual(['Cancel request?', 'Check request status']);
     await confirmCancel(view);
     expect(mockCancel).toHaveBeenCalledTimes(1);
     expect(banner(view)).toEqual(NO_BANNER);
+  });
+
+  it('explains a retired confirmation after the same request finished refreshing', async () => {
+    const view = await mount();
+    await fireEvent.press(view.getByTestId('telegraph-cancel-request'));
+    const current = holdRead();
+    await comeToForeground();
+    await release(current);
+    expect(banner(view)).toEqual(WAITING_WITH_CANCEL);
+    await pressPrompt(0, 'Cancel request');
+    expect(titles()).toEqual(['Cancel request?', 'Check request status']);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  it('never explains an outdated prompt in a different session', async () => {
+    const view = await mount();
+    await fireEvent.press(view.getByTestId('telegraph-cancel-request'));
+    const current = holdRead();
+    await comeToForeground();
+    await act(async () => { emitObservedAuthEvent('SIGNED_OUT', null); setDiscoveryViewerFromSession(null); });
+    await pressPrompt(0, 'Cancel request');
+    await release(current);
+    expect(mockCancel).not.toHaveBeenCalled();
+    expect(titles()).toEqual(['Cancel request?']);
   });
 
   it('confirming the same prompt twice sends one cancellation and one reread', async () => {
