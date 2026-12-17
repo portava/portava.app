@@ -334,7 +334,7 @@ export async function buildSharedContext(
   }
 
   // ── Shared cities (places both have been) ───────────────────────────────────
-  const sharedCities = intersect(ownerCities, viewerCities);
+  const sharedCities = ownerVisibility.showStamps ? intersect(ownerCities, viewerCities) : [];
   if (sharedCities.length > 0) {
     facts.push({
       key: "shared_cities",

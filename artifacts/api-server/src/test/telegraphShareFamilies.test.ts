@@ -117,6 +117,7 @@ const soon = () => new Date(Date.now() + 6 * HOUR).toISOString();
 const past = () => new Date(Date.now() - 6 * HOUR).toISOString();
 
 interface State {
+  hideStamps?: boolean;
   errorTable?: string;
 }
 
@@ -202,6 +203,7 @@ function fixture(): Record<string, any[]> {
  */
 function makeClient(state: State) {
   const db = fixture();
+  if (state.hideStamps) db.profile_privacy_settings = [{ user_id: BOB, show_stamps: false }];
 
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
@@ -391,6 +393,15 @@ describe("§5 Stamp — an award that can be taken back", () => {
     assert.equal(r.available, false);
     assert.equal(r.available === false && r.reason, "deleted");
     assert.equal(r.projection, null);
+  });
+
+  it("withholds a public stamp card after opt-out or an unreadable setting and retains the owner view", async () => {
+    for (const state of [{ hideStamps: true }, { errorTable: "profile_privacy_settings" }]) {
+      const other = await resolveOne(state, "STAMP", STAMP_PUBLIC, ALICE);
+      assert.equal(other.available, false);
+      assert.equal(other.projection, null);
+      assert.equal((await resolveOne(state, "STAMP", STAMP_PUBLIC, BOB)).available, true);
+    }
   });
 
   it("a stamp its owner hid from their passport is not handed to anybody else", async () => {

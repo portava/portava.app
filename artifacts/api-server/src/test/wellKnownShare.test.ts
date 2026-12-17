@@ -402,7 +402,7 @@ describe("E: entity share landing pages", () => {
     assert.match(r.text, /og:title" content="First night out · Portava"/);
 
     _setTestServiceClient(makeEntitySc({
-      user_stamps: [{ id: EID, title_override: null, visibility: "public", is_revoked: false, city: "Lisbon", country: "PT", stamp_definition_id: "def-1" }],
+      user_stamps: [{ id: EID, user_id: USER_ID, title_override: null, visibility: "public", is_revoked: false, city: "Lisbon", country: "PT", stamp_definition_id: "def-1" }],
       stamp_definitions: [{ id: "def-1", name: "Lisbon Explorer" }],
     }) as any);
     r = await getReq(`/stamp/${EID}`);
@@ -410,6 +410,14 @@ describe("E: entity share landing pages", () => {
   });
 
   // ── private entities ──────────────────────────────────────────────────────
+
+  it("withholds the stamp title when its owner hides their collection", async () => {
+    _setTestServiceClient(makeEntitySc({
+      user_stamps: [{ id: EID, user_id: USER_ID, visibility: "public", is_revoked: false, title_override: "Withheld stamp" }],
+      profile_privacy_settings: [{ user_id: USER_ID, show_stamps: false }],
+    }) as any);
+    assert.doesNotMatch((await getReq(`/stamp/${EID}`)).text, /Withheld stamp/);
+  });
 
   it("serves the generic card for a private post, trip, event, memory and stamp", async () => {
     _setTestServiceClient(makeEntitySc({

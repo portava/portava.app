@@ -248,6 +248,16 @@ describe("Stamp admire routes", () => {
     assert.equal(body.error, "feature_disabled");
   });
 
+  it("withdrawal stops new admiration and withholds the list while removal remains possible", async () => {
+    useClient(BOB);
+    assert.equal((await req(server, "POST", `/api/stamps/${S_PUB}/admire`)).status, 201);
+    db.profile_privacy_settings = [{ user_id: ALICE, show_stamps: false }];
+    assert.equal((await req(server, "GET", `/api/stamps/${S_PUB}/admirers`)).body.error, "not_found");
+    assert.equal((await req(server, "POST", `/api/stamps/${S_PUB}/admire`)).body.error, "not_found");
+    await req(server, "DELETE", `/api/stamps/${S_PUB}/admire`);
+    assert.equal(db.stamp_admires.length, 0);
+  });
+
   it("admires a public stamp once; duplicates collapse to 200", async () => {
     useClient(BOB);
     const first = await req(server, "POST", `/api/stamps/${S_PUB}/admire`);
