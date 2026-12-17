@@ -4,6 +4,7 @@
  * Primary source: Compass feed (when enabled). Falls back to OSM when
  * compassEnabled is false. Uses PlaceCard for full interaction parity.
  */
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { VisibleRecommendation } from './VisibleRecommendation.tsx';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -96,7 +97,7 @@ function compassItemToPlace(item: import('../../services/compass.ts').CompassFee
 export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode, intentMode, lat, lng, userLat, userLng, fallbackZoom, viewMode = 'list', sortBy, listTopInset, bottomInset, mapBottomInset, onRefresh }: ForYouTabProps) {
   const pageOptions = { sortBy, contextMode, lat, lng, userLat: sortBy === 'nearest' ? userLat : null,
     userLng: sortBy === 'nearest' ? userLng : null };
-  const { isAuthed }            = useSession(); const forYouPde = useFeatureFlags().isEnabled('discovery_for_you_pde_enabled') && isAuthed;  // census-discovery §79 (C32/A05), migration 3455 seeded FALSE: ON ⇒ GET /discovery's for_you page IS the one-pipeline page (Compass's gates, PDE's order, the chosen intent mode), so the Compass feed must not replace it with a second ordering that carries no mode. Unknown ⇒ off (fail-soft) = today's tab.
+  const { isAuthed, userId } = useSession(); const forYouPde = useFeatureFlags().isEnabled('discovery_for_you_pde_enabled') && isAuthed;  // census-discovery §79 (C32/A05), migration 3455 seeded FALSE: ON ⇒ GET /discovery's for_you page IS the one-pipeline page (Compass's gates, PDE's order, the chosen intent mode), so the Compass feed must not replace it with a second ordering that carries no mode. Unknown ⇒ off (fail-soft) = today's tab.
   // SWR: seed from in-memory client cache so second opens paint instantly.
   const [baseline, setItems]       = useState<ForYouItem[]>(() => {
     if (!destination) return [];
@@ -195,11 +196,13 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // so whatever the set already holds — including a good read from earlier in
   // the session — stands untouched, which is what "preserve" means.
   useEffect(() => {
+    setSavedIdsUnavailable(false);
     if (!isAuthed) return;
     let cancelled = false;
+    const viewer = currentDiscoveryScope().viewer;
     getSavedPlaceIds()
       .then((res) => {
-        if (cancelled) return;
+        if (cancelled || (viewer !== undefined && currentDiscoveryScope().viewer !== viewer)) return;
         if (res.ok) {
           setSavedIdsUnavailable(false);
           prefillSavedPlaceIds(res.ids);
@@ -212,7 +215,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
       })
       .catch(() => { if (!cancelled) setSavedIdsUnavailable(true); });
     return () => { cancelled = true; };
-  }, [isAuthed]);
+  }, [isAuthed, userId, railRefreshKey]);
 
   // Post a navigation learning event when this tab comes into focus, and
   // silently background-refresh the Compass feed so data stays fresh.
@@ -240,6 +243,24 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // Monotonically-increasing counter so stale async callbacks from an old
   // load() call can detect they've been superseded and bail out safely.
   const loadIdRef = React.useRef(0);
+  const [scopeRevision, setScopeRevision] = useState(0);
+  const renderedScope = currentDiscoveryScope();
+  useEffect(() => {
+    let previous = currentDiscoveryScope();
+    return onDiscoveryScopeChange(() => {
+      const wasUnknown = previous.viewer === undefined;
+      previous = currentDiscoveryScope();
+      // Concurrent requests on a cold screen establish the initial viewer once.
+      if (wasUnknown && previous.viewer !== undefined) return;
+      loadIdRef.current++;
+      setItems([]);
+      setDetail(null);
+      setShareItem(null);
+      setExplaining(null);
+      setLiveUnchecked(false);
+      setScopeRevision(previous.epoch);
+    });
+  }, []);
   // GPS updates are relevant to the request only for Nearest sorting.
   const nearestUserLat = sortBy === 'nearest' ? userLat : null;
   const nearestUserLng = sortBy === 'nearest' ? userLng : null;
@@ -296,7 +317,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     setOsmPartial(cachedResult?.refusal?.coverage === 'partial');
     void load(cachedResult !== null);
     return () => { loadIdRef.current += 1; };
-  }, [load, forYouPde]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [load, forYouPde, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises
@@ -390,7 +411,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {liveUnchecked && items.length > 0 && !items.some((i) => i.kind === 'compass') ? <View style={styles.notice} testID="for-you-live-unchecked"><Text style={styles.noticeText}>{LIVE_UNCHECKED_NOTICE}</Text></View> : null}{/* §91 (A07): only over the GET /discovery page it describes, never over the Compass feed */}
         {items.map((item) => {
           const isShowMore = more.has(item);
-          const canAct = () => item.kind !== 'compass' || page.current();
+          const canAct = () => item.kind === 'compass' ? page.current() : isCurrentDiscoveryScope(renderedScope);
           return (
             <VisibleRecommendation key={item.kind+':'+(item.kind === 'compass' ? item.item.recommendationToken ?? item.place.id : item.place.id)}
               page={item.kind === 'compass' ? page : undefined} item={item.place.id}

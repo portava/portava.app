@@ -495,7 +495,10 @@ export async function getCommunityPlaces(
 
   const params = new URLSearchParams({ city, type, limit: String(limit) });
   if (sortBy) params.set('sortBy', sortBy);
-  const lease = openDiscoveryLease(await freshToken());  // bylines, blocks and mutes are per viewer — VIEWER SCOPE, foot of file
+  const requested = currentDiscoveryScope();
+  const token = await freshToken();
+  if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
+  const lease = openDiscoveryLease(token);
   try {
     const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store' }; const res = await fetch(`${base}/api/discovery/community?${params}`, init);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
@@ -567,7 +570,9 @@ export async function saveCommunityPlace(
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
   if (!token) return { ok: false, error: 'Not signed in' };
 
   try {
@@ -577,6 +582,7 @@ export async function saveCommunityPlace(
     });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = await res.json().catch(() => null);
+    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
     if (typeof body !== 'object' || body === null || !('ok' in body) || body.ok !== true || !('placeId' in body) || body.placeId !== placeId) return { ok: false, error: 'This place could not be saved. Try again.' };
     return { ok: true };
   } catch {
@@ -620,7 +626,9 @@ export async function getSavedPlaceIds(): Promise<SavedPlaceIdsResult> {
   const base = apiBase();
   if (!base) return { ok: false, reason: 'unavailable' };
 
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, reason: 'unavailable' };
   // Signed out is NOT a failure and NOT an empty save set: there is no user
   // whose bookmarks these would be. Named separately so the caller can stay
   // silent rather than report a problem that does not exist.
@@ -632,6 +640,7 @@ export async function getSavedPlaceIds(): Promise<SavedPlaceIdsResult> {
     });
     if (!res.ok) return { ok: false, reason: 'unavailable' };
     const body = (await res.json()) as { ids?: string[] };
+    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, reason: 'unavailable' };
     const refusal = parseRefusal(body);
     // `coverage: "nothing"` means the server did not read the save set. The
     // `ids: []` beside it is padding for old clients, not an answer.
@@ -794,6 +803,7 @@ export async function getDiscoveryPlaces(
   if (walk) params.set('walk', walk);
   const requested = currentDiscoveryScope();
   const token = await freshToken();
+  if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
   if (walk && (!isCurrentDiscoveryScope(requested) ||
       (requested.viewer !== undefined && viewerKeyForToken(token) !== requested.viewer))) {
     return { ok: false, error: VIEWER_CHANGED_ERROR };
@@ -936,9 +946,14 @@ export async function getDiscoveryCategoryCountsBatch(
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
   try {
-    const res = await fetch(`${base}/api/discovery/counts?${params}`, openDiscoveryLease(await freshToken()).init);  // per viewer, like the page
+    const requested = currentDiscoveryScope();
+    const token = await freshToken();
+    if (!canOpenDiscoveryLease(requested, token)) return { counts: {} };
+    const lease = openDiscoveryLease(token);
+    const res = await fetch(`${base}/api/discovery/counts?${params}`, lease.init);
     if (!res.ok) return { counts: {} };
     const body = (await res.json()) as { counts?: Record<string, number> };
+    if (!isCurrentDiscoveryScope(lease.scope)) return { counts: {} };
     const refusal = parseRefusal(body);
     return {
       counts: (body.counts ?? {}) as Partial<Record<DiscoveryCategory, number>>,
@@ -1460,3 +1475,13 @@ export function _setDiscoveryTokenSourceForTests(source: (() => Promise<string |
  * clock. Declared at the foot so no cited line above moves; read only at call time.
  */
 export const DISCOVERY_FEED_TIMEOUT_MS = 15_000;
+
+// A fresh first-page token can establish the viewer when auth events were missed.
+// A token requested before an intervening change cannot undo that change.
+// Concurrent cold reads may all resolve the same previously unknown viewer.
+function canOpenDiscoveryLease(requested: DiscoveryScope, token: string | null): boolean {
+  if (isCurrentDiscoveryScope(requested)) return true;
+  const active = currentDiscoveryScope();
+  return requested.viewer === undefined && active.epoch === requested.epoch + 1
+    && active.viewer === viewerKeyForToken(token);
+}

@@ -87,7 +87,7 @@
 
 Two non-share uses: `PostOwnerMenu.tsx:255` (a *sharing-permission toggle*, not a share action) and `app/gems/share-icon-preview.tsx` (dev-only preview route).
 
-`TelegraphSendIcon` marks the in-app send affordance at `DiscoveryWall.tsx:434` and `discovery/ForYouTab.tsx:361`.
+`TelegraphSendIcon` marks the in-app send affordance at `DiscoveryWall.tsx:440` and `discovery/ForYouTab.tsx:382`.
 
 ### The 7 distinct implementations
 
@@ -168,7 +168,7 @@ Three things in its shape fight the spec and must change:
 2. **`ShareTarget` is analytics-shaped, not transport-shaped.** `'dm' | 'group_chat' | 'trip_crew' | 'circle'` describes *where it landed* for `recordShare`; the sheet needs a separate notion of *what action ran*. Keep `ShareTarget` for the callback, add an action enum internally.
 3. **The server write lives in the parent.** `PostEngagementBar` calls `recordShare`; every other surface would have to remember to. Move the write inside the sheet behind an injected recorder so no caller can forget it.
 
-Nothing about the modal chrome, the picker, the search debounce, or the send path needs rewriting. **Extend.** Then delete `DiscoveryShareSheet` and re-point its two call sites (`DiscoveryWall.tsx:447`, `discovery/ForYouTab.tsx:437`).
+Nothing about the modal chrome, the picker, the search debounce, or the send path needs rewriting. **Extend.** Then delete `DiscoveryShareSheet` and re-point its two call sites (`DiscoveryWall.tsx:453`, `discovery/ForYouTab.tsx:458`).
 
 ---
 

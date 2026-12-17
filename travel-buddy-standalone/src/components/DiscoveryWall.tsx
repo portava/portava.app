@@ -24,6 +24,7 @@ import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { saveCommunityPlace, reportCommunityPlace, getPlaceLiveStatusCached } from '../services/discovery.ts';
 import { placeLiveAnchorOf } from '../features/discovery/placeLiveAnchor.ts';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
 import { removeSaved } from '../services/discoveryBookmarks.ts';
 import type { PlaceReportReason, PlaceLiveStatus } from '../services/discovery.ts';
 import { PlaceQuickActions } from './PlaceQuickActions.tsx';
@@ -89,6 +90,23 @@ const savedPlaceIds = new Set<string>();
 // already-mounted cards can re-check their id and re-render if needed.
 type SavedListener = () => void;
 const savedListeners = new Set<SavedListener>();
+const pendingSaves = new Set<string>();
+let savedViewer = currentDiscoveryScope().viewer;
+let savedGeneration = 0;
+
+function notifyBookmarks() {
+  for (const fn of savedListeners) fn();
+}
+
+onDiscoveryScopeChange(() => {
+  const next = currentDiscoveryScope().viewer;
+  if (savedViewer === next) return; // A mute invalidates a feed, not the traveler's save set.
+  savedViewer = next;
+  savedGeneration++;
+  savedPlaceIds.clear();
+  pendingSaves.clear();
+  notifyBookmarks();
+});
 
 function subscribeToSavedIds(fn: SavedListener): () => void {
   savedListeners.add(fn);
@@ -106,7 +124,7 @@ export function prefillSavedPlaceIds(ids: string[]): void {
   for (const id of ids) {
     if (!savedPlaceIds.has(id)) { savedPlaceIds.add(id); changed = true; }
   }
-  if (changed) { for (const fn of savedListeners) fn(); }
+  if (changed) notifyBookmarks();
 }
 
 const REPORT_REASONS: { label: string; value: PlaceReportReason }[] = [
@@ -324,10 +342,8 @@ function DiscoveryUserAvatar({ userId, avatarUrl, size, handle }: { userId?: str
 export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAddToRoute?: (draft: RouteStopDraft) => void }) {
   const planPicker = usePlanPicker();
   const [shareVisible, setShareVisible] = useState(false);
-  const [saved, setSaved] = useState(() => savedPlaceIds.has(gem.id));
-  const [saving, setSaving] = useState(false);
+  const { saved, saving, save, displayCount } = useCommunityBookmark(gem.id, gem.savedCount);
   const [reported, setReported] = useState(false);
-  const [displayCount, setDisplayCount] = useState(gem.savedCount ?? 0);
   const [imgFailed, setImgFailed] = useState(false);
   const liveOpenNow = useLiveOpenNow(gem.name, gem.lat, gem.lng);
 
@@ -337,10 +353,6 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
     entityType: 'hidden_gem',
     category: gem.category ?? undefined,
   });
-  // Re-sync when prefillSavedPlaceIds() fires after this card has already mounted.
-  useEffect(() => subscribeToSavedIds(() => {
-    if (!saved) setSaved(savedPlaceIds.has(gem.id));
-  }), [gem.id, saved]);
   const sharePayload: DiscoverySharePayload = {
     sourceId: gem.id,
     sourceType: 'hidden_gem',
@@ -366,13 +378,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
             style={g.saveIcon}
             hitSlop={layout.hitSlop}
             disabled={saving}
-            onPress={async () => {
-              if (saved || saving) return;
-              setSaving(true);
-              const result = await saveCommunityPlace(gem.id);
-              if (result.ok) { savedPlaceIds.add(gem.id); setSaved(true); setDisplayCount(c => c + 1); }
-              setSaving(false);
-            }}
+            onPress={save}
           >
             <Bookmark size={15} color={color.onInk} fill={saved ? color.onInk : 'none'} />
           </Pressable>
@@ -504,15 +510,9 @@ export function NeighborhoodsSection({ items }: { items: NeighborhoodVibe[] }) {
 /* ── Traveler Picks ── */
 export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; onAddToRoute?: (draft: RouteStopDraft) => void }) {
   const planPicker = usePlanPicker();
-  const [saved, setSaved] = useState(() => savedPlaceIds.has(pick.id));
-  const [saving, setSaving] = useState(false);
+  const { saved, saving, save, displayCount } = useCommunityBookmark(pick.id, pick.savedCount);
   const [reported, setReported] = useState(false);
-  const [displayCount, setDisplayCount] = useState(pick.savedCount ?? 0);
   const liveOpenNow = useLiveOpenNow(pick.place, pick.lat, pick.lng);
-  // Re-sync when prefillSavedPlaceIds() fires after this card has already mounted.
-  useEffect(() => subscribeToSavedIds(() => {
-    if (!saved) setSaved(savedPlaceIds.has(pick.id));
-  }), [pick.id, saved]);
   return (
     <View style={tpk.card}>
       <View style={tpk.head}>
@@ -548,13 +548,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
           style={({ pressed }) => [tpk.saveBtn, pressed && { opacity: layout.pressedOpacity }]}
           hitSlop={layout.hitSlop}
           disabled={saving}
-          onPress={async () => {
-            if (saved || saving) return;
-            setSaving(true);
-            const result = await saveCommunityPlace(pick.id);
-            if (result.ok) { savedPlaceIds.add(pick.id); setSaved(true); setDisplayCount(c => c + 1); }
-            setSaving(false);
-          }}
+          onPress={save}
         >
           <Bookmark size={14} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
           <Text style={[tpk.saveText, saved && { color: color.signal }]}>{saved ? 'Saved' : 'Save'}</Text>
@@ -837,3 +831,30 @@ const ac = StyleSheet.create({
   prompt: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md },
   promptText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
 });
+
+function useCommunityBookmark(id: string, count?: number | null) {
+  // A stable snapshot avoids re-rendering unrelated cards on each save.
+  const snapshot = () => `${savedGeneration}/${savedPlaceIds.has(id)}/${pendingSaves.has(id)}`;
+  React.useSyncExternalStore(subscribeToSavedIds, snapshot, snapshot);
+  const generation = savedGeneration;
+  const [added, setAdded] = useState<{ id: string; generation: number } | null>(null);
+  const save = async () => {
+    if (generation !== savedGeneration || savedPlaceIds.has(id) || pendingSaves.has(id)) return;
+    pendingSaves.add(id);
+    notifyBookmarks();
+    try {
+      const result = await saveCommunityPlace(id);
+      if (result.ok && generation === savedGeneration) {
+        savedPlaceIds.add(id);
+        setAdded({ id, generation });
+      }
+    } finally {
+      if (generation === savedGeneration) {
+        pendingSaves.delete(id);
+        notifyBookmarks();
+      }
+    }
+  };
+  const increment = added?.id === id && added.generation === generation ? 1 : 0;
+  return { saved: savedPlaceIds.has(id), saving: pendingSaves.has(id), save, displayCount: (count ?? 0) + increment };
+}
