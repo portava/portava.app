@@ -17,7 +17,7 @@ export function ownedApiEndpoint(path:string){
 }
 
 /** One initiating session and deadline for token, headers and body decoding. */
-export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string> } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'> }> {
+export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string> } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'>; timeToHeadersMs?: number }> {
   const owner = options.owner ?? captureMessagingOwnerRequest();
   const controller = new AbortController();
   const deadline = Date.now() + 10_000;
@@ -50,11 +50,15 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
   const endpoint = ownedApiEndpoint(path);
   const token = await bounded(() => messagingOwnerToken(owner!));
   if (!token) throw new Error('Sign in again to continue.');
+  // The deadline also covers session preparation. The network sample starts
+  // at dispatch and ends when fetch returns, before decoding the response.
+  const dispatchedAt = Date.now();
   const response = await bounded(() => fetch(endpoint.href, {
     method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
     headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
   }));
+  const timeToHeadersMs = Date.now() - dispatchedAt;
   if (response.redirected || response.url && new URL(response.url).href !== endpoint.href) throw new Error('API request redirected.');
-  return { ok: response.ok, status: response.status, headers: response.headers, json: () => bounded(() => response.json()) };
+  return { ok: response.ok, status: response.status, headers: response.headers, timeToHeadersMs, json: () => bounded(() => response.json()) };
 }

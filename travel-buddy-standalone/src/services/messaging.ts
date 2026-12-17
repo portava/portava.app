@@ -452,15 +452,15 @@ export async function getOutgoingRequestStatus(
 ): Promise<MsgResult<{ pending: boolean; requestId: string | null }>> {
   const owner = captureMessagingOwnerRequest();
   if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  return apiGet(`/api/users/${encodeURIComponent(userId)}/outgoing-request`, owner);
+  return deadlineRequest(`/api/users/${encodeURIComponent(userId)}/outgoing-request`, owner, 'GET');
 }
 
 type RequestReceipt = { requestId: string; status: string };
-
 async function respondToRequest<T extends RequestReceipt>(id: string, action: 'accept' | 'decline' | 'cancel'): Promise<MsgResult<T>> {
   const owner = captureMessagingOwnerRequest();
   if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  return apiPost(`/api/message-requests/${encodeURIComponent(id)}/${action}`, undefined, owner);
+  const path = `/api/message-requests/${encodeURIComponent(id)}/${action}`;
+  return action === 'cancel' ? deadlineRequest(path, owner, 'POST') : apiPost(path, undefined, owner);
 }
 
 export function acceptMessageRequest(requestId: string) {
@@ -1206,4 +1206,39 @@ export async function getPendingThreadMessages(threadId: string): Promise<Messag
   const owner = captureMessagingOwnerRequest();
   if (!owner) return [];
   return (await messageOutbox.pending(owner, threadId)).map(pendingMessage);
+}
+
+// A timed-out cancel has an unknown outcome. The control reconciles by
+// reading status and never sends another write without a fresh confirmation.
+async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, method: 'GET' | 'POST'): Promise<MsgResult<T>> {
+  if (!isSupabaseConfigured || !apiBase()) {
+    return method === 'GET' ? { ok: true, data: null } : { ok: false, data: null, errorKind: 'config_error' };
+  }
+  const signedOut: MsgResult<T> = { ok: false, data: null, errorKind: 'unauthenticated' };
+  try {
+    const res = await fetchOwnedApi(path, {
+      owner, method, ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' } } : {}),
+    });
+    if (!owner.isCurrent()) return signedOut;
+    const result: MsgResult<T> = res.ok
+      ? { ok: true, data: await res.json() as T }
+      : mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
+    if (!owner.isCurrent()) return signedOut;
+
+    // A stalled success body is a single failed operation. Publish one sample
+    // only after decoding, using the original dispatch-to-headers duration.
+    const outcome = res.status >= 500 ? 'server' : 'ok';
+    if (method === 'GET' && typeof res.timeToHeadersMs === 'number') {
+      noteTelegraphRequest(outcome, networkDurationMs(res.timeToHeadersMs, res.headers?.get?.('server-timing') ?? null));
+    } else {
+      noteTelegraphRequest(outcome);
+    }
+    return result;
+  } catch (e) {
+    if (!owner.isCurrent()) return signedOut;
+    const offline = isNetworkError(e);
+    noteTelegraphRequest(offline ? 'network' : 'server');
+    if (offline) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  }
 }
