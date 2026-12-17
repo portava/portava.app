@@ -8,6 +8,7 @@
  *
  * Run: node --import tsx/esm --test src/test/profilePhase3Targeted.test.ts
  */
+import { installHoldTransport } from "./helpers/deletionTransitionFixture.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -311,6 +312,7 @@ describe("Profile Phase 3 — targeted QA", () => {
       _setTestClient(client as any, true);
       _setTestServiceClient(client as any);
 
+      installHoldTransport(client);
       const { status, body } = await req("POST", "/me/reactivate");
       assert.equal(status, 200, "Deactivated account should reactivate");
       assert.equal(body.reactivated, true);

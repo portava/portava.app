@@ -11,6 +11,7 @@
  *
  * Run: node --import tsx/esm --test src/test/profileSystem.test.ts
  */
+import { installHoldTransport } from "./helpers/deletionTransitionFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -196,6 +197,7 @@ function makeClient(state: FakeState) {
 
 function setup(state: FakeState) {
   const client = makeClient(state) as any;
+  installHoldTransport(client);
   _setTestClient(client, true);
   _setTestServiceClient(client);
   return client;

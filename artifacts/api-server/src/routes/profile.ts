@@ -6,6 +6,7 @@ import { getServiceClient } from "../lib/supabase";
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { gateAgeFrom } from "../lib/gateAge.js";
+import { changeDeletionHold, reviewedRequest } from "../services/accountDeletion/deletionRequests.js";
 import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
 import { retranslateForUser } from "../services/messageTranslation";
 import { shouldRetranslateOnLanguageChange } from "../lib/retranslateGate";
@@ -1421,7 +1422,7 @@ router.get("/me/account-status", async (req, res) => {
       .maybeSingle();
 
     if (deletionErr) {
-      req.log.error({ err: deletionErr, userId: user.id }, "account-status: pending-deletion lookup failed");
+      req.log.error({ err: deletionErr }, "account-status: pending-deletion lookup failed");
       sendError(res, "db_error", "Could not load account status");
       return;
     }
@@ -1476,88 +1477,14 @@ router.post("/me/reactivate", async (req, res) => {
     return;
   }
 
-  const now = new Date().toISOString();
-
-  // Fail closed: if the profile update fails, return an error (don't swallow it)
-  const { error: profileUpdateErr } = await sc
-    .from("profiles")
-    .update({ account_status: "active" })
-    .eq("id", user.id);
-
-  if (profileUpdateErr) {
-    req.log.error({ err: profileUpdateErr }, "reactivate: profile update failed");
-    sendError(res, "db_error", "Failed to reactivate account");
+  // Restore the profile, deactivated state and discovery preference in the
+  // same transaction that cancels the reviewed pending request.
+  const result = await changeDeletionHold(sc, "reactivate", user.id);
+  if (result.state !== "reactivated") {
+    if (result.state === "unverified") sendError(res, "db_error", "Reactivation could not be confirmed.");
+    else sendError(res, "conflict", "Account status changed or deletion has already started.");
     return;
   }
-
-  // ── CANCELLING THE SCHEDULED DELETION IS NOT A SECONDARY WRITE ──────────
-  // A pending `user_deletion_requests` row is a standing instruction to DESTROY
-  // this account: lib/accountDeletionScheduler.ts selects `status = 'pending'
-  // AND scheduled_at <= now()` and runs executeAccountDeletion against every
-  // row it finds, with no human in the loop, and so does
-  // POST /internal/deletion-requests/execute-due below.
-  //
-  // WHAT THIS USED TO DO. `.then(undefined, () => {})`, under a comment calling
-  // the outcome "fail-open" because "the reactivation itself already
-  // succeeded". supabase-js RESOLVES on a database error, so the rejection
-  // handler never ran and the resolved `{ error }` was discarded unread and
-  // unlogged. The user was told `200 { reactivated: true }`, their
-  // account_status was genuinely restored to 'active' — and the deletion row
-  // stayed pending, so the worker deleted the account anyway on its original
-  // schedule. A silent DB error turned a successful reactivation into an
-  // irreversible deletion the user had explicitly cancelled and been told was
-  // cancelled. "Fail-open" is not a description of that outcome.
-  //
-  // So it fails CLOSED, and deliberately does not report success: the account
-  // is left 'active' (the harmless half), the operator gets a loud log, and the
-  // caller gets a retryable error instead of an assurance that is not true. The
-  // update is idempotent, so retrying converges.
-  const { error: cancelErr } = await sc
-    .from("user_deletion_requests")
-    .update({ status: "cancelled", cancelled_at: now })
-    .eq("user_id", user.id)
-    .eq("status", "pending");
-
-  if (cancelErr) {
-    req.log.error(
-      { err: cancelErr },
-      "reactivate: could not cancel the pending deletion request — the account may still be deleted on schedule",
-    );
-    sendError(
-      res,
-      "db_error",
-      "Your account was reactivated but the scheduled deletion could not be cancelled. Please try again.",
-    );
-    return;
-  }
-
-  // Secondary writes are best-effort after the primary writes succeed, but the
-  // failure must be OBSERVABLE: `.then(undefined, cb)` never sees a RESOLVED DB
-  // error. Note: user_account_states is unique on (user_id, state), so clear
-  // the 'deactivated' row rather than upserting on user_id alone. try/catch
-  // keeps this fire-and-forget even if the client shim lacks .delete().
-  try {
-    void sc.from("user_account_states")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("state", "deactivated")
-      .then(
-        ({ error: e }: any) => {
-          if (e) req.log.warn({ err: e }, "reactivate: failed to clear the deactivated account state (non-fatal)");
-        },
-        (err: unknown) => req.log.warn({ err }, "reactivate: account-state clear rejected (non-fatal)"),
-      );
-  } catch { /* best-effort */ }
-
-  void sc.from("profile_privacy_settings")
-    .upsert({ user_id: user.id, allow_profile_discovery: true, updated_at: now }, { onConflict: "user_id" })
-    .then(
-      ({ error: e }: any) => {
-        if (e) req.log.warn({ err: e }, "reactivate: failed to restore profile discovery (non-fatal)");
-      },
-      (err: unknown) => req.log.warn({ err }, "reactivate: discovery restore rejected (non-fatal)"),
-    );
-
   res.status(200).json({ reactivated: true });
 });
 
@@ -1683,64 +1610,13 @@ router.post("/me/delete-request", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
-  const nowMs = Date.now();
-  const now = new Date(nowMs).toISOString();
-  const scheduledAt = new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString();
-
-  const { error } = await sc
-    .from("user_deletion_requests")
-    .upsert({ user_id: user.id, requested_at: now, scheduled_at: scheduledAt, status: "pending" }, { onConflict: "user_id" });
-
-  if (error) {
-    req.log.error({ err: error }, "delete-request: failed to create deletion request");
-    sendError(res, "db_error", error.message);
+  const result = await changeDeletionHold(sc, "schedule", user.id);
+  if (result.state !== "scheduled") {
+    if (result.state === "unverified") sendError(res, "db_error", "Deletion schedule could not be confirmed.");
+    else sendError(res, "conflict", "Account status changed or deletion has already started.");
     return;
   }
-
-  // Deactivate so profile is unavailable to others during the hold period.
-  // Secondary record; failure is logged but does not fail the request — the
-  // authoritative write is the `profiles.account_status` one below.
-  {
-    const { error: statesErr } = await sc
-      .from("user_account_states")
-      .upsert({ user_id: user.id, state: "deactivated", updated_at: now }, { onConflict: "user_id,state" });
-    if (statesErr) {
-      req.log.warn({ err: statesErr }, "delete-request: user_account_states write failed (non-fatal)");
-    }
-  }
-
-  // ── THE AUTHORITATIVE STATUS WRITE ──────────────────────────────────────
-  // Same field, same readers and the same defect as POST /me/deactivate above:
-  // `.then(undefined, () => {})` never observes a supabase-js DB error because
-  // supabase-js RESOLVES rather than rejecting. A failed write here returned
-  // `200 { deletionScheduled: true }` while the account stayed ACTIVE and fully
-  // visible for the entire 30-day hold the user was told it was hidden for.
-  // requireUser has already read this column on this request, so "the column
-  // might not be migrated" is not available as a rationale.
-  const { error: statusErr } = await sc
-    .from("profiles")
-    .update({ account_status: "deactivated" })
-    .eq("id", user.id);
-
-  if (statusErr) {
-    req.log.error(
-      { err: statusErr },
-      "delete-request: profiles.account_status write failed — the account is NOT hidden during the hold",
-    );
-    sendError(res, "db_error", "Your deletion is scheduled but the account could not be hidden. Please try again.");
-    return;
-  }
-
-  // Suppress from discovery. Best-effort, but the failure must be OBSERVABLE.
-  void sc.from("profile_privacy_settings")
-    .upsert({ user_id: user.id, allow_profile_discovery: false, updated_at: now }, { onConflict: "user_id" })
-    .then(
-      ({ error: e }: any) => {
-        if (e) req.log.warn({ err: e }, "delete-request: failed to suppress profile discovery (non-fatal)");
-      },
-      (err: unknown) => req.log.warn({ err }, "delete-request: discovery suppression rejected (non-fatal)"),
-    );
-
+  const scheduledAt = result.scheduledAt;
   res.status(200).json({ deletionScheduled: true, scheduledAt });
 });
 
@@ -1782,7 +1658,7 @@ router.get("/me/delete-request", async (req, res) => {
  * ---------------------------------------------------------------------------
  * Sets user_deletion_requests.status = 'cancelled', cancelled_at = now().
  * Restores profiles.account_status = 'active' and
- * user_account_states.state = 'active'.
+ * removes the account’s deactivated state.
  * Returns { cancelled: true }.
  */
 router.delete("/me/delete-request", async (req, res) => {
@@ -1793,77 +1669,13 @@ router.delete("/me/delete-request", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
-  // Verify there is actually a pending deletion request to cancel
-  const { data: existing, error: fetchErr } = await sc
-    .from("user_deletion_requests")
-    .select("status")
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (fetchErr) {
-    req.log.error({ err: fetchErr }, "delete-request DELETE: failed to fetch request");
-    sendError(res, "db_error", fetchErr.message);
+  const result = await changeDeletionHold(sc, "cancel", user.id);
+  if (result.state !== "cancelled") {
+    if (result.state === "absent") sendError(res, "not_found", "No pending deletion request found");
+    else if (result.state === "unverified") sendError(res, "db_error", "Cancellation could not be confirmed.");
+    else sendError(res, "conflict", "Deletion request changed or execution already started.");
     return;
   }
-
-  if (!existing || (existing as any).status !== "pending") {
-    sendError(res, "not_found", "No pending deletion request found");
-    return;
-  }
-
-  const now = new Date().toISOString();
-
-  // Mark the deletion request as cancelled
-  const { error: cancelErr } = await sc
-    .from("user_deletion_requests")
-    .update({ status: "cancelled", cancelled_at: now })
-    .eq("user_id", user.id);
-
-  if (cancelErr) {
-    req.log.error({ err: cancelErr }, "delete-request DELETE: failed to cancel");
-    sendError(res, "db_error", cancelErr.message);
-    return;
-  }
-
-  // Restore profile account_status to active (primary write — fail closed)
-  const { error: profileErr } = await sc
-    .from("profiles")
-    .update({ account_status: "active" })
-    .eq("id", user.id);
-
-  if (profileErr) {
-    req.log.error({ err: profileErr }, "delete-request DELETE: failed to restore profile status");
-    sendError(res, "db_error", "Failed to restore account status");
-    return;
-  }
-
-  // Secondary writes are best-effort after the primary write succeeds, but the
-  // failure must be OBSERVABLE: `.then(undefined, cb)` never sees a RESOLVED DB
-  // error. Note: user_account_states is unique on (user_id, state), so clear
-  // the 'deactivated' row rather than upserting on user_id alone. try/catch
-  // keeps this fire-and-forget even if the client shim lacks .delete().
-  try {
-    void sc.from("user_account_states")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("state", "deactivated")
-      .then(
-        ({ error: e }: any) => {
-          if (e) req.log.warn({ err: e }, "delete-request DELETE: failed to clear the deactivated state (non-fatal)");
-        },
-        (err: unknown) => req.log.warn({ err }, "delete-request DELETE: account-state clear rejected (non-fatal)"),
-      );
-  } catch { /* best-effort */ }
-
-  void sc.from("profile_privacy_settings")
-    .upsert({ user_id: user.id, allow_profile_discovery: true, updated_at: now }, { onConflict: "user_id" })
-    .then(
-      ({ error: e }: any) => {
-        if (e) req.log.warn({ err: e }, "delete-request DELETE: failed to restore profile discovery (non-fatal)");
-      },
-      (err: unknown) => req.log.warn({ err }, "delete-request DELETE: discovery restore rejected (non-fatal)"),
-    );
-
   res.status(200).json({ cancelled: true });
 });
 
@@ -1874,7 +1686,7 @@ router.delete("/me/delete-request", async (req, res) => {
  * cascade (services/accountDeletion/AccountDeletionService.ts — the same
  * implementation used by the admin execute route and the in-process
  * scheduler) for every user_deletion_requests row whose 30-day hold has
- * elapsed (scheduled_at <= now, status pending/confirmed).
+ * elapsed (scheduled_at <= now, status pending).
  *
  * Auth: X-Internal-Secret header must match INTERNAL_API_SECRET — the same
  * fail-closed pattern as routes/notifications.ts requireInternalSecret. When
@@ -1889,10 +1701,9 @@ router.delete("/me/delete-request", async (req, res) => {
  * (or any external cron):
  *   curl -X POST "$API_BASE_URL/api/internal/deletion-requests/execute-due" \
  *        -H "X-Internal-Secret: $INTERNAL_API_SECRET"
- * Batch is capped at 20 per run; the endpoint is idempotent (a request is
- * only marked completed when its cascade fully succeeds, and completed rows
- * are never re-selected — failed ones stay pending for retry), so overlapping
- * runs are safe.
+ * Batch is capped at 20 per run. A pending reservation may expire.
+ * Once execution starts, concurrent polls cannot take it over. A failed
+ * or interrupted execution requires reconciliation with the original receipt.
  */
 function requireInternalSecret(req: any, res: any): boolean {
   const secret = process.env.INTERNAL_API_SECRET;
@@ -1935,7 +1746,7 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
 
   const { data: due, error: dueErr } = await sc
     .from("user_deletion_requests")
-    .select("user_id, scheduled_at, status")
+    .select("deletion_request_id, user_id, requested_at, scheduled_at, status")
     // `user_deletion_requests.status` is TEXT with a CHECK last set by
     // migration 2178 to pending | executing | cancelled | executed | completed |
     // failed. "confirmed" is not among them and nothing writes it, so that arm
@@ -1956,15 +1767,14 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
   const failed: Array<{ userId: string; failedSteps: { step: string; error?: string }[] }> = [];
   const outcomes: Array<Awaited<ReturnType<typeof executeAccountDeletion>>> = [];
 
-  for (const row of (due ?? []) as { user_id: string }[]) {
+  for (const row of due ?? []) {
     const userId = row.user_id;
     try {
-      // The service marks the request completed itself — but ONLY when the
-      // cascade outcome is ok (profile anonymised + auth user removed). A
-      // failed cascade leaves the row pending/confirmed so the next run
-      // retries it.
+      // A stale selection must lose the claim before erasing anything.
+      // Once erasure starts, a missing receipt requires reconciliation.
       const outcome = await executeAccountDeletion(sc, userId, {
         actorId: null, // executed by the worker, not an admin
+        review: reviewedRequest(row),
         reason: "Scheduled account deletion executed",
       });
       outcomes.push(outcome);
@@ -1978,7 +1788,7 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
         failed.push({ userId, failedSteps });
         req.log.error(
           { failedSteps: failedSteps.map(s => s.step) },
-          "deletion worker: deletion did not complete; request left pending for retry",
+          "deletion worker: deletion unconfirmed, check the original request",
         );
       }
     } catch (err: any) {

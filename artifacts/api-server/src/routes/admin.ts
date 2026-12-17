@@ -2598,6 +2598,10 @@ router.post("/admin/deletion-requests/:id/execute", async (req, res) => {
   invalidateCompassHomeCache(userId);
 
   if (!outcome.ok) {
+    if (outcome.steps[0]?.step === "claim_deletion_request") {
+      sendError(res, "conflict", "Deletion start unconfirmed. Refresh and check the request.");
+      return;
+    }
     const failed = outcome.steps.filter((s) => !s.ok).map((s) => s.step).join(", ");
     sendError(res, "db_error", `Account deletion did not complete — ${failed}`, { exposeDetail: true });
     return;

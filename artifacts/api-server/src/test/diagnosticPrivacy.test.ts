@@ -54,12 +54,17 @@ function capture() {
     logger.info({path:requestLogPath('/api/admin/deletion-requests/' + subject + '/execute?reason=' + secret)}, 'manual deletion path');
     const { _setTestServiceClient } = await import('./src/lib/supabase.ts');
     const { processDueDeletions } = await import('./src/lib/accountDeletionScheduler.ts');
-    _setTestServiceClient({ from(table) {
+    const { cycle, workerReply } = await import('./src/test/helpers/deletionTransitionFixture.ts');
+    const pending = { ...cycle, user_id:subject, status:'pending', scheduled_at:'2020-01-01T00:00:00Z' };
+    _setTestServiceClient({ rpc(name,args) {
+      if (name !== 'account_deletion_transition') throw new Error(secret);
+      return workerReply(pending,args);
+    }, from(table) {
       if (!['feature_flags','user_deletion_requests'].includes(table)) throw new Error(secret);
       return {
         select(){return this}, eq(){return this}, lte(){return this}, order(){return this},
         maybeSingle(){return {data:{enabled:true}}},
-        limit(){return {data:[{user_id:subject, status:'pending', scheduled_at:'2020-01-01T00:00:00Z'}]}},
+        limit(){return {data:[{...pending}]}},
       };
     } });
     const run = await processDueDeletions();

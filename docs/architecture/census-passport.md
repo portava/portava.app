@@ -2279,7 +2279,7 @@ defects that path actually hits.
   The three routes answer 200 with `stampsEarned: null` and `stampsEarnedUnavailable: true`
   (`artifacts/api-server/src/routes/passport.ts:430#...(stampsEarned.unavailable ? { stampsEarnedUnavailable: true } : {}),`,
   `artifacts/api-server/src/routes/passportStamps.ts:558#...(stampsEarnedResult.unavailable ? { stampsEarnedUnavailable: true } : {}),`,
-  `artifacts/api-server/src/routes/profile.ts:474#stampsEarned: stampsEarned.count,`); the profile
+  `artifacts/api-server/src/routes/profile.ts:475#stampsEarned: stampsEarned.count,`); the profile
   screen shows "—" (`travel-buddy-standalone/app/u/[username].tsx:749#const stampsEarned: number | null`).
 - `artifacts/api-server/src/services/passport/PassportMapService.ts:450#async function readAllActiveUserStamps(`
   — the whole read behind `buildStats`; the stats row shows "—" for a failed or `readFailed` read
@@ -2994,7 +2994,7 @@ account is census-telegraph §97; this section records what it means for the Pas
   told the host the person chose who looked, and when.
 - **The fix.**
   - PATCH /me/profile accepts only the caller's own upload reference, or null
-    (`artifacts/api-server/src/routes/profile.ts:547#if (!avatarRefAcceptedFor(p.avatarUrl, user.id))`).
+    (`artifacts/api-server/src/routes/profile.ts:548#if (!avatarRefAcceptedFor(p.avatarUrl, user.id))`).
   - Migration 3942 (unapplied) revokes the client column UPDATE and adds a trigger that admits only the row owner's own
     path for a client caller.
   - The app draws an avatar only from Portava storage (`travel-buddy-standalone/src/utils/identity.ts:62#return avatarImageUri(url);`

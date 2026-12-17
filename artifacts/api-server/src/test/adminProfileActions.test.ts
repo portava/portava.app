@@ -20,6 +20,7 @@
  *
  * Run: node --import tsx/esm --test src/test/adminProfileActions.test.ts
  */
+import { workerReply } from "./helpers/deletionTransitionFixture.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -99,6 +100,9 @@ function makeFakeClient(opts: {
   onAudit?: () => void;
   onAuthDelete?: () => void;
   effects?: string[];
+  loseStart?: boolean;
+  authReply?: "lost" | "absent" | "missing" | "wrong";
+  completionReply?: "lost" | "wrong-count" | "failed";
   accountStates?: Record<string, unknown>[];
 }) {
   const {
@@ -123,7 +127,12 @@ function makeFakeClient(opts: {
     let _rows = [...rows];
     let pendingPatch: Record<string, unknown> | undefined;
     function read() {
-      if (pendingPatch) _rows = _rows.map((row: any) => Object.assign(row, pendingPatch));
+      if (pendingPatch) {
+        if (opts.completionReply === "failed") return [];
+        _rows = _rows.map((row: any) => Object.assign(row, pendingPatch));
+        if (opts.completionReply === "wrong-count") Object.assign(_rows[0] as object, { deleted_counts: { incorrect: 2 } });
+        if (opts.completionReply) throw new Error("Lost write reply");
+      }
       pendingPatch = undefined;
       return _rows;
     }
@@ -194,8 +203,12 @@ function makeFakeClient(opts: {
     // derived personal memory behind after a deletion request is a privacy
     // failure — so without this stub the execute endpoint would (correctly)
     // refuse to mark the request completed.
-    rpc: (_fn: string, _args: Record<string, unknown>) =>
-      Promise.resolve({ data: null, error: null }),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn !== "account_deletion_transition") return { data: null, error: null };
+      const reply = workerReply(deletionRequests[0],args);
+      if (opts.loseStart && reply.data.state === "executing") throw new Error("Lost start reply");
+      return reply;
+    },
     auth: {
       getUser: () => Promise.resolve({ data: { user: { id: ADMIN_USER_ID } }, error: null }),
       // The deletion cascade removes the Supabase Auth user as a FATAL step —
@@ -205,7 +218,14 @@ function makeFakeClient(opts: {
         deleteUser: (_id: string) => {
           opts.effects?.push("auth");
           opts.onAuthDelete?.();
-          return Promise.resolve({ data: {}, error: null });
+          if (opts.authReply === "lost" || opts.authReply === "absent") return Promise.reject(new Error("Lost Auth reply"));
+          if (opts.authReply === "missing") return Promise.resolve({ data: {}, error: null });
+          return Promise.resolve({ data: { user: { id: opts.authReply === "wrong" ? ADMIN_USER_ID : _id } }, error: null });
+        },
+        getUserById: async (id: string) => {
+          assert.equal(id, TARGET_USER_ID);
+          opts.effects?.push("lookup");
+          return { data: { user: null }, error: { status: 404, code: opts.authReply === "absent" ? "user_not_found" : "not_found" } };
         },
         // The ban / suspend / restore session lock (lib/accountModeration.ts).
         updateUserById: (_id: string, _attrs: any) => Promise.resolve({ data: {}, error: null }),
@@ -532,7 +552,7 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
 
   it("cannot complete a replacement request or report success from a zero-row update", async () => {
     const row = { ...PENDING };
-    setClient([], [], { deletionRequests: [row], onAuthDelete: () => { row.deletion_request_id = REPORT_ID; } });
+    setClient([], [], { deletionRequests: [row], onAuthDelete: () => { row.deletion_request_id = REPORT_ID; row.status = "pending"; } });
     const response = await req("POST", EXECUTE, REVIEW);
     assert.ok(response.status >= 500);
     assert.notEqual(response.body.ok, true);
@@ -563,6 +583,39 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     assert.equal(row.deletion_request_id, DELETION_REQ_ID);
     assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
   });
+
+  it("never starts erasure on a lost begin acknowledgement", async () => {
+    const effects: string[] = [], row = { ...PENDING };
+    setClient([], [], { effects, loseStart: true, deletionRequests: [row] });
+    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 409);
+    assert.equal(row.status, "executing");
+    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
+    assert.deepEqual(effects, []);
+  });
+
+  for (const authReply of ["lost","wrong","missing","absent"] as const) {
+    it(`requires provider-confirmed absence on ${authReply} Auth reply`, async () => {
+      const effects: string[] = [], row = { ...PENDING };
+      setClient([], [], { effects, authReply, deletionRequests: [row] });
+      const r = await req("POST", EXECUTE, REVIEW);
+      assert.equal(r.status, authReply === "absent" ? 200 : 500);
+      assert.equal(row.status, authReply === "absent" ? "completed" : "executing");
+      assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
+      assert.deepEqual(effects.filter(x => x === "auth" || x === "lookup"), ["auth","lookup"]);
+    });
+  }
+
+  for (const completionReply of ["lost","wrong-count","failed"] as const) {
+    it(`reconciles a ${completionReply} completion reply only with matching stored evidence`, async () => {
+      const effects: string[] = [], row = { ...PENDING };
+      setClient([], [], { effects, completionReply, deletionRequests: [row] });
+      const r = await req("POST", EXECUTE, REVIEW);
+      assert.equal(r.status, completionReply === "lost" ? 200 : 500);
+      assert.equal(row.status, completionReply === "failed" ? "executing" : "completed");
+      assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
+      assert.deepEqual(effects.filter(x => x === "auth"), ["auth"]);
+    });
+  }
 
   it("anonymises user data and marks request completed", async () => {
     const updates: any[] = [];

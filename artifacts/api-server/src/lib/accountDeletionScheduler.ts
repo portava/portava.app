@@ -21,6 +21,7 @@
  */
 import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
+import { reviewedRequest } from "../services/accountDeletion/deletionRequests.js";
 import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
 
 const logger = rootLogger.child({ job: "AccountDeletionScheduler" });
@@ -65,7 +66,7 @@ async function processDueDeletionsImpl(): Promise<{
 
   const { data, error } = await db
     .from("user_deletion_requests")
-    .select("user_id, scheduled_at, status")
+    .select("deletion_request_id, user_id, requested_at, scheduled_at, status")
     .eq("status", "pending")
     .lte("scheduled_at", now)
     .order("scheduled_at", { ascending: true })
@@ -91,6 +92,7 @@ async function processDueDeletionsImpl(): Promise<{
     try {
       const outcome = await executeAccountDeletion(db, userId, {
         actorId: null, // executed by the system, not an admin
+        review: reviewedRequest(row),
         reason: "Scheduled account deletion executed",
       });
       if (outcome.ok) {
@@ -102,7 +104,7 @@ async function processDueDeletionsImpl(): Promise<{
         failed += 1;
         logger.error(
           { failedSteps: outcome.steps.filter((s) => !s.ok).map((s) => s.step) },
-          "processDueDeletions: deletion did not complete; request left pending for retry",
+          "processDueDeletions: deletion unconfirmed, check the original request",
         );
       }
     } catch (err) {

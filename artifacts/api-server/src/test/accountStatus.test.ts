@@ -10,6 +10,7 @@
  *
  * Run: node --import tsx/esm --test src/test/accountStatus.test.ts
  */
+import { cycle, installHoldTransport } from "./helpers/deletionTransitionFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -124,6 +125,7 @@ function makeClient(state: FakeState) {
 
 function setup(state: FakeState) {
   const client = makeClient(state);
+  installHoldTransport(client);
   _setTestClient(client, true);
   _setTestServiceClient(client);
   return client;
@@ -200,7 +202,7 @@ describe("GET /api/me/account-status", () => {
     setup(baseState({
       profiles: [{ id: ME, account_status: "deactivated" }],
       user_deletion_requests: [
-        { user_id: ME, status: "pending", scheduled_at: DELETION_DATE },
+        { ...cycle, user_id: ME, status: "pending", scheduled_at: DELETION_DATE },
       ],
     }));
     const res = await req("/me/account-status");
@@ -233,7 +235,7 @@ describe("GET /api/me/account-status", () => {
 
 describe("POST /api/me/reactivate", () => {
   it("marks account active and cancels a pending deletion request", async () => {
-    const deletionRow = { user_id: ME, status: "pending", scheduled_at: DELETION_DATE };
+    const deletionRow = { ...cycle, user_id: ME, status: "pending", scheduled_at: DELETION_DATE };
     const client = setup(baseState({
       profiles: [{ id: ME, account_status: "deactivated" }],
       user_deletion_requests: [deletionRow],

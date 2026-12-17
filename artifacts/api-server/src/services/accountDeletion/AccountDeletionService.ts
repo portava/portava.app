@@ -131,6 +131,7 @@ import { presenceFusion } from "../../presence/fusion/store.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
 import { ownerFromPath } from "../../lib/mediaAccess.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
+import { claimDeletion, type DeletionReview } from "./deletionRequests.js";
 import { assertAccountMediaEmpty, eraseAccountMedia } from "./accountMediaDeletion.js";
 
 const logger = rootLogger.child({ service: "AccountDeletionService" });
@@ -186,8 +187,8 @@ export interface DeletionOutcome {
 }
 
 export interface ExecuteOptions {
-  /** Exact pending request approved by the manual reviewer. */
-  review?: { deletionRequestId: string; requestedAt: string; scheduledAt: string };
+  /** Exact request selected by the queue, scheduler or manual reviewer. */
+  review?: DeletionReview;
   /** Admin user id for the audit row, or null when executed by the scheduler. */
   actorId: string | null;
   reason?: string | null;
@@ -488,7 +489,7 @@ export { LAYOVER_AUDIT_RETENTION_DAYS } from "../../lib/layoverEventPseudonymisa
  * Execute a deletion request end to end.
  *
  * Fatal steps (profile anonymisation, auth-user deletion, marking the request
- * completed) fail the whole call, leaving the request pending so callers retry.
+ * completed) fail the whole call. A started claim requires reconciliation.
  * Canonical Media uncertainty also blocks finalization, preserving source and
  * request identity for retry. Other content/storage steps retain their existing
  * independent best-effort outcomes.
@@ -503,13 +504,22 @@ export async function executeAccountDeletion(
   const warnings: string[] = [];
   const tombstonedCounts: Record<string, number> = {};
   const deletedCounts: Record<string, number> = {};
+  let claim: string | null = null;
+  if (opts.review) {
+    try { claim = await claimDeletion(sc, userId, opts.review, opts.actorId); }
+    catch { /* Never infer a start permit from an unavailable or lost reply. */ }
+    if (!claim) {
+      steps.push({ step: "claim_deletion_request", ok: false, error: "Request changed, already claimed or unavailable" });
+      return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+    }
+  }
   const mediaOk = await step(steps, "erase_canonical_account_media", async () => {
     const count = await eraseAccountMedia(sc, userId);
     if (count > 0) deletedCounts.media_assets = count;
     return count;
   });
   if (!mediaOk) {
-    warnings.push("Media cleanup unconfirmed — account deletion remains pending; retry is safe");
+    warnings.push("Media cleanup unconfirmed — reconcile the unfinished deletion");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -1365,7 +1375,7 @@ export async function executeAccountDeletion(
     must(await sc.rpc("erase_memory_for_user", { p_user_id: userId }), "erase_memory_for_user");
   });
   if (!memoryOk) {
-    warnings.push("derived memory may remain — deletion aborted before profile anonymisation; retry is safe");
+    warnings.push("derived memory may remain — deletion aborted before profile anonymisation, reconcile the original request");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -1417,7 +1427,7 @@ export async function executeAccountDeletion(
     must(await sc.from("layover_sessions").delete().eq("user_id", userId), "delete layover_sessions");
   });
   if (!layoverSessionsOk) {
-    warnings.push("layover sessions and events may remain — deletion aborted before profile anonymisation; retry is safe");
+    warnings.push("layover sessions and events may remain — deletion aborted before profile anonymisation, reconcile the original request");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -1447,7 +1457,7 @@ export async function executeAccountDeletion(
     return removed;
   });
   if (!sensingOk) {
-    warnings.push("sensing capability state may remain — deletion aborted before profile anonymisation; retry is safe");
+    warnings.push("sensing capability state may remain — deletion aborted before profile anonymisation, reconcile the original request");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -1460,13 +1470,13 @@ export async function executeAccountDeletion(
     must(await sc.from("map_personal_protected_places").delete().eq("owner_user_id", userId), "delete map personal protected places");
   });
   if (!mapPrivacyOk) {
-    warnings.push("private map controls may remain — deletion aborted before profile anonymisation; retry is safe");
+    warnings.push("private map controls may remain — deletion aborted before profile anonymisation, reconcile the original request");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
   const mediaEmpty = await step(steps, "confirm_account_media_empty", () => assertAccountMediaEmpty(sc, userId));
   if (!mediaEmpty) {
-    warnings.push("Media cleanup changed or unreadable — account deletion remains pending; retry is safe");
+    warnings.push("Media cleanup changed or unreadable — reconcile the unfinished deletion");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -1512,25 +1522,32 @@ export async function executeAccountDeletion(
 
   const mediaBeforeAuth = await step(steps, "confirm_account_media_before_auth", () => assertAccountMediaEmpty(sc, userId));
   if (!mediaBeforeAuth) {
-    warnings.push("Media cleanup changed or unreadable — auth deletion withheld and request remains pending");
+    warnings.push("Media cleanup changed or unreadable — auth deletion withheld, reconcile the unfinished deletion");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
   // ── 5. Remove the auth user (this is what finally drops the email) ────────
   // profiles has no FK to auth.users, so the tombstone above survives this.
   const authOk = await step(steps, "auth_delete_user", async () => {
-    const res = await sc.auth.admin.deleteUser(userId);
-    if (res?.error) throw new Error(res.error.message ?? String(res.error));
+    try {
+      const res = await sc.auth.admin.deleteUser(userId);
+      if (res?.error) throw new Error(res.error.message ?? String(res.error));
+      if (claim && res?.data?.user?.id !== userId) throw new Error("Auth deletion not confirmed");
+    } catch (error) {
+      if (!claim || typeof sc.auth.admin.getUserById !== "function") throw error;
+      // A lost DELETE reply is not permission to delete again. Only a
+      // definitive provider lookup for this account establishes absence.
+      const lookup = await sc.auth.admin.getUserById(userId);
+      if (lookup?.data?.user || lookup?.error?.status !== 404 || lookup.error.code !== "user_not_found") throw error;
+    }
   });
   invalidateUserAuthCache(userId); if (!authOk) { // the auth user is gone (or may be): this instance forgets its verified tokens (lib/hotPathCache.ts)
-    // Loud AND fatal: the email address is still on file, which is the exact
-    // GDPR claim the policy makes. The request is NOT marked completed below,
-    // so callers (scheduler / worker endpoint / admin) leave it pending and
-    // the whole cascade retries — every content step above is idempotent.
-    warnings.push("auth user not deleted — email address still on file");
+    // The email may still be on file. Leave any claimed request fenced.
+    warnings.push(claim ? "Auth deletion unconfirmed. Reconcile the original request."
+      : "auth user not deleted — email address still on file");
     logger.error(
       { failedStep: "auth_delete_user" },
-      "executeAccountDeletion: auth.admin.deleteUser failed; email retained — leaving request retryable",
+      "executeAccountDeletion: auth deletion unconfirmed",
     );
   }
 
@@ -1560,6 +1577,7 @@ export async function executeAccountDeletion(
       await assertAccountMediaEmpty(sc, userId);
       const update = sc.from("user_deletion_requests").update({
         status: "completed",
+        ...(claim && { execution_token: null, execution_started_at: null, execution_lease_expires_at: null, executed_by: null }),
         executed_at: executedAt,
         completed_at: executedAt,
         // Owner ruling 3: on completion the receipt stops naming a person.
@@ -1580,18 +1598,26 @@ export async function executeAccountDeletion(
       // Auth deletion can null the subject via FK before completion. Never
       // fall back to a newer request for the same user or accept zero writes.
       const { deletionRequestId, requestedAt, scheduledAt } = opts.review;
-      const receipt = must(await update
-        .eq("deletion_request_id", deletionRequestId)
-        .eq("requested_at", requestedAt)
-        .eq("scheduled_at", scheduledAt)
-        .eq("status", "pending")
-        .or(`user_id.eq.${userId},user_id.is.null`)
-        .select("deletion_request_id, user_id, status, completed_at")
-        .maybeSingle(), "mark reviewed request completed");
-      if (receipt.data?.deletion_request_id !== deletionRequestId || receipt.data.status !== "completed" ||
-          receipt.data.user_id !== null || Date.parse(receipt.data.completed_at) !== Date.parse(executedAt)) {
-        throw new Error("Deletion receipt could not be confirmed");
-      }
+      const columns = "deletion_request_id, user_id, status, completed_at, execution_token, policy_version, worker_version, deleted_counts, tombstoned_counts";
+      const matchingCounts = (value: unknown, counts: Record<string, number>) =>
+        !!value && typeof value === "object" && !Array.isArray(value) &&
+        Object.keys(value).length === Object.keys(counts).length &&
+        Object.entries(counts).every(([key,count]) => (value as Record<string,unknown>)[key] === count);
+      const matches = (row: any) => row?.deletion_request_id === deletionRequestId &&
+        row.status === "completed" && row.user_id === null && row.execution_token === null &&
+        Date.parse(row.completed_at) === Date.parse(executedAt) &&
+        row.policy_version === DELETION_POLICY_VERSION && row.worker_version === DELETION_WORKER_VERSION &&
+        matchingCounts(row.deleted_counts, deletedCounts) && matchingCounts(row.tombstoned_counts, tombstonedCounts);
+      const exact = (query: any) => query.eq("deletion_request_id", deletionRequestId)
+        .eq("requested_at", requestedAt).eq("scheduled_at", scheduledAt);
+      try {
+        const receipt = await exact(update)
+          .eq("status", "executing").eq("execution_token", claim)
+          .or(`user_id.eq.${userId},user_id.is.null`).select(columns).maybeSingle();
+        if (!receipt.error && matches(receipt.data)) return;
+      } catch { /* The write might already have committed. */ }
+      const stored = await exact(sc.from("user_deletion_requests").select(columns)).maybeSingle();
+      if (stored.error || !matches(stored.data)) throw new Error("Deletion receipt could not be confirmed");
     });
   }
 

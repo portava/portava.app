@@ -8,6 +8,7 @@
  *
  * Run: node --import tsx/esm --test src/test/accountDeletionCascade.test.ts
  */
+import { cycle, workerReply } from "./helpers/deletionTransitionFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -132,6 +133,7 @@ function makeClient(opts: {
      */
     rpc: async (fn: string, args: Record<string, unknown>) => {
       ops.push({ table: `rpc:${fn}`, op: "rpc", args } as never);
+      if (fn === "account_deletion_transition" && opts.rpcError !== fn) return workerReply(rows.user_deletion_requests[0],args);
       const failing = opts.rpcError && opts.rpcError === fn;
       return failing ? { data: null, error: { message: opts.rpcError } } : { data: null, error: null };
     },
@@ -149,7 +151,7 @@ function makeClient(opts: {
         deleteUser: async (id: string) => {
           if (opts.authDeleteError) return { data: null, error: { message: opts.authDeleteError } };
           authDeleted.push(id);
-          return { data: {}, error: null };
+          return { data: { user: { id } }, error: null };
         },
       },
     },
@@ -710,7 +712,7 @@ describe("accountDeletionScheduler — fails closed", () => {
     const c = makeClient({
       rows: {
         feature_flags: [{ flag: "account_deletion_worker_enabled", enabled: true }],
-        user_deletion_requests: [{ user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
+        user_deletion_requests: [{ ...cycle, user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
       },
     });
     _setTestServiceClient(c as any);
@@ -733,7 +735,7 @@ describe("accountDeletionScheduler — fails closed", () => {
     const c = makeClient({
       rows: {
         feature_flags: [{ flag: "account_deletion_worker_enabled", enabled: true }],
-        user_deletion_requests: [{ user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
+        user_deletion_requests: [{ ...cycle, user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
       },
       fail: { "profiles.update": "db down" },
     });
@@ -815,7 +817,7 @@ describe("POST /internal/deletion-requests/execute-due", () => {
     const c = makeClient({
       rows: {
         feature_flags: [{ flag: "account_deletion_worker_enabled", enabled: false }],
-        user_deletion_requests: [{ user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
+        user_deletion_requests: [{ ...cycle, user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
       },
     });
     _setTestServiceClient(c as any);
@@ -832,7 +834,7 @@ describe("POST /internal/deletion-requests/execute-due", () => {
     const c = makeClient({
       rows: {
         feature_flags: [{ flag: "account_deletion_worker_enabled", enabled: true }],
-        user_deletion_requests: [{ user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
+        user_deletion_requests: [{ ...cycle, user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
       },
     });
     _setTestServiceClient(c as any);
@@ -847,12 +849,12 @@ describe("POST /internal/deletion-requests/execute-due", () => {
     assert.equal(opFor(c, "user_deletion_requests", "update")!.values.status, "completed");
   });
 
-  it("leaves a failed request pending and reports it in `failed`", async () => {
+  it("retains a failed started request for reconciliation and reports it in `failed`", async () => {
     workerLogs.length = 0;
     const c = makeClient({
       rows: {
         feature_flags: [{ flag: "account_deletion_worker_enabled", enabled: true }],
-        user_deletion_requests: [{ user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
+        user_deletion_requests: [{ ...cycle, user_id: USER_ID, status: "pending", scheduled_at: "2020-01-01T00:00:00Z" }],
       },
       authDeleteError: "auth API down",
     });
@@ -865,6 +867,7 @@ describe("POST /internal/deletion-requests/execute-due", () => {
     assert.equal(body.failed.length, 1);
     assert.equal(body.failed[0].userId, USER_ID);
     assert.ok(body.failed[0].failedSteps.some((s: any) => s.step === "auth_delete_user"));
+    assert.equal(c._rows.user_deletion_requests[0].status, "executing");
     const logged = JSON.stringify(workerLogs);
     assert.match(logged, /auth_delete_user/);
     assert.equal(logged.includes(USER_ID), false);

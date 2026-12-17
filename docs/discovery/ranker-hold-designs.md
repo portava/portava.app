@@ -70,7 +70,7 @@ Each bucket member must clear a **relevance floor**: its portavaRank score must 
 **Gaps:**
 
 - `loadPdeViewer` reads interests only from `compass_user_preferences` (`artifacts/api-server/src/lib/discoveryPde.ts:439#.select("interests, category_weights")`). A new user has none there.
-- The onboarding answers the product already stores, `profiles.interests` and `profiles.travel_style` (`artifacts/api-server/src/routes/profile.ts:490#interests: z.array(z.string().max(50)).max(20).optional(),`), reach no ranker.
+- The onboarding answers the product already stores, `profiles.interests` and `profiles.travel_style` (`artifacts/api-server/src/routes/profile.ts:491#interests: z.array(z.string().max(50)).max(20).optional(),`), reach no ranker.
 - New creator is design 1's bucket. New Trail and new place are design 1's emerging-place and new-Trail buckets.
 
 **Module:** `lib/discoveryColdStart.ts`. When the viewer's category observations fall below `MIN_TOTAL_CATEGORY_OBSERVATIONS`, it seeds `interestTags` from `profiles.interests` and `travel_style`, tagged `source: "onboarding"`. Stated interests are an instruction, not an inference, so they are used as interests and never as learned affinities. It never writes to Compass preferences.

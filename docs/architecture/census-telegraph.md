@@ -15982,7 +15982,7 @@ applied to NO database; nothing is flag-gated.
 - **The server's door.** `artifacts/api-server/src/lib/avatarStorageRef.ts:71#export function avatarRefAcceptedFor(`:
   a person may set exactly `profile-media/avatars/<their own uid>/<file>` (what POST /me/avatar/upload answers) or null.
   PATCH /me/profile refuses anything else with 400 before any write, on one appended line
-  (`artifacts/api-server/src/routes/profile.ts:547#if (!avatarRefAcceptedFor(p.avatarUrl, user.id))`).
+  (`artifacts/api-server/src/routes/profile.ts:548#if (!avatarRefAcceptedFor(p.avatarUrl, user.id))`).
 - **The database's door, 3942.** `REVOKE UPDATE (avatar_url)` from PUBLIC, anon and authenticated
   (`artifacts/api-server/src/migrations/3942_profiles_avatar_url_storage_only.sql:96#REVOKE UPDATE (avatar_url) ON TABLE public.profiles FROM PUBLIC, anon, authenticated;`),
   sorted after 3740; and `trg_profiles_avatar_url_storage_only`, BEFORE INSERT OR UPDATE, which refuses 42501 a value

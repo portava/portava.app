@@ -52,6 +52,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/accountStatusFailOpenWrites.test.ts
  */
+import { cycle, installHoldTransport } from "./helpers/deletionTransitionFixture.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -79,6 +80,7 @@ const READ_ERROR = { message: "server closed the connection unexpectedly", code:
 function install(spec: FakeClientSpec) {
   spec.users = { [TOK]: ME };
   const client = makeFailClosedClient(spec);
+  installHoldTransport(client);
   _setTestClient(client, true);
   _setTestServiceClient(client);
   return client;
@@ -208,7 +210,7 @@ describe("account status: an unwritten restriction is not an applied one", () =>
   it("HEALTHY: reactivate cancels the pending deletion and reports success", async () => {
     const spec: FakeClientSpec = {
       rows: baseRows("deactivated", {
-        user_deletion_requests: [{ user_id: ME, status: "pending", scheduled_at: SCHEDULED }],
+        user_deletion_requests: [{ ...cycle, user_id: ME, status: "pending", scheduled_at: SCHEDULED }],
       }),
     };
     install(spec);
@@ -225,7 +227,7 @@ describe("account status: an unwritten restriction is not an applied one", () =>
   it("FAILS CLOSED: reactivate does not report success when the deletion cancel fails", async () => {
     const spec: FakeClientSpec = {
       rows: baseRows("deactivated", {
-        user_deletion_requests: [{ user_id: ME, status: "pending", scheduled_at: SCHEDULED }],
+        user_deletion_requests: [{ ...cycle, user_id: ME, status: "pending", scheduled_at: SCHEDULED }],
       }),
       // The profiles write (account_status -> active) succeeds; only the
       // cancellation of the standing DESTROY instruction fails. That is the
@@ -249,7 +251,7 @@ describe("account status: an unwritten restriction is not an applied one", () =>
   it("HEALTHY: account-status surfaces pending_deletion when the row is readable", async () => {
     install({
       rows: baseRows("deactivated", {
-        user_deletion_requests: [{ user_id: ME, status: "pending", scheduled_at: SCHEDULED }],
+        user_deletion_requests: [{ ...cycle, user_id: ME, status: "pending", scheduled_at: SCHEDULED }],
       }),
     });
 
@@ -271,7 +273,7 @@ describe("account status: an unwritten restriction is not an applied one", () =>
   it("FAILS CLOSED: an unreadable user_deletion_requests is not reported as 'no pending deletion'", async () => {
     install({
       rows: baseRows("deactivated", {
-        user_deletion_requests: [{ user_id: ME, status: "pending", scheduled_at: SCHEDULED }],
+        user_deletion_requests: [{ ...cycle, user_id: ME, status: "pending", scheduled_at: SCHEDULED }],
       }),
       // `profiles` reads stay healthy so requireUser and the handler's own
       // account_status read both succeed — the ONLY unreadable input is the
