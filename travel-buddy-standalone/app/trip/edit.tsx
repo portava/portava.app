@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { CalendarDays, MapPin, X, ImagePlus, Film } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
@@ -44,7 +44,12 @@ export default function EditTrip() {
 }
 
 function TripEditor({ id, userId }: { id: string; userId: string | null }) {
+  const navigation = useNavigation();
   const { pickMedia } = useMediaPicker();
+  const leaveEditor = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/trips' as any);
+  };
   const live = !!userId;
   // Retire deferred work before the next account or trip can interact with this form.
   const active = useRef(false);
@@ -271,19 +276,27 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       }, { viewerId: userId, isCurrent: () => active.current });
       if (!active.current) return;
       if (updated?.id !== id) { setError('Could not save changes. Try again.'); return; }
-      router.replace(`/trip/${id}` as any);
+      if (!navigation.isFocused()) return;
+      // Search and direct links can open the editor without a matching detail below it.
+      const stack = navigation.getState();
+      const previous = stack?.routes[stack.index - 1];
+      if (previous?.name === 'trip/[id]' && (previous.params as { id?: string } | undefined)?.id === id) {
+        router.back();
+      } else {
+        router.replace(`/trip/${encodeURIComponent(id)}` as any);
+      }
     } catch (e: any) {
       setError(e?.message ?? 'Something went wrong.');
     } finally {
       setBusy(false);
       saveLock.current = false;
     }
-  }, [title, place, destBinding, userId, id, startDate, endDate, visibility, tripNotes, coverUrl, coverMediaType, coverImageDims, showHeaderPublicly, isOwner, allowJoinRequests, showInDiscovery]);
+  }, [navigation, title, place, destBinding, userId, id, startDate, endDate, visibility, tripNotes, coverUrl, coverMediaType, coverImageDims, showHeaderPublicly, isOwner, allowJoinRequests, showInDiscovery]);
 
   if (!live) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
         <View style={styles.center}>
           <Text style={styles.errorText}>Sign in to edit trips.</Text>
         </View>
@@ -294,7 +307,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
         <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
       </View>
     );
@@ -303,7 +316,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   if (notOwner) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
         <View style={styles.center}>
           <Text style={styles.errorText}>Only the trip owner can edit this trip.</Text>
         </View>
@@ -314,7 +327,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   if (loadError) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
         <View style={styles.center}>
           <Text style={styles.errorText}>{loadError}</Text>
         </View>
@@ -327,7 +340,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+      <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"

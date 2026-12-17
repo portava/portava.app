@@ -26,7 +26,7 @@ import { recordCardEvidence } from '../../../src/services/eventMenuEvidence.ts';
 import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
 
-import { render, act, waitFor, screen } from '@testing-library/react-native';
+import { render, act, waitFor, screen, fireEvent } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 jest.mock('react-native-safe-area-context', () => ({
@@ -37,7 +37,7 @@ jest.mock('react-native-safe-area-context', () => ({
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(), replace: jest.fn() },
   useLocalSearchParams: () => ({ id: 'trip-abc' }),
   useFocusEffect: (cb: () => (() => void) | void) => {
     const React = require('react');
@@ -70,7 +70,7 @@ jest.mock('../../../src/hooks/useBottomInset', () => ({
 // ── Session ───────────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ configured: true, isAuthed: true, userId: 'u1' }),
+  useSession: () => ({ configured: true, isAuthed: mockTripState !== 'signed-out', userId: mockTripState === 'signed-out' ? null : 'u1' }),
 }));
 
 // ── Rent-a-buddy flag ─────────────────────────────────────────────────────────
@@ -86,11 +86,14 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 }));
 
 // ── Backend hooks ─────────────────────────────────────────────────────────────
+let mockTripState = 'ready';
+// NOTE: the private preview has separate rendering tests. Here only the enclosing exit is under test.
+jest.mock('../../../src/components/privacy/PrivateTripCard', () => ({ PrivateTripCard: () => null }));
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
 // NOTE: intentional stub — not under test here; only reload spy and trip shape matter.
 jest.mock('../../../src/hooks/useBackend', () => ({
   useTrip: () => ({
-    data: {
+    data: mockTripState !== 'ready' ? null : {
       id: 'trip-abc',
       title: 'Readiness Test Trip',
       destinationCity: 'Tokyo',
@@ -109,7 +112,7 @@ jest.mock('../../../src/hooks/useBackend', () => ({
       tripNotes: null,
     },
     loading: false,
-    error: null,
+    error: mockTripState === 'unavailable' ? 'offline' : null,
     reload: mockReloadTrip,
   }),
   usePendingTripInvites: () => ({ invites: [] }),
@@ -144,6 +147,7 @@ jest.mock('../../../src/services/trips',      () => ({
   updateTrip:           jest.fn(),
   createInviteLink:     jest.fn(),
   getTripMemberRole:    jest.fn().mockResolvedValue(null),
+  fetchTripPrivatePreview: jest.fn().mockResolvedValue(null),
 }));
 
 // ── ScreenErrorBoundary ───────────────────────────────────────────────────────
@@ -211,6 +215,38 @@ function getOnRefresh(): (() => void) | undefined {
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+describe('Trip return after an invite', () => {
+  const {router} = jest.requireMock('expo-router');
+  const {fetchTripPrivatePreview} = jest.requireMock('../../../src/services/trips');
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTripState = 'ready';
+    router.canGoBack.mockReturnValue(false);
+    fetchTripPrivatePreview.mockResolvedValue(null);
+  });
+  afterEach(() => { mockTripState = 'ready'; });
+
+  it.each(['ready','signed-out','unavailable','not-found','private'])('leaves a cold %s entry for Trips', async state => {
+    mockTripState = state;
+    if (state === 'private') fetchTripPrivatePreview.mockResolvedValue({ id:'trip-abc' });
+    await render(<TripDetail />);
+    if (state === 'ready') await fireEvent.press(screen.getByText('My Trip'));
+    else if (state === 'private') await fireEvent.press(await screen.findByRole('button', {name:'Back'}));
+    else await fireEvent.press(screen.getByText('Go back'));
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/trips');
+    expect(router.back).not.toHaveBeenCalled();
+    if (state === 'signed-out' || state === 'unavailable') expect(fetchTripPrivatePreview).not.toHaveBeenCalled();
+  });
+  it('returns to the prior screen without replacing history on a warm entry',async()=>{
+    router.canGoBack.mockReturnValue(true);
+    await render(<TripDetail />);
+    await fireEvent.press(screen.getByRole('button',{name:'Back'}));
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+});
 
 describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
   beforeEach(() => {

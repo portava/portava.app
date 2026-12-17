@@ -12,6 +12,7 @@
  */
 
 import React from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { render, act } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
@@ -51,25 +52,21 @@ jest.mock('../../../src/context/SessionContext', () => ({
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useBackend', () => ({
-  useMyTrips: () => ({ data: [], loading: false, error: null, reload: jest.fn() }),
+  useMyTrips: () => ({ data: mockList, loading: mockLoading, error: null, reload: jest.fn() }),
   usePendingTripInvites: () => ({ invites: [], reload: jest.fn() }),
 }));
 
-// ── Perf hooks — inert stubs ─────────────────────────────────────────────────
-// trips.tsx gained useScreenTiming + useSnapshotCache after this test was
-// written. The real useSnapshotCache returns a save() that setStates; with
-// the fresh [] identity from the useMyTrips stub above, the persistence
-// effect loops → heap exhaustion → worker SIGTERM (same root cause as the
-// fixed sibling Trips.navBarScrollHandler).
+const mockList: {id: string; title: string; tripNotes?: string}[] = [];
+let mockLoading = false;
+
+// NOTE: Exercise the list and its real cache boundary independently of card animation.
+jest.mock('../../../src/components/cards/TripCard', () => ({
+  TripCard: ({title}: {title: string}) => require('react').createElement(require('react-native').Text, {}, title),
+}));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useScreenTiming', () => ({
   useScreenTiming: () => ({ markFirstContent: () => {}, epoch: 0 }),
 }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/hooks/useSnapshotCache', () => ({
-  useSnapshotCache: () => ({ snapshot: null, isStale: false, save: () => {}, clear: () => {} }),
-}));
-
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useMessaging', () => ({
   useUnreadCounts: () => ({ meetups: 0 }),
@@ -143,6 +140,29 @@ function subtreeHasText(node: any, text: string): boolean {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('Trips screen — scroll architecture', () => {
+  it('withholds an old private snapshot until membership is checked and keeps notes out of storage', async () => {
+    const key = 'snap:v1:trips:u1';
+    const other = 'snap:v1:trips:u2';
+    const old = JSON.stringify({savedAt: Date.now(), data: [{id: 'old', title: 'Revoked trip'}]});
+    await AsyncStorage.setItem(key, old);
+    await AsyncStorage.setItem(other, old);
+    mockLoading = true;
+    try {
+      const view = await render(<Trips />);
+      expect(view.queryByText('Revoked trip')).toBeNull();
+      mockLoading = false;
+      mockList.push({id: 'new', title: 'Current trip', tripNotes: 'Private note'});
+      await view.rerender(<Trips />);
+      expect(view.getByText('Current trip')).toBeTruthy();
+      expect(await AsyncStorage.getItem(key)).toBeNull();
+      expect(await AsyncStorage.getItem(other)).toEqual(old);
+    } finally {
+      mockList.length = 0;
+      mockLoading = false;
+      await AsyncStorage.multiRemove([key, other]);
+    }
+  });
+
   it('ScreenHeader ("Trips") is inside the primary ScrollView — not pinned above it', async () => {
     const { toJSON } = await render(<Trips />);
     await act(async () => {});

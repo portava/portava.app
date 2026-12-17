@@ -21,10 +21,19 @@ jest.mock('react-native-safe-area-context', () => ({
 // NOTE: intentional stub — not under test here.
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
+  router: { canGoBack: jest.fn(() => false), push: jest.fn(), back: jest.fn(), replace: jest.fn() },
   useLocalSearchParams: () => ({ id: 'trip-1' }),
+  useNavigation: () => ({
+    isFocused: () => mockEditorFocused,
+    getState: () => ({
+      index: mockPreviousRoute ? 1 : 0,
+      routes: [...(mockPreviousRoute ? [mockPreviousRoute] : []), {name:'trip/edit',params:{id:'trip-1'}}],
+    }),
+  }),
 }));
 
+let mockPreviousRoute: {name:string;params:{id:string}} | undefined;
+let mockEditorFocused = true;
 let mockRevision = 0;
 let mockUserId = 'owner-1';
 // NOTE: intentional stub — who is signed in is the case under test.
@@ -79,12 +88,55 @@ async function renderLoaded() {
 describe('Edit trip — join requests and discovery', () => {
   beforeEach(() => {
     mockRevision = 0;
+    mockPreviousRoute = undefined;
+    mockEditorFocused = true;
     jest.clearAllMocks();
     mockResolvePlace.mockReset().mockImplementation(async (place:unknown) => place);
     mockPickCover.mockReset();
     mockUserId = 'owner-1';
     mockGetTrip.mockReset(); mockGetTripMemberRole.mockReset(); mockUpdateTrip.mockReset();
     mockUpdateTrip.mockResolvedValue({ ...TRIP });
+  });
+
+  it('can leave a direct editor link without a previous screen', async () => {
+    mockGetTrip.mockResolvedValue(TRIP);
+    await renderLoaded();
+    await fireEvent.press(screen.getByLabelText('Back'));
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/trips');
+  });
+
+  it.each([
+    ['trip/[id]', 'trip-1', true],
+    ['trip/[id]', 'different', false],
+    ['search', 'trip-1', false],
+    ['', '', false],
+  ] as const)('returns from %s (%s) to one copy of the saved trip', async (name, id, reuse) => {
+    mockPreviousRoute = name ? {name, params: {id}} : undefined;
+    mockGetTrip.mockResolvedValue(TRIP);
+    await renderLoaded();
+    await act(async () => { await fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip).toHaveBeenCalledTimes(1);
+    if (reuse) {
+      expect(router.back).toHaveBeenCalledTimes(1);
+      expect(router.replace).not.toHaveBeenCalled();
+    } else {
+      expect(router.replace).toHaveBeenCalledWith('/trip/trip-1');
+      expect(router.back).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not pop a different screen if the editor loses focus before acknowledgement', async () => {
+    mockPreviousRoute = { name: 'trip/[id]', params: { id: TRIP.id } };
+    let finish!: (updated: typeof TRIP) => void;
+    mockGetTrip.mockResolvedValue(TRIP);
+    mockUpdateTrip.mockImplementationOnce(() => new Promise<typeof TRIP>(done => { finish=done; }));
+    await renderLoaded();
+    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    expect(router.back).not.toHaveBeenCalled();
+    mockEditorFocused = false;
+    await act(async () => { finish(TRIP); });
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
   });
 
   it('hides the old editor immediately while a different account reloads the trip', async () => {

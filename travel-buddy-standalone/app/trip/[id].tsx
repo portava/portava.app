@@ -93,9 +93,8 @@ function TripDetailScreen() {
   // §17.2's mode as the Today card last read it; §17.3's entry mounts under it when not NORMAL.
   const [attentionMode, setAttentionMode] = useState<string | null>(null);
   const { data: realTrip, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined);
-  // A deleted or archived trip leaves the traveller's lists (GET /trips/me), so
-  // staying on its page after the action read as if nothing had happened.
-  const leaveDeletedTrip = useCallback(() => {
+  // An invite can replace the only route. Keep prior history when it exists.
+  const returnFromTrip = useCallback(() => {
     if (router.canGoBack()) router.back(); else router.replace('/(tabs)/trips' as any);
   }, []);
   // Next best action (Trip Brain wave) — fail-soft null when the server flag
@@ -200,14 +199,18 @@ function TripDetailScreen() {
   // Resolve the current user's membership role so co-hosts can access the budget.
   useEffect(() => {
     if (!live || !id) return;
-    getTripMemberRole(id).then((role) => setMemberRole(role)).catch(() => {});
+    let current = true;
+    getTripMemberRole(id).then(role => {
+      if (current) setMemberRole(role);
+    }).catch(() => { if (current) setMemberRole(null); });
+    return () => { current = false; };
   }, [live, id]);
 
   // When the trip fails to load (access denied / private), check whether the
   // server returns a private-trip sentinel so we can render PrivateTripCard
   // instead of the generic "trip not found" message.
   useEffect(() => {
-    if (loading || !!realTrip || !id) {
+    if (!live || loading || tripError || !!realTrip || !id) {
       setPrivateTrip(null);
       return;
     }
@@ -216,7 +219,7 @@ function TripDetailScreen() {
       if (!cancelled && preview) setPrivateTrip(preview);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [id, loading, realTrip]);
+  }, [id, live, loading, realTrip, tripError]);
 
   useEffect(() => {
     if (!live) return;
@@ -309,7 +312,7 @@ function TripDetailScreen() {
         </Text>
         <Pressable
           style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
-          onPress={() => router.back()}
+          onPress={returnFromTrip} accessibilityRole="button"
         >
           <Text style={{ color: '#fff', fontWeight: '700' }}>Go back</Text>
         </Pressable>
@@ -330,11 +333,11 @@ function TripDetailScreen() {
         <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>Check your connection and try again.</Text>
         <Pressable
           style={{ marginTop: space.lg, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
-          onPress={reloadTrip}
+          onPress={reloadTrip} accessibilityRole="button"
         >
           <Text style={{ color: '#fff', fontWeight: '700' }}>Try again</Text>
         </Pressable>
-        <Pressable style={{ marginTop: space.sm, padding: space.sm }} onPress={() => router.back()}>
+        <Pressable style={{ marginTop: space.sm, padding: space.sm }} onPress={returnFromTrip} accessibilityRole="button">
           <Text style={{ ...t.small, color: color.mute }}>Go back</Text>
         </Pressable>
       </View>
@@ -346,7 +349,7 @@ function TripDetailScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4 }}>
+          <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} style={{ padding: 4 }}>
             <ChevronLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -364,7 +367,7 @@ function TripDetailScreen() {
         <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>This trip may have been deleted or you may not have access to it.</Text>
         <Pressable
           style={{ marginTop: space.lg, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
-          onPress={() => router.back()}
+          onPress={returnFromTrip} accessibilityRole="button"
         >
           <Text style={{ color: '#fff', fontWeight: '700' }}>Go back</Text>
         </Pressable>
@@ -439,7 +442,7 @@ function TripDetailScreen() {
       >
         {/* Back nav + action bar — scrolls with page content */}
         <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-          <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable style={styles.backBtn} onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
             <ChevronLeft size={22} color={color.signal} />
             <Text style={styles.backText}>My Trip</Text>
           </Pressable>
@@ -837,7 +840,7 @@ function TripDetailScreen() {
           />
         )}
         {live && isAuthed && trip.id ? <TripContinuity tripId={trip.id} onChanged={()=>{setCrewRefreshKey(k=>k+1);void reloadTrip();}}/> : null}
-        {live && isAuthed ? <TripLifecycleCard tripId={trip.id} isOwner={realTrip.ownerId === userId} storedStatus={realTrip.status} exclude={['complete']} onChanged={(action) => { if (action === 'delete' || action === 'archive') { leaveDeletedTrip(); return; } void reloadTrip(); }} /> : null}{/* Mark as complete — shown to trip owner when trip is not yet completed (WP-10: cancel/archive/delete live in TripLifecycleCard above) */}
+        {live && isAuthed ? <TripLifecycleCard tripId={trip.id} isOwner={realTrip.ownerId === userId} storedStatus={realTrip.status} exclude={['complete']} onChanged={(action) => { if (action === 'delete' || action === 'archive') { returnFromTrip(); return; } void reloadTrip(); }} /> : null}{/* Mark as complete — shown to trip owner when trip is not yet completed (WP-10: cancel/archive/delete live in TripLifecycleCard above) */}
         {live && isAuthed && realTrip?.ownerId === userId && realTrip?.status !== 'completed' && (
           <Pressable
             style={[styles.markCompleteBtn, completingTrip && { opacity: 0.6 }]}
@@ -1187,9 +1190,12 @@ const ev = StyleSheet.create({
 });
 
 export default function TripDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { configured, isAuthed, userId, sessionRevision } = useSession();
+  const viewer = configured && isAuthed ? userId : null;
   return (
     <ScreenErrorBoundary>
-      <TripDetailScreen />
+      <TripDetailScreen key={JSON.stringify([id, viewer, sessionRevision])} />
     </ScreenErrorBoundary>
   );
 }

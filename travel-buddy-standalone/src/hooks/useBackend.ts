@@ -5,10 +5,11 @@
  */
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
-import { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useCallback } from 'react';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { getSessionUserId, onAuthChange } from '../services/auth.ts';
-import { listMyTrips, getTrip, type TripRow, getPendingTripInvites, type TripInvite } from '../services/trips.ts';
+import type { OwnedApiContext } from '../services/ownedApiRequest.ts';
+import { onTripSaved, listMyTrips, getTrip, type TripRow, getPendingTripInvites, type TripInvite } from '../services/trips.ts';
 
 export function useSession() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -24,59 +25,71 @@ export function useSession() {
   return { userId, isAuthed: Boolean(userId), loading, configured: isSupabaseConfigured };
 }
 
-export function useMyTrips({ enabled = true }: { enabled?: boolean } = {}) {
-  const generation = useRef(0);
-  const [data, setData] = useState<TripRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
+// Detail, conversation and list share the same read lifetime. A different trip,
+// viewer or privacy revision must hide the previous response during render.
+function useTripRead<T>(
+  enabled: boolean,
+  tripId: string | undefined,
+  read: (context: OwnedApiContext) => Promise<T>,
+) {
+  const viewer = usePrivateSurfaceKey();
+  const scope = useMemo(() => ({
+    owner: enabled ? captureMessagingOwnerRequest() : null, mounted: true, sequence: 0,
+  }), [viewer, enabled, tripId]);
+  const [saved, setSaved] = useState<{ scope: typeof scope; data?: T; error?: string }>();
   const reload = useCallback(async () => {
-    const request = ++generation.current;
-    // Waiting for authentication is not a completed empty read. Keep consumers
-    // from replacing their snapshot until an enabled request actually finishes.
-    if (!enabled) { setData([]); setError(null); setLoading(true); return; }
-    setLoading(true); setError(null);
+    if (!enabled || !scope.mounted || !scope.owner?.isCurrent()) return;
+    const ticket = ++scope.sequence;
+    const current = () => scope.mounted && scope.sequence === ticket && !!scope.owner?.isCurrent();
+    setSaved(undefined);
     try {
-      const trips = await listMyTrips();
-      if (request === generation.current) setData(trips);
-    } catch (e: any) {
-      if (request === generation.current) setError(e?.message ?? 'Failed to load trips');
-    } finally {
-      if (request === generation.current) setLoading(false);
+      const data = await read({ owner: scope.owner, isCurrent: current });
+      if (current()) setSaved({ scope, data });
+    } catch {
+      if (current()) setSaved({ scope, error: 'Could not load trip information.' });
     }
-  }, [enabled]);
+  }, [enabled, scope, read]);
 
-  useEffect(() => { void reload(); return () => { generation.current += 1; }; }, [reload]);
+  useLayoutEffect(() => {
+    scope.mounted = true;
+    const unsubscribe = enabled ? onTripSaved(id => {
+      if (!tripId || id === tripId) void reload();
+    }) : undefined;
+    return () => {
+      scope.mounted = false;
+      scope.sequence++;
+      unsubscribe?.();
+    };
+  }, [enabled, scope, tripId, reload]);
+  useEffect(() => { void reload(); }, [reload]);
 
-  return { data, loading, error, reload };
+  const authorized = !!scope.owner?.isCurrent();
+  const visible = authorized && saved?.scope === scope ? saved : undefined;
+  return {
+    data: visible?.data,
+    loading: authorized && !visible,
+    error: enabled && !authorized ? 'Reopen your trip after signing in.' : visible?.error ?? null,
+    reload,
+  };
+}
+
+const noTrips: TripRow[] = [];
+
+export function useMyTrips({ enabled = true }: { enabled?: boolean } = {}) {
+  const result = useTripRead(enabled, undefined, listMyTrips);
+  // Waiting for authentication is not a completed empty read.
+  return { ...result, loading: !enabled || result.loading, data: result.data ?? noTrips };
 }
 
 export function useTrip(id: string | undefined) {
-  const [data, setData] = useState<TripRow | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    if (!id) { setLoading(false); return; }
-    setLoading(true); setError(null);
-    getTrip(id)
-      .then((t) => { if (active) setData(t); })
-      .catch((e) => { if (active) setError(e?.message ?? 'Failed to load trip'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+  const read = useCallback(async () => {
+    if (!id) return null;
+    const row = await getTrip(id);
+    if (row && row.id !== id) throw new Error('Trip response did not match the request.');
+    return row;
   }, [id]);
-
-  const reload = useCallback(() => {
-    if (!id) return;
-    setLoading(true); setError(null);
-    getTrip(id)
-      .then((t) => setData(t))
-      .catch((e) => setError(e?.message ?? 'Failed to load trip'))
-      .finally(() => setLoading(false));
-  }, [id]);
-
-  return { data, loading, error, reload };
+  const result = useTripRead(!!id, id, read);
+  return { ...result, data: result.data ?? null };
 }
 
 export function usePendingTripInvites(enabled = true) {

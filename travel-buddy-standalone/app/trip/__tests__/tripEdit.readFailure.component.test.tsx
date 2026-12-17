@@ -21,6 +21,10 @@ jest.mock('react-native-safe-area-context', () => ({
 // NOTE: intentional stub — not under test here.
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
+  useNavigation: () => ({
+    isFocused: () => true,
+    getState: () => ({ index: 0, routes: [{ name: 'trip/edit' }] }),
+  }),
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
   useLocalSearchParams: () => ({ id: 'trip-1' }),
 }));

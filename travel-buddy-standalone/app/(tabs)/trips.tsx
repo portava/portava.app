@@ -32,8 +32,8 @@ import { addEventToTrip } from '../../src/services/events';
 import { classifyInviteAcceptError } from '../../src/lib/inviteCardGoneHandler';
 import { formatTripDateRange } from '../../src/lib/tripDateFormat';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
-import { useSnapshotCache } from '../../src/hooks/useSnapshotCache';
-import type { TripRow } from '../../src/services/trips';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils';
 import { CachedImage } from '../../src/components/CachedImage';
 import { AvatarImage } from '../../src/components/ui/DisplayMediaImage';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
@@ -244,7 +244,7 @@ function PendingInvitesSection({ onAccepted, inbox }: {
 type TripsTab = 'trips' | 'events';
 
 function TripsScreen() {
-  const { configured, isAuthed } = useSession();
+  const { configured, isAuthed, userId } = useSession();
   const live = configured && isAuthed;
   const { data: realTrips, loading, error, reload } = useMyTrips({ enabled: live });
   const inbox = usePendingTripInvites(live);
@@ -315,43 +315,21 @@ function TripsScreen() {
   const { largeHeaderStyle, compactBarStyle, compactBarInteractive } = useCollapsingHeader();
   const { markFirstContent, epoch } = useScreenTiming('Trips');
 
-  // Stale-while-revalidate: pre-paint the trip list from the previous session's
-  // snapshot while the network fetch is in-flight.
-  const { snapshot: tripsSnapshot, save: saveTripsSnapshot, clear: clearTripsSnapshot } = useSnapshotCache<TripRow[]>('trips');
-
-  // Track whether the initial network load has completed — once true, live data
-  // (even empty) always wins over the snapshot so stale trips are never sticky.
-  const [tripsLoadedOnce, setTripsLoadedOnce] = useState(false);
+  // Membership can change between sessions. Retire this viewer's legacy copy
+  // without reading it. Only the current /trips/me response can supply cards.
   React.useEffect(() => {
-    if (live && !loading && !tripsLoadedOnce) setTripsLoadedOnce(true);
-  }, [live, loading]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Use snapshot only while the initial load is in-flight. Once any response
-  // arrives (even empty) live data always wins — no stale trips left on screen.
-  const tripSource = tripsLoadedOnce ? realTrips : (tripsSnapshot ?? realTrips);
-  const now = useTripWindowClock(tripSource);
-  const displayTrips = tripSource.filter(trip => !tripWindowEnded(trip, now));
+    if (live && userId) _clearSnapshot(AsyncStorage, 'trips', userId);
+  }, [live, userId]);
+  const now = useTripWindowClock(realTrips);
+  const displayTrips = realTrips.filter(trip => !tripWindowEnded(trip, now));
 
   useFocusEffect(useCallback(() => {
     postCompassFrontloadEvent({ eventType: 'navigation', screen: 'trips' }).catch(() => {});
   }, []));
 
-  // Persist trip list to snapshot after each successful load.
-  // Save even on empty arrays so a genuinely-empty list clears the old snapshot.
   React.useEffect(() => {
-    if (live && !loading && !error) {
-      saveTripsSnapshot(realTrips);
-    }
-  }, [live, realTrips, loading, error, saveTripsSnapshot]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Perf timing: before first load, fire when snapshot has data;
-  // after first load, fire only when live data is present.
-  React.useEffect(() => {
-    const hasContent = tripsLoadedOnce
-      ? realTrips.length > 0
-      : realTrips.length > 0 || (tripsSnapshot?.length ?? 0) > 0;
-    if (hasContent) markFirstContent();
-  }, [epoch, tripsLoadedOnce, realTrips.length > 0, (tripsSnapshot?.length ?? 0) > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (realTrips.length) markFirstContent();
+  }, [epoch, realTrips.length, markFirstContent]);
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
@@ -383,7 +361,7 @@ function TripsScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={loading && displayTrips.length > 0}
-                onRefresh={() => { clearTripsSnapshot(); reload(); void inbox.reload(); }}
+                onRefresh={() => { void reload(); void inbox.reload(); }}
                 tintColor={color.signal}
               />
             }

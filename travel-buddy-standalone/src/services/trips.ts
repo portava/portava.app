@@ -308,6 +308,14 @@ export async function createTrip(input: CreateTripInput): Promise<TripRow | null
   return mapTrip(data);
 }
 
+// Invalidate by identity only. Readers must re-establish visibility independently.
+const savedListeners = new Set<(tripId: string) => void>();
+
+export function onTripSaved(listener: (tripId: string) => void) {
+  savedListeners.add(listener);
+  return () => { savedListeners.delete(listener); };
+}
+
 // allowJoinRequests / showInDiscovery: PATCH /trips/:tripId has always taken
 // them, but nothing sent them, so both stayed at their `false` defaults and a
 // "Request to join" on any trip was refused ("does not accept join requests").
@@ -344,7 +352,10 @@ export async function updateTrip(id: string, patch: Partial<CreateTripInput & { 
   });
   if (!res.ok) return null;
   const data = await res.json().catch(() => null);
-  return data?.id === id ? mapTrip(data) : null;
+  if (data?.id !== id || (context && (!owner?.isCurrent() || context.isCurrent?.() === false))) return null;
+  const saved = mapTrip(data);
+  for (const listener of savedListeners) listener(id);
+  return saved;
 }
 
 export async function deleteTrip(id: string): Promise<boolean> {
