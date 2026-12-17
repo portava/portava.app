@@ -315,8 +315,11 @@ export const LAYOVER_CERTIFICATION: readonly CertificationEntry[] = [
     proof: [
       node("layoverDecisionDiffCheck.test.ts", "compares every scenario and finds nothing changed"),
       node("layoverDecisionDiffCheck.test.ts", "a deadline moved LATER is red, and is the first thing the report says"),
+      node("layoverPointReadOtherEngine.test.ts", "a snapshot another engine version certified is REFUSED, not recomputed under its id"),
+      node("layoverStoredCohort.test.ts", "writes only shareable reports, labels synthetic evidence and removes temporary facts"),
+      db("layoverStoredCohortRoundTrip.db.test.ts", "a SEPARATE PROCESS reads the same rows back, freezes them, and the freeze verifies here"),
     ],
-    gaps: "the SYNTHETIC corpus is proved; the HISTORICAL half needs stored decisions to compare (census L241)",
+    gaps: "Synthetic decisions and the stored replay path have local coverage. Historical comparison still requires authorized stored decisions (L241).",
     production: { ...LEDGER, data: "a history of stored decisions" },
   },
   {

@@ -119,7 +119,7 @@ import {
   replayFeasibility,
   type FeasibilityInputs,
   type LayoverFeasibilityRecord,
-} from "../../services/airport/LayoverFeasibility.js"; import type { StoredComputationRow } from "../../services/airport/layoverReplay.js"; // census L217 — one line: :409/:415/:699/:769 are cited
+} from "../../services/airport/LayoverFeasibility.js"; import { storedReplayRefusal, verifiedStoredDecision, type StoredComputationRow } from "../../services/airport/layoverReplay.js"; // census L217 — one line: :409/:415/:699/:769 are cited
 
 const logger = rootLogger.child({ service: "LayoverDecisionStore" });
 
@@ -505,13 +505,13 @@ export type DecisionRead<T> = { ok: true; value: T } | Fail;
 const FAILED: Fail = { ok: false, reason: "read_failed" };
 
 /**
- * The columns every read below selects. Named once so two reads cannot project
+ * Compact history columns. Named once so two reads cannot project
  * different shapes into the same `toDecisionRecord`.
  *
  * `inputs` is in this list and it is the load-bearing one — see below.
  */
 const DECISION_COLUMNS =
-  "session_id,snapshot_id,engine_version,input_hash,computed_at,inputs";
+  "session_id,snapshot_id,engine_version,feasibility_version,input_hash,computed_at,inputs";
 
 /**
  * Rebuild a §20 `DecisionRecord` from its row BY REPLAYING IT.
@@ -544,6 +544,7 @@ const DECISION_COLUMNS =
  */
 function toDecisionRecord(r: Record<string, any>): DecisionRecord | null {
   try {
+    if (storedReplayRefusal(r as StoredComputationRow)) return null;
     const replayed = replayFeasibility(r.inputs as FeasibilityInputs);
     // The identity must survive the round trip. If it does not, the stored
     // inputs are not the inputs that produced the stored hash, and answering
@@ -580,7 +581,7 @@ export async function decisionBySnapshotId(
 ): Promise<DecisionRead<DecisionRecord | null>> {
   const { data, error } = await db
     .from("layover_certified_computations")
-    .select(DECISION_COLUMNS)
+    .select(STORED_COMPUTATION_COLUMNS)
     .eq("snapshot_id", snapshotId)
     .maybeSingle();
   if (error) {
@@ -588,7 +589,8 @@ export async function decisionBySnapshotId(
     return FAILED;
   }
   if (!data) return { ok: true, value: null };
-  const record = toDecisionRecord(data as Record<string, any>);
+  // A valid input hash alone cannot prove the original verdict and return deadline.
+  const record = data.snapshot_id === snapshotId ? verifiedStoredDecision(data as StoredComputationRow) : null;
   // A row that will not replay is a read that did not work. Reporting `null`
   // here would say "nothing certified this" about a row that is sitting there.
   if (record === null) return FAILED;

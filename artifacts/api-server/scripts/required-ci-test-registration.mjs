@@ -134,6 +134,7 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/tripContinuity.http.db.test.ts",
     "src/test/db/tripInviteResponse.db.test.ts",
     "src/test/db/tripReusableOuting.db.test.ts",
+    "src/test/db/layoverStoredCohortRoundTrip.db.test.ts",
   ];
   const races = [
     "src/test/trailPartyFundingRace.test.ts",
