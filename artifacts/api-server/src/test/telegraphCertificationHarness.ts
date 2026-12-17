@@ -456,7 +456,7 @@ export function makeFakeClient(
 
   return {
     from,
-    rpc: async () => ({ data: null, error: { message: "rpc not modelled by the certification harness" } }),
+    rpc: async (fn?: string) => (fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: { message: "rpc not modelled by the certification harness" } }),
     auth: {
       // The bearer token IS the user id, so one app serves every caller.
       getUser: async (token: string) =>

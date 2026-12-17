@@ -32,6 +32,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js"; import { watchAccountRestriction } from "../lib/accountStateGate.js"; // same line: cited by line
 import { getServiceClient } from "../lib/supabase.js";
+import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationPreferenceService, isValidTimezone } from "../services/notifications/NotificationPreferenceService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
@@ -517,10 +518,10 @@ router.post('/internal/notifications', async (req, res) => {
   if (!sc) { res.status(503).json({ error: 'server_not_configured' }); return; }
 
   const svc = new NotificationService(sc);
-  const notification = await svc.create(parsed.data);
+  const { row: notification, refusal } = await svc.createDetailed(parsed.data);
 
-  if (!notification) {
-    res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped' });
+  if (!notification) { // a storage failure is not a suppressed duplicate: 503 lets the producer retry, and the retry is judged by the same ledger
+    if (refusal === 'insert_failed') res.status(503).json({ ok: false, created: false, error: 'notification_unconfirmed', retryable: true }); else res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped', refusal });
     return;
   }
 
@@ -541,18 +542,21 @@ router.post('/internal/notifications/send', async (req, res) => {
   if (!sc) { res.status(503).json({ error: 'server_not_configured' }); return; }
 
   const svc = new NotificationService(sc);
-  const notifRouter = new NotifRouter(sc);
-  const realtimeSvc = new RealtimeActivityService(sc);
-
-  const notification = await svc.create(parsed.data);
-  if (!notification) {
-    res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped' });
+  const result = await svc.createDetailed(parsed.data, 'send');
+  const { row: notification, refusal } = result;
+  if (!notification) { // a storage failure is not a suppressed duplicate: 503 lets the producer retry, and the retry is judged by the same ledger
+    if (refusal === 'insert_failed') res.status(503).json({ ok: false, created: false, error: 'notification_unconfirmed', retryable: true }); else res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped', refusal });
     return;
   }
 
   // Route asynchronously (push etc.) — don't block the HTTP response
-  void notifRouter.route(notification).catch(() => {});
-  realtimeSvc.emitCreated(notification);
+  if (result.row && result.dispatchQueued) {
+    void dispatchStoredNotice(sc, { ...notification }, parsed.data);
+  } else {
+    // Pre-migration compatibility only. No pending row exists on the old schema.
+    void new NotifRouter(sc).route(notification).catch(() => {});
+    new RealtimeActivityService(sc).emitCreated(notification);
+  }
 
   res.status(201).json({ ok: true, created: true, notification });
 });

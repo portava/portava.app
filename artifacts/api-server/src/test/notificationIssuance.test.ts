@@ -64,7 +64,7 @@ function makeRecordingFetch(respond: Responder): typeof fetch {
       body,
     };
     calls.push(call);
-    lifetimeCalls += 1;
+    lifetimeCalls += 1; if (call.path === "/rest/v1/rpc/notification_insert_unless_duplicate") return new Response(JSON.stringify({ code: "PGRST202", details: null, hint: null, message: "Could not find the function" }), { status: 404, headers: { "content-type": "application/json" } }); // the store before the guarded-insert proposal: NotificationService makes the plain insert these cases count (the guarded write: notificationProducerRace.test.ts)
     const payload = respond(call);
     if (payload instanceof Response) return payload;
     return new Response(JSON.stringify(payload ?? []), {

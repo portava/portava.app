@@ -12,7 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationPrivacyGuard, type PrivacyContext } from "./NotificationPrivacyGuard.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
-import { NotificationDeduplicationService, isCausalEventId } from "./NotificationDeduplicationService.js";
+import { NotificationDeduplicationService, isCausalEventId, type NotificationLedgerFence } from "./NotificationDeduplicationService.js";
 import { renderTemplate, getTemplate, type NotificationCategory, type NotificationChannel, type NotificationPriority } from "./NotificationTemplateService.js";
 
 const logger = rootLogger.child({ service: "NotificationService" });
@@ -79,7 +79,7 @@ export interface ListNotificationsOptions {
   since?: string;
 }
 
-function rowToDto(r: any): NotificationRow {
+export function rowToDto(r: any): NotificationRow {
   return {
     id:           r.id,
     userId:       r.user_id,
@@ -127,7 +127,7 @@ export class NotificationService {
    * (the layover return warning) must not call an insert failure a duplicate:
    * one is "already sent", the other is "lost".
    */
-  async createDetailed(input: CreateNotificationInput): Promise<{ row: NotificationRow; refusal: null } | { row: null; refusal: NotificationCreateRefusal }> {
+  async createDetailed(input: CreateNotificationInput, mode: 'store' | 'send' = 'store'): Promise<{ row: NotificationRow; refusal: null; dispatchQueued?: true } | { row: null; refusal: NotificationCreateRefusal }> {
     // 1. Render template or use override values
     let title    = input.title ?? '';
     let body     = input.body ?? '';
@@ -231,11 +231,13 @@ export class NotificationService {
       expires_at:    input.expiresAt ?? null,
     };
 
-    const { data, error } = await this.db
-      .from('notifications')
-      .insert(row)
-      .select('*')
-      .single();
+    // Cross-process: the dedup decision above is re-checked and the row written in ONE transaction, under the recipient's
+    // lock (insertUnlessDuplicate, file foot). A concurrent producer that won between our read and this write makes us a duplicate.
+    const { senderId, tripId, isLiveShare } = input;
+    const guarded = await insertUnlessDuplicate(this.db, row, dedupResult.fence ?? [],
+      mode === 'send' ? { senderId, tripId, isLiveShare } : undefined);
+    if (guarded.kind === 'duplicate') { logger.debug({ reason: guarded.reason }, 'NotificationService: deduped at insert'); return { row: null, refusal: 'duplicate' }; }
+    const { data, error } = guarded;
 
     if (error || typeof data?.id !== 'string' || !data.id.trim() || data.user_id !== input.userId) {
       logger.error('NotificationService.create: DB insert unconfirmed');
@@ -243,7 +245,7 @@ export class NotificationService {
     }
 
     logger.info('NotificationService: created');
-    return { row: rowToDto(data), refusal: null };
+    return { row: rowToDto(data), refusal: null, ...(guarded.queued ? { dispatchQueued: true as const } : {}) };
   }
 
   async list(opts: ListNotificationsOptions): Promise<{ notifications: NotificationRow[]; total: number; hasMore: boolean }> {
@@ -371,4 +373,61 @@ export class NotificationService {
     logger.info({ deleted }, 'NotificationService: expired old notifications');
     return deleted;
   }
+}
+
+/**
+ * ── THE INSERT THAT RE-CHECKS ITS OWN DECISION ──────────────────────────────
+ * `notification_insert_unless_duplicate(p_row, p_fence)` takes the recipient's
+ * transaction-scoped advisory lock, re-evaluates every ledger rule the decision
+ * passed (NotificationLedgerFence, NotificationDeduplicationService.ts foot) and
+ * inserts only if all still pass, in the same transaction. Its answers:
+ *   { outcome: 'created', row }       the stored row, exactly as `insert().select('*')` returns it
+ *   { outcome: 'duplicate', reason }  a committed row now matches a rule: a suppressed duplicate
+ * Any error is a STORAGE failure (`insert_failed`), never a duplicate: the
+ * caller can retry it, and the retry is then judged by the same ledger.
+ *
+ * Rollout: the function is applied before this code is deployed. If it is not
+ * there yet (PostgREST PGRST202 / Postgres 42883, an unapplied or rolled-back
+ * proposal), the write is the plain insert this file always made — today's
+ * behaviour, logged — so code ahead of schema loses only the cross-process
+ * guarantee, never a notification. That fallback is taken ONLY when the guarded
+ * call provably never ran (also: a client with no `rpc` at all). An answer that
+ * may hide a committed row (a dropped reply, a fetch failure) is never followed
+ * by a second write: it is `insert_failed`, and the producer's retry is judged
+ * by the ledger.
+ */
+const GUARDED_INSERT_FN = 'notification_insert_unless_duplicate';
+type GuardedInsert = { kind: 'duplicate'; reason: string } | { kind: 'written'; data: any; error: unknown; queued?: boolean };
+
+function guardedInsertMissing(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  // A missing function *inside* the guard must never downgrade the write.
+  return code === 'PGRST202' || (code === '42883' &&
+    /^function (?:public\.)?notification_insert_unless_duplicate\(/i.test(String((error as { message?: string }).message)));
+}
+
+async function insertUnlessDuplicate(db: SupabaseClient, row: Record<string, unknown>, fence: NotificationLedgerFence[],
+  dispatch?: Pick<CreateNotificationInput, 'senderId' | 'tripId' | 'isLiveShare'>): Promise<GuardedInsert> {
+  let answer: { data: any; error: unknown };
+  if (typeof (db as { rpc?: unknown }).rpc !== 'function') return plainInsert(db, row, 'client has no rpc');
+  try {
+    answer = await db.rpc(GUARDED_INSERT_FN, { p_row: row, p_fence: fence, ...(dispatch ? { p_dispatch: dispatch } : {}) });
+  } catch (err) {
+    return { kind: 'written', data: null, error: err };
+  }
+  if (answer.error && guardedInsertMissing(answer.error)) return plainInsert(db, row, 'function not installed');
+  if (answer.error) return { kind: 'written', data: null, error: answer.error };
+  const out = answer.data as { outcome?: unknown; reason?: unknown; row?: unknown; queued?: unknown } | null;
+  if (out?.outcome === 'duplicate') return { kind: 'duplicate', reason: typeof out.reason === 'string' ? out.reason : 'duplicate' };
+  if (out?.outcome === 'created' && (!dispatch || out.queued === true)) {
+    return { kind: 'written', data: out.row ?? null, error: null, queued: !!dispatch };
+  }
+  return { kind: 'written', data: null, error: new Error('guarded insert: unrecognised answer') };
+}
+
+/** The insert this file made before the guard: used only when the guarded call never ran. */
+async function plainInsert(db: SupabaseClient, row: Record<string, unknown>, why: string): Promise<GuardedInsert> {
+  logger.warn({ fn: GUARDED_INSERT_FN, why }, 'NotificationService: guarded insert unavailable; plain insert (no cross-process duplicate guard)');
+  const { data, error } = await db.from('notifications').insert(row).select('*').single();
+  return { kind: 'written', data, error };
 }

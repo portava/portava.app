@@ -88,7 +88,7 @@ function makeClient(singles: Record<string, Row | null>, rows: Record<string, Ro
   }
   return {
     from: (t: string) => builder(t),
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (fn?: string) => (fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: null }),
     auth: { getUser: async (tok: string) => (tok === TOKEN ? { data: { user: { id: VIEWER } }, error: null } : { data: { user: null }, error: { message: "bad token" } }) },
     read, inserted,
   };

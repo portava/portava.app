@@ -90,7 +90,7 @@ export class NotificationRouter {
    * Route a notification to all appropriate channels.
    * Assumes the notification row has already been persisted by NotificationService.
    */
-  async route(notification: NotificationRow): Promise<void> {
+  async route(notification: NotificationRow, beforeDispatch?: () => Promise<boolean>): Promise<void> {
     const { userId } = notification;
 
     // ── Load user preferences, and find out whether we actually LOADED them ──
@@ -153,6 +153,9 @@ export class NotificationRouter {
     // consent: an outage must never be filed under "the user opted out".
     const declinedStatus: 'failed' | 'suppressed' = unreadableReason ? 'failed' : 'suppressed';
 
+    // Preference reads are side-effect free. An interrupted send stays recoverable
+    // until the winning worker is about to start channel work.
+    if (beforeDispatch && !(await beforeDispatch())) return;
     await Promise.allSettled([
       // in_app is already persisted — just log
       this.logAttempt(notification.id, userId, 'in_app', activeChannels.includes('in_app') ? 'sent' : 'suppressed'),

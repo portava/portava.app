@@ -139,7 +139,7 @@ function makeClient(tables: Record<string, Row[]>): { db: Db; client: any } {
     db,
     client: {
       from,
-      rpc: async () => ({ data: null, error: null }),
+      rpc: async (fn?: string) => (fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: null }),
       auth: { getUser: async () => ({ data: { user: null }, error: null }) },
     },
   };

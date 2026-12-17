@@ -137,7 +137,7 @@ function fakeDb(o: DbOpts = {}) {
       };
       return b;
     },
-    rpc() { return Promise.resolve({ data: null, error: null }); },
+    rpc(fn?: string) { return Promise.resolve(fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: null }); }, // the guarded write: NotificationService then makes its plain insert, as today
   };
   return { db, inserted, attempts, updates };
 }

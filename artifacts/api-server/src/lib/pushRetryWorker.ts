@@ -11,6 +11,7 @@
 
 import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
+import { recoverNotificationDispatches } from "../services/notifications/NotificationDispatch.js";
 import { PushRetryQueue } from "./pushRetryQueue.js";
 
 const logger = rootLogger.child({ service: "PushRetryWorker" });
@@ -24,9 +25,18 @@ export function startPushRetryWorker(): void {
 
   logger.info({ pollIntervalMs: POLL_INTERVAL_MS }, "push retry worker: starting");
 
+  let recovering = false;
   _timer = setInterval(async () => {
     const db = getServiceClient();
     if (!db) return; // service client not yet configured — skip tick
+
+    // A stalled initial delivery must not delay the existing push retry tick.
+    if (!recovering) {
+      recovering = true;
+      void recoverNotificationDispatches(db)
+        .catch(() => logger.warn("Initial notification recovery unavailable"))
+        .finally(() => { recovering = false; });
+    }
 
     try {
       const queue = new PushRetryQueue(db);

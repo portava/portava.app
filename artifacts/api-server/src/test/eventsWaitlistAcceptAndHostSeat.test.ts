@@ -173,7 +173,7 @@ function install(w: { seed: Seed; flag: Flag }, o: { overrides?: Record<string, 
   };
   const client = {
     from,
-    rpc: () => Promise.resolve({ data: null, error: { message: "no rpc in this double" } }),
+    rpc: (fn?: string) => Promise.resolve(fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: { message: "no rpc in this double" } }),
     auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "bad token", status: 401 } }) },
   };
   installEventManagerRpc(client, HOST);
