@@ -5864,21 +5864,20 @@ router.get("/rent-a-buddy/dashboard", async (req, res) => {
   }
 
   const today = new Date().toISOString().slice(0, 10);
-  const [upcomingRes, pendingRes, earningsRes] = await Promise.all([
+  const [upcomingRes, pendingRes, earned] = await Promise.all([
     // .eq("status","confirmed") pinned this counter at 0 — nothing writes "confirmed".
     serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("buddy_id", (profile as any).id).in("status", ACCEPTED_STATUSES as unknown as string[]).gte("booking_date", today),
     // "pending" alone dropped every booking made through the canonical route.
     serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("buddy_id", (profile as any).id).in("status", AWAITING_BUDDY_STATUSES as unknown as string[]),
-    serviceClient.from("rent_buddy_bookings").select("total_usd").eq("buddy_id", (profile as any).id).eq("status", "completed"),
+    completedEarnings(serviceClient, profile, auth.user.id),
   ]);
-
-  const totalEarnings = (earningsRes.data ?? []).reduce((s: number, r: any) => s + Number(r.total_usd ?? 0), 0);
 
   return res.json({
     profile: mapProfile(profile),
     upcomingBookings: upcomingRes.count ?? 0,
     pendingRequests: pendingRes.count ?? 0,
-    totalEarningsUsd: totalEarnings,
+    // The earnings screen's own total, or null: the rest of this screen is still worth showing without it.
+    totalEarningsUsd: "refuse" in earned ? null : earned.totalUsd,
     averageRating: (profile as any).average_rating ? Number((profile as any).average_rating) : null,
     reviewCount: (profile as any).review_count ?? 0,
   });
@@ -6222,42 +6221,47 @@ router.delete("/rent-a-buddy/dashboard/addons/:addonId", async (req, res) => {
 
 // ── Dashboard — Earnings ──────────────────────────────────────────────────────
 
+/**
+ * What a Buddy keeps from their completed bookings, or how to refuse. The same
+ * rows, rate and journal as /dashboard/earnings/summary below. The screens used
+ * to total the booked price, so they showed a Buddy more than the summary did
+ * for the same bookings, and $0 when the read failed.
+ */
+async function completedEarnings(serviceClient: any, bp: any, userId: string) {
+  const unread = { refuse: (res: any) => res.status(503).json({ error: "db_error", message: "Earnings could not be totalled. Please try again." }) };
+  const [all, credited] = await Promise.all([fetchAllBuddyEarningsRows(serviceClient, bp.id), readCreditedBookings(serviceClient, userId)]);
+  if (all === null || credited === null) return unread;
+  const rows = all.filter((r) => r.status === "completed");
+  if (rows.length === 0) return { totalUsd: 0, thisMonthUsd: 0, completedBookings: 0, breakdown: [], bookings: [] };
+
+  const feeSchedule = await resolveFeeSchedule(serviceClient, bp.buddy_level);
+  if (feeSchedule.status === "no_such_level")
+    return { refuse: (res: any) => sendError(res, "conflict", "Your buddy level has no fee schedule entry, so earnings cannot be estimated.") };
+  if (feeSchedule.status === "read_failed")
+    return { refuse: (res: any) => feeSchedule.schemaAbsent ? sendError(res, "degraded_unavailable", FEE_SCHEDULE_NOT_DEPLOYED) : sendError(res, "db_error", describeFeeScheduleFailure(feeSchedule)) };
+  const fold = (some: any[]) => foldEarningsRows(some, feeSchedule.rule.platformFeeBasisPoints, new Date(), credited.bookings);
+  const folded = fold(rows), months = folded.monthlyBreakdown;
+  if (folded.unpriceableBookingIds.length > 0) return unread;
+  return {
+    totalUsd: Math.round(months.reduce((sum, m) => sum + m.totalUsd, 0) * 100) / 100,
+    thisMonthUsd: months.find((m) => m.month === new Date().toISOString().slice(0, 7))?.totalUsd ?? 0,
+    completedBookings: rows.length,
+    breakdown: months.map(({ month, totalUsd, bookingCount }) => ({ month, totalUsd, bookingCount })),
+    bookings: rows.map((r) => ({ bookingId: String(r.id), netUsd: fold([r]).monthlyBreakdown[0]!.totalUsd })),
+  };
+}
+
 router.get("/rent-a-buddy/dashboard/earnings", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  // The same rows, rate and journal as /dashboard/earnings/summary below. This
-  // screen used to total the booked price, so it showed a Buddy more than the
-  // summary did for the same bookings, and $0 when the read failed.
-  const refuse = () => res.status(503).json({ error: "db_error", message: "Earnings could not be totalled. Please try again." });
   const { data: bp, error: bpError } = await serviceClient.from("rent_buddy_profiles").select("id, buddy_level").eq("user_id", auth.user.id).maybeSingle();
-  if (bpError) return refuse();
-  if (!bp) return res.json({ totalUsd: 0, thisMonthUsd: 0, completedBookings: 0, breakdown: [] });
-
-  const [all, credited] = await Promise.all([
-    fetchAllBuddyEarningsRows(serviceClient, (bp as any).id), readCreditedBookings(serviceClient, auth.user.id),
-  ]);
-  if (all === null || credited === null) return refuse();
-  const rows = all.filter((r) => r.status === "completed");
-  if (rows.length === 0) return res.json({ totalUsd: 0, thisMonthUsd: 0, completedBookings: 0, breakdown: [] });
-
-  const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);
-  if (feeSchedule.status === "no_such_level")
-    return sendError(res, "conflict", "Your buddy level has no fee schedule entry, so earnings cannot be estimated.");
-  if (feeSchedule.status === "read_failed")
-    return feeSchedule.schemaAbsent ? sendError(res, "degraded_unavailable", FEE_SCHEDULE_NOT_DEPLOYED) : sendError(res, "db_error", describeFeeScheduleFailure(feeSchedule));
-  const folded = foldEarningsRows(rows, feeSchedule.rule.platformFeeBasisPoints, new Date(), credited.bookings);
-  if (folded.unpriceableBookingIds.length > 0) return refuse();
-
-  const months = folded.monthlyBreakdown;
-  return res.json({
-    totalUsd: Math.round(months.reduce((sum, m) => sum + m.totalUsd, 0) * 100) / 100,
-    thisMonthUsd: months.find((m) => m.month === new Date().toISOString().slice(0, 7))?.totalUsd ?? 0,
-    completedBookings: rows.length,
-    breakdown: months.map(({ month, totalUsd, bookingCount }) => ({ month, totalUsd, bookingCount })),
-  });
+  if (bpError) return res.status(503).json({ error: "db_error", message: "Earnings could not be totalled. Please try again." });
+  if (!bp) return res.json({ totalUsd: 0, thisMonthUsd: 0, completedBookings: 0, breakdown: [], bookings: [] });
+  const earned = await completedEarnings(serviceClient, bp, auth.user.id);
+  return "refuse" in earned ? earned.refuse(res) : res.json(earned);
 });
 
 // ── Admin — Applications ──────────────────────────────────────────────────────

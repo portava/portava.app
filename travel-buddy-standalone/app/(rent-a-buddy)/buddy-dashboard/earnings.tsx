@@ -14,7 +14,7 @@ import { color, space, radius, type as t, shadow } from '../../../src/theme/toke
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
-import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 function EarningBanner() {
   return (
@@ -155,19 +155,19 @@ function EarningsView() {
       <View style={s.grid}>
         <StatBlock
           label="Est. this week"
-          value={`$${estimatedWeek.toFixed(0)}`}
+          value={signedUsd(estimatedWeek)}
           sub="Estimate only"
           accent={color.success}
         />
         <StatBlock
           label="Est. this month"
-          value={`$${(earnings?.thisMonthUsd ?? 0).toFixed(0)}`}
+          value={signedUsd(earnings?.thisMonthUsd ?? 0)}
           sub="Estimate only"
           accent={color.success}
         />
         <StatBlock
           label="All-time est."
-          value={`$${(earnings?.totalUsd ?? 0).toFixed(0)}`}
+          value={signedUsd(earnings?.totalUsd ?? 0)}
           sub="Estimate only"
         />
         <StatBlock
@@ -227,14 +227,14 @@ function EarningsView() {
         <TravelEmptyState title="No completed bookings" sub="Your completed booking history will appear here." />
       ) : (
         <View style={s.cardList}>
-          {completed.map((b) => (
+          {completed.map((b) => { const net = earnings?.bookings?.find((e) => e.bookingId === b.id)?.netUsd; return (
             <TravelCard key={b.id} style={{ padding: space.md }}>
               <BookingRow booking={b} />
               <View style={bk.breakdown}>
                 {[
                   { label: 'Gross', value: `$${b.totalUsd.toFixed(2)}` },
-                  { label: 'Platform fee (est.)', value: `-$${(b.totalUsd * 0.1).toFixed(2)}` },
-                  { label: 'You keep (est.)', value: `$${(b.totalUsd * 0.9).toFixed(2)}`, bold: true },
+                  { label: 'Commission, refunds and disputes', value: net === undefined ? '—' : signedUsd(net - b.totalUsd) },
+                  { label: 'You keep (est.)', value: net === undefined ? '—' : signedUsd(net), bold: true },
                 ].map(({ label, value, bold }) => (
                   <View key={label} style={bk.breakRow}>
                     <Text style={[bk.breakLabel, bold && { fontWeight: '600' }]}>{label}</Text>
@@ -243,7 +243,7 @@ function EarningsView() {
                 ))}
               </View>
             </TravelCard>
-          ))}
+          ); })}
         </View>
       )}
 

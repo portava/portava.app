@@ -19,7 +19,7 @@ import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlan
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
-import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, noReply, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
@@ -417,7 +417,7 @@ function BookingForViewer() {
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
 
   const reads=useRef(0);
-  const once=useOneAtATime();
+  const cancelOnce=useOneAtATime(), disputeOnce=useOneAtATime(), addTimeOnce=useOneAtATime(), rebookOnce=useOneAtATime(); // a slow one must not swallow the others
   const [offline,setOffline]=useState(false);
   const [cardNotice,setCardNotice]=useState('');
   const load = useCallback(async (saveCard=false) => {
@@ -466,6 +466,14 @@ function BookingForViewer() {
 
   const blockedDates = React.useMemo(() => expandBlockedRanges(blockedRanges), [blockedRanges]);
 
+  /** The server may have done it, so it is not called a failure: the booking is read again and shows what is true. */
+  const unanswered = async (res: Parameters<typeof noReply>[0]) => {
+    if (!noReply(res)) return false;
+    Alert.alert('No reply yet', 'It may have gone through. Check this booking before you try again.');
+    await load();
+    return true;
+  };
+
   const handleCancel = async (reason: string) => {
     if (!booking) return;
     setCancelling(true);
@@ -478,7 +486,7 @@ function BookingForViewer() {
       if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       await load();
       Alert.alert('Booking cancelled', 'Your booking has been cancelled.');
-    } else {
+    } else if (!await unanswered(res)) {
       Alert.alert('Error', bookingErrorCopy(res.error));
       if (res.error === 'invalid_transition') await load(); // it moved without us: an earlier reply may have been lost
     }
@@ -499,7 +507,7 @@ function BookingForViewer() {
         'No-show report already open',
         'A no-show report is already open — it will escalate to a dispute automatically.',
       );
-    } else {
+    } else if (!await unanswered(res)) {
       Alert.alert('Could not open dispute', disputeErrorMessage(res.error));
     }
   };
@@ -820,12 +828,12 @@ function BookingForViewer() {
       <AddTimeModal
         visible={addTimeVisible}
         onClose={() => setAddTimeVisible(false)}
-        onAdd={(h) => void once(async () => {
+        onAdd={(h) => void addTimeOnce(async () => {
           const res = await addExtraTime(id as string, h);
           if (res.ok) {
             setBooking(prev => prev ? { ...prev, durationH: res.data?.newDurationH ?? prev.durationH + h } : prev);
             Alert.alert('Time added', `${h} hour${h !== 1 ? 's' : ''} added to your session.`);
-          } else {
+          } else if (!await unanswered(res)) {
             Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
           }
         })}
@@ -835,20 +843,20 @@ function BookingForViewer() {
         visible={disputeVisible}
         submitting={disputeSubmitting}
         onClose={() => setDisputeVisible(false)}
-        onConfirm={(reason) => void once(() => handleDispute(reason))}
+        onConfirm={(reason) => void disputeOnce(() => handleDispute(reason))}
       />
 
       <CancelModal
         visible={cancelVisible}
         onClose={() => setCancelVisible(false)}
-        onConfirm={(reason) => void once(() => handleCancel(reason))}
+        onConfirm={(reason) => void cancelOnce(() => handleCancel(reason))}
       />
 
       <RebookModal
         visible={rebookVisible}
         disabledDates={blockedDates}
         onClose={() => setRebookVisible(false)}
-        onRebook={(date, time) => void once(async () => {
+        onRebook={(date, time) => void rebookOnce(async () => {
           if(booking.quoteVersion) {
             setRebookVisible(false);
             router.push({pathname:'/(rent-a-buddy)/checkout' as any,params:{buddyId:booking.buddyId,exactDate:date,exactTime:time,
@@ -857,7 +865,9 @@ function BookingForViewer() {
             return;
           }
           const res = await rebookBooking(id as string, { bookingDate: date, startTime: time });
-          if (!res.ok) {
+          if (!res.ok && noReply(res)) {
+            Alert.alert('No reply yet', 'Your request may have been sent. Check your bookings before you send it again.');
+          } else if (!res.ok) {
             // /api/buddy-bookings/:id/rebook is rewritten to the KYC-gated
             // /rent-a-buddy/bookings/:id/rebook, so this path can answer 503
             // verification_unavailable while Rent a Buddy is closed. An Alert

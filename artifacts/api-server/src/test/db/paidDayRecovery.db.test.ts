@@ -46,12 +46,22 @@ describe("a day with a Buddy, a Trail service and a personal ride", { skip: !HAV
     for (const e of events) { const r = await workers[0]!.call("webhook", w.processor.control.webhooks.redeliver(e)); assert.equal(r.httpStatus, 200, JSON.stringify(r)); }
   }
   const money = async () => ({ buddy: await w.buddyBooks(), fares: await w.balances(), processor: w.processor.control.balances() });
+  /** One moment of the day, complete enough to check by hand: every approval, booking, time, passenger, charge and journal entry. */
+  async function record({ buddy, kayak, ride }: Pick<Awaited<ReturnType<typeof planned>>, "buddy" | "kayak" | "ride">, held?: string, rideHeld?: string) {
+    const [appointment] = await w.all("SELECT (booking_date+start_time) AS starts, (booking_date+start_time)+duration_h*interval '1 hour' AS ends FROM public.rent_buddy_bookings WHERE id=$1", [buddy.booking]);
+    const own = [...w.desk.bookings.values()].find((b) => b.locator.request === kayak.request && b.locator.line === ride)!;
+    return { buddy: { id: buddy.booking, payer: "ana", appointment, ...(await buddy.stored()) }, kayak: await w.choice(kayak, "ana", held),
+      ride: { payer: "ben", line: ride, booking: own.booking, receipt: own.receipt, passengers: own.terms.passengers.map(w.person), departs: [own.terms.leg.depart_from, own.terms.leg.depart_until], seconds: own.terms.leg.seconds, fare: own.billing.amount_minor, currency: own.billing.currency, processor: rideHeld ? await w.standing(rideHeld) : null },
+      journal: { fares: await w.journal(), buddy: await w.buddyBooks() }, processor: w.processor.control.balances() };
+  }
+  const OTHERS = "Stated for Trips/Plan and Core, which own these results. Nothing here checks them: the appointment, the route and the seats are stand-ins.";
 
   for (const crowd of [1, 2]) {
     it(`D1 the Buddy and the ride are paid, the kayak falls through, and the workers die before saying so; ${crowd === 1 ? "one worker finishes" : "two workers finish at once"}`, async () => {
       const { worker, buddy, kayak, ride, decide, departure } = await planned();
       assert.equal((await buddy.checkout(worker, 4400)).httpStatus, 201);
       const held = await w.hold(worker, kayak, "ana"), rideHeld = await w.hold(worker, kayak, "ben", ride);
+      const start = await record({ buddy, kayak, ride }, held, rideHeld);
 
       w.loseReply("confirmPaymentIntent", "after");
       await assert.rejects(buddy.confirm(worker), WorkerGone);
@@ -83,15 +93,14 @@ describe("a day with a Buddy, a Trail service and a personal ride", { skip: !HAV
       await finish(); await confirmations(...workers);
       assert.deepEqual(await money(), expected, "a second recovery adds nothing");
       for (const by of workers) assert.deepEqual((await by.call("bridge")).unmodelled, []);
-      w.evidence(`D1-${crowd}-worker${crowd > 1 ? "s" : ""}`, { buddy: { id: buddy.booking, ...(await buddy.stored()) }, kayak: await w.choice(kayak, "ana", held), ride: { line: ride, payer: "ben", ...(await w.standing(rideHeld)) },
-        departure: closed, money: await money(), expectedFromOthers: { seats: { kayak: "released", ride: "kept for Ben", buddy: "appointment kept" }, calendar: "the Buddy appointment and Ben's ride stay; the kayak does not", departure: "closed" } });
+      w.evidence(`D1-${crowd}-worker${crowd > 1 ? "s" : ""}`, { before: start, after: await record({ buddy, kayak, ride }, held, rideHeld), departure: closed, expectedFromOthers: { note: OTHERS, seats: { kayak: "released", ride: "kept for Ben", buddy: "appointment kept" }, calendar: "the Buddy appointment and Ben's ride stay; the kayak does not", departure: "closed" } });
     });
   }
 
   it("D2 permission is taken back before anything is sent: only the Buddy that was already paid stays paid, however late the old workers are", async () => {
     const { worker, buddy, kayak, ride, decide, departure } = await planned();
     await buddy.checkout(worker, 4400); await buddy.confirm(worker); await w.deliver(worker);
-    const kept = await money();
+    const kept = await money(), start = await record({ buddy, kayak, ride });
     assert.deepEqual(kept.buddy, BUDDY_PAID);
 
     // Ben opens a checkout for another Buddy, the confirmation leaves the worker, and he cancels before it arrives.
@@ -125,6 +134,7 @@ describe("a day with a Buddy, a Trail service and a personal ride", { skip: !HAV
     assert.deepEqual(await w.standing(rideHeld), { state: "requires_capture", capturable: 300, captured: 0, refunded: 0 }, "still held: only the desk's release lets it go");
     const closed = await departure(fresh);
     assert.equal(closed.departure_ready, false);
-    w.evidence("D2", { buddy: { id: buddy.booking, ...(await buddy.stored()) }, canceled: { id: other.booking, ...stored }, kayak: await w.choice(kayak, "ana"), ride: { line: ride, payer: "ben", ...(await w.standing(rideHeld)) }, departure: closed, money: await money() });
+    w.evidence("D2", { before: start, after: await record({ buddy, kayak, ride }, undefined, rideHeld), canceled: { id: other.booking, ...stored }, departure: closed,
+      expectedFromOthers: { note: OTHERS, seats: { kayak: "released", ride: "released", otherBuddy: "never confirmed", buddy: "appointment kept" }, calendar: "only the paid Buddy appointment stays", departure: "closed" } });
   });
 });

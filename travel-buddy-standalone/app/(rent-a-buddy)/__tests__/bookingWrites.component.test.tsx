@@ -217,18 +217,58 @@ describe('booking page', () => {
     expect(on('addExtraTime')).toHaveBeenCalledTimes(1);
   });
 
-  it('two taps rebook once', async () => {
+  async function bookAgain() {
     await open({ status: 'completed' });
-    on('rebookBooking').mockResolvedValue(ok({ bookingId: 'bk-2', booking: {} }));
     await render(<BookingDetail />);
     await fireEvent.press(await screen.findByText('Book again'));
     await fireEvent.press(screen.getByText('Select date'));
     await fireEvent.press(screen.getByTestId('pick-date'));
     await fireEvent.press(screen.getByText('Select start time'));
     await fireEvent.press(screen.getByTestId('pick-time'));
+  }
+
+  it('two taps rebook once', async () => {
+    on('rebookBooking').mockResolvedValue(ok({ bookingId: 'bk-2', booking: {} }));
+    await bookAgain();
     await twice(screen.getByText('Book'));
     await settle();
     expect(on('rebookBooking')).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['lost', lost], ['cut off by the gateway', { ok: false, error: 'HTTP 504', httpStatus: 504 }]])('a new booking whose reply was %s is not called a failure', async (_, reply) => {
+    on('rebookBooking').mockResolvedValue(reply);
+    await bookAgain();
+    await fireEvent.press(screen.getByText('Book'));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(alerts()[0]).toMatch(/^No reply yet: .*may have been sent.*your bookings/i);
+  });
+
+  it.each([
+    ['cancel', 'cancelBooking', {}, async () => { await fireEvent.press(await screen.findByText('Cancel booking')); await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!); }],
+    ['dispute', 'openDispute', { status: 'in_progress' }, async () => { await fireEvent.press(await screen.findByText('Open a dispute')); await fireEvent.press(screen.getByText('Cash balance disagreement')); await fireEvent.press(screen.getByText('Open dispute')); }],
+    ['added hour', 'addExtraTime', { status: 'in_progress' }, async () => { await fireEvent.press(await screen.findByText(/^Add (extra )?time$/)); await fireEvent.press(screen.getByText(/^Add (1|\d) ?h/)); }],
+  ] as const)('a %s whose reply was lost is not called a failure, and the booking is read again', async (_, call, over, tap) => {
+    await open(over);
+    on(call).mockResolvedValue(lost);
+    await render(<BookingDetail />);
+    await tap();
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(alerts()[0]).toMatch(/^No reply yet: .*may have gone through/i);
+    await waitFor(() => expect(on('getBooking')).toHaveBeenCalledTimes(2));
+  });
+
+  it('a slow reply to one action does not swallow another', async () => {
+    await open({ status: 'in_progress' });
+    on('addExtraTime').mockReturnValue(new Promise(() => {}));
+    on('openDispute').mockResolvedValue(ok({ ok: true, disputeId: 'd' }));
+    await render(<BookingDetail />);
+    await fireEvent.press(await screen.findByText(/^Add (extra )?time$/));
+    await fireEvent.press(screen.getByText(/^Add (1|\d) ?h/));
+    await fireEvent.press(screen.getByText('Open a dispute'));
+    await fireEvent.press(screen.getByText('Cash balance disagreement'));
+    await fireEvent.press(screen.getByText('Open dispute'));
+    await settle();
+    expect(on('openDispute')).toHaveBeenCalledTimes(1);
   });
 });
 

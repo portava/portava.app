@@ -102,6 +102,9 @@ const serve = () => served ??= (async () => {
   for (const name of ["payments", "rentABuddyMarketplace", "rentABuddy"]) app.use((await import(`../../routes/${name}.ts`)).default);
   const { createRentABuddyPaymentsRouter } = await import("../../routes/rentABuddyPayments.ts");
   app.use(createRentABuddyPaymentsRouter(() => buddyDeps));
+  // As routes/trips.ts mounts it.
+  app.locals.trailFareOwners = owners;
+  app.use("/trips/:tripId/plan/whole-trails", (await import("../../lib/masterRanking/wholeTrail.ts")).wholeTrailReviews);
   return new Promise<string>((open) => { const s = app.listen(0, "127.0.0.1", () => open(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)); });
 })();
 

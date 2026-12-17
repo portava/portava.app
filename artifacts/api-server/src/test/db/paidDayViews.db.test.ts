@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { HAVE_DB } from "./localDb.ts";
-import { paidChangeWorld, type World } from "./paidChangeWorld.ts";
+import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
 type Buddy = Awaited<ReturnType<World["buddyBooking"]>>;
@@ -33,19 +33,19 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
 
   /** Every figure a Buddy is shown about their own money, in cents. */
   async function shown(b: Buddy, by = worker) {
-    const [dashboard, breakdown, summary, rows, accounts, entries] = await Promise.all(["/rent-a-buddy/dashboard/earnings", "/rent-a-buddy/dashboard/earnings/summary",
+    const [home, dashboard, breakdown, summary, rows, accounts, entries] = await Promise.all(["/rent-a-buddy/dashboard", "/rent-a-buddy/dashboard/earnings", "/rent-a-buddy/dashboard/earnings/summary",
       "/rent-a-buddy/me/earnings/summary", "/rent-a-buddy/me/earnings/ledger", "/payments/me/accounts", `/payments/me/entries?causeKind=booking&causeId=${b.booking}`].map((p) => get(b.user, p, by)));
-    for (const r of [dashboard, breakdown, summary, rows, accounts, entries]) assert.equal(r.status, 200, JSON.stringify(r.body));
+    for (const r of [home, dashboard, breakdown, summary, rows, accounts, entries]) assert.equal(r.status, 200, JSON.stringify(r.body));
     const cents = (usd: number) => Math.round(usd * 100);
     return {
-      earnings: { dashboard: cents(dashboard.body.totalUsd), breakdown: cents(breakdown.body.totalNetUsd), summary: cents(summary.body.estimatedBuddyEarningsUsd) },
+      earnings: { home: cents(home.body.totalEarningsUsd), dashboard: cents(dashboard.body.totalUsd), booking: cents(dashboard.body.bookings.find((x: { bookingId: string }) => x.bookingId === b.booking)?.netUsd), breakdown: cents(breakdown.body.totalNetUsd), summary: cents(summary.body.estimatedBuddyEarningsUsd) },
       collected: { breakdown: cents(breakdown.body.totalInAppUsd), summary: cents(summary.body.completed.inAppAmountCollected) },
       nothingCollected: [breakdown.body.warning, summary.body.warning].map((t: string) => /No payment has been collected/.test(t)),
       journal: entries.body.entries.reduce((n: number, e: { amountMinor: string }) => n + Number(e.amountMinor), 0),
       balance: Number(accounts.body.accounts.find((a: { accountType: string }) => a.accountType === "user_payable")?.balanceMinor ?? 0),
     };
   }
-  const agreed = (minor: number, balance = minor) => ({ earnings: { dashboard: minor, breakdown: minor, summary: minor }, collected: { breakdown: minor, summary: minor }, nothingCollected: [false, false], journal: minor, balance });
+  const agreed = (minor: number, balance = minor) => ({ earnings: { home: minor, dashboard: minor, booking: minor, breakdown: minor, summary: minor }, collected: { breakdown: minor, summary: minor }, nothingCollected: [false, false], journal: minor, balance });
 
   const receipt = async (who: string) => (await get(who, `/rent-a-buddy/bookings/${maya.booking}/segment-settlement`)).body.statement;
   const intent = async (b: Buddy) => (await w.all<{ intent_ref: string }>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE booking_id=$1", [b.booking]))[0]!.intent_ref;
@@ -55,7 +55,7 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
 
   it("E1 nothing is collected until the processor confirms, and then every reader says the same", async () => {
     await complete(maya);
-    assert.deepEqual(await shown(maya), { earnings: { dashboard: 3600, breakdown: 3600, summary: 3600 }, collected: { breakdown: 0, summary: 0 }, nothingCollected: [true, true], journal: 0, balance: 0 });
+    assert.deepEqual(await shown(maya), { earnings: { home: 3600, dashboard: 3600, booking: 3600, breakdown: 3600, summary: 3600 }, collected: { breakdown: 0, summary: 0 }, nothingCollected: [true, true], journal: 0, balance: 0 });
     await w.db.query("UPDATE public.rent_buddy_bookings SET status='confirmed', completed_at=NULL WHERE id=$1", [maya.booking]);
     await paid(maya, 4400);
     assert.deepEqual(await shown(maya), agreed(3600));
@@ -171,6 +171,108 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     assert.deepEqual([await shown(maya), await shown(noa)], [agreed(3600), agreed(1800)]);
   });
 
+  /** The month is over, the dispute window is closed, and Finance has planned what is owed. */
+  async function plannedPayout() {
+    await w.db.query("UPDATE public.rent_buddy_bookings SET dispute_window_expires_at=now() WHERE id=$1", [maya.booking]);
+    const later = new Date(Date.now() + 40 * 86_400_000).toISOString();
+    const plan = await worker.call("buddy", "plan", [{ minimumByCurrency: { USD: 100 } }, new Date().toISOString().slice(0, 7)], later);
+    const id = String(plan.body.report[0].payoutId);
+    return { id, minor: plan.body.report[0].amountMinor as number, send: async (by: Worker) => (await by.call("buddy", "execute", [[id]], later)).body.results[0].result as string,
+      row: async () => (await w.all("SELECT state, amount_minor::int AS minor, payout_ref, failure_code FROM public.rent_buddy_monthly_payouts WHERE id=$1", [id]))[0]! };
+  }
+
+  it("E8 a payout planned before a refund is not sent at its old amount", async () => {
+    await paid(maya, 4400);
+    const payout = await plannedPayout(), planned = await payout.row();
+    assert.equal(payout.minor, 3600);
+    assert.equal((await back(maya, 1100)).httpStatus, 202);
+    assert.equal(await payout.send(worker), "refund_pending", "before the processor confirms it");
+    await w.deliver(worker);
+    assert.equal(await payout.send(await w.worker()), "payments_changed", "and after");
+    assert.deepEqual(await payout.row(), planned, "it stays planned, for Finance to see");
+    const b = w.processor.control.balances();
+    // 11.00 back, of which the platform returned floor(800 x 1100 / 4400) = 2.00: Maya is owed 36.00 - 9.00.
+    assert.deepEqual([b.recipients[maya.recipient], b.paidOut, await w.buddyBooks()], [{ USD: 2700 }, {}, { "processor_clearing fake USD": -3300, "user_payable maya USD": 2700, "platform_revenue portava USD": 300, "tax_withheld portava USD": 300 }]);
+    assert.deepEqual(await shown(maya), agreed(2700));
+    w.evidence("V-stale-payout", { planned, refundMinor: 1100, after: { payout: await payout.row(), processor: b, journal: await w.buddyBooks(), buddySees: await shown(maya) } });
+  });
+
+  it("E9 the payout leaves and the worker dies before it hears so: a refund waits, and the next worker pays nothing twice", async () => {
+    await paid(maya, 4400);
+    const payout = await plannedPayout();
+    w.loseReply("requestPayout", "after");
+    await assert.rejects(payout.send(worker), WorkerGone);
+    const next = await w.worker();
+    assert.deepEqual([(await payout.row()).state, (await payout.row()).payout_ref], ["planned", null], "all the database knows");
+    const refused = await maya.refund(next, { trigger: "support_decision", amountMinor: 1100, requestKey: "refund", actorUserId: w.id.ben, actorIsAdmin: true });
+    assert.deepEqual([refused.httpStatus, refused.body.error], [409, "prior_payout_review"]);
+    assert.equal(await payout.send(next), "requested", "the same key, so the same payout");
+    for (let n = 0; n < 5 && (await payout.row()).state !== "paid"; n++) { w.processor.control.advancePayout(String((await payout.row()).payout_ref)); await w.deliver(next); }
+    const b = w.processor.control.balances();
+    assert.deepEqual([(await payout.row()).state, (await payout.row()).failure_code, b.paidOut, b.recipients[maya.recipient]], ["paid", null, { USD: 3600 }, { USD: 0 }]);
+    assert.equal(await w.one("SELECT count(*)::int FROM public.rent_buddy_payment_refunds"), 0);
+    assert.deepEqual(await shown(maya, next), agreed(3600, 0));
+    w.evidence("V-lost-payout-answer", { payout: await payout.row(), refund: refused, processor: b, journal: await w.buddyBooks(), buddySees: await shown(maya, next) });
+  });
+
+  it("E10 one of two milestones was delivered: it alone is paid for, and its processor, journal, receipt and earnings agree", async () => {
+    // 37.00 of service + 3.70 tax + a 2.25 tip named for Noa. The briefing (11.07) happened; the walk (25.93) did not.
+    const noa = await w.buddyBooking(worker, "noa", "ana", { service: 3700 });
+    assert.equal((await noa.checkout(worker, 4295, 225)).httpStatus, 201);
+    await noa.confirm(worker); await w.deliver(worker); await complete(noa);
+    const milestones = [{ id: "arrival", label: "Arrival briefing", amountMinor: 1107 }, { id: "walk", label: "Guided walk", amountMinor: 2593 }];
+    const finance = await noa.handedOver(1107, 225, milestones);
+    const payment = await w.one<string>("SELECT id FROM public.rent_buddy_booking_payments WHERE booking_id=$1", [noa.booking]);
+    const before = { stored: await noa.stored(), journal: await w.buddyBooks(), processor: w.processor.control.balances() };
+    assert.deepEqual(before.journal, { "processor_clearing fake USD": -4295, "user_payable noa USD": 3555, "platform_revenue portava USD": 370, "tax_withheld portava USD": 370 });
+    const settle = (delivered: string[]) => worker.call("settle", { p_admin: finance, p_booking: noa.booking, p_payment: payment, p_delivered: delivered, p_tax_credit: 259, p_tax_reference: "credit-1", p_reference: "partial", p_due: 1107 });
+    await assert.rejects(settle(["walk"]), /segment_terms_changed/, "the milestone that was not delivered");
+    assert.equal((await settle(["arrival"])).state, "refund_pending");
+    await w.deliver(worker);
+    const settled = await settle(["arrival"]);
+    assert.equal(settled.state, "reconciled");
+    // Back: 25.93 + 2.59 tax = 28.52. Commission floor(11.07 x 10%) = 1.10, tax 1.11. Noa: 11.07 - 1.10 + 2.25 = 12.22.
+    const after = { stored: await noa.stored(), journal: await w.buddyBooks(), processor: w.processor.control.balances() };
+    assert.deepEqual(after.journal, { "processor_clearing fake USD": -1443, "user_payable noa USD": 1222, "platform_revenue portava USD": 110, "tax_withheld portava USD": 111 });
+    assert.deepEqual([after.processor.platform, after.processor.recipients[noa.recipient]], [{ USD: 221 }, { USD: 1222 }]);
+    assert.deepEqual(after.stored.payments, [{ attempt_no: 1, state: "partially_refunded", currency: "USD", captured: 4295, refunded: 2852, fee: 740, fee_refunded: 519 }]);
+    const receipts: Record<string, unknown> = {};
+    for (const [name, who] of [["traveler", w.id.ana], ["buddy", noa.user]] as const) {
+      const { statement } = (await get(who, `/rent-a-buddy/bookings/${noa.booking}/segment-settlement`)).body;
+      assert.deepEqual([statement.state, statement.dueMinor, statement.currentCardNetMinor], ["reconciled", 1107, 1443], name);
+      receipts[name] = statement;
+    }
+    assert.deepEqual(await shown(noa), agreed(1222));
+    w.evidence("V-milestones", { milestones, delivered: ["arrival"], before, after, decision: settled, receipts, buddySees: await shown(noa) });
+  });
+
+  it("E11 a member who is removed keeps their own payment history and can read nobody else's", async () => {
+    const tour = await (await w.day("Tour", { currency: "USD", hour: 6, budget: 5000, crew: ["ana", "ben", "cam"] })).offer({ shares: { ana: 1000, ben: 700 } });
+    await tour.share(); await tour.agree(); tour.confirm("tour");
+    const hers = await w.buy(worker, tour, "ana"), his = await w.buy(worker, tour, "ben");
+    const review = `/trips/${w.trip}/plan/whole-trails`;
+    const sees = async (who: string) => {
+      const [mine, herEntries, request, payments, list] = await Promise.all(["/payments/me/entries", `/payments/me/entries?causeKind=trail_fare&causeId=${hers}`, `${review}/${tour.request}`, `${review}/${tour.request}/fare-payments`, review].map((p) => get(who, p)));
+      return { entries: mine!.body.entries.map((e: { causeId: string; amountMinor: string }) => [e.causeId, e.amountMinor]), hers: herEntries!.body.entries?.length ?? herEntries!.body, request: request!.status, payments: payments!.status,
+        listed: Array.isArray(list!.body) ? list!.body.length : list!.body, says: JSON.stringify([request!.body, payments!.body, list!.body]) };
+    };
+    const before = { ben: await sees(w.id.ben), cam: await sees(w.id.cam) }, stored = [await w.receipts(hers), await w.receipts(his)], net = await w.balances();
+    assert.deepEqual([before.ben.entries, before.ben.hers, before.ben.request, before.ben.payments], [[[his, "700"]], 0, 200, 200], JSON.stringify(before.ben));
+    assert.deepEqual([before.cam.entries, before.cam.hers, before.cam.request], [[], 0, 200]);
+
+    for (const who of ["ben", "cam"] as const) await w.kernel("ana", "REMOVE_PARTICIPANT", { user_id: w.id[who] });
+    const after = { ben: await sees(w.id.ben), cam: await sees(w.id.cam) };
+    for (const [name, r] of Object.entries(after)) {
+      // The fare payments are Payments' own read, and refuse. The review itself is Trips': it answers 409 "The reviewed
+      // itinerary changed" to a removed member, not 403 (reported to Codex). Either way it is a refusal with no amounts.
+      assert.deepEqual([r.payments, r.request >= 400], [403, true], `${name}: ${r.says}`);
+      assert.ok(!/1000|1700/.test(r.says) && !r.says.includes(hers), `${name} reads nothing of Ana's: ${r.says}`);
+    }
+    assert.deepEqual([after.ben.entries, after.ben.hers, after.cam.entries, after.cam.hers], [[[his, "700"]], 0, [], 0], "what Ben paid is still his to read");
+    assert.deepEqual([[await w.receipts(hers), await w.receipts(his)], await w.balances()], [stored, net], "and no payment moved");
+    w.evidence("V-removed-member", { shares: { ana: 1000, ben: 700 }, instructions: { ana: hers, ben: his }, before, after, journal: await w.journal(), net });
+  });
+
   it("E7 a journal that cannot be read is a refusal, never a smaller number", async () => {
     await paid(maya, 4400);
     await w.db.query("CREATE OR REPLACE FUNCTION public.payment_party_ledger(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'synthetic outage'; END$$");
@@ -178,5 +280,8 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
       const r = await get(maya.user, p);
       assert.ok(r.status >= 500, `${p} ${r.status} ${JSON.stringify(r.body)}`);
     }
+    // The home screen still opens for the rest of the Buddy's work. It only leaves the figure out.
+    const home = await get(maya.user, "/rent-a-buddy/dashboard");
+    assert.deepEqual([home.status, home.body.totalEarningsUsd], [200, null]);
   });
 });

@@ -11,9 +11,8 @@ import {
   getEarningsSummary, getEarningsLedger,
   type EarningsSummary, type LedgerEntry,
 } from '../../../src/services/rentABuddy';
-import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd';
 
-const signed = (usd: number) => `${usd < 0 ? '−' : ''}$${Math.abs(usd).toFixed(2)}`;
 
 function SummaryCard({ summary }: { summary: EarningsSummary }) {
   return (
@@ -63,11 +62,11 @@ function SummaryCard({ summary }: { summary: EarningsSummary }) {
         <View style={sum.row}>
           <View style={sum.col}>
             <Text style={sum.colLbl}>Credited from in-app payments</Text>
-            <Text style={sum.colVal}>{signed(summary.completed.depositCollected)}</Text>
+            <Text style={sum.colVal}>{signedUsd(summary.completed.depositCollected)}</Text>
           </View>
           <View style={sum.col}>
             <Text style={sum.colLbl}>Awaiting payout</Text>
-            <Text style={sum.colVal}>{signed(summary.awaitingPayoutUsd ?? 0)}{(summary.awaitingPayoutUsd ?? 0) < 0 ? ' to settle' : ''}</Text>
+            <Text style={sum.colVal}>{signedUsd(summary.awaitingPayoutUsd ?? 0)}{(summary.awaitingPayoutUsd ?? 0) < 0 ? ' to settle' : ''}</Text>
           </View>
         </View>
       ) : null}
@@ -94,7 +93,7 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
     <View style={row.wrap}>
       <View style={row.header}>
         <Text style={row.type}>{entry.pricingType ?? 'Booking'}</Text>
-        <Text style={row.net}>{entry.buddyNetEstimatedAmount < 0 ? '' : '+'}{signed(entry.buddyNetEstimatedAmount)}</Text>
+        <Text style={row.net}>{entry.buddyNetEstimatedAmount < 0 ? '' : '+'}{signedUsd(entry.buddyNetEstimatedAmount)}</Text>
       </View>
       <View style={row.details}>
         {/*

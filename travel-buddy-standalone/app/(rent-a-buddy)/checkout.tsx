@@ -19,6 +19,7 @@ import {
   classifyBookingRefusal,
   type BuddyBooking, type BuddyProfile, type BuddyPackage, type BuddyCategory, type BuddyBlockedRange,
   type BookingRefusalAction,
+  noReply,
 } from '../../src/services/rentABuddy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
@@ -350,7 +351,7 @@ export default function RentABuddyCheckout() {
     setSubmitting(false);
 
     if (!res.ok) {
-      if (res.transportFailed) {
+      if (noReply(res)) {
         Alert.alert('No reply yet', openKey
           ? 'Your request may have been sent. You can send this offer again: it will not book twice.'
           : 'Your request may have been sent. Check your bookings before you send it again.');

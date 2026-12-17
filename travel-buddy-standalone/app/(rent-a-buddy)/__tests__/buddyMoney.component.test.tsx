@@ -9,6 +9,7 @@ import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import EarningsLedger from '../buddy-dashboard/earnings-ledger';
 import Earnings from '../buddy-dashboard/earnings';
+import BuddyHome from '../buddy-dashboard/index';
 import { ServiceReceiptPanel } from '../../../src/components/rentabuddy/ServiceReceiptPanel';
 import { noteDiscoveryViewer } from '../../../src/services/discoveryViewerScope';
 import * as api from '../../../src/services/rentABuddy';
@@ -25,6 +26,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
   getEarningsSummary: jest.fn(), getEarningsLedger: jest.fn(), getDashboardEarnings: jest.fn(), listMyBookings: jest.fn(),
+  getBuddyDashboard: jest.fn(), getDashboardRequests: jest.fn(), getProfileChecklist: jest.fn(), getDashboardAvailability: jest.fn(),
   getReviewRight: jest.fn(), readSegmentSettlement: jest.fn(), reportSegmentCash: jest.fn(), appealServiceReview: jest.fn(),
 }));
 
@@ -54,7 +56,7 @@ const end = () => act(async () => { const list = screen.getByTestId('earnings-le
 
 beforeEach(() => {
   noteDiscoveryViewer('u:' + maya);
-  for (const f of ['getEarningsSummary', 'getEarningsLedger', 'getDashboardEarnings', 'listMyBookings', 'getReviewRight', 'readSegmentSettlement', 'reportSegmentCash', 'appealServiceReview'] as const) on(f).mockReset();
+  for (const f of ['getEarningsSummary', 'getEarningsLedger', 'getDashboardEarnings', 'listMyBookings', 'getBuddyDashboard', 'getDashboardRequests', 'getProfileChecklist', 'getDashboardAvailability', 'getReviewRight', 'readSegmentSettlement', 'reportSegmentCash', 'appealServiceReview'] as const) on(f).mockReset();
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(() => { jest.restoreAllMocks(); });
@@ -126,17 +128,44 @@ describe('the Buddy earnings screen', () => {
     expect(screen.queryByText('No pending earnings')).toBeNull();
   });
 
+  it('a completed booking shows what the server says the Buddy keeps, never a rate this screen assumed', async () => {
+    const booking = (id: string) => ({ id, status: 'completed', category: 'city', city: 'Lisbon', bookingDate: '2026-08-01', completedAt: new Date().toISOString(), durationH: 2, totalUsd: 40 });
+    on('getDashboardEarnings').mockResolvedValue(ok({ totalUsd: 21.6, thisMonthUsd: 0, completedBookings: 2, breakdown: [], bookings: [{ bookingId: 'b1', netUsd: 21.6 }] }));
+    on('listMyBookings').mockResolvedValue(ok({ bookings: [booking('b1'), booking('b2')] }));
+    await render(<Earnings />);
+    expect(await screen.findAllByText('$21.60')).toHaveLength(2); // the total, and the one booking it comes from
+    expect(screen.getByText('−$18.40')).toBeTruthy();
+    expect(screen.queryByText('$36.00')).toBeNull();
+    expect(screen.getAllByText('—')).toHaveLength(2); // b2: the server gave no figure, so the screen gives none
+  });
+
   it('the next account starts from nothing', async () => {
     on('getDashboardEarnings').mockResolvedValueOnce(earnings(36));
     on('listMyBookings').mockResolvedValue(ok({ bookings: [] }));
     await render(<Earnings />);
-    expect((await screen.findAllByText('$36')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('$36.00')).length).toBeGreaterThan(0);
     const next = later<unknown>();
     on('getDashboardEarnings').mockReturnValueOnce(next.promise);
     await become(ben);
-    expect(screen.queryByText('$36')).toBeNull();
+    expect(screen.queryByText('$36.00')).toBeNull();
     await act(async () => next.resolve(earnings(5)));
-    expect((await screen.findAllByText('$5')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('$5.00')).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the Buddy home screen', () => {
+  const home = (totalEarningsUsd: number | null) => ok({ profile: { id: 'p', status: 'active', categories: [] }, upcomingBookings: 1, pendingRequests: 0, totalEarningsUsd, averageRating: null, reviewCount: 0 });
+  beforeEach(() => { for (const f of ['getDashboardRequests', 'getProfileChecklist', 'getDashboardAvailability'] as const) on(f).mockResolvedValue(lost); });
+  it.each([[21.6, '$21.60'], [-8, '−$8.00']])('shows %d as the other money screens do', async (usd, text) => {
+    on('getBuddyDashboard').mockResolvedValue(home(usd));
+    await render(<BuddyHome />);
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+  it('says so when earnings could not be totalled, and still opens', async () => {
+    on('getBuddyDashboard').mockResolvedValue(home(null));
+    await render(<BuddyHome />);
+    expect(await screen.findByText("Couldn't be totalled")).toBeTruthy();
+    expect(screen.queryByText(/^−?\$/)).toBeNull();
   });
 });
 
