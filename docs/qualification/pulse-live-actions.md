@@ -2,7 +2,7 @@
 
 December 17, 2026 · Local comparison on `rumazi/master-v2-upgrade` · PR #832
 
-The latest completed Pulse handoff used `5ee88792c`. I verified all 73 entries in its [manifest](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-action-ownership/lab-hashes.log) and tested its patches on a clean export of `97909a9f9`. The original six test files reproduced 28 failures and six passes. The [unmodified donor repair](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-action-ownership/buttons-donor.log) passed all 34. The integration includes additional server, mobile and accessibility changes after independent checks found cases outside that suite.
+The Pulse button handoff used `5ee88792c`. I verified all 73 entries in its [manifest](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-action-ownership/lab-hashes.log) and tested its patches on a clean export of `97909a9f9`. The original six test files reproduced 28 failures and six passes. The [unmodified donor repair](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-action-ownership/buttons-donor.log) passed all 34. The integration includes additional server, mobile and accessibility changes after independent checks found cases outside that suite.
 
 ## What changed
 
@@ -37,3 +37,9 @@ The latest completed Pulse handoff used `5ee88792c`. I verified all 73 entries i
 [Commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-action-ownership/COMMANDS.md) · [Raw logs and limitations](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-action-ownership/README.md) · [Outstanding work](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-action-ownership/outstanding.md)
 
 Ranking stays in shadow. Live rescue stays off. All eight RAB gates remain open. No device install, provider exercise, shared CI, release or deployment is evidenced here. The separate Pulse server workspace started from `e1101c2bf`. No patch from that workspace is included.
+
+## December 17 rebook review
+
+The [independent replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-rebook-review/README.md) established that rebooking still creates `pending` rows. The earlier assumption that all such rows were historical was incorrect. Claude’s proposed RAB changes passed the original checks in isolation. The [follow-up](claude-buddy-rebook-followup.md) records one remaining stale dashboard case.
+
+The shared reader at `0ba0e2f74` now uses the earlier of the booking's answer deadline and the reviewed appointment start. For a date-only row with no trustworthy local instant, a card is retired once the calendar date has ended in every timezone. This limits the display without expiring a booking or assigning a historical payment or response rule. Both viewer directions failed before the repair and passed afterward.
