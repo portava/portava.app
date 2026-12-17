@@ -271,6 +271,49 @@ describe("verified-token cache — a hit skips the network", () => {
     }
   });
 
+  it("personal notification routes use current admission even with a warm account and verification", async () => {
+    const { default: notifications } = await import("../routes/notifications.js");
+    const app = express();
+    app.use((req: any, _res, next) => { req.log = SILENT_LOG; next(); });
+    app.use(notifications);
+    const server = http.createServer(app);
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      const base = "http://127.0.0.1:" + address.port;
+      const routes = [
+        ["GET", "/me/notifications?limit=0"], ["GET", "/me/notifications/unread-count"],
+        ["POST", "/me/notifications/read-all"], ["POST", "/me/notifications/example/read"],
+        ["POST", "/me/notifications/example/dismiss"], ["GET", "/me/notification-preferences"],
+        ["PUT", "/me/notification-preferences"], ["POST", "/me/devices"],
+        ["DELETE", "/me/devices/example"], ["GET", "/me/notifications/stream"],
+      ] as const;
+      for (const [method, path] of routes) {
+        for (const change of ["signed out", "suspended"] as const) {
+          const { w } = setup();
+          const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+          assert.ok((await callRequireUser(token)).ok);
+          if (change === "signed out") w.auth = "invalid";
+          else w.states = [{ user_id: USER, state: "suspended", expires_at: null }];
+          const reply = await fetch(base + path, {
+            method, headers: reqWith(token).headers, signal: AbortSignal.timeout(5000),
+          });
+          await reply.body?.cancel();
+          const label = method + " " + path + " while " + change;
+          assert.equal(reply.status, change === "signed out" ? 401 : 403, label);
+          assert.equal(w.authCalls, 2, label);
+          assert.equal(w.gateReads, change === "signed out" ? 1 : 2, label);
+          assert.deepEqual(_hotPathCacheContentsForTest().accountUserIds, [], label);
+          assert.equal((await callRequireUser(token)).ok, false, label);
+        }
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
   it("the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input", async () => {
     const { tripGroupReviews } = await import("../lib/masterRanking/groupReview.js");
     const { wholeTrailReviews, publishTrailLayout } = await import("../lib/masterRanking/wholeTrail.js");
