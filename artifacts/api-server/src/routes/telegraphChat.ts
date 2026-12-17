@@ -256,7 +256,7 @@ const listSuggestions: RequestHandler<{threadId: string}> = async (req, res) => 
     }
   }
 
-  // Return current active (non-expired, non-dismissed) suggestions for this user+thread
+  const queryAt = Date.now();
   const { data: suggestions, error: suggestionsErr } = await client
     .from("telegraph_chat_suggestions")
     .select(
@@ -265,7 +265,7 @@ const listSuggestions: RequestHandler<{threadId: string}> = async (req, res) => 
     .eq("user_id", user.id)
     .eq("thread_id", threadId)
     .eq("status", "shown")
-    .gt("expires_at", new Date().toISOString())
+    .gt("expires_at", new Date(queryAt).toISOString())
     .order("created_at", { ascending: false })
     .limit(2);
 
@@ -276,13 +276,13 @@ const listSuggestions: RequestHandler<{threadId: string}> = async (req, res) => 
       "We could not load Telegraph suggestions right now. Please try again shortly.");
     return;
   }
-  // A previously issued card does not establish current permission. Check
-  // after the read, including when no message was supplied for generation.
+  // Recheck permission after the read, then check expiry again after the permission lookup.
   const verdict = suggestions?.length ? await mayUseSuggestion(client, threadId, user.id, res, false) : null;
   if (suggestions?.length && !verdict) return;
   const trip = verdict?.canUseTripContext ? verdict.tripId : null;
+  const respondAt = Date.now();
   res.status(200).json({ userId: user.id, threadId,
-    suggestions: (suggestions ?? []).filter(row => Date.parse(row.expires_at) > Date.now()
+    suggestions: (suggestions ?? []).filter(row => Date.parse(row.expires_at) > respondAt
       && (!row.trip_id || row.trip_id === trip)).map(row => ({ ...row, trip_id: trip })) });
 };
 router.get("/threads/:threadId/telegraph/suggestions", listSuggestions);

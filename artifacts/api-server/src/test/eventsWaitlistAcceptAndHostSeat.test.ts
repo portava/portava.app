@@ -317,6 +317,26 @@ describe("B3.2 — the accept route's expired and visibility-refused branches re
   // One seat free (A1 of 2), reserved by W1's offer; W2, W3 queued.
   const lapsed = { going: [A1], queue: [[W1, 1, PAST], [W2, 2, null], [W3, 3, null]] as Array<[string, number, string | null]> };
 
+  it("refuses a still-pending fallback acceptance if the offer expires during eligibility checks", async () => {
+    const originalClock = Date.now;
+    const cutoffMs = Date.parse(FUTURE);
+    let elapsed = false;
+    const d = install(world({ going: [A1] }), { overrides: {
+      events: () => { elapsed = true; return null; },
+    } });
+    Date.now = () => elapsed ? cutoffMs : cutoffMs - 1;
+    try {
+      const response = await accept();
+      assert.equal(elapsed, true, "the route checked the event after reading the live offer");
+      assert.equal(response.status, 403, response.raw);
+      assert.equal(response.body.message, "Your spot offer has expired");
+      assert.deepEqual(goingIds(d.seed), [A1]);
+      assert.equal(pushes.length, 0);
+    } finally {
+      Date.now = originalClock;
+    }
+  });
+
   it("EX-on CONTROL: W1's offer lapsed → 403 expired, W1 removed, W2 offered and told, no reopen", async () => {
     const d = install(world({ ...lapsed, flag: "on" })); const r = await accept(); await settle();
     assert.equal(r.status, 403, r.raw); assert.equal(r.body.message, "Your spot offer has expired");

@@ -442,10 +442,10 @@ export async function confirmSafe(
   review?: ReviewedTimer,
 ): Promise<SafeReturnMutation> {
   try {
-    const now = new Date().toISOString();
-    if (review && !(Date.parse(review.endsAt) > Date.now())) return { outcome: "no_match" };
-    let write = db
-      .from("safe_return_sessions")
+    const confirmedAt = Date.now();
+    if (review && !(Date.parse(review.endsAt) > confirmedAt)) return { outcome: "no_match" };
+    const now = new Date(confirmedAt).toISOString();
+    let write = db.from("safe_return_sessions")
       .update({
         status: "safe",
         last_safe_confirmation_at: now,

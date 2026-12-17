@@ -3464,10 +3464,10 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
       sendError(res, "forbidden", "This spot was filled before you accepted. You have been returned to the waitlist queue."); return;
     }
   }
-
-  // Accept: create Going RSVP and remove from waitlist
+  const acceptedAt = Date.now(); // Recheck only the fallback. The locked RPC already decided.
+  if (lockedAccept !== "seated" && Date.parse(offerExpiresAt) <= acceptedAt) return sendError(res, "forbidden", "Your spot offer has expired");
   const { error: rsvpErr } = lockedAccept === "seated" ? { error: null as any } : await sc.from("event_rsvps").upsert(
-    { event_id: id, user_id: user.id, status: "going", updated_at: new Date().toISOString() },
+    { event_id: id, user_id: user.id, status: "going", updated_at: new Date(acceptedAt).toISOString() },
     { onConflict: "event_id,user_id" },
   );
   if (rsvpErr) { req.log.error({ err: rsvpErr }, "waitlist accept rsvp"); sendAdmissionFailure(res, rsvpErr); return; }

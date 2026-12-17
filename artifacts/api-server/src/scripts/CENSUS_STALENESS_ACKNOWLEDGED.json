@@ -1737,7 +1737,7 @@
         "travel-buddy-standalone/src/features/telegraph/header/useConversationHeader.ts": "51ef8ae3d0b536f03e70dd4445a931a25d62f6a8",
         "travel-buddy-standalone/src/features/telegraph/sharing/historyVisibility.ts": "fbfcb5ecc95dc5dfedd49fbd499a9abf3edd8f44",
         "travel-buddy-standalone/src/features/telegraph/translation/useThreadPreferences.ts": "1796b32f6f8545fdd11382e7aeb3bea6eff9c18b",
-        "artifacts/api-server/src/routes/telegraphChat.ts": "1f01da17ee7408082fabea8c4dd35fabeb6bdd37",
+        "artifacts/api-server/src/routes/telegraphChat.ts": "d912a2d71c69b78f80e7bd7667fcc05253f62eca",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6",
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
@@ -1976,7 +1976,7 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "artifacts/api-server/src/test/memoryPassportRemembers.test.ts": "f7ffd2ecf55cdc71b87520868d6fe2bbc7e8ef7a",
-        "artifacts/api-server/src/routes/telegraphChat.ts": "1f01da17ee7408082fabea8c4dd35fabeb6bdd37",
+        "artifacts/api-server/src/routes/telegraphChat.ts": "d912a2d71c69b78f80e7bd7667fcc05253f62eca",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6"
       },
       "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks."
@@ -3782,7 +3782,7 @@
         "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewCallCard.component.test.tsx": "f76bd2f4d5ad215a6413b3f387ebf171bf0b4707",
         "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMemberCard.component.test.tsx": "4a197f5c9bafe18bd1542f7457fa2d1046d6a221",
         "travel-buddy-standalone/src/features/trips/shared/useTripGuestList.ts": "dd7003b43d1aad3f48b61e23b9cbdc94906845a8",
-        "artifacts/api-server/src/routes/telegraphChat.ts": "1f01da17ee7408082fabea8c4dd35fabeb6bdd37",
+        "artifacts/api-server/src/routes/telegraphChat.ts": "d912a2d71c69b78f80e7bd7667fcc05253f62eca",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6",
         "travel-buddy-standalone/app/messages/[id].tsx": "f5dd5cb73fe62055f27d57ced5c7099def584933"
       },
