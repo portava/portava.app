@@ -88,6 +88,12 @@ export async function exerciseReplacements({
   const mixedUp = "src/migrations/4332_trail_mixed_admission.sql";
   const claimUp = "src/migrations/4333_trail_dispatch_claim.sql", ownerUp = "src/migrations/4334_trail_dispatch_owner.sql";
   const claimDown = "../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql", ownerDown = "../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql";
+  const retirementDown = "scripts/rollback/4369_trail_retired_replacement.sql";
+  const retirementUp = "src/migrations/4369_trail_retired_replacement.sql";
+  const fundingDown = "scripts/rollback/4354_trail_service_evidence_original_charge.sql";
+  const fundingUp = "src/migrations/4354_trail_service_evidence_original_charge.sql";
+  const generationDown = "scripts/rollback/4368_trail_confirmed_generation.sql";
+  const generationUp = "src/migrations/4368_trail_confirmed_generation.sql";
   const readerDown = "scripts/rollback/4353_trail_mixed_native_payment_status_text.sql";
   const readerUp = "src/migrations/4353_trail_mixed_native_payment_status_text.sql";
   const mixedDown = "../../db/rollback/2026-12-16-4332-trail-mixed-admission-rollback.sql";
@@ -177,6 +183,9 @@ export async function exerciseReplacements({
       const wrongOrder = migrate(mixedDown);
       assert.notEqual(wrongOrder.status,0);
       assert.match(wrongOrder.stderr,/Could not restore trail_mixed_native/);
+      install(retirementDown);
+      install(generationDown);
+      install(fundingDown);
       install(readerDown);
     }
     // The mixed dispatch exercise restores 4348 after roster drills.
@@ -204,6 +213,8 @@ export async function exerciseReplacements({
       install(claimUp);
       install(ownerUp);
       install(readerUp);
+      install(fundingUp);
+      install(generationUp);
       assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
         from unnest(array['anon','authenticated','service_role']) r,
         unnest(array['trail_dispatch_current(uuid,uuid,uuid,uuid,text)',
@@ -348,6 +359,9 @@ export async function exerciseReplacements({
   await exerciseDraftParty({f,sql,log,call,trip,stop,propose,publish,owner,action,cmd,work,receipts,
     install,migrate,draftUp,draftDown,at});
   if (integrated) {
+    // Restore the retirement worker only after the roster drill has restored
+    // its native 4363 delegation fence.
+    install(retirementUp);
     const {exerciseMixedDispatch}=await import("./exercise_mixed_dispatch.mjs");
     await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,compass,action,cmd,install,migrate,upgrade:f.upgradeReplacements});
   }

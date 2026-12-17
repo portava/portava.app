@@ -2,6 +2,8 @@
 
 **Hold the combined merge.** Claude finished the handoff. Its [116 task records](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-r5-final-review/review.csv) include overlapping assignments, standalone checks and proposals. At `d0370f838`, 83 records were marked completed. Within those 83, 33 were classified as integrated, seven as equivalent, [24 as absent](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-r5-final-review/completed-absent.csv), five partial, eight evidence-only, four superseded, one unknown and one outside the app. These are delivery classifications. They do not measure feature completion.
 
+The [subsequent delivery review](claude-post-r5.md) updates the RAB deadline, device removal and PAY-P5 results. The original R5 counts and failures below describe the earlier candidate.
+
 ## RAB answer window
 
 **Three new database tests failed.** Use RAB-05 as the starting point for repair. Keep the competing Pulse round-two patches separate. The four RAB-05 patches applied in an isolated export of the candidate. All [686 mobile tests in 89 suites](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-r5-final-review/mobile-with-schema.log), [317 API and 42 local database checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-r5-final-review/answer-server.log) passed, including the seven Passport cases that failed in the earlier lab. An initial copy omitted the two migration inputs used by Safe Return. The final run included the original migration directory and reused the exact suite list.

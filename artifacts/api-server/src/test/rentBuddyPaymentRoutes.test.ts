@@ -264,6 +264,19 @@ describe("money routes require an Idempotency-Key bound to the caller's payment 
     assert.equal(c.status, 202, JSON.stringify(c.body));
     assert.equal(store.refunds.size, 2);
   });
+
+  it("PAY-P5 O5: the Buddy's refund retried with the SAME key after the provider settled it is that refund (200), not 'No payment was taken'", async () => {
+    await paid();
+    const a = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-buddy", { trigger: "provider_cancelled" }, "release-click-1");
+    assert.equal(a.status, 202, JSON.stringify(a.body));
+    await deliverAllOverHttp();
+    assert.equal(store.bookings.get("booking-1")?.paymentStatus, "refunded", "premise: settled");
+    const b = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-buddy", { trigger: "provider_cancelled" }, "release-click-1");
+    assert.equal(b.status, 200, JSON.stringify(b.body));
+    assert.equal(b.body.refundId, a.body.refundId);
+    assert.equal(b.body.replayed, true);
+    assert.equal(store.refunds.size, 1);
+  });
 });
 
 // ── Verifier F2 (2026-10-06): authorise BEFORE any payment party is ensured ──

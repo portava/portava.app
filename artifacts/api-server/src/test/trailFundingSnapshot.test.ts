@@ -48,7 +48,7 @@ type Row=Record<string,any>&{id:string;binding:Record<string,any>&{locator:Locat
 const key=(ref:Locator)=>[ref.trip,ref.request,ref.quote,ref.line,ref.receipt].join('|');
 interface World {
   job:any; rows:Record<string,Row[]>; native:Record<string,Record<string,unknown>[]>;
-  held:Record<string,Record<string,string>>; services:Record<string,Record<string,{known:string;selected:string}>>;
+  held:Record<string,Record<string,string>>; services:Record<string,Record<string,{known:string;selected:string}&Record<string,unknown>>>;
   receipts:Map<string,Record<string,any>>; canceled:Set<string>; intents:Map<string,Record<string,unknown>>;
   contexts:Record<string,unknown>; calls:string[]; writes:string[]; planReads:number;
   /** Payers named on the reviewed request. Anyone else cannot read the plan. */
@@ -261,6 +261,29 @@ it('applies the same rule as the dispatch budget in every currency',async t=>{
   assert.deepEqual(sponsor.additional_fare_budgets,[{currency:'JPY',remaining_minor:String(5000-500-funding.exposure[C]!.JPY!)}]);
   assert.equal(sponsor.fare_budget?.remaining_minor,String(1100-100-funding.exposure[C]!.USD!));
   assert.ok(w.writes.includes('trail_link_fare_intent'),'only the dispatch reader records processor observations');
+});
+
+it('keeps an original Buddy charge that the payment records cannot establish out of every budget',async t=>{
+  const {w,visits}=world();
+  install(t,w);
+  const held={known:'100',selected:'0',reconcile:[{booking:'e1111111-1111-4111-8111-111111111111',reason:'payment_detail_missing'}]};
+  w.services[A]={USD:held};
+  const funding=(await snapshot(w,visits))!;
+  assert.equal(funding.complete,false);
+  assert.deepEqual(funding.incomplete,['service_unreconciled']);
+  const review={version:w.job.version,generation:w.job.generation,quote:w.job.quote,currency:'USD',my_amount:0};
+  const scope={actor:A,target:w.job.trip,request_id:w.job.request};
+  const mine=await personalFareExposure(scope,{...review,my_facts:{budget_minor:1_000_000,reserve_minor:0}},owners(w));
+  assert.equal(mine.fare_budget,null);
+  assert.ok('service_reconciliation_required' in mine && mine.service_reconciliation_required===true);
+  w.services[A]={JPY:held};
+  const limited=await personalFareExposure(scope,{...review,my_facts:{budget_minor:1_000_000,reserve_minor:0,
+    currency_limits:{JPY:{budget_minor:1_000_000,reserve_minor:0}}}},owners(w));
+  assert.equal(limited.fare_budget,null);
+  // A store answer this reader does not know is refused, never silently dropped.
+  w.services[A]={USD:{known:'0',selected:'0',released:'100'}};
+  await assert.rejects(personalFareExposure(scope,{...review,my_facts:{budget_minor:1_000_000,reserve_minor:0}},owners(w)));
+  await assert.rejects(snapshot(w,visits));
 });
 
 it('counts a receipt line once and withholds ambiguous or already priced lines',async t=>{

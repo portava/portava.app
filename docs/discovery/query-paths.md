@@ -167,6 +167,8 @@ Retrieval reads reviewed source facts by source identity or place. A selected la
 
 Payment review follows the exact native booking and payer. One quote line can have several payer shares. Personal history is paged by payer, trip, creation time and instruction ID. Group budget checks must account for all current obligations, including older unclosed instructions. Recovery looks up an existing instruction, credit, owner receipt or posted movement. The private fare history and budget snapshot read dispute states by instruction. Webhook replay checks processor, dispute and observed state. The local mounted examples verify uniqueness and replay. Production cardinality and query plans require measurements on a populated target.
 
+Retired replacements retain one private registration for each unused pair that both owners have fenced. Registration checks the three unique identities. An organizer reading one request sees only the latest retired review for each predecessor without an active successor. The worker never scans this history to pick a job.
+
 ## 3. Findings this document does not fix
 
 - **Duplicate indexes in the baseline**, which no migration in this tree creates, so §4 does not register them. The 2026-08-19 baseline carries `discovery_cache_expires_idx` and `idx_discovery_cache_expires_at` (the same column), `discovery_geocode_cache_expires_idx` and `idx_discovery_geocode_cache_expires_at`, `discovery_places_type_idx` and `discovery_places_place_type_idx`, and `discovery_places_osm_id_idx` (unique) beside `idx_discovery_places_osm_id`. Each pair doubles the write cost for no read. Dropping an index in production is an operator decision, and this lane made none.
@@ -306,6 +308,10 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `trail_service_observations` | `trail_service_observations` | 4296 | QP-32 | One confirmed service receipt per itinerary version and stop. |
 | table | `trail_fare_disputes` | `trail_fare_disputes` | 4320 | QP-32 | Records the processor dispute observations that affect the fare budget. |
 | index | `trail_fare_disputes_instruction` | `trail_fare_disputes` | 4320 | QP-32 | Finds the dispute history for one payment instruction. |
+| table | `trail_retired_replacements` | `trail_retired_replacements` | 4369 | QP-32 | Stores each unsubmitted registration by its original pair ID when Roam permanently retires its consent. |
+| index | `trail_retired_replacements_rab_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Buddy operation during registration. |
+| index | `trail_retired_replacements_roam_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Roam operation during registration. |
+| index | `trail_retired_replacements_request` | `trail_retired_replacements` | 4369 | QP-32 | Locates reviews by request, trip and organizer in predecessor and retirement order. |
 
 ## 5. What would turn this red
 
