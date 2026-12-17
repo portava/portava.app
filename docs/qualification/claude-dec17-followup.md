@@ -4,6 +4,8 @@
 
 ## Events admission
 
+**Later local result** · [Candidate 631faca1a](events-commit-authority.md) passed the six cases below. This section preserves the original failing run. Capacity withdrawal and target verification remain separate.
+
 I verified [all 32 manifest entries](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/events-manifest.log), applied Claude's three patches and two SQL proposals to a separate candidate copy, and ran two workers with local PostgreSQL and PostgREST. The [62 schedules](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ev2/matrix.md) produced **55 passes, six failed expectations and one correctly caught negative control**. The script exits successfully even with the six failures. The [independent check](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ev2/check-matrix.py) verifies the frozen schedules and [exits 1 for those six cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/ev2/verdict.log).
 
 | Finding | Current observation | What closes it |
