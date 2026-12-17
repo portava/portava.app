@@ -1007,19 +1007,6 @@ const EXEMPT = [
       'this file must import the guard.',
   },
   {
-    file: 'src/test/trailFundingSnapshot.test.ts',
-    pinnedTestEnv: true,
-    reason:
-      'Registered unit test for the Trail funding snapshot, fare disputes and the chargeback recovery core. It ' +
-      'builds the REAL @supabase/supabase-js client so the RPC request shape is asserted as production sends ' +
-      'it, but it CANNOT DIAL SUPABASE: each createClient is given an injected fetch that answers in-process ' +
-      'and is the only transport the client has. The URL is the literal loopback discard port ' +
-      '"http://127.0.0.1:1", written in the file and never read from the environment; the key is the literal ' +
-      '"fixture". It names no Supabase credential variable, and it imports the guard-free recovery core, not ' +
-      'the guarded shell. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the injected fetch is ever removed, or the ' +
-      'URL ever comes from the environment, the exemption is void and this file must import the guard.',
-  },
-  {
     file: 'src/test/recoverTrailChargebacksFrontDoor.test.ts',
     pinnedTestEnv: true,
     reason:
