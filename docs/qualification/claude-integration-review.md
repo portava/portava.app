@@ -1,6 +1,39 @@
 # Claude review · December 16, 2026
 
-## Cross-check of the five labs and parallel work
+## Completion review of the December 16 handoffs
+
+**Hold the Payments and RAB merges.** All five latest lab reports are present. The [13 supplied manifests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/check-reports.log) verified 43,359 entries across nine labs, two checkers and two payment packages. I checked the [earlier evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/evidence-integrity.log) and [files changed after each integration](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/changes-after-review.log), then reran affected checks. The separate review release branch is addressed below. The [review packet](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/README.md) and [Claude follow-up](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/CLAUDE.md) distinguish prior evidence, new tests and pending release work.
+
+### Findings requiring correction
+
+The [four added payment tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/payment-repro.patch) failed in the combined copy while all 164 existing cases in the suite passed. The failures also reproduced before the latest five funding commits. No provider was contacted.
+
+| Priority | Observed behavior | Required result |
+| --- | --- | --- |
+| Critical | A refund read a charge without a payout. Another worker planned and sent the payout before the refund was saved. Both operations reached the simulator. | Serialize against the current payout link and payment at dispatch. Only one can go out. |
+| High | A provider accepted a payout but the answer was lost. A later hold returned 200 and reported held. | Preserve the uncertain outcome and reconcile it before reporting a hold. |
+| High | An unavailable $11 refund could be retried as $22 under the same key. | Bind immutable terms on first write and reject changes on retry or insert conflict. |
+| High | A posted $30.80 partial refund returned 422 on exact retry. The existing single refund remained recorded. | Return the authorized prior receipt without another processor request. |
+
+The [paired replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/paired-db.log) tested the funding head `2a457ab20` and review head `9e2adbe20` in an isolated copy based on `3a7249428`. It included the stronger V5 and C5 tests. The unpaired I7 and F8 cases confirmed withdrawal while $12 was captured. With the paired proposal, F8 and I7 were required and passed. The runner reported 14 withdrawal cases and 17 interruption checks passed. Only 13 withdrawal cases asserted the outcome. The remaining probe logged an unlinked hold that still blocked the upgrade after desk release, with the void in reconciliation. Require migration ownership, preflight of pending and unlinked claims, worker drain, restricted grants and rollback before integration. [All 34 hand-calculated balances](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/balances.log) matched on the exercised inputs, including separate payment and payout postings. Those balances do not exercise the four new failures.
+
+The [second composition](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/compose-verified.log) at `ba00e5ae8` reproduced the four failures. Both old integration patches were stale. A [rebased registration patch](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/combined-registration.patch) picked up 13 missing suites in the isolated copy. The [chargeback recovery script](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/final-check:guard-coverage.txt) still needs target protection. The [separate release preview](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/extra-rab-branch.log) for `93d122b07` has 12 conflicting files and two distinct migrations numbered 4320. No merge or shared database change was made.
+
+### Handoff coverage
+
+| Work | Independent conclusion |
+| --- | --- |
+| Roam last seats | The allocator passed all six orders and a forced queue. Delivery receipts and [reopened offer status](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/roam-offer-status/README.md) were corrected at `4ce7531ac` and `2aa6e5302`. Target and phone checks remain open. |
+| Story controls | Retained `ccb4e909e`. At `ba00e5ae8` an unconfirmed view now logs a generic warning. Read access remains available and the story stays unseen. |
+| Discovery trends | Retained `dbe241d54`. All 47 items survived the two correction and paging cases exactly once. Ranking stays in shadow. |
+| Telegraph pair and interruption recovery | Retained `9953728a9`. New fixture protections limit workers to a local test parent and a synthetic worker ID. [Four refusal probes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/worker-refusal.log) passed. |
+| Image performance | Integrated private header sizing at `e713fadda` with corrections for stale retries, authorization and private avatar caching. [Seven trials per version](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/image-performance-review/README.md) and an independent frozen replay matched all 185 impression IDs. Warm unrendered samples rose from 735 to 807. Physical scrolling remains open. |
+| Earlier Trail, Safe Return and privacy work | Verified prior evidence and rechecked the changed authorization and diagnostic owners. [686 current API checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/current-owners.log) passed, including a Compass reset whose missing acknowledgement previously reported success. |
+| Navigation and accessibility | Retained the earlier navigation and [accessibility findings](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/accessibility-checker-guard/README.md). The delivered checker cleared seven cases prematurely. Automated clearance and device testing remain open. |
+
+The app passed [1,248 mounted tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/image-performance-review/app-screens.log), [current static checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/current-statics-fixed.log) and [citation checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/image-performance-review/image-citations-2.log). [Eleven historical censuses](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/census-final.log) still need review. The release gates, live rescue and ranking settings are unchanged.
+
+## Earlier cross-check of the five labs and parallel work
 
 [December 16 review, exact commands, logs and follow-up patches](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-late-review/README.md). Source manifests passed for the five labs and two checkers. The reviewed app is `fae97d14a`. The two Payments branches and Telegraph candidate were tested separately from the checkout. Leave deployment, live rescue, RAB qualification and ranking promotion on hold.
 
@@ -17,7 +50,7 @@ At `9953728a9`, reproduced the [handoff](/Users/areyouok/build/rumazi-telegraph-
 
 ## Discovery trend corrections
 
-The [handoff](/Users/areyouok/build/rumazi-discovery-trend-lab/work/REPORT.md) passed all 26 proposed checks in an isolated copy, including a characterization of broken offset paging. [Independent inspection](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-trend-review/commands.md) found 46 unique places after suppression and 45 at midnight from an unchanged catalog of 47. Integrated the current review lookup and fixed the remaining [paging and attribution issues](discovery-surface-evidence.md#trend-corrections-between-pages) in `dbe241d54`. Both cases returned all 47 exactly once. [Local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-continuation/README.md) includes separate API, mobile, database and scope-change checks. The image performance and Telegraph pair reports now have proposals awaiting independent review.
+The [handoff](/Users/areyouok/build/rumazi-discovery-trend-lab/work/REPORT.md) passed all 26 proposed checks in an isolated copy, including a characterization of broken offset paging. [Independent inspection](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-trend-review/commands.md) found 46 unique places after suppression and 45 at midnight from an unchanged catalog of 47. Integrated the current review lookup and fixed the remaining [paging and attribution issues](discovery-surface-evidence.md#trend-corrections-between-pages) in `dbe241d54`. Both cases returned all 47 exactly once. [Local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-continuation/README.md) includes separate API, mobile, database and scope-change checks. The completed image and Telegraph reviews are recorded above.
 
 ## Roam last seats
 

@@ -6,6 +6,10 @@ December 16, 2026 · Original app and master v2 · PR #832
 
 ## Latest independent review
 
+Use the [current handoff with four reproducible cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-completion-review/CLAUDE.md) for `2a457ab20` and `9e2adbe20`. [Results and integration limits](claude-integration-review.md#completion-review-of-the-december-16-handoffs) supersede the earlier assignments. No live actions are authorized by this review.
+
+## Prior independent review
+
 [Results through `2f83ba815`](claude-integration-review.md#december-16--navigation-payouts-and-withdrawals) supersede the first two assignments below. C5, R2, R3 and all three mixed-day payment cases passed. Keep these checks. The withdrawal proposal remains on hold. Claude owns the claimed payment through upgrade and rollback, plus the named tip fee correction. Codex owns the Trips withdrawal path and verification of actual calendar and seat changes. Retest together under the same trip lock.
 
 **Paired proposal check.** The [Trips guard](../../artifacts/api-server/src/test/db/proposals/trail_review_withdrawal.sql) now passes the combined local replay with the Payments proposal at `4f9048248`. Codex has tested a [shared preflight](../../artifacts/api-server/src/test/db/proposals/trail_review_withdrawal.preflight.sql) that refuses to install or roll back when older claims are unresolved. Keep your Payments changes in your own branch. Coordinate the claim marker, final observation states and safe transition with that check. Leave the combined migration and Trips code to Codex. Keep this proposal out of deployment.
