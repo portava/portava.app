@@ -48,6 +48,15 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
           files.delete("4349_trail_title_history.sql");
       } catch { /* Unknown commands require the current review contract. */ }
     }
+    // 4351 reads a filed party's live state. Keep existing grant and
+    // consent controls available when only this read upgrade is missing.
+    if (path === "rpc/roam_recovery_action" && typeof body === "string") {
+      try {
+        const { op } = JSON.parse(body);
+        if (["grant", "grants", "revoke_grant", "queue", "release", "inspect", "consent",
+          "preferences", "denials", "open"].includes(op)) files.delete("4351_roam_filing_status.sql");
+      } catch { /* Unknown requests keep the full guard. */ }
+    }
     if (path === "rpc/roam_replace_trip_draft") {
       // Replacing a draft revokes the old job and opens a fresh party review.
       need("roam_coordinate()");
@@ -181,6 +190,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return send(input, init);
     const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
     const inspectBody = fields.has(path) || menuPublishers.has(path) || path === "rpc/roam_admission_command"
+      || path === "rpc/roam_recovery_action"
       || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);

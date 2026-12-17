@@ -626,7 +626,7 @@ const recovery = z.union([
       activity: z.union([meeting, z.number().int().safe()]).optional(),
     })
     .strict(),
-  z.object({ action: z.enum(["file", "inspect"]), token: uuid }).strict(),
+  z.object({ action: z.enum(["file", "inspect", "status"]), token: uuid }).strict(),
   z
     .object({ action: z.literal("grants"), outing: uuid, checkpoint: positive })
     .strict(),

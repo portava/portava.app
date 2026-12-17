@@ -210,6 +210,7 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
   assert.equal(named.party, 2);
   assert.equal((await open("last")).cards[0].token, named.token);
   assert.equal(sql("select count(*) from roam_delivery_jobs"), "1");
+  await run("recover", { action: "status", token: named.token }, 409);
   assert.equal(await dispatch(client, null), "unconfigured");
   // Every probe rolls back, leaving the real worker, channel and notices alone.
   const decisions = {};
@@ -264,6 +265,11 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
     (await run("recover", { action: "file", token: named.token })).outcome,
     "requested",
   );
+  const filing = { action: "status", token: named.token };
+  await run("first", filing, 404);
+  const filedStatus = await run("recover", filing);
+  assert.deepEqual(filedStatus, { token: named.token, party: 2, outcome: "requested", current: "requested" });
+  await run("recover", { action: "inspect", token: named.token }, 409);
   const decision = cmd("approve", {
     requestId: named.token,
     bookerId: f.users.recover,
@@ -293,6 +299,17 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
     (await action("host", decision, 200, target)).outcome,
     "approved",
   );
+  const snapshot = () => sql(`select json_build_array(
+    (select count(*) from roam_delivery_jobs),
+    (select count(*) from roam_admission_receipts),
+    (select file_result from roam_assisted_offers where token='${named.token}'),
+    (select count(*) from roam_parties where outing_id='${target}'))`);
+  const beforeStatus = snapshot();
+  const approved = await run("recover", filing);
+  assert.deepEqual(approved, { ...filedStatus, current: "approved" });
+  const retry = await run("recover", {action: "file", token: named.token});
+  assert.deepEqual(retry, {party: 2, outcome: "requested", current: "approved"});
+  assert.equal(snapshot(), beforeStatus);
   assert.equal(
     (
       await action(
@@ -323,6 +340,11 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
     target,
   );
   await consent("last", false);
+  const checkedIn = await run("recover", filing);
+  assert.deepEqual(checkedIn, { ...approved, current: "checked_in" });
+  log("Original filing retained and approval reconciled without another request", {
+    filed: retry.outcome, current: retry.current, afterCheckIn: checkedIn.current, party: retry.party, unchangedCounts: true,
+  });
   sql("update roam_delivery_jobs set lease_until=now()-interval '1 second'");
   assert.equal(await dispatch(client, provider), "idle");
   const savedChannel = process.env.ROAM_DELIVERY_CHANNEL;
@@ -368,6 +390,7 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
   );
   // A new denial and occurrence leave the successful receipt above untouched.
   await action("host", cmd("end"), 200, target);
+  assert.equal((await run("recover", filing)).current, "ended");
   const nextSource = await create(3, "return");
   const again = await request("recover", nextSource, 2);
   const other = await request("first", nextSource, 3);

@@ -150,6 +150,25 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  it("requires verified filing status while keeping consent and offer inspection available", async () => {
+    for (const mode of ["missing", "old", "current"]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4351_") && mode !== "current"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      for (const op of ["status", "file", undefined]) {
+        const request = new Request(url + "rpc/roam_recovery_action", { method: "POST", body: JSON.stringify({ op }) });
+        assert.equal((await guarded(request)).status, mode === "current" ? 200 : 503);
+      }
+      assert.equal(sent.length, mode === "current" ? 3 : 0);
+      for (const op of ["inspect", "consent", "revoke_grant", "release", "open"])
+        assert.equal((await guarded(url + "rpc/roam_recovery_action", {method:"POST", body:JSON.stringify({op})})).status, 200);
+    }
+  });
   it("holds delivery behind the inbox receipt migration without blocking Roam admission", async () => {
     for (const mode of ["missing", "mismatch", "current"]) {
       const sent: string[] = [];

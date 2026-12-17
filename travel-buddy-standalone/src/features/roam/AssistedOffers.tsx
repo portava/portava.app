@@ -1,3 +1,6 @@
+import { offerApplication } from "./offerApplication.ts";
+import { usePrivateSurfaceKey } from "../../hooks/usePrivateSurfaceKey.ts";
+import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { VenueChoice } from "./PublicHosting.tsx";
 import React, { useRef, useState } from "react";
 import { Text, View } from "react-native";
@@ -20,15 +23,17 @@ function useAction() {
   const lock = useRef(false),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
-  async function run(work: () => Promise<string | void>) {
-    if (lock.current) return;
+  const { isCurrent } = useMediaSurfaceActivity(() => setMessage(""));
+  async function run(work: () => Promise<string | void>, pending = "") {
+    if (lock.current || !isCurrent()) return;
     lock.current = true;
     setBusy(true);
-    setMessage("");
+    setMessage(pending);
     try {
-      setMessage((await work()) || "");
+      const answer = await work();
+      if (isCurrent()) setMessage(answer || "");
     } catch (err) {
-      setMessage(
+      if (isCurrent()) setMessage(
         err instanceof Error ? err.message : "Refresh to check this offer.",
       );
     } finally {
@@ -41,7 +46,12 @@ function useAction() {
 const label = (lane: AssistanceLane) =>
   lane === "early" ? "early backup" : "last-call offers";
 export function AssistancePanel() {
+  const scope = usePrivateSurfaceKey();
+  return <ViewerOffers key={scope} />;
+}
+function ViewerOffers() {
   const { run, busy, message } = useAction();
+  const [filed, setFiled] = useState<Pick<RecoveryCard, "token" | "party"> | null>(null);
   const [prefs, setPrefs] = useState<Record<AssistanceLane, boolean> | null>(
       null,
     ),
@@ -162,16 +172,18 @@ export function AssistancePanel() {
             run={() =>
               void run(async () => {
                 setCards([]);
-                const reply = await assistance<{
-                  outcome: string;
-                  party: number;
-                }>({ action: "file", token: c.token });
-                return `Application ${reply.outcome} for ${reply.party}.`;
-              })
+                setFiled({ token: c.token, party: c.party });
+                return offerApplication("file", c.token, c.party);
+              }, "Submitting application…")
             }
           />
         </View>
       ))}
+      {filed && <Button
+        label="Check application status"
+        disabled={busy}
+        run={() => void run(() => offerApplication("status", filed.token, filed.party), "Checking application status…")}
+      />}
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     </View>
   );

@@ -645,3 +645,78 @@ describe("Changing travelers on a Roam draft", () => {
     expect(tripPartyAction).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Checking a filed offer without applying again", () => {
+  const shown = { token: "private-offer", meeting: "Arch", checkpoint: 1, party: 2, expires: "2099-01-02T10:00:00Z" };
+  const result = { token: shown.token, party: 2, outcome: "requested", current: "approved" };
+  it("checks after a lost reply and a remount without filing twice", async () => {
+    jest.mocked(assistance).mockResolvedValueOnce(shown).mockRejectedValueOnce(new Error("lost")).mockResolvedValueOnce(result);
+    await render(<NamedOffer />);
+    await tap("Review my offer");
+    await tap("Apply for 2 places");
+    expect(screen.queryByText("Approved for 2 places.")).toBeNull();
+    await screen.unmount();
+    await render(<NamedOffer />);
+    await tap("Check application status");
+    expect(screen.getByText("Approved for 2 places.")).toBeTruthy();
+    expect(assistance).toHaveBeenLastCalledWith({action:"status",token:shown.token});
+    expect(jest.mocked(assistance).mock.calls.filter(([body]) => (body as any).action === "file")).toHaveLength(1);
+  });
+  it("binds the answer to the party just reviewed even after the card closed", async () => {
+    jest.mocked(assistance).mockResolvedValueOnce(shown).mockResolvedValueOnce({ ...result, current: "requested" })
+      .mockResolvedValueOnce({ ...result, party: 3 });
+    await render(<NamedOffer />);
+    await tap("Review my offer");
+    await tap("Apply for 2 places");
+    expect(screen.getByText("Waiting for host approval for 2 places.")).toBeTruthy();
+    await tap("Check application status");
+    expect(screen.queryByText("Approved for 3 places.")).toBeNull();
+    expect(screen.getByText("This application could not be verified.")).toBeTruthy();
+  });
+  it("signals a pending check, ignores a duplicate and refuses an answer from before backgrounding", async () => {
+    let finish!: (value: typeof result) => void;
+    jest.mocked(assistance).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await render(<NamedOffer />);
+    await tap("Check application status");
+    expect(screen.getByText("Checking application status…")).toBeTruthy();
+    await tap("Check application status");
+    expect(assistance).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      for (const [event, listener] of jest.mocked(AppState.addEventListener).mock.calls)
+        if (event === "change") (listener as (s: string) => void)("background");
+    });
+    await act(async () => { finish(result); });
+    expect(screen.queryByText("Approved for 2 places.")).toBeNull();
+  });
+  it.each([
+    [{...result, current:"requested"},"Waiting for host approval for 2 places."],
+    [{...result, current:"ended"},"This outing has ended."],
+    [{...result, current:"reconfirm"},"The meeting changed. Review the outing to reconfirm."],
+    [{...result, current:"withdrawn"},"This application was withdrawn."],
+    [{...result, token:"different"},"This application could not be verified."],
+    [{...result, party:0},"This application could not be verified."],
+    [{...result, outcome:"approved"},"This application could not be verified."],
+  ] as const)("checks the current party on a reopened offer %j", async (reply, message) => {
+    jest.mocked(assistance).mockResolvedValueOnce(reply);
+    await render(<NamedOffer />);
+    await tap("Check application status");
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText("Apply for 2 places")).toBeNull();
+    expect(assistance).toHaveBeenCalledTimes(1);
+  });
+  it("rechecks the exact party in the backup panel after losing the filing response", async () => {
+    jest.mocked(assistance).mockResolvedValueOnce({early:true,last:true})
+      .mockResolvedValueOnce({denials:[{source:"s",denial:"d",party:2,meeting:"Arch",venue:"v"}]})
+      .mockResolvedValueOnce({cards:[shown]}).mockRejectedValueOnce(new Error("lost"))
+      .mockResolvedValueOnce({...result,party:3}).mockResolvedValueOnce(result);
+    await render(<AssistancePanel />);
+    await tap("Review backup and last-call offers");
+    await tap("Check last-call offers for 2");
+    await tap("Apply for 2 places");
+    await tap("Check application status");
+    expect(screen.getByText("This application could not be verified.")).toBeTruthy();
+    await tap("Check application status");
+    expect(screen.getByText("Approved for 2 places.")).toBeTruthy();
+    expect(assistance).toHaveBeenLastCalledWith({action:"status",token:shown.token});
+  });
+});

@@ -11,19 +11,23 @@ import {
 } from "../../../src/services/roamOutings.ts";
 import { useFeatureFlags } from "../../../src/context/FeatureFlagsContext.tsx";
 import { useMediaSurfaceActivity } from "../../../src/hooks/useMediaSurfaceActivity.ts";
+import { offerApplication } from "../../../src/features/roam/offerApplication.ts";
+import { usePrivateSurfaceKey } from "../../../src/hooks/usePrivateSurfaceKey.ts";
 import { useSession } from "../../../src/context/SessionContext.tsx";
 
 export default function NamedOffer() {
   const { token } = useLocalSearchParams<{ token: string }>();
   const { userId } = useSession();
+  const scope = usePrivateSurfaceKey();
   const { isEnabled } = useFeatureFlags();
   if (!userId || typeof token !== "string")
     return <Text>Sign in to review your offer.</Text>;
   if (!isEnabled("roam_assisted_offers_enabled"))
     return <Text>Outing offers are unavailable.</Text>;
-  return <Review key={userId + ":" + token} token={token} />;
+  return <Review key={scope + ":" + userId + ":" + token} token={token} />;
 }
 function Review({ token }: { token: string }) {
+  const reviewedParty = useRef<number | undefined>(undefined);
   const lock = useRef(false),
     [busy, setBusy] = useState(false),
     [card, setCard] = useState<RecoveryCard | null>(null),
@@ -32,28 +36,30 @@ function Review({ token }: { token: string }) {
     setCard(null);
     setMessage("");
   });
-  async function run(file: boolean) {
-    if (lock.current || !isCurrent() || (file && card?.token !== token)) return;
+  async function run(action: "file" | "inspect" | "status") {
+    if (lock.current || !isCurrent() || (action === "file" && card?.token !== token)) return;
     lock.current = true;
     setBusy(true);
-    setMessage("");
+    setMessage(action === "status" ? "Checking application status…" : action === "file" ? "Submitting application…" : "Checking offer…");
     setCard(null);
     try {
-      if (file) {
-        const result = await assistance<{ outcome: string; party: number }>({
-          action: "file",
-          token,
-        });
-        if (isCurrent()) setMessage(`Application ${result.outcome} for ${result.party}.`);
+      if (action !== "inspect") {
+        const answer = await offerApplication(action, token, reviewedParty.current);
+        if (isCurrent()) setMessage(answer);
       } else {
         const reviewed = await assistance<RecoveryCard>({ action: "inspect", token });
-        if (reviewed.token !== token) throw new Error("Offer changed");
-        if (isCurrent()) setCard(reviewed);
+        if (reviewed.token !== token || !Number.isSafeInteger(reviewed.party) || reviewed.party < 1)
+          throw new Error("Offer changed");
+        if (isCurrent()) {
+          reviewedParty.current = reviewed.party;
+          setCard(reviewed);
+          setMessage("");
+        }
       }
     } catch {
       if (!isCurrent()) return;
       setMessage(
-        "This offer could not be confirmed. Review it again to check its status.",
+        "This offer could not be confirmed. Check application status before applying again.",
       );
     } finally {
       lock.current = false;
@@ -67,9 +73,10 @@ function Review({ token }: { token: string }) {
       />
       <Button
         label="Review my offer"
-        run={() => void run(false)}
+        run={() => void run("inspect")}
         disabled={busy}
       />
+      <Button label="Check application status" run={() => void run("status")} disabled={busy} />
       {card && (
         <>
           <Text>
@@ -81,7 +88,7 @@ function Review({ token }: { token: string }) {
             closedLabel="Offer expired"
             until={Date.parse(card.expires)}
             busy={busy}
-            run={() => void run(true)}
+            run={() => void run("file")}
           />
         </>
       )}
