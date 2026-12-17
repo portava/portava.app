@@ -40,7 +40,10 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session }:
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      {/* The tap-away layer keeps its touch, but is not one stop around the sheet:
+          Close, the explanation and "Got it" are reached separately. The iOS
+          escape gesture closes the sheet like system back does. */}
+      <Pressable style={styles.backdrop} onPress={onClose} accessible={false} onAccessibilityEscape={onClose}>
         <View style={styles.sheet}>
           <View style={styles.handle} />
 
@@ -50,7 +53,7 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session }:
               <Sparkles size={18} color={color.signal} />
               <Text style={styles.title}>Why am I seeing this?</Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={8}>
+            <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
@@ -106,7 +109,7 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session }:
             </View>
           )}
 
-          <Pressable style={styles.dismissBtn} onPress={onClose}>
+          <Pressable style={styles.dismissBtn} onPress={onClose} accessibilityRole="button">
             <Text style={styles.dismissText}>Got it</Text>
           </Pressable>
         </View>

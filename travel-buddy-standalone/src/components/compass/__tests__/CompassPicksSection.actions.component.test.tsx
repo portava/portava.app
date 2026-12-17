@@ -1,0 +1,278 @@
+/**
+ * CompassPicksSection + CompassFeedbackMenu — a pick's explanation, main action
+ * and feedback menu work without opening the whole card.
+ *
+ * Accessibility inventory (reviewed checker at e4c0705cf): A11Y-08. The pick card
+ * (line 175) was one Pressable around More options (CompassFeedbackMenu 227), the
+ * explanation pill (242) and the action button (261).
+ *
+ * Uses the same local harness as the visibility suite: a retained, signed page
+ * from a mocked feed, a local sign-in, and fetchOwnedApi as the only way out.
+ *
+ * Checks:
+ *  - the title, More options, the explanation and the action are separate stops;
+ *  - the explanation opens Why for this pick only and never navigates or sends feedback;
+ *  - the action button navigates once, as before (Join/View only open the pick:
+ *    pinned here, see the owner question in the report);
+ *  - the title opens the pick by touch on the card and by the screen-reader action;
+ *  - feedback goes to the pick whose menu was opened, never its neighbour;
+ *  - Cancel, the tap-away layer, system back and the escape gesture send nothing;
+ *  - the outcome toast is said to a screen reader;
+ *  - feedback, Why and dismissal never save, add, follow or navigate;
+ *  - labels carry no ids or recommendation tokens.
+ */
+import React from 'react';
+import { AccessibilityInfo, AppState } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
+import { CompassPicksSection } from '../CompassPicksSection.tsx';
+import { useCompassFeed } from '../../../hooks/compass/useCompassFeed.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
+import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+import { _resetReportedOutcomes, postCompassAnalyticsEvent } from '../../../services/compass.ts';
+
+// NOTE: Observe navigation without the device stack.
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+// NOTE: Drive a retained, signed page without the network.
+jest.mock('../../../hooks/compass/useCompassFeed.ts', () => ({ useCompassFeed: jest.fn() }));
+// NOTE: Exercise the real service response handling with controlled receipts.
+jest.mock('../../../services/ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
+jest.mock('../../../services/compass.ts', () => ({
+  ...jest.requireActual('../../../services/compass.ts'), postCompassAnalyticsEvent: jest.fn(),
+}));
+// NOTE: Supply local sign-in changes to the real session observer.
+jest.mock('../../../lib/supabase.ts', () => {
+  const listeners = new Set<unknown>();
+  return { isSupabaseConfigured: true, supabase: { auth: { listeners, onAuthStateChange(listener: unknown) {
+    listeners.add(listener);
+    return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+  } } } };
+});
+
+const post = jest.mocked(fetchOwnedApi);
+const analytics = jest.mocked(postCompassAnalyticsEvent);
+const push = jest.mocked(router.push);
+const initialObserver = globalThis.IntersectionObserver;
+const initialState = AppState.currentState;
+const base = process.env.EXPO_PUBLIC_API_BASE_URL;
+const ok = { ok: true, status: 204, json: async () => ({}) };
+
+const EVENT = { id: 'synthetic-event-a', type: 'event', title: 'Night market', category: 'food',
+  reason: 'Popular with food lovers nearby', recommendationToken: 'a'.repeat(36) };
+const GEM = { id: 'gem:synthetic-cafe', type: 'hidden_gem', title: 'Cafe', category: 'food',
+  recommendationToken: 'b'.repeat(36), data: { id: 'synthetic-cafe' } };
+
+function login(session: string) {
+  seedObservedOwnerSession('alice', session);
+  setDiscoveryViewerFromSession('alice');
+}
+function page(items: Array<Record<string, unknown>> = [EVENT, GEM]) {
+  jest.mocked(useCompassFeed).mockReturnValue({
+    owner: captureMessagingOwnerRequest(), compassEnabled: true, loading: false, refreshing: false,
+    fallback: false, error: null, refresh: jest.fn(), refreshIfStale: jest.fn(),
+    data: { sections: [{ name: 'compass_picks', total: items.length, items }], nextCursor: null, fallback: false },
+  } as never);
+}
+const button = (name: string) => screen.getByRole('button', { name });
+/** Paths posted, apart from rank visibility, which only the visibility suite drives. */
+const posted = () => post.mock.calls.map((c) => c[0]);
+/** The nearest host that handles a touch, walking up from an element. */
+function touchTarget(el: ReturnType<typeof screen.getByText>) {
+  let node: typeof el | null = el;
+  while (node && !node.props.onClick && !node.props.onResponderRelease) node = node.parent;
+  if (!node) throw new Error('no touch target');
+  return node;
+}
+function hostWith(prop: string) {
+  const stack: unknown[] = [screen.root];
+  while (stack.length) {
+    const node = stack.pop() as { props?: Record<string, unknown>; children?: unknown[] } | string | null;
+    if (!node || typeof node === 'string') continue;
+    if (typeof node.props?.[prop] === 'function') return node as Parameters<typeof fireEvent>[0];
+    stack.push(...(node.children ?? []));
+  }
+  throw new Error(`No host with ${prop}`);
+}
+function expectNoSaveAddFollowOrFeedback() {
+  for (const path of posted()) {
+    expect(path).not.toMatch(/feedback|follow|save|plan|trip|rsvp|join|report/i);
+  }
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+  AppState.currentState = 'active';
+  post.mockReset().mockResolvedValue(ok as never);
+  analytics.mockClear();
+  push.mockClear();
+  _resetReportedOutcomes();
+  globalThis.IntersectionObserver = class {
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  login('a1');
+  page();
+});
+afterEach(() => {
+  if (base === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = base;
+  globalThis.IntersectionObserver = initialObserver;
+  AppState.currentState = initialState;
+  disposeObservedOwnerSession();
+  _resetDiscoveryViewerScopeForTests();
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+describe('CompassPicksSection — separate pick actions', () => {
+  it('offers the title, More options, the explanation and the action as separate stops', async () => {
+    await render(<CompassPicksSection city="Paris" enabled />);
+    const title = button('Night market');
+    expect(title.props.accessibilityHint).toBe('Opens the event');
+    expect(button('Cafe').props.accessibilityHint).toBe('Opens the hidden gem');
+    for (const el of [
+      title,
+      button('Why am I seeing Night market? Popular with food lovers nearby'),
+      button('Join Night market'),
+      screen.getAllByRole('button', { name: 'More options' })[0]!,
+      button('Why am I seeing Cafe? Recommended for you'),
+      button('View Cafe'),
+    ]) expectSeparateAction(el);
+    for (const el of screen.getAllByRole('button')) {
+      expect(String(el.props.accessibilityLabel ?? '')).not.toMatch(/synthetic-|aaaa|bbbb/);
+    }
+  });
+
+  it('the explanation opens Why for this pick only, and never navigates or sends feedback', async () => {
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(button('Why am I seeing Cafe? Recommended for you'));
+    await act(async () => {});
+    expect(posted()).toEqual(['/api/compass/why/' + GEM.recommendationToken]);
+    expect(push).not.toHaveBeenCalled();
+    expect(analytics).not.toHaveBeenCalled();
+    await fireEvent.press(button('Close'));
+    expect(screen.queryByRole('button', { name: 'Got it' })).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    expectNoSaveAddFollowOrFeedback();
+  });
+
+  it('the action button opens this pick once and records the tap, as before', async () => {
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(button('Join Night market'));
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith('/event/synthetic-event-a');
+    expect(analytics).toHaveBeenCalledTimes(1);
+    expect(analytics).toHaveBeenCalledWith(expect.objectContaining({ event_name: 'compass_card_tapped', item_id: 'synthetic-event-a' }),
+      expect.objectContaining({ sessionId: 'a1' }));
+    // "Join" only opens the event: it does not RSVP (owner question in the report).
+    expect(posted()).toEqual(['/api/compass/outcomes']);
+  });
+
+  it('the title opens the pick by the screen-reader action and the card by touch, with no tap event', async () => {
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent(button('Cafe'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenLastCalledWith('/gems/synthetic-cafe');
+    // A touch on the card body still opens it.
+    push.mockClear();
+    await fireEvent.press(touchTarget(button('Night market')));
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith('/event/synthetic-event-a');
+    expect(analytics).not.toHaveBeenCalled();
+    expectNoSaveAddFollowOrFeedback();
+  });
+});
+
+describe('CompassFeedbackMenu in a pick — target and dismissal', () => {
+  it('sends feedback for the pick whose menu was opened, and says the outcome, refused or accepted', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    await render(<CompassPicksSection city="Paris" enabled />);
+
+    // Refused: an empty receipt is not an update.
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[1]!);
+    await fireEvent.press(button('More like this'));
+    await act(async () => {});
+    expect(posted()).toEqual(['/api/compass/feedback']);
+    expect(post.mock.calls[0]![1]).toEqual(expect.objectContaining({
+      body: expect.objectContaining({ action: 'show_more', recommendationId: GEM.recommendationToken, servedItemId: GEM.id }),
+    }));
+    expect(announce).toHaveBeenLastCalledWith('Could not update your picks. Try again.');
+    expect(analytics).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(3000); });
+
+    // Accepted.
+    post.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ updated: true }) } as never);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[1]!);
+    await fireEvent.press(button('More like this'));
+    await act(async () => {});
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1]![1]).toEqual(expect.objectContaining({
+      body: expect.objectContaining({ action: 'show_more', recommendationId: GEM.recommendationToken, servedItemId: GEM.id }),
+    }));
+    expect(announce).toHaveBeenLastCalledWith('Got it — showing more like this');
+    expect(analytics).toHaveBeenCalledTimes(1);
+    expect(analytics).toHaveBeenCalledWith(expect.objectContaining({ event_name: 'compass_feedback_submitted' }), expect.anything());
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByText('Night market')).toBeTruthy();
+    expect(screen.getByText('Cafe')).toBeTruthy();
+  });
+
+  it('Cancel, the tap-away layer, system back and the escape gesture close the menu and send nothing', async () => {
+    await render(<CompassPicksSection city="Paris" enabled />);
+    const more = () => screen.getAllByRole('button', { name: 'More options' })[0]!;
+    const isOpen = () => screen.queryByText('Feedback') !== null;
+
+    await fireEvent.press(more());
+    expect(isOpen()).toBe(true);
+    await fireEvent.press(button('Cancel'));
+    expect(isOpen()).toBe(false);
+
+    await fireEvent.press(more());
+    await fireEvent.press(hostWith('onAccessibilityEscape'));          // tap-away layer
+    expect(isOpen()).toBe(false);
+
+    await fireEvent.press(more());
+    await fireEvent(hostWith('onRequestClose'), 'requestClose');       // Android back
+    expect(isOpen()).toBe(false);
+
+    await fireEvent.press(more());
+    await fireEvent(hostWith('onAccessibilityEscape'), 'accessibilityEscape'); // VoiceOver escape
+    expect(isOpen()).toBe(false);
+
+    await act(async () => {});
+    expect(post).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(analytics).not.toHaveBeenCalled();
+    expect(screen.getByText('Night market')).toBeTruthy();
+    expect(screen.getByText('Cafe')).toBeTruthy();
+  });
+
+  it('Why from the menu explains this pick and never saves, adds, follows or navigates', async () => {
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+    await fireEvent.press(button('Why am I seeing this?'));
+    await act(async () => {});
+    expect(posted()).toEqual(['/api/compass/why/' + EVENT.recommendationToken]);
+    await fireEvent.press(button('Got it'));
+    expect(push).not.toHaveBeenCalled();
+    expect(analytics).not.toHaveBeenCalled();
+    expectNoSaveAddFollowOrFeedback();
+  });
+
+  it('a refused dismissal brings the pick back and opens nothing', async () => {
+    let finish!: (value: unknown) => void;
+    post.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }) as never);
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+    await fireEvent.press(button('Not now'));
+    expect(screen.queryByText('Night market')).toBeNull();
+    await act(async () => finish({ ...ok, ok: false, status: 503 }));
+    expect(screen.getByText('Night market')).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+    expect(analytics).not.toHaveBeenCalled();
+  });
+});

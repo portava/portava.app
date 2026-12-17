@@ -207,13 +207,23 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
 
   const btnLabel = followed ? 'Following' : requested ? 'Requested' : d.isPrivate ? 'Request' : 'Follow';
   const btnDisabled = followed || requested || inFlight;
+  // What each control says: only what the card shows, never an id.
+  const canOpenProfile = !d.isPrivate || followed;
+  const identity = d.verified ? `${displayName}, verified` : displayName;
+  const followA11yLabel = followed ? `Following ${displayName}`
+    : requested ? `Requested to follow ${displayName}`
+    : d.isPrivate ? `Request to follow ${displayName}` : `Follow ${displayName}`;
 
   if (hidden) return null;
 
   return (
+    // The card keeps its whole-card touch target, but is not one accessibility
+    // stop: the name opens the profile, and Follow and More options are reached
+    // separately.
     <Pressable
       style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
       onPress={handlePress}
+      accessible={false}
     >
       {/* Avatar */}
       <View style={s.avatarWrap}>
@@ -226,7 +236,15 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
       </View>
 
       {/* Name */}
-      <Text style={s.name} numberOfLines={1}>{displayName}</Text>
+      <Text
+        style={s.name}
+        numberOfLines={1}
+        accessible
+        accessibilityRole={canOpenProfile ? 'button' : undefined}
+        accessibilityLabel={canOpenProfile ? `Open ${displayName}'s profile${d.verified ? ', verified' : ''}` : identity}
+        accessibilityActions={canOpenProfile ? [{ name: 'activate' }] : undefined}
+        onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') handlePress(); }}
+      >{displayName}</Text>
 
       {/* Username — hidden for unfollowed private profiles */}
       {usernameSubline && !d.isPrivate ? (
@@ -268,10 +286,14 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
           s.followBtn,
           (followed || requested) && s.followedBtn,
           (inFlight || btnDisabled) && { opacity: 0.7 },
-          pressed && { opacity: 0.6 },
+          pressed && !btnDisabled && { opacity: 0.6 },
         ]}
         onPress={handleFollow}
-        disabled={btnDisabled}
+        // Not `disabled`: a disabled Pressable declines the touch and the card
+        // underneath would open the profile. handleFollow ignores these taps.
+        accessibilityRole="button"
+        accessibilityLabel={followA11yLabel}
+        accessibilityState={{ disabled: btnDisabled, busy: inFlight }}
       >
         <Text style={[s.followText, (followed || requested) && s.followedText]}>
           {btnLabel}
@@ -281,9 +303,10 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
       {/* Overflow — report / block */}
       <Pressable
         style={({ pressed }) => [s.overflowBtn, pressed && { opacity: 0.6 }]}
-        hitSlop={8}
+        hitSlop={12}
         onPress={handleOverflow}
-        accessibilityLabel="More options"
+        accessibilityRole="button"
+        accessibilityLabel={`More options for ${displayName}`}
       >
         <MoreHorizontal size={14} color={color.faint} />
       </Pressable>

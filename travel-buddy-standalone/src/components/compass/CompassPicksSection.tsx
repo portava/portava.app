@@ -48,6 +48,20 @@ function actionLabel(type: string): string {
   return ACTION_LABELS[type] ?? 'View';
 }
 
+/** Where opening a pick goes, said as it is (mirrors navigateToItem). */
+function destinationHint(item: CompassFeedItem): string {
+  const type = item.type ?? '';
+  if (type === 'event') return 'Opens the event';
+  if (type === 'hidden_gem') return 'Opens the hidden gem';
+  if (type === 'place') return 'Opens Discovery';
+  if (type === 'traveler' || type === 'user') {
+    const handle = (item.data?.username as string | undefined) ?? (item.data?.handle as string | undefined);
+    return handle ? 'Opens their profile' : 'Opens Discovery';
+  }
+  if (type === 'post') return 'Opens the post';
+  return 'Opens Compass';
+}
+
 // ── Skeleton placeholder card ─────────────────────────────────────────────────
 
 function CardSkeleton() {
@@ -172,7 +186,10 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
   }
 
   return (
-    <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} onPress={navigateToItem}>
+    // The card keeps its whole-card touch target, but is not one accessibility
+    // stop: the title opens the pick, and More options, Why and the action
+    // button are reached separately.
+    <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} onPress={navigateToItem} accessible={false}>
       {/* Hero image when the server provides one; emoji+colour header for all items */}
       {imageUrl && !imageError ? (
         <CachedImage
@@ -220,7 +237,15 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
       </View>
 
       {/* Title */}
-      <Text style={s.cardTitle} numberOfLines={2}>{title}</Text>
+      <Text
+        style={s.cardTitle}
+        numberOfLines={2}
+        accessible
+        accessibilityRole="button"
+        accessibilityHint={destinationHint(item)}
+        accessibilityActions={[{ name: 'activate' }]}
+        onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') navigateToItem(); }}
+      >{title}</Text>
 
       {/* Real metadata line (date/time + status + city + category) */}
       {subtitle ? (
@@ -239,7 +264,13 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
       ) : null}
 
       {/* Reason / context */}
-      <Pressable style={s.reasonPill} onPress={() => { if (canAct()) onWhyPress(); }} hitSlop={4}>
+      <Pressable
+        style={s.reasonPill}
+        onPress={() => { if (canAct()) onWhyPress(); }}
+        hitSlop={4}
+        accessibilityRole="button"
+        accessibilityLabel={`Why am I seeing ${title}? ${formatCompassContext(item)}`}
+      >
         <Sparkles size={9} color={color.signal} />
         <Text style={s.reasonText} numberOfLines={2}>{formatCompassContext(item)}</Text>
       </Pressable>
@@ -258,7 +289,13 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
       ) : null}
 
       {/* Action button */}
-      <Pressable style={s.actionBtn} onPress={handleActionTap}>
+      <Pressable
+        style={s.actionBtn}
+        onPress={handleActionTap}
+        accessibilityRole="button"
+        accessibilityLabel={`${actionLabel(item.type ?? '')} ${title}`}
+        accessibilityHint={destinationHint(item)}
+      >
         <Text style={s.actionText}>{actionLabel(item.type ?? '')}</Text>
       </Pressable>
     </Pressable>

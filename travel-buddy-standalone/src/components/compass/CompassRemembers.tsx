@@ -11,7 +11,7 @@
  * name, and Teach My Compass can optionally target a circle the user belongs
  * to.
  */
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Brain, GraduationCap, Pencil, Trash2, Check, X, Users } from 'lucide-react-native';
 import type { CompassMemory, CompassMemoryScope } from '../../services/compass.ts';
@@ -31,11 +31,11 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 /** Scope filter tabs. `null` = all scopes. */
-const SCOPE_FILTERS: Array<{ key: CompassMemoryScope | null; label: string }> = [
-  { key: null,        label: 'All' },
-  { key: 'long_term', label: 'Long-term' },
-  { key: 'trip',      label: 'This trip' },
-  { key: 'circle',    label: 'Circles' },
+const SCOPE_FILTERS: Array<{ key: CompassMemoryScope | null; label: string; a11yLabel: string }> = [
+  { key: null,        label: 'All',       a11yLabel: 'Show all memories' },
+  { key: 'long_term', label: 'Long-term', a11yLabel: 'Show long-term memories' },
+  { key: 'trip',      label: 'This trip', a11yLabel: "Show this trip's memories" },
+  { key: 'circle',    label: 'Circles',   a11yLabel: 'Show memories from circles' },
 ];
 
 /** A circle the user can target when teaching. */
@@ -81,6 +81,20 @@ export function CompassRemembers({
 
   const circleNameByOwner: Record<string, string> = {};
   for (const c of circles ?? []) circleNameByOwner[c.ownerId] = c.name;
+  // Who a new memory is for is only ever a target the chips show. A chosen
+  // circle that is no longer offered (the list reloaded without it, or came
+  // back empty) falls back to "Just me", on screen and in what is sent.
+  const offeredCircles = useRef(circles);
+  useLayoutEffect(() => {
+    offeredCircles.current = circles;
+    // A circle that returns later requires a new explicit selection.
+    if (teachCircleRef.current && !circles?.some(c => c.ownerId === teachCircleRef.current)) {
+      setTeachCircleId(null);
+    }
+  }, [circles]);
+  const offered = (ownerId: string | null) =>
+    ownerId !== null && (offeredCircles.current ?? []).some((c) => c.ownerId === ownerId);
+  const teachTarget = circles?.some(c => c.ownerId === teachCircleId) ? teachCircleId : null;
 
   function scopeMetaLabel(m: CompassMemory): string {
     if (m.scope === 'circle') {
@@ -96,7 +110,8 @@ export function CompassRemembers({
     setTeachText('');
     // Only pass the second arg when a circle is targeted, so existing
     // single-arg call expectations stay valid.
-    if (teachCircleRef.current) onTeach(statement, teachCircleRef.current);
+    const target = teachCircleRef.current;
+    if (target && offered(target)) onTeach(statement, target);
     else onTeach(statement);
   }
 
@@ -139,6 +154,9 @@ export function CompassRemembers({
             testID="teach-submit"
             disabled={!!teaching}
             onPress={submitTeach}
+            accessibilityRole="button"
+            accessibilityLabel="Remember"
+            accessibilityState={{ busy: !!teaching }}
           >
             {teaching ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.teachBtnText}>Remember</Text>}
           </Pressable>
@@ -150,24 +168,31 @@ export function CompassRemembers({
           </View>
         ) : null}
         {circles && circles.length > 0 ? (
-          <View style={styles.targetRow} testID="teach-target-row">
+          // One choice: who a new memory is for. Not a list filter.
+          <View style={styles.targetRow} testID="teach-target-row" accessibilityRole="radiogroup">
             <Text style={styles.targetLabel}>Remember for:</Text>
             <Pressable
-              style={[styles.targetChip, teachCircleId === null && styles.targetChipActive]}
+              style={[styles.targetChip, teachTarget === null && styles.targetChipActive]}
               testID="teach-target-me"
               onPress={() => setTeachCircleId(null)}
+              accessibilityRole="radio"
+              accessibilityLabel="Remember for just me"
+              accessibilityState={{ selected: teachTarget === null }}
             >
-              <Text style={[styles.targetChipText, teachCircleId === null && styles.targetChipTextActive]}>Just me</Text>
+              <Text style={[styles.targetChipText, teachTarget === null && styles.targetChipTextActive]}>Just me</Text>
             </Pressable>
             {circles.map((c) => (
               <Pressable
                 key={c.ownerId}
-                style={[styles.targetChip, teachCircleId === c.ownerId && styles.targetChipActive]}
+                style={[styles.targetChip, teachTarget === c.ownerId && styles.targetChipActive]}
                 testID={`teach-target-${c.ownerId}`}
                 onPress={() => setTeachCircleId(c.ownerId)}
+                accessibilityRole="radio"
+                accessibilityLabel={`Remember for ${c.name}`}
+                accessibilityState={{ selected: teachTarget === c.ownerId }}
               >
-                <Users size={12} color={teachCircleId === c.ownerId ? color.onInk : color.mute} />
-                <Text style={[styles.targetChipText, teachCircleId === c.ownerId && styles.targetChipTextActive]}>{c.name}</Text>
+                <Users size={12} color={teachTarget === c.ownerId ? color.onInk : color.mute} />
+                <Text style={[styles.targetChipText, teachTarget === c.ownerId && styles.targetChipTextActive]}>{c.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -181,7 +206,8 @@ export function CompassRemembers({
       </View>
 
       {onScopeChange ? (
-        <View style={styles.filterRow} testID="scope-filter-row">
+        // Filters which memories are listed. Never chooses who a new memory is for.
+        <View style={styles.filterRow} testID="scope-filter-row" accessibilityRole="tablist">
           {SCOPE_FILTERS.map((f) => {
             const active = (scope ?? null) === f.key;
             return (
@@ -190,6 +216,9 @@ export function CompassRemembers({
                 style={[styles.filterChip, active && styles.filterChipActive]}
                 testID={`scope-filter-${f.key ?? 'all'}`}
                 onPress={() => onScopeChange(f.key)}
+                accessibilityRole="tab"
+                accessibilityLabel={f.a11yLabel}
+                accessibilityState={{ selected: active }}
               >
                 <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{f.label}</Text>
               </Pressable>
@@ -216,7 +245,7 @@ export function CompassRemembers({
             : 'Nothing remembered yet. Teach Compass above, or just chat — durable preferences are distilled automatically.'}
         </Text>
       ) : (
-        memories.map((m) => (
+        memories.map((m, i) => (
           <View key={m.id} style={styles.memCard} testID={`memory-${m.id}`}>
             <Text style={styles.memMeta}>
               {scopeMetaLabel(m).toUpperCase()}
@@ -231,11 +260,28 @@ export function CompassRemembers({
                   onChangeText={setEditText}
                   autoFocus
                   multiline
+                  accessibilityLabel="Memory text"
                 />
-                <Pressable style={styles.iconBtn} testID={`edit-save-${m.id}`} onPress={submitEdit}>
+                {/* Names carry no memory text or id. The slop stays inside half the
+                    gap to the neighbouring control, so no tap lands on the wrong one. */}
+                <Pressable
+                  style={styles.iconBtn}
+                  testID={`edit-save-${m.id}`}
+                  onPress={submitEdit}
+                  hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Save changes"
+                >
                   <Check size={16} color={color.signal} />
                 </Pressable>
-                <Pressable style={styles.iconBtn} testID={`edit-cancel-${m.id}`} onPress={() => setEditingId(null)}>
+                <Pressable
+                  style={styles.iconBtn}
+                  testID={`edit-cancel-${m.id}`}
+                  onPress={() => setEditingId(null)}
+                  hitSlop={{ top: 8, bottom: 8, left: 4, right: 12 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel editing"
+                >
                   <X size={16} color={color.mute} />
                 </Pressable>
               </View>
@@ -246,10 +292,24 @@ export function CompassRemembers({
               <Text style={styles.memSource}>{SOURCE_LABELS[m.source] ?? m.source}</Text>
               {editingId !== m.id ? (
                 <View style={{ flexDirection: 'row', gap: space.sm }}>
-                  <Pressable style={styles.iconBtn} testID={`memory-edit-${m.id}`} onPress={() => startEdit(m)}>
+                  <Pressable
+                    style={styles.iconBtn}
+                    testID={`memory-edit-${m.id}`}
+                    onPress={() => startEdit(m)}
+                    hitSlop={{ top: 9, bottom: 9, left: 13, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit memory ${i + 1} of ${memories.length}`}
+                  >
                     <Pencil size={15} color={color.mute} />
                   </Pressable>
-                  <Pressable style={styles.iconBtn} testID={`memory-forget-${m.id}`} onPress={() => onForget(m.id)}>
+                  <Pressable
+                    style={styles.iconBtn}
+                    testID={`memory-forget-${m.id}`}
+                    onPress={() => onForget(m.id)}
+                    hitSlop={{ top: 9, bottom: 9, left: 4, right: 13 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Forget memory ${i + 1} of ${memories.length}`}
+                  >
                     <Trash2 size={15} color={color.mute} />
                   </Pressable>
                 </View>

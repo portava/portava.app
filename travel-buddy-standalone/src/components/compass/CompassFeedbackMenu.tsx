@@ -15,7 +15,7 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform, Animated,
+  View, Text, Pressable, Modal, StyleSheet, Platform, Animated, AccessibilityInfo,
 } from 'react-native';
 import {
   MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
@@ -96,6 +96,15 @@ const TOAST_LABELS: Partial<Record<CompassFeedbackAction | 'why', string>> = {
 
 function FeedbackToast({ message, onHide }: { message: string; onHide: () => void }) {
   const opacity = useRef(new Animated.Value(0)).current;
+  // The toast is drawn, not focusable: say the same outcome to a screen reader.
+  // An announcement must never break the feedback itself.
+  useEffect(() => {
+    try {
+      AccessibilityInfo.announceForAccessibility(message);
+    } catch {
+      // best effort
+    }
+  }, [message]);
   useEffect(() => {
     Animated.sequence([
       Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
@@ -239,7 +248,13 @@ export function CompassFeedbackMenu({
         animationType={Platform.OS === 'android' ? 'fade' : 'slide'}
         onRequestClose={() => setOpen(false)}
       >
-        <Pressable accessible={false} style={styles.backdrop} onPress={() => setOpen(false)}>
+        {/* The iOS escape gesture closes the menu like system back does. */}
+        <Pressable
+          accessible={false}
+          style={styles.backdrop}
+          onPress={() => setOpen(false)}
+          onAccessibilityEscape={() => setOpen(false)}
+        >
           <View style={styles.sheet}>
             <View style={styles.handle} />
             <Text style={styles.sheetTitle}>Feedback</Text>

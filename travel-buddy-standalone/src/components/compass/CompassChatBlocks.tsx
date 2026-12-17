@@ -186,6 +186,7 @@ function ConfidencePill({ confidence, testID }: {
         <Pressable
           style={s.confidenceBackdrop}
           onPress={() => setOpen(false)}
+          accessible={false}
           testID={`${testID}-sheet-backdrop`}
         >
           <View style={s.confidenceSheet} testID={`${testID}-sheet`}>
@@ -261,11 +262,13 @@ function PlaceBlockCard({ place, onAddToPlan }: {
 
   return (
     <>
+      {/* The card keeps its whole-card touch target and pressed style, but is not
+          one accessibility stop: "View <place>" is its own stop, and the confidence,
+          Plan, Directions and Why controls inside are reached separately. */}
       <Pressable
         style={({ pressed }) => [s.card, pressed && s.pressed]}
         onPress={() => openPlace(place)}
-        accessibilityRole="button"
-        accessibilityLabel={`View ${place.name}`}
+        accessible={false}
         testID={`compass-block-place-${place.id}`}
       >
         {/* Accent strip (hidden when a hero image is shown, to avoid visual noise) */}
@@ -294,7 +297,15 @@ function PlaceBlockCard({ place, onAddToPlan }: {
               testID={`compass-block-place-ai-label-${place.id}`}
             />
           )}
-          <View style={s.titleRow}>
+          <View
+            style={s.titleRow}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={`View ${place.name}`}
+            accessibilityActions={[{ name: 'activate' }]}
+            onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openPlace(place); }}
+            testID={`compass-block-place-open-${place.id}`}
+          >
             <Text style={s.cardTitle} numberOfLines={1}>{place.name}</Text>
             <ChevronRight size={14} color={color.faint} />
           </View>
@@ -330,6 +341,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
                 style={({ pressed }) => [s.planBtn, pressed && s.pressed]}
                 onPress={() => onAddToPlan(place)}
                 hitSlop={6}
+                accessibilityRole="button"
                 accessibilityLabel={`Add ${place.name} to plan`}
                 testID={`compass-block-place-plan-${place.id}`}
               >
@@ -346,6 +358,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
                   Linking.openURL(url).catch(() => {});
                 }}
                 hitSlop={6}
+                accessibilityRole="button"
                 accessibilityLabel={`Directions to ${place.name}`}
                 testID={`compass-block-place-directions-${place.id}`}
               >
@@ -386,21 +399,29 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
   const router = useRouter();
   const [whyOpen, setWhyOpen] = useState(false);
   useFocusEffect(useCallback(() => () => setWhyOpen(false), []));
+  const openEvent = () => {
+    reportCompassViewed(event.recommendationToken ?? null, event.id);
+    router.push(`/event/${event.id}` as any);
+  };
   return (
     <>
       <Pressable
         style={({ pressed }) => [s.card, pressed && s.pressed]}
-        onPress={() => {
-          reportCompassViewed(event.recommendationToken ?? null, event.id);
-          router.push(`/event/${event.id}` as any);
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={`View event ${event.title}`}
+        onPress={openEvent}
+        accessible={false}
         testID={`compass-block-event-${event.id}`}
       >
         <View style={[s.strip, { backgroundColor: '#B45309' }]} />
         <View style={s.cardBody}>
-          <View style={s.titleRow}>
+          <View
+            style={s.titleRow}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={`View event ${event.title}`}
+            accessibilityActions={[{ name: 'activate' }]}
+            onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openEvent(); }}
+            testID={`compass-block-event-open-${event.id}`}
+          >
             <Text style={s.cardTitle} numberOfLines={1}>{event.title}</Text>
             <ChevronRight size={14} color={color.faint} />
           </View>
@@ -438,6 +459,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
                   } as any);
                 }}
                 hitSlop={6}
+                accessibilityRole="button"
                 accessibilityLabel={`View ${event.title} on map`}
                 testID={`compass-block-event-map-${event.id}`}
               >
