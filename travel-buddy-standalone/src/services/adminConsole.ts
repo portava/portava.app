@@ -342,7 +342,7 @@ export function createCautionZone(body: CautionZoneBody): Promise<AdminApiResult
 }
 
 // The active operator reviews one recovery generation. The server owns all actions.
-type DeletionSession = { owner: MessagingOwnerRequest; isCurrent: () => boolean };
+type DeletionSession = { owner: MessagingOwnerRequest; isCurrent: () => boolean; reviewedRequestId?: string };
 
 export interface DeletionRequest {
   /** Stable receipt identity; the profile FK may become null during erasure. */
@@ -368,46 +368,110 @@ export interface DeletionStep {
 export interface DeletionOutcome {
   ok: boolean;
   userId: string;
-  executedAt?: string;
+  generation: string;
+  deletionRequestId: string;
+  stepCount: number;
+  executedAt: string;
   steps: DeletionStep[];
   warnings: string[];
 }
 
+const validTime = (value: unknown): value is string =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value));
+
+function validDeletionRow(row: DeletionRequest): boolean {
+  return typeof row?.id === 'string' && UUID_RE.test(row.id) && row.id === row.deletion_request_id
+    && typeof row.recovery_generation === 'string' && UUID_RE.test(row.recovery_generation)
+    && typeof row.recovery_verified === 'boolean' && typeof row.can_reconcile === 'boolean'
+    && ['pending', 'failed', 'executing'].includes(row.status)
+    && (!row.can_reconcile || row.status === 'executing')
+    && (row.user_id === null ? row.can_reconcile : typeof row.user_id === 'string' && UUID_RE.test(row.user_id))
+    && validTime(row.requested_at) && (row.scheduled_at === null || validTime(row.scheduled_at))
+    && (row.execution_started_at === null || validTime(row.execution_started_at));
+}
+
 export async function listDeletionRequests(session: DeletionSession): Promise<AdminApiResult<DeletionRequest[]>> {
-  const r = await adminGet<{ requests?: DeletionRequest[] }>('/api/admin/deletion-requests', { session });
+  const r = await adminGet<{ requests?: DeletionRequest[]; total?: number }>('/api/admin/deletion-requests', { session });
   if (!r.ok) return r;
-  if (!Array.isArray(r.data?.requests)) return { ok: false, error: 'The deletion requests came back in a shape this build does not understand.' };
-  return { ok: true, data: r.data.requests };
+  const rows = r.data?.requests;
+  const ids = new Set<string>(), generations = new Set<string>(), users = new Set<string>();
+  if (!Array.isArray(rows) || (r.data.total !== undefined && r.data.total !== rows.length) || !rows.every(row => {
+    if (!validDeletionRow(row) || ids.has(row.id) || generations.has(row.recovery_generation)
+        || (row.user_id !== null && users.has(row.user_id))) return false;
+    ids.add(row.id);
+    generations.add(row.recovery_generation);
+    if (row.user_id !== null) users.add(row.user_id);
+    return true;
+  })) {
+    return { ok: false, error: 'The queue could not be verified. Refresh before reviewing a deletion.' };
+  }
+  return { ok: true, data: rows };
 }
 
-/** Irreversible: deletes the account now. A failed step comes back as the error text. */
+// Content cleanup also has optional, best-effort steps. Only the mandatory
+// checkpoints have a fixed order. Auth may lose its acknowledgement after
+// erasure, in which case the final database confirmation is authoritative.
+const deletionCheckpoints = [
+  'erase_account_media_events', 'erase_canonical_account_media', 'erase_account_composer_uploads',
+  'erase_derived_memory', 'pseudonymise_layover_events', 'delete_layover_crew_memberships',
+  'anonymise_layover_objective_sources', 'delete_layover_sessions', 'erase_sensing_credentials_and_devices',
+  'erase_private_map_controls', 'confirm_account_media_empty', 'anonymise_profile',
+  'confirm_account_media_before_auth', 'mark_account_state', 'prepare_auth_deletion',
+  'auth_delete_user', 'mark_request_completed',
+];
+
+function verifiedSteps(receipt: DeletionOutcome): boolean {
+  if (!Array.isArray(receipt.steps) || receipt.steps.length !== receipt.stepCount) return false;
+  let next = 0;
+  for (const s of receipt.steps) {
+    if (typeof s?.step !== 'string' || !s.step.trim() || typeof s.ok !== 'boolean'
+        || (s.count !== undefined && (!Number.isSafeInteger(s.count) || s.count < 0))
+        || (s.error !== undefined && (typeof s.error !== 'string' || s.ok))) return false;
+    if (!deletionCheckpoints.includes(s.step)) continue;
+    if (s.step !== deletionCheckpoints[next] || (!s.ok && s.step !== 'auth_delete_user')) return false;
+    next++;
+  }
+  return next === deletionCheckpoints.length && receipt.steps[receipt.steps.length - 1]?.step === 'mark_request_completed';
+}
+
+const unconfirmedReceipt = () => ({
+  ok: false as const, uncertain: true, error: 'The receipt did not match this review. Check the current request before taking further action.',
+});
+
+/** Never substitute the requested identity for a missing acknowledgement. */
 export async function executeDeletionRequest(userId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<DeletionOutcome>> {
-  const r = await adminPost<Partial<DeletionOutcome>>(`/api/admin/deletion-requests/${encodeURIComponent(userId)}/execute`, { generation, reason }, { session });
+  const requestId = session.reviewedRequestId;
+  if (!requestId || !UUID_RE.test(requestId) || !UUID_RE.test(userId) || !UUID_RE.test(generation) || !session.isCurrent()) {
+    return { ok: false, error: 'Refresh the queue and review again.' };
+  }
+  const r = await adminPost<DeletionOutcome>(`/api/admin/deletion-requests/${encodeURIComponent(userId)}/execute`, { generation, reason }, { session });
   if (!r.ok) return r;
-  return {
-    ok: true,
-    data: {
-      ok: r.data?.ok === true,
-      userId: r.data?.userId ?? userId,
-      executedAt: r.data?.executedAt,
-      steps: Array.isArray(r.data?.steps) ? r.data.steps : [],
-      warnings: Array.isArray(r.data?.warnings) ? r.data.warnings : [],
-    },
-  };
+  const receipt = r.data;
+  if (receipt?.ok !== true || receipt.userId !== userId || receipt.generation !== generation
+      || receipt.deletionRequestId !== requestId || !validTime(receipt.executedAt)
+      || !Array.isArray(receipt.warnings) || !receipt.warnings.every(w => typeof w === 'string')
+      || !verifiedSteps(receipt)) return unconfirmedReceipt();
+  return r;
 }
 
-/** Verify an existing dispatch result; this endpoint never sends another erase. */
+/** Verify an existing dispatch result without sending another erase. */
 export async function reconcileDeletionRequest(requestId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<{ completed: true }>> {
-  const result = await adminPost<{ completed?: boolean }>(`/api/admin/deletion-requests/${encodeURIComponent(requestId)}/reconcile`, { generation, reason }, { session });
+  const result = await adminPost<{ ok: boolean; completed: boolean; alreadyCompleted: boolean; deletionRequestId: string; generation: string }>(
+    `/api/admin/deletion-requests/${encodeURIComponent(requestId)}/reconcile`, { generation, reason }, { session });
   if (!result.ok) return result;
-  if (result.data.completed !== true) return { ok: false, error: 'Deletion completion was not confirmed. The existing claim remains held.' };
+  const receipt = result.data;
+  if (receipt?.ok !== true || receipt.completed !== true || typeof receipt.alreadyCompleted !== 'boolean'
+      || receipt.deletionRequestId !== requestId || receipt.generation !== generation) return unconfirmedReceipt();
   return { ok: true, data: { completed: true } };
 }
 
 /** Restore the selected deletion generation; malformed success is not recovery. */
 export async function recoverDeletionRequest(userId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<{ recovered: true; accountStatus: string }>> {
-  const r = await adminPost<{ recovered?: boolean; accountStatus?: string }>(`/api/admin/deletion-requests/${encodeURIComponent(userId)}/recover`, { generation, reason }, { session });
+  const r = await adminPost<{ ok: boolean; recovered: boolean; userId: string; generation: string; accountStatus: string }>(
+    `/api/admin/deletion-requests/${encodeURIComponent(userId)}/recover`, { generation, reason }, { session });
   if (!r.ok) return r;
-  if (r.data.recovered !== true || !['active', 'deactivated'].includes(r.data.accountStatus ?? '')) return { ok: false, error: 'Profile recovery was not confirmed. Refresh its current state.' };
-  return { ok: true, data: { recovered: true, accountStatus: r.data.accountStatus! } };
+  const receipt = r.data;
+  if (receipt?.ok !== true || receipt.recovered !== true || receipt.userId !== userId || receipt.generation !== generation
+      || !['active', 'deactivated'].includes(receipt.accountStatus)) return unconfirmedReceipt();
+  return { ok: true, data: { recovered: true, accountStatus: receipt.accountStatus } };
 }

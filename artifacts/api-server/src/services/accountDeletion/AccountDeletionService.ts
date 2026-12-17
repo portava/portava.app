@@ -154,6 +154,8 @@ export interface DeletionStepResult {
 
 export interface DeletionOutcome {
   ok: boolean;
+  /** Stable ID from the acknowledged admin claim, independent of the profile FK. */
+  deletionRequestId?: string;
   userId: string;
   executedAt: string;
   steps: DeletionStepResult[];
@@ -504,7 +506,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
     outcome.ok = false;
     outcome.steps.push({ step: 'finalize_execution_claim', ok: false, error: 'Execution receipt could not be confirmed; reconciliation is required' });
   }
-  return outcome;
+  return { ...outcome, deletionRequestId: claim.requestId };
 }
 
 /** Reconcile the existing terminal receipt without dispatching any erasure. */

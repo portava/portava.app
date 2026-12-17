@@ -128,7 +128,8 @@ describe('Account deletions', () => {
     m.executeDeletionRequest.mockResolvedValue({
       ok: true,
       data: {
-        ok: true, userId: 'u-del', steps: [
+        ok: true, userId: REQ.user_id, deletionRequestId: REQ.id, generation: REQ.recovery_generation,
+        executedAt: '2026-10-02T00:00:00Z', stepCount: 2, steps: [
           { step: 'posts', ok: true, count: 3 },
           { step: 'auth_user', ok: true },
         ], warnings: [],
@@ -141,6 +142,7 @@ describe('Account deletions', () => {
     expect(alertSpy).toHaveBeenCalledTimes(1);
     await screen.findByTestId('deletion-result');
     expect(m.executeDeletionRequest).toHaveBeenCalledWith('u-del', REQ.recovery_generation, 'Approved permanent deletion', session);
+    expect(m.executeDeletionRequest.mock.calls[0][3].reviewedRequestId).toBe(REQ.id);
     expect(screen.getByText('Permanent deletion verified.')).toBeTruthy();
     expect(screen.getByTestId('deletion-step-posts')).toBeTruthy();
     expect(screen.getByTestId('deletion-step-auth_user')).toBeTruthy();
@@ -165,6 +167,18 @@ describe('Account deletions', () => {
     await fireEvent.press(screen.getByTestId('deletion-run-u-del'));
     await screen.findByText(/Action not completed: Account deletion did not complete/);
     expect(screen.getByTestId('deletion-u-del')).toBeTruthy();
+  });
+  it('keeps an uncertain outcome visible when the refreshed queue no longer has the request', async () => {
+    m.listDeletionRequests.mockResolvedValueOnce({ ok: true, data: [REQ] }).mockResolvedValue({ ok: true, data: [] });
+    m.executeDeletionRequest.mockResolvedValue({ ok: false, uncertain: true, error: 'Receipt could not be verified.' });
+    await render(<AdminDeletionRequestsScreen />);
+    await fireEvent.changeText(await screen.findByTestId('deletion-reason-u-del'), 'Approved permanent deletion');
+    await fireEvent.press(screen.getByTestId('deletion-run-u-del'));
+    await screen.findByTestId('deletions-empty');
+    expect(screen.getByText(/Outcome unconfirmed.*Receipt could not be verified/)).toBeTruthy();
+    expect(screen.queryByTestId('deletion-result')).toBeNull();
+    expect(m.executeDeletionRequest).toHaveBeenCalledTimes(1);
+    expect(m.listDeletionRequests).toHaveBeenCalledTimes(2);
   });
   it('checks a stable receipt after the user FK disappeared without dispatching another erase', async () => {
     const row = { ...REQ, id: 'receipt-1', deletion_request_id: 'receipt-1', user_id: null, status: 'executing', can_reconcile: true };

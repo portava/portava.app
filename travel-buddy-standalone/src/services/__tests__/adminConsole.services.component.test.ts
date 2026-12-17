@@ -221,7 +221,7 @@ describe('terminal deletion receipt reconciliation', () => {
   const session = () => ({ owner: require('../messagingOwnerRequest.ts').captureMessagingOwnerRequest(), isCurrent: () => true });
   const { reconcileDeletionRequest } = require('../adminConsole.ts');
   it('sends only the stable receipt and reviewed generation/reason', async () => {
-    respond(200,{ok:true,completed:true,alreadyCompleted:false});
+    respond(200,{ok:true,completed:true,alreadyCompleted:false,deletionRequestId:'receipt-id',generation:'generation-id'});
     await expect(reconcileDeletionRequest('receipt-id','generation-id','Verify interrupted result',session())).resolves.toEqual({ok:true,data:{completed:true}});
     expect(calls[0].url).toBe('https://api.test/api/admin/deletion-requests/receipt-id/reconcile');
     expect(bodyOf(0)).toEqual({generation:'generation-id',reason:'Verify interrupted result'});
@@ -244,4 +244,91 @@ it('retires all four deletion operations when the review closes before dispatch'
     api.reconcileDeletionRequest('receipt','generation','Synthetic review',session),
   ])) expect(result.ok).toBe(false);
   expect(calls).toHaveLength(0);
+});
+
+describe('reviewed deletion receipts', () => {
+  const api = require('../adminConsole.ts');
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const generation = '22222222-2222-4222-8222-222222222222';
+  const deletionRequestId = '33333333-3333-4333-8333-333333333333';
+  const session = () => ({ owner: require('../messagingOwnerRequest.ts').captureMessagingOwnerRequest(), isCurrent: () => true, reviewedRequestId: deletionRequestId });
+  const reason = 'Synthetic approved request';
+  const steps = [
+    'erase_account_media_events', 'erase_canonical_account_media', 'erase_account_composer_uploads',
+    'erase_derived_memory', 'pseudonymise_layover_events', 'delete_layover_crew_memberships',
+    'anonymise_layover_objective_sources', 'delete_layover_sessions', 'erase_sensing_credentials_and_devices',
+    'erase_private_map_controls', 'confirm_account_media_empty', 'anonymise_profile',
+    'confirm_account_media_before_auth', 'mark_account_state', 'prepare_auth_deletion',
+    'auth_delete_user', 'mark_request_completed',
+  ].map(step => ({ step, ok: true }));
+  const receipt = { ok: true, userId, generation, deletionRequestId, stepCount: steps.length,
+    executedAt: '2026-12-17T11:25:00Z', steps, warnings: [] };
+  const run = () => api.executeDeletionRequest(userId, generation, reason, session());
+
+  it.each([
+    ['negative acknowledgement', {ok:false}], ['missing identity', {userId:undefined}],
+    ['wrong person', {userId:deletionRequestId}], ['wrong generation', {generation:userId}],
+    ['wrong receipt', {deletionRequestId:userId}], ['no timestamp', {executedAt:null}],
+    ['truncated', {steps:steps.slice(0,-1)}], ['missing terminal step', {steps:steps.slice(0,-1),stepCount:steps.length-1}],
+    ['duplicate terminal step', {steps:[...steps,steps.at(-1)], stepCount:steps.length+1}],
+    ['failed media', {steps:steps.map(s => s.step==='erase_canonical_account_media'?{...s,ok:false}:s)}],
+    ['invalid count', {steps:steps.map(s=>({...s,count:-1}))}], ['invalid warnings', {warnings:[null]}],
+  ])('withholds success on %s', async (_case, patch) => {
+    respond(200, Object.assign({},receipt,patch));
+    expect(await run()).toMatchObject({ok:false, uncertain:true});
+    expect(calls).toHaveLength(1);
+  });
+
+  it('retains the provider response when the durable completion confirmed a lost acknowledgement', async () => {
+    const actual = {...receipt,steps:steps.map(s => s.step==='auth_delete_user'?{...s,ok:false}:s)};
+    respond(200,actual);
+    expect(await run()).toEqual({ok:true,data:actual});
+  });
+
+  it('refuses an execution without the reviewed receipt before dispatch', async () => {
+    const result = await api.executeDeletionRequest(userId, generation, reason, { ...session(), reviewedRequestId: undefined });
+    expect(result.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('keeps best-effort failures visible on an otherwise confirmed receipt', async () => {
+    const actual = { ...receipt, steps: [{step: 'delete_devices', ok: false}, ...steps],
+      stepCount: steps.length + 1, warnings: ['Device cleanup unconfirmed'] };
+    respond(200, actual);
+    expect(await run()).toEqual({ok:true,data:actual});
+  });
+
+  it('requires the prepared dispatch and a later successful terminal confirmation', async () => {
+    for (const name of ['prepare_auth_deletion','mark_request_completed']) {
+      respond(200,{...receipt,steps:steps.map(s => s.step === name ? {...s,ok:false}:s)});
+      expect(await run()).toMatchObject({ok:false,uncertain:true});
+    }
+    respond(200,{...receipt,steps:[...steps].reverse()});
+    expect(await run()).toMatchObject({ok:false,uncertain:true});
+  });
+
+  it('rejects unbound or contradictory recovery and reconciliation results', async () => {
+    for (const body of [{ok:false}, {generation:userId}, {deletionRequestId:generation, userId:generation}]) {
+      respond(200,{ok:true,completed:true,alreadyCompleted:false,recovered:true,accountStatus:'active',generation,deletionRequestId,userId,...body});
+      expect(await api.reconcileDeletionRequest(deletionRequestId,generation,reason,session())).toMatchObject({ok:false,uncertain:true});
+      expect(await api.recoverDeletionRequest(userId,generation,reason,session())).toMatchObject({ok:false,uncertain:true});
+    }
+    respond(200,{ok:true,recovered:true,accountStatus:'deactivated',userId,generation});
+    expect((await api.recoverDeletionRequest(userId,generation,reason,session())).ok).toBe(true);
+  });
+
+  it('rejects ambiguous queues but keeps separate anonymous terminal receipts', async () => {
+    const row = {id:deletionRequestId,deletion_request_id:deletionRequestId,user_id:userId,status:'pending',
+      requested_at:receipt.executedAt,scheduled_at:null,recovery_generation:generation,recovery_verified:true,execution_started_at:null,can_reconcile:false};
+    const other = {...row,id:generation,deletion_request_id:generation,recovery_generation:userId};
+    for (const rows of [[row,row],[row,other],[{...row,id:userId}], [null],
+        [row,{...other,user_id:generation,recovery_generation:generation}], [{...row,requested_at:'unknown'}], [{...row,status:'unknown'}],
+        [{...row,user_id:null}],[{...row,can_reconcile:true}]]) {
+      respond(200,{requests:rows});
+      expect((await api.listDeletionRequests(session())).ok).toBe(false);
+    }
+    const anonymous = [row,other].map(r=>({...r,status:'executing',can_reconcile:true,user_id:null}));
+    respond(200,{requests:anonymous});
+    expect(await api.listDeletionRequests(session())).toEqual({ok:true,data:anonymous});
+  });
 });

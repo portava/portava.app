@@ -2569,7 +2569,8 @@ router.post('/admin/deletion-requests/:id/recover', async (req, res) => {
   if (result.kind === 'unavailable') { sendError(res, 'upstream_error', 'Recovery could not be confirmed. Refresh before retrying.'); return; }
   if (result.kind === 'refused') { sendError(res, 'conflict', recoveryRefusalMessage(result.reason)); return; }
   invalidateCompassHomeCache(String(req.params.id));
-  res.json({ ok: true, recovered: true, alreadyRecovered: result.alreadyRecovered, accountStatus: result.accountStatus });
+  res.json({ ok: true, recovered: true, alreadyRecovered: result.alreadyRecovered, accountStatus: result.accountStatus,
+    userId: String(req.params.id), generation: body.data.generation });
 });
 
 /** Result reconciliation performs no provider or domain erase. */
@@ -2580,8 +2581,9 @@ router.post('/admin/deletion-requests/:id/reconcile', async (req, res) => {
   const result = await reconcileAccountDeletion(admin.sc, String(req.params.id), {
     actorId: admin.userId, generation: body.data.generation, reason: body.data.reason,
   });
-  if (!result.ok) { sendError(res, 'conflict', `Deletion remains held: ${result.error}`, { exposeDetail: true }); return; }
-  res.json(result);
+  if (!result.ok) { sendError(res, 'conflict', 'Deletion remains on hold. Check the original receipt before taking further action.', { exposeDetail: true }); return; }
+  res.json({ ok: true, completed: true, alreadyCompleted: result.alreadyCompleted,
+    deletionRequestId: String(req.params.id), generation: body.data.generation });
 });
 
 /** POST /admin/deletion-requests/:id/execute — anonymize user data and mark completed */
@@ -2602,17 +2604,21 @@ router.post("/admin/deletion-requests/:id/execute", async (req, res) => {
   // so the deleted account never serves stale personalised content.
   invalidateCompassHomeCache(userId);
 
-  if (!outcome.ok) {
-    const failed = outcome.steps.filter((s) => !s.ok).map((s) => `${s.step}: ${s.error}`).join("; ");
-    sendError(res, "db_error", `Account deletion did not complete — ${failed}`, { exposeDetail: true });
+  if (!outcome.ok || !outcome.deletionRequestId || outcome.userId !== userId) {
+    sendError(res, "db_error", "Account deletion could not be confirmed. Refresh the original request before taking further action.", { exposeDetail: true });
     return;
   }
 
+  // Provider diagnostics may contain personal data. Preserve the actual step
+  // outcomes, including a lost Auth acknowledgement followed by settlement.
   res.json({
     ok: true,
-    userId,
+    userId: outcome.userId,
+    deletionRequestId: outcome.deletionRequestId,
+    generation: body.data.generation,
     executedAt: outcome.executedAt,
-    steps: outcome.steps,
+    stepCount: outcome.steps.length,
+    steps: outcome.steps.map(({ step, ok, count }) => ({ step, ok, count })),
     warnings: outcome.warnings,
   });
 });

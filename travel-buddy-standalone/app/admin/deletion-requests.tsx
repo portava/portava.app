@@ -51,7 +51,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   const [data, setData] = useState<Load>({ state: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [rowError, setRowError] = useState<Record<string, string>>({});
+  const [actionError, setActionError] = useState<{ id: string; message: string; uncertain: boolean } | null>(null);
   const [result, setResult] = useState<DeletionOutcome | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
@@ -67,7 +67,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     setRefreshing(refresh);
     setData({ state: 'loading' });
     setReasons({});
-    setRowError({});
+    setActionError(null);
     setRecoveredNotice(null);
     setResult(null);
     const r = await listDeletionRequests({ owner, isCurrent: () => current(version) });
@@ -85,7 +85,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
       setData({ state: 'loading' });
       setResult(null);
       setReasons({});
-      setRowError({});
+      setActionError(null);
       setRecoveredNotice(null);
     };
   }, [load]));
@@ -99,10 +99,10 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     if (action === 'recover' && (row.status !== 'pending' || !row.recovery_verified || row.execution_started_at)) return;
     if (action === 'execute' && row.status === 'executing') return;
     const version = ++revision.current;
-    const session = { owner, isCurrent: () => current(version) };
+    const session = { owner, isCurrent: () => current(version), reviewedRequestId: row.id };
     submitting.current = true;
     setBusyId(row.id);
-    setRowError({});
+    setActionError(null);
     setRecoveredNotice(null);
     setResult(null);
     try {
@@ -122,7 +122,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
           await load();
           if (!current(version + 1)) return;
         }
-        setRowError({ [row.id]: r.error });
+        setActionError({ id: row.id, message: r.error, uncertain: !!r.uncertain });
         return;
       }
       if ('steps' in r.data) setResult(r.data);
@@ -158,6 +158,9 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         </View>
         {recoveredNotice && <Text style={a.notice} accessibilityLiveRegion="polite" testID="deletion-recovered">{recoveredNotice}</Text>}
 
+        {data.state === 'ready' && actionError?.uncertain && (
+          <Text style={a.formError} accessibilityRole="alert">Outcome unconfirmed. {actionError.message}</Text>
+        )}
         {result && (
           <View style={a.card} testID="deletion-result">
             <Text style={a.notice} accessibilityLiveRegion="polite">
@@ -197,7 +200,9 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
                   onPress={() => confirmRun(r)} />
                 {r.can_reconcile && <AdminButton label="Check deletion result" disabled={disabled || !r.deletion_request_id} testID={`deletion-reconcile-${r.id}`} onPress={() => void submit('reconcile', r)} />}
               </View>
-              {!!rowError[r.id] && <Text style={a.formError} accessibilityRole="alert">Action not completed: {rowError[r.id]}</Text>}
+              {actionError?.id === r.id && !actionError.uncertain && (
+                <Text style={a.formError} accessibilityRole="alert">Action not completed: {actionError.message}</Text>
+              )}
             </View>
           );
         })}

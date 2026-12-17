@@ -185,6 +185,7 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     const forbidden = await http('POST', `/admin/deletion-requests/${owner.id}/recover`, owner.token, { generation: held.body.recoveryGeneration, reason: 'Unauthorized restore' }); assert.equal(forbidden.status, 403);
     const queue = await http('GET', '/admin/deletion-requests', adminToken); assert.equal(queue.status, 200); assert.ok(queue.body.requests?.some((r) => r.user_id === owner.id && r.recovery_verified));
     const restored = await http('POST', `/admin/deletion-requests/${owner.id}/recover`, adminToken, { generation: held.body.recoveryGeneration, reason: 'Admin approved profile recovery' }); assert.equal(restored.status, 200, JSON.stringify(restored)); assert.equal(restored.body.recovered, true);
+    assert.equal(restored.body.userId, owner.id); assert.equal(restored.body.generation, held.body.recoveryGeneration);
     const next = await http('POST', '/me/delete-request', owner.token); assert.equal(next.status, 200);
     const self = await http('DELETE', '/me/delete-request', owner.token); assert.equal(self.status, 200, JSON.stringify(self)); assert.equal(self.body.accountStatus, 'active');
   });
@@ -299,6 +300,59 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
       if (property === 'auth') return { admin: { deleteUser: async (id: string) => { assert.equal(id, user); if (authFailure) return { data: null, error: { message: authFailure } }; await db.exec(`DELETE FROM auth.users WHERE id='${user}'`); return { data: {}, error: null }; } } };
       const value = Reflect.get(target, property); return typeof value === 'function' ? value.bind(target) : value;
     } });
+  }
+  for (const removed of [true, false]) {
+    it(`receipt binding after lost Auth response with account ${removed ? 'absent' : 'present'}`, async () => {
+      const s = await source(), underlying = executionClient(s.user);
+      const marker = 'Synthetic private provider diagnostic';
+      const command = { generation: s.generation, reason: 'Synthetic terminal review' };
+      const read = async () => (await db.query(`SELECT deletion_request_id, status, deleted_counts,
+        tombstoned_counts, policy_version, worker_version FROM user_deletion_requests
+        WHERE recovery_generation='${s.generation}'`))[0]!;
+      const id = (await read()).deletion_request_id;
+      let dispatches = 0;
+      const auth = new Proxy(db.client.auth, { get(target, property) {
+        if (property === 'admin') return { deleteUser: async (userId: string) => {
+          dispatches++;
+          if (removed) await underlying.auth.admin.deleteUser(userId);
+          throw new Error(marker);
+        } };
+        const value = Reflect.get(target, property);
+        return typeof value === 'function' ? value.bind(target) : value;
+      } });
+      _setTestClient(new Proxy(underlying, { get: (target, key) => key === 'auth' ? auth : Reflect.get(target, key) }), true);
+      try {
+        const response = await http('POST', `/admin/deletion-requests/${s.user}/execute`, adminToken, command);
+        const receipt = await read();
+        assert.equal(dispatches, 1);
+        assert.equal(receipt.deletion_request_id, id);
+        assert.equal(receipt.status, removed ? 'completed' : 'executing');
+        assert.ok(receipt.policy_version && receipt.worker_version && receipt.deleted_counts && receipt.tombstoned_counts);
+        assert.equal(JSON.stringify(response.body).includes(marker), false);
+        if (removed) {
+          assert.equal(response.status, 200);
+          const result = z.object({
+            ok: z.literal(true), userId: z.literal(s.user), deletionRequestId: z.literal(String(id)),
+            generation: z.literal(s.generation), stepCount: z.number().int(), executedAt: z.string().datetime(),
+            steps: z.array(z.object({step:z.string(), ok:z.boolean(), count:z.number().int().nonnegative().optional()}).strict()),
+            warnings: z.array(z.string()),
+          }).parse(response.body);
+          assert.equal(result.stepCount, result.steps.length);
+          assert.deepEqual(result.steps.slice(-3).map(x => [x.step,x.ok]),
+            [['prepare_auth_deletion',true],['auth_delete_user',false],['mark_request_completed',true]]);
+        } else {
+          assert.equal(response.status, 500);
+          assert.notEqual(response.body.ok, true);
+        }
+        const reconcile = await http('POST', `/admin/deletion-requests/${id}/reconcile`, adminToken, command);
+        assert.equal(reconcile.status, removed ? 200 : 409);
+        if (removed) assert.deepEqual(reconcile.body, {
+          ok: true, completed: true, alreadyCompleted: true, deletionRequestId: id, generation: s.generation,
+        });
+        assert.deepEqual(await read(), receipt);
+        assert.equal(dispatches, 1);
+      } finally { _setTestClient(db.client, true); }
+    });
   }
   it('old API claim signatures and unsupported protocols cannot begin erasure', async () => {
     const s=await source(), before=await state(s.user);
