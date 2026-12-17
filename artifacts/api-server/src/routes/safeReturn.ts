@@ -501,6 +501,8 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
   const parsed = startSchema.safeParse(req.body ?? {});
   if (!parsed.success) { sendError(res, "invalid_payload", "Invalid timer review"); return; }
   const review = parsed.data.reviewedSetup;
+  // Only pass a source checked on this request. A running timer can only replay.
+  let scope: Parameters<typeof startSession>[4];
   const startGuard = await guardLayoverSafeReturnMutation(db, user.id, req.params.id, "start");
   if (!startGuard.ok) { res.status(startGuard.status).json({ error: startGuard.reason }); return; }
   if (review) {
@@ -522,10 +524,14 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
         if (!planScopeAdmitsViewer(await planItemAccessFor(db, item.trip_id, user.id), item)) {
           sendError(res, "not_found", "Plan item not found"); return;
         }
-      } else if (!await checkSetupMembership(db, res, user, current.value)) return;
+        scope = { tripId: item.trip_id, subgroupId: subgroupId ?? null, creatorId: item.creator_id, privacy: item.privacy_scope };
+      } else {
+        if (!await checkSetupMembership(db, res, user, current.value)) return;
+        scope = { tripId, subgroupId: subgroupId ?? null };
+      }
     }
   }
-  const started = await startSession(db, req.params.id, user.id, review);
+  const started = await startSession(db, req.params.id, user.id, review, scope);
   if (started.outcome === "unavailable") {
     req.log.error({ reason: started.reason, sessionId: req.params.id }, "safe-return start: update failed");
     sendError(res, "degraded_unavailable", "We could not start your Safe Return timer. Please try again.");

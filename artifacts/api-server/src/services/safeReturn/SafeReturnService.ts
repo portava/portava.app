@@ -384,28 +384,22 @@ export async function startSession(
   sessionId: string,
   userId: string,
   review?: SetupReview,
+  scope?: { tripId: string | null; subgroupId: string | null; creatorId?: string | null; privacy?: string },
 ): Promise<SafeReturnStart> {
   try {
     if (review && !await checkSetupReceipt(db, sessionId, userId, review)) return { outcome: "no_match" };
     const now = new Date(Date.now()).toISOString();
-    let update = db
-      .from("safe_return_sessions")
-      .update({ status: "active", timer_start_at: now, updated_at: now })
-      .eq("id", sessionId)
-      .eq("user_id", userId)
-      .eq("status", "pending");
-    if (review) {
-      // Bind the write itself to the verified source, permissions and exact
-      // deadline. A concurrent edit or a newly tightened airport limit loses.
-      update = update.eq("updated_at", review.updatedAt).eq("escalation_level", review.escalationLevel)
-        .eq("trusted_circle_enabled", review.trustedCircleEnabled).eq("live_share_enabled", review.liveShareEnabled)
-        .eq("notify_host_enabled", review.notifyHostEnabled).eq("notify_trip_crew_enabled", review.notifyTripCrewEnabled);
-      update = review.tripId ? update.eq("trip_id", review.tripId) : update.is("trip_id", null);
-      update = review.planItemId ? update.eq("plan_item_id", review.planItemId) : update.is("plan_item_id", null);
-      update = review.timerEndAt === null ? update.is("timer_end_at", null)
-        : update.eq("timer_end_at", review.timerEndAt).gt("timer_end_at", now);
-    }
-    const { data, error } = await update.select("*").single();
+    // The API checks Trips and plan permissions. The reviewed writer must
+    // still see those exact sources and contacts when the timer changes.
+    // Missing RPC support is unavailable, never a retry as a legacy start.
+    const { data, error } = review
+      ? await db.rpc("start_reviewed_safe_return", {
+          p_session: sessionId, p_user: userId, p_review: review, p_scope: scope ?? null, p_now: now,
+        })
+      : await db.from("safe_return_sessions")
+          .update({ status: "active", timer_start_at: now, updated_at: now })
+          .eq("id", sessionId).eq("user_id", userId).eq("status", "pending")
+          .select("*").single();
     const result = settleMutation(data, error, "startSession");
     if (result.outcome === "ok") { await writeEvent(db, sessionId, userId, "session_started"); return result; }
     if (result.outcome === "unavailable") return result;

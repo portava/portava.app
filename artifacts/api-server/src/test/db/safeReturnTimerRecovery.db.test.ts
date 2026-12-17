@@ -209,4 +209,147 @@ describe("Safe Return interrupted timer recovery", { skip: PRESSED_SKIP_REASON }
         ? ["session_created", "session_started", "session_cancelled"] : ["session_created", "session_cancelled"]);
     }
   });
+
+  it("commits the start fact with the timer and publishes it once even after cancellation", async () => {
+    const owner = await user("sraudit");
+    const { session } = (await call("/sessions", owner, { timerMinutes: 30 })).body;
+    const id = session.id;
+    // Simulate losing the API worker just after its conditional UPDATE.
+    await db.exec(`UPDATE public.safe_return_sessions SET status='active',timer_start_at=clock_timestamp()
+      WHERE id='${id}' AND status='pending'`);
+    const state = () => db.query(`SELECT r.session_id,r.started_at=s.timer_start_at AS original_start,
+      r.deadline=s.timer_end_at AS original_deadline,r.published_event_id=e.id AS linked
+      FROM public.safe_return_start_receipts r JOIN public.safe_return_sessions s ON s.id=r.session_id
+      LEFT JOIN public.safe_return_events e ON e.id=r.published_event_id AND e.event_type='session_started'
+      AND e.session_id=r.session_id AND e.user_id=r.user_id WHERE r.session_id='${id}'`);
+    const receipt = { session_id: id, original_start: true, original_deadline: true, linked: null };
+    assert.deepEqual(await state(), [receipt]);
+    const retry = await call(`/sessions/${id}/start`, owner);
+    assert.equal(retry.body.replayed, true);
+    assert.deepEqual(await events(id), ["session_created"]);
+    assert.equal((await call(`/sessions/${id}/cancel`, owner)).status, 200);
+    const publish = () => db.query("SELECT public.publish_safe_return_starts() AS batch");
+    assert.deepEqual(await publish(), [{ batch: { published: 1, failed: 0 } }]);
+    assert.deepEqual(await state(), [{ ...receipt, linked: true }]);
+    // A delayed original writer and a repeated job must preserve the event id.
+    const original = await db.query(`SELECT id FROM public.safe_return_events WHERE session_id='${id}' ORDER BY id`);
+    await db.exec(`INSERT INTO public.safe_return_events(session_id,user_id,event_type)
+      VALUES ('${id}','${owner.id}','session_started')`);
+    assert.deepEqual(await publish(), [{ batch: { published: 0, failed: 0 } }]);
+    assert.deepEqual(await db.query(`SELECT id FROM public.safe_return_events WHERE session_id='${id}' ORDER BY id`), original);
+    assert.deepEqual(await events(id), ["session_created","session_started","session_cancelled"]);
+    assert.equal((await rows(owner.id))[0]?.status, "cancelled");
+  });
+
+  it("continues after a failed audit insert without blocking check-in or another timer", async () => {
+    const owner = await user("srfault");
+    const { session } = (await call("/sessions", owner, { timerMinutes: 30 })).body;
+    const id = session.id;
+    await db.exec(`CREATE FUNCTION public.sr_fixture_error() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'fixture event failure'; END $$;
+      CREATE TRIGGER sr_fixture_error BEFORE INSERT ON public.safe_return_events
+      FOR EACH ROW WHEN (NEW.event_type='session_started' AND NEW.session_id='${id}')
+      EXECUTE FUNCTION public.sr_fixture_error()`);
+    try {
+      const started = await call(`/sessions/${id}/start`, owner, { reviewedSetup: review(session) });
+      assert.equal(started.status, 200);
+      assert.equal((await call(`/sessions/${id}/confirm`, owner, {})).status, 200);
+      const second = await user("srsecond");
+      const { session: other } = (await call("/sessions", second, { timerMinutes: 30 })).body;
+      await db.exec(`UPDATE public.safe_return_sessions SET status='active',timer_start_at=now() WHERE id='${other.id}'`);
+      assert.deepEqual(await db.query("SELECT public.publish_safe_return_starts() AS batch"),
+        [{ batch: { published: 1, failed: 1 } }]);
+      assert.deepEqual(await events(other.id), ["session_created","session_started"]);
+      assert.deepEqual(await events(id), ["session_created","safe_confirmed"]);
+    } finally {
+      await db.exec("DROP TRIGGER sr_fixture_error ON public.safe_return_events; DROP FUNCTION public.sr_fixture_error()");
+    }
+    assert.deepEqual(await db.query("SELECT public.publish_safe_return_starts() AS batch"),
+      [{ batch: { published: 1, failed: 0 } }]);
+    assert.deepEqual(await events(id), ["session_created","session_started","safe_confirmed"]);
+    assert.equal((await rows(owner.id))[0]?.status,"safe");
+  });
+
+  it("never infers a start from an active row or a cancelled pending timer and restricts publishing", async () => {
+    const owner = await user("srlegacy");
+    const { session } = (await call("/sessions", owner, { timerMinutes: 30 })).body;
+    assert.equal((await call(`/sessions/${session.id}/cancel`, owner)).status, 200);
+    await db.exec(`INSERT INTO public.safe_return_sessions(user_id,status,timer_start_at)
+      VALUES ('${owner.id}','active',now())`);
+    assert.deepEqual(await db.query(`SELECT session_id FROM public.safe_return_start_receipts WHERE user_id='${owner.id}'`), []);
+    assert.deepEqual(await db.query("SELECT public.publish_safe_return_starts() AS batch"),
+      [{ batch: { published: 0, failed: 0 } }]);
+    assert.deepEqual(await db.query(`SELECT id FROM public.safe_return_events WHERE user_id='${owner.id}' AND event_type='session_started'`), []);
+    assert.deepEqual(await db.query(`SELECT rolname AS role,
+      has_function_privilege(rolname,'public.publish_safe_return_starts()','EXECUTE') AS publish,
+      has_table_privilege(rolname,'public.safe_return_start_receipts','SELECT,UPDATE,INSERT,DELETE') AS direct
+      FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role') ORDER BY rolname`), [
+      { role: "anon", publish: false, direct: false },
+      { role: "authenticated", publish: false, direct: false },
+      { role: "service_role", publish: true, direct: false },
+    ]);
+  });
+
+  it("rechecks the reviewed membership, plan audience and contact at the final write", async () => {
+    const creator = await user("srgrant");
+    const traveler = await user("sractor");
+    const [trip] = await db.query<{id:string}>(`INSERT INTO public.trips(owner_id,title,destination_city)
+      VALUES ('${creator.id}','Reviewed start','Fixture') RETURNING id`);
+    const add = `INSERT INTO public.trip_members(trip_id,user_id,role,status)
+      VALUES ('${trip!.id}','${traveler.id}','member','accepted')`;
+    await db.exec(add);
+    const [item] = await db.query<{id:string}>(`INSERT INTO public.trip_plan_items
+      (trip_id,creator_id,title,privacy_scope,visibility)
+      VALUES ('${trip!.id}','${creator.id}','Review','crew','members') RETURNING id`);
+    const { session } = (await call("/sessions", traveler, {
+      timerMinutes: 30, planItemId: item!.id, escalationLevel: 1, trustedCircleEnabled: true,
+      contacts: [{ contactMethod: "in_app", contactUserId: creator.id, canReceiveLiveLocation: false }],
+    })).body;
+    const [contact] = await db.query<{id:string}>(`SELECT id FROM public.safe_return_contacts WHERE session_id='${session.id}'`);
+    const reviewed = { ...review(session), contacts: [{ id: contact!.id, canReceiveLiveLocation: false }] };
+    const scope = { tripId: trip!.id, creatorId: creator.id, privacy: "crew", subgroupId: null };
+    // The route has already admitted this exact scope. Exercise the database
+    // decision directly so the earlier API checks cannot hide a stale write.
+    const start = async () => {
+      const { data, error } = await db.client.rpc("start_reviewed_safe_return", {
+        p_session: session.id, p_user: traveler.id, p_review: reviewed, p_scope: scope, p_now: new Date().toISOString(),
+      });
+      assert.ifError(error);
+      return data;
+    };
+    await db.exec(`DELETE FROM public.trip_members WHERE trip_id='${trip!.id}' AND user_id='${traveler.id}'`);
+    assert.equal(await start(), null);
+    await db.exec(add);
+    await db.exec(`UPDATE public.trip_plan_items SET privacy_scope='private' WHERE id='${item!.id}'`);
+    assert.equal(await start(), null);
+    await db.exec(`UPDATE public.trip_plan_items SET privacy_scope='crew' WHERE id='${item!.id}';
+      UPDATE public.safe_return_contacts SET can_receive_live_location=true WHERE id='${contact!.id}'`);
+    assert.equal(await start(), null);
+    assert.deepEqual(await events(session.id), ["session_created"]);
+    assert.deepEqual(await db.query(`SELECT session_id FROM public.safe_return_start_receipts WHERE session_id='${session.id}'`), []);
+    await db.exec(`UPDATE public.safe_return_contacts SET can_receive_live_location=false WHERE id='${contact!.id}'`);
+    const current = await call(`/sessions/${session.id}/start`, traveler, { reviewedSetup: reviewed });
+    assert.equal(current.status, 200, JSON.stringify(current.body));
+    assert.equal(current.body.session.timerEndAt, session.timerEndAt);
+    assert.deepEqual(await events(session.id), ["session_created","session_started"]);
+  });
+
+  it("retains the older trip owner fallback and allows a single reviewed start on simultaneous retries", async () => {
+    const owner = await user("srtripowner");
+    const [trip] = await db.query<{id:string}>(`INSERT INTO public.trips(owner_id,title,destination_city)
+      VALUES ('${owner.id}','Old trip','Fixture') RETURNING id`);
+    await db.exec(`DELETE FROM public.trip_members WHERE trip_id='${trip!.id}' AND user_id='${owner.id}'`);
+    const { session } = (await call("/sessions", owner, { timerMinutes: 30, tripId: trip!.id })).body;
+    const start = () => call(`/sessions/${session.id}/start`, owner, { reviewedSetup: review(session) });
+    const results = await Promise.all([start(), start()]);
+    assert.deepEqual(results.map(result => result.status), [200, 200]);
+    assert.equal(results.filter(r => r.body.replayed === true).length, 1);
+    assert.equal(results[0]!.body.session.timerStartAt, results[1]!.body.session.timerStartAt);
+    assert.deepEqual(await events(session.id), ["session_created","session_started"]);
+    const signature = "public.start_reviewed_safe_return(uuid,uuid,jsonb,jsonb,timestamptz)";
+    assert.deepEqual(await db.query(`SELECT rolname AS role, has_function_privilege(rolname,'${signature}','EXECUTE') AS can_start
+      FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role') ORDER BY rolname`), [
+      { role: "anon", can_start: false }, { role: "authenticated", can_start: false }, { role: "service_role", can_start: true },
+    ]);
+  });
 });

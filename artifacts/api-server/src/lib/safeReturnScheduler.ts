@@ -273,12 +273,40 @@ export async function processExpiredLiveShares(
   }
 }
 
+// The existing start writer normally publishes the event itself. Recover only
+// committed starts whose writer stopped or whose event insert failed. A failed
+// audit store must never prevent escalation, check-in or live-share expiry.
+export async function publishSafeReturnStarts(client?: ReturnType<typeof getServiceClient>) {
+  return withLayoverSystemAudit("safe-return:start-audit", async () => {
+    const db = auditedLayoverClient(client ?? getServiceClient());
+    if (!db) {
+      logger.warn("SafeReturnScheduler: no service client for start audit recovery");
+      return null;
+    }
+    try {
+      const { data, error } = await db.rpc("publish_safe_return_starts");
+      if (error || !Number.isSafeInteger(data?.published) || !Number.isSafeInteger(data?.failed) ||
+          data.published < 0 || data.failed < 0 || data.published + data.failed > 50) {
+        logger.error("SafeReturnScheduler: start publication outcome unknown");
+        return null;
+      }
+      const result = { published: Number(data.published), failed: Number(data.failed) };
+      if (result.failed) logger.warn(result, "SafeReturnScheduler: start events remain queued");
+      return result;
+    } catch {
+      logger.error("SafeReturnScheduler: start publication unavailable");
+      return null;
+    }
+  });
+}
+
 // ── Ticker ────────────────────────────────────────────────────────────────────
 
 async function tick(): Promise<void> {
   await Promise.allSettled([
     processExpiredSessions(),
     processExpiredLiveShares(),
+    publishSafeReturnStarts(),
   ]);
 }
 
