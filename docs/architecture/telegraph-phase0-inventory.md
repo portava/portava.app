@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-60 of 1022 migration files reference at least one messaging table.
+61 of 1029 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -108,6 +108,7 @@ touch no messaging table.
 - `src/migrations/4316_rab_pilot_rescue_openings.sql`
 - `src/migrations/4324_telegraph_live_reference_visibility.sql`
 - `src/migrations/4329_trip_chat_departure.sql`
+- `src/migrations/4352_telegraph_direct_conversations.sql`
 
 ### 3. Server routes that read or write a messaging table
 
@@ -121,7 +122,7 @@ touch no messaging table.
 | `src/routes/follows.ts` | 12 | message_thread_members |
 | `src/routes/groupChat.ts` | 6 | message_thread_members, message_threads, messages |
 | `src/routes/hiddenGems.ts` | 27 | messages |
-| `src/routes/highlights.ts` | 25 | message_thread_members, message_threads, messages |
+| `src/routes/highlights.ts` | 25 | message_threads, messages |
 | `src/routes/meetups.ts` | 12 | message_threads, messages |
 | `src/routes/messaging.ts` | 32 | message_requests, message_thread_members, message_threads, message_translations, messages, saved_messages |
 | `src/routes/rentABuddy.ts` | 142 | message_thread_members, message_threads, messages |
