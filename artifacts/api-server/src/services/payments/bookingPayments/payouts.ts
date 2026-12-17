@@ -42,7 +42,7 @@
  * the owner's number for them.
  */
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState } from "./model.js";
+import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord } from "./model.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
 
@@ -88,6 +88,48 @@ export function netForRecipientMinor(p: BookingPaymentRecord): number {
       ? p.settlement.providerFee.amount.amountMinor
       : 0;
   return p.amountCapturedMinor - p.platformFeeCollectedMinor - providerFee - (p.amountRefundedMinor - p.platformFeeRefundedMinor);
+}
+
+/**
+ * Written to a payout's `failureCode` just before it is sent, and replaced by whatever the provider answers. A row that
+ * still says it may have left: its worker died, or the answer was lost. The same key asks again without paying twice.
+ */
+const NO_ANSWER = "no_answer_recorded";
+
+/** This payout has left the Buddy's provider balance, is leaving it, or may have. */
+export function payoutMayHaveLeft(payout: Pick<MonthlyPayoutRecord, "state" | "payoutRef" | "failureCode">): boolean {
+  return ["requested", "pending", "in_transit", "paid"].includes(payout.state) || (payout.payoutRef === null && payout.failureCode === NO_ANSWER);
+}
+
+/** A refund of this charge that its own total does not show yet: asked for, on its way, or confirmed and not booked. */
+function refundUnbooked(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): boolean {
+  if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return true;
+  const confirmed = refunds.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
+  return confirmed > p.amountRefundedMinor;
+}
+
+/**
+ * Why a planned payout is no longer what its payments leave, or null. A refund, a dispute or a Finance review may have
+ * landed since the plan. The old amount would then come out of the Buddy's other earnings, so it is not sent. The
+ * payout stays planned, for Finance to see: it may have reached the provider before a reply was lost, and only the
+ * provider's own event can say so.
+ */
+async function payoutChangedSincePlan(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord): Promise<string | null> {
+  const payments = await deps.store.listPaymentsForPayout(payout.id);
+  if (!payments.ok) return "payments_unreadable";
+  const planned = new Set(payout.bookingPaymentIds);
+  if (payments.value.length !== planned.size || payments.value.some((p) => !planned.has(p.id))) return "payments_changed";
+  let owed = 0;
+  for (const p of payments.value) {
+    if (p.state !== "succeeded" && p.state !== "partially_refunded") return "payments_changed";
+    const booking = await deps.store.loadBooking(p.bookingId);
+    const refunds = await deps.store.listRefundsForPayment(p.id);
+    if (!booking.ok || !booking.value || !refunds.ok) return "payments_unreadable";
+    if (booking.value.settlementHold) return "segment_settlement_review";
+    if (refundUnbooked(p, refunds.value)) return "refund_pending";
+    owed += netForRecipientMinor(p);
+  }
+  return owed === payout.amountMinor ? null : "payments_changed";
 }
 
 export interface PlanReportLine {
@@ -150,7 +192,7 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     if (Date.parse(booking.disputeWindowExpiresAt) > now.getTime()) { ineligible.push({ paymentId: p.id, reason: "dispute_window_open" }); continue; }
     const refunds = await deps.store.listRefundsForPayment(p.id);
     if (!refunds.ok) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
-    if (refunds.value.some((r) => r.state === "requested" || r.state === "pending")) { ineligible.push({ paymentId: p.id, reason: "refund_pending" }); continue; }
+    if (refundUnbooked(p, refunds.value)) { ineligible.push({ paymentId: p.id, reason: "refund_pending" }); continue; }
     const settled = p.settlement?.settled.currency;
     if (settled && settled !== p.amount.currency) { ineligible.push({ paymentId: p.id, reason: "settled_in_other_currency" }); continue; }
     const key = `${p.recipientPartyId}\u0000${p.recipientRef}\u0000${p.amount.currency}\u0000${p.provider}`;
@@ -177,6 +219,11 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     const existing = await deps.store.findPayoutByKey(idempotencyKey);
     if (!existing.ok) return refusal(503, "degraded_unavailable", "Payouts could not be read; planning stopped part-way and can be re-run.", { report });
     if (existing.value && existing.value.state !== "carried_forward") {
+      // An earlier run stopped before it had marked every payment it planned. Left unmarked, one would be paid again next month.
+      for (const p of items.filter((x) => existing.value!.state === "planned" && existing.value!.bookingPaymentIds.includes(x.id))) {
+        const u = await deps.store.updatePayment(p.id, { payoutId: existing.value.id, updatedAt: now.toISOString() });
+        if (!u.ok) return refusal(503, "degraded_unavailable", "A payment could not be marked as planned; planning stopped part-way and can be re-run.", { report });
+      }
       report.push({ ...base, result: "skipped", reason: `already_${existing.value.state}`, payoutId: existing.value.id });
       continue;
     }
@@ -234,6 +281,13 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     if (payout.state !== "planned") { results.push({ payoutId: id, result: `skipped_${payout.state}` }); continue; }
     const eligibilityRefusal = await payoutEligibilityRefusal(deps, payout);
     if (eligibilityRefusal) { results.push({ payoutId: id, result: eligibilityRefusal }); continue; }
+    const changed = await payoutChangedSincePlan(deps, payout);
+    if (changed) { results.push({ payoutId: id, result: changed }); continue; }
+    // Say it is leaving, then look again. A refund does the same the other way round, so one of the two always sees the other.
+    const leaving = await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, updatedAt: deps.now().toISOString() });
+    if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed" }); continue; }
+    const since = await payoutChangedSincePlan(deps, payout);
+    if (since) { results.push({ payoutId: id, result: since }); continue; }
     const res = await deps.provider.requestPayout({
       idempotencyKey: payout.idempotencyKey,
       kind: "payout",
@@ -243,7 +297,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     });
     const nowIso = deps.now().toISOString();
     if (res.status === "ok") {
-      const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "requested", payoutRef: res.value.payoutRef, updatedAt: nowIso });
+      const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "requested", payoutRef: res.value.payoutRef, failureCode: null, updatedAt: nowIso });
       results.push({ payoutId: id, result: w.ok ? "requested" : w.conflict ? "changed_concurrently" : "write_failed" });
       continue;
     }

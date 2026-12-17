@@ -281,7 +281,7 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
   if (payout.payoutRef === null) {
     if ((payout.state !== "planned" && payout.state !== "held") || payout.lastSnapshot !== null) return "payout cannot recover an unrecorded reference in this state";
     const bound = await deps.store.transitionPayout(payout.id, [payout.state], {
-      state: "requested", payoutRef: snap.payoutRef, updatedAt: deps.now().toISOString(),
+      state: "requested", payoutRef: snap.payoutRef, failureCode: null, updatedAt: deps.now().toISOString(),
     });
     if (!bound.ok) return bound.conflict ? "payout changed concurrently" : "payout reference write failed";
     payout = { ...payout, state: "requested", payoutRef: snap.payoutRef };

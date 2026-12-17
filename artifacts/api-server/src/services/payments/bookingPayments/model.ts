@@ -293,10 +293,13 @@ export interface BookingPaymentStore {
   recordDisputeEvidence(id: string, held: PaymentCasKey, patch: { state: BookingPaymentState; disputes: DisputeEvidence; updatedAt: string }): Promise<Write>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
+  /** Every payment a payout has been given, as it stands now. */
+  listPaymentsForPayout(payoutId: string): Promise<Read<readonly BookingPaymentRecord[]>>;
 
   insertRefund(rec: RefundRecord): Promise<Write>;
   findRefundByRef(provider: string, refundRef: string): Promise<Read<RefundRecord | null>>;
-  updateRefund(id: string, patch: Partial<RefundRecord>): Promise<Write>;
+  /** With `from`, only while the refund is still in that state: `conflict: true` when it is not. */
+  updateRefund(id: string, patch: Partial<RefundRecord>, from?: RefundRecord["state"]): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
 
   insertPayout(rec: MonthlyPayoutRecord): Promise<Write>;

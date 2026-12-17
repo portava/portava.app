@@ -466,10 +466,14 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);
       return many(q, toPayment);
     },
+    listPaymentsForPayout: (payoutId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("payout_id", payoutId), toPayment),
 
     insertRefund: (rec) => touched(sc.from("rent_buddy_payment_refunds").insert(refundRow(rec)).select("id")),
     findRefundByRef: (provider, ref) => one(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("provider", provider).eq("refund_ref", ref).maybeSingle(), toRefund),
-    updateRefund: (id, patch) => touched(sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id).select("id")),
+    updateRefund: (id, patch, from) => {
+      const q = sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id);
+      return touched((from === undefined ? q : q.eq("state", from)).select("id"), from !== undefined);
+    },
     listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
 
     insertPayout: (rec) => touched(sc.from("rent_buddy_monthly_payouts").insert(payoutRow(rec)).select("id")),

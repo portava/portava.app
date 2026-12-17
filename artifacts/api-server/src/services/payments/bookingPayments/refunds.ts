@@ -34,7 +34,8 @@
  */
 import type { CancelReason, RefundReason } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, MonthlyPayoutState, RefundRecord } from "./model.js";
+import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundRecord } from "./model.js";
+import { payoutMayHaveLeft } from "./payouts.js";
 
 export type RefundTrigger = "provider_cancelled" | "service_unavailable" | "safety_issue_upheld" | "cancelled_before_service" | "support_decision";
 export const REFUND_TRIGGERS: readonly RefundTrigger[] = ["provider_cancelled", "service_unavailable", "safety_issue_upheld", "cancelled_before_service", "support_decision"];
@@ -138,9 +139,6 @@ export interface RefundRequest {
   readonly reviewed?: true;
 }
 
-/** A payout in one of these has left, or is leaving, the Buddy's provider balance. */
-const PAID_OUT_STATES: readonly MonthlyPayoutState[] = ["requested", "pending", "in_transit", "paid"];
-
 const READ_FAILED = refusal(503, "degraded_unavailable", "We couldn't load this booking's payment. Nothing was refunded. Please try again.");
 
 /**
@@ -149,12 +147,12 @@ const READ_FAILED = refusal(503, "degraded_unavailable", "We couldn't load this 
  * (3822, payment_balance_rules). Ask before the money moves: a refund that leaves the processor and cannot be
  * booked is one nobody here would ever see.
  */
-async function priorPayoutRefusal(deps: PaymentSliceDeps, payment: BookingPaymentRecord): Promise<SliceOutcome | null> {
+async function priorPayoutRefusal(deps: PaymentSliceDeps, payment: BookingPaymentRecord, asked?: RefundRecord): Promise<SliceOutcome | null> {
   if (!payment.payoutId) return null;
   const payout = await deps.store.getPayout(payment.payoutId);
   if (!payout.ok || !payout.value) return READ_FAILED;
-  return PAID_OUT_STATES.includes(payout.value.state)
-    ? refusal(409, "prior_payout_review", "The Buddy has already been paid for this booking. Finance must decide who covers this refund before it is sent. Nothing was refunded.")
+  return payoutMayHaveLeft(payout.value)
+    ? refusal(409, "prior_payout_review", `The Buddy has already been paid for this booking, or is being paid now. Finance must decide who covers this refund before it is sent. ${asked?.state === "requested" ? "It was asked for before that, and was not sent again." : "Nothing was refunded."}`)
     : null;
 }
 
@@ -259,11 +257,18 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     lastSnapshot: null,
     createdAt: now,
   };
-  if (!existing) {
-    const paidOut = await priorPayoutRefusal(deps, captured);
+  // One the provider has already taken is only being read again. Any other is about to be sent, the first time or not.
+  if (!existing?.refundRef) {
+    const paidOut = await priorPayoutRefusal(deps, captured, existing);
     if (paidOut) return paidOut;
-    const ins = await deps.store.insertRefund(record);
-    if (!ins.ok && !ins.conflict) return READ_FAILED;
+    // Record it as asked for, then look again: a payout that starts in between sees this row, or is seen here.
+    const opened = !existing ? await deps.store.insertRefund(record)
+      : existing.state === "refused" ? await deps.store.updateRefund(record.id, { state: "requested" }, "refused") : null;
+    if (opened && !opened.ok && !opened.conflict) return READ_FAILED;
+    const leaving = await priorPayoutRefusal(deps, captured, existing);
+    // Only the call that opened it may close it: another may be sending the same refund by now.
+    if (leaving?.httpStatus === 409 && opened?.ok) await deps.store.updateRefund(record.id, { state: "refused" }, "requested");
+    if (leaving) return leaving;
   }
   return sendRefund(deps, captured, record, decision.amount, approved);
 }
@@ -355,7 +360,7 @@ export async function settleReviewedSegment(
     if (!asked) continue;
     const a = await approvedFee(deps, p);
     if (!a.ok) return READ_FAILED;
-    if (asked.state === "requested") return (await priorPayoutRefusal(deps, p)) ?? sendRefund(deps, p, asked, asked.amountMinor ?? "full", a.value);
+    if (asked.state === "requested") return (await priorPayoutRefusal(deps, p, asked)) ?? sendRefund(deps, p, asked, asked.amountMinor ?? "full", a.value);
     if (asked.state === "succeeded" && a.value !== null && p.platformFeeRefundedMinor < a.value) {
       const fee = await returnApprovedFee(deps, p, asked, a.value);
       return outcome(202, { refundId: asked.id, state: asked.state, approvedPlatformFeeMinor: a.value, platformFeeReturn: fee.state });

@@ -159,6 +159,7 @@ export function createMemoryStore(): MemoryStore {
     }),
     listUnpaidSucceededPayments: (partyId) => r("listUnpaidSucceededPayments", () =>
       clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed")))),
+    listPaymentsForPayout: (payoutId) => r("listPaymentsForPayout", () => clone([...payments.values()].filter((p) => p.payoutId === payoutId))),
 
     insertRefund: (rec) => w("insertRefund", () => {
       if ([...refunds.values()].some((x) => x.idempotencyKey === rec.idempotencyKey)) return { ok: false, conflict: true, detail: "duplicate idempotency key" };
@@ -166,9 +167,10 @@ export function createMemoryStore(): MemoryStore {
       return ok;
     }),
     findRefundByRef: (provider, ref) => r("findRefundByRef", () => clone([...refunds.values()].find((x) => x.provider === provider && x.refundRef === ref) ?? null)),
-    updateRefund: (id, patch) => w("updateRefund", () => {
+    updateRefund: (id, patch, from) => w("updateRefund", () => {
       const x = refunds.get(id);
       if (!x) return { ok: false, conflict: false, detail: "no refund" };
+      if (from !== undefined && x.state !== from) return { ok: false, conflict: true, detail: "refund changed" };
       refunds.set(id, { ...x, ...clone(patch) });
       return ok;
     }),
