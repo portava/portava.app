@@ -9,7 +9,8 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
-import { getBooking, addExtraTime, reportBooking, safetyCheckin, feelUnsafe, endBookingEarly, type BuddyBooking, bookingErrorCopy, noReply, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
+import { getBooking, addExtraTime, reportBooking, safetyCheckin, feelUnsafe, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
+import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState';
 import {

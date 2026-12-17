@@ -19,8 +19,8 @@ import {
   classifyBookingRefusal,
   type BuddyBooking, type BuddyProfile, type BuddyPackage, type BuddyCategory, type BuddyBlockedRange,
   type BookingRefusalAction,
-  noReply,
 } from '../../src/services/rentABuddy';
+import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';

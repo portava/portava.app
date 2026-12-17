@@ -17,6 +17,7 @@ export {
   bookingErrorCopy,
   bookingRefusalAction,
   classifyBookingRefusal,
+  noReply,
 } from './rentABuddyBookingErrors.ts';
 export type { BookingRefusalAction, BookingRefusal } from './rentABuddyBookingErrors.ts';
 
@@ -2305,9 +2306,4 @@ export function changeSlotAlert(
 }
 export function openSlotAlert(id: string) {
   return apiFetch<LaterBuddyTime>('/api/rent-a-buddy/appointments/slot-alert/' + encodeURIComponent(id));
-}
-
-/** The server may have done it: no reply came back, or a gateway stopped waiting for one. Never call this a failure. */
-export function noReply(res: { ok: boolean; transportFailed?: boolean; httpStatus?: number }): boolean {
-  return !res.ok && (res.transportFailed === true || res.httpStatus === 502 || res.httpStatus === 504);
 }

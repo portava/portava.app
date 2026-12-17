@@ -234,3 +234,8 @@ const LAYOVER_BOOKING_COPY: Record<string,string> = {
  layover_booking_unavailable:'We could not check your layover booking. Please retry from your layover.',
  layover_change_not_applied:'The booking changed or no longer fits the certified window. Your change was not applied.',
 };
+
+/** The server may have done it: no reply came back, or a gateway stopped waiting for one. Never call this a failure. */
+export function noReply(res: { ok: boolean; transportFailed?: boolean; httpStatus?: number }): boolean {
+  return !res.ok && (res.transportFailed === true || res.httpStatus === 502 || res.httpStatus === 504);
+}
