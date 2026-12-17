@@ -19,6 +19,8 @@ The [19 route and clock checks](/Users/areyouok/build/rumazi-local-qualification
 
 ## Notifications
 
+**Later local result** · At `a1602c863` the [new cursor replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-inbox-paging/README.md) covers S5.2 with the updated API and client. Legacy offset clients still exhibit the original skip. S6.1 remains open.
+
 I reused Claude's tests and repair, the app's bulk membership and block readers, existing queue, device routes and receipt storage. The [initial two-worker failure](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/notify-lab-red.log) showed why rejecting reassigned tokens alone was insufficient. A phone with no registration still got the retry. Separate exercises exposed [eight delivery failures](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/notify-test-red.log), [four receipt failures](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/notify-receipt-red.log) and [two device cleanup failures](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/notify-device-red.log) on intermediate versions.
 
 The local commit checks both existing registries for an unambiguous current recipient before sending to any original destination. It defers unreadable audience decisions and excludes expired notices, withdrawn or history-only trip memberships and blocked actors from new digests. Historical inbox rows remain. Removal clears the matching profile before retiring the specific registration. Lost read and dismissal replies can be retried without changing the first timestamp. Equal-time rows have an ID tie-break.
