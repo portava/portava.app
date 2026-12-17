@@ -214,7 +214,7 @@ The Live Pulse card asks for confirmation and reads the current timer in
 A personal check-in or 15-minute extension uses the reviewed session, status and deadline.
 An airport return opens its Layover dashboard for the checkpoint.
 The rail supplies the refresh callback at
-`travel-buddy-standalone/src/components/LivePulseRail.tsx:177#onActionDone`.
+`travel-buddy-standalone/src/components/LivePulseRail.tsx:179#onActionDone`.
 
 ### UI ACTION WITH NO BACKEND
 

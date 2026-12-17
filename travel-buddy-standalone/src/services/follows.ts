@@ -4,7 +4,7 @@
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
 import type { DiscoveryScope } from './discoveryViewerScope.ts';
 
 function apiBase(): string {
@@ -68,7 +68,9 @@ export async function followUser(userId: string): Promise<FollowResult<FollowRec
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, data: null, errorKind: 'stale_request' };
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
@@ -222,7 +224,9 @@ export async function searchUsers(query: string, limit = 20, request?: SearchUse
 
 export async function clearSuggestionsSeen(): Promise<FollowResult<{ cleared: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, data: null, errorKind: 'stale_request' };
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
@@ -243,7 +247,9 @@ export async function clearSuggestionsSeen(): Promise<FollowResult<{ cleared: bo
 
 export async function getSuggestedTravelers(limit = 10): Promise<FollowResult<TravelerSearchResult[]>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, data: null, errorKind: 'stale_request' };
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {

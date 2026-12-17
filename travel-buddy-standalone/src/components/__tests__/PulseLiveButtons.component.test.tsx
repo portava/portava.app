@@ -40,6 +40,26 @@ it('Choose City on the empty Live Pulse rail opens the city picker, not traveler
   expect(router.push).not.toHaveBeenCalled();
 });
 
+it('exposes the expanded rail, selected filter, reset and retry to screen readers', async () => {
+  const pulse = { items: [{ id: 'e', item_id: 'e', item_type: 'event', status_label: 'Upcoming',
+    title: 'Market', reason_labels: [], primary_action: { label: 'View', type: 'navigate_event' } }],
+    loading: false, error: null, sessionId: null, refresh: jest.fn(), dismiss: jest.fn(),
+    changeContext: jest.fn() } as unknown as UseLivePulseResult;
+  const view = await render(<LivePulseRail pulse={pulse} />);
+  const header = () => screen.getByRole('button', { name: 'Live Pulse' });
+  expect(header().props.accessibilityState.expanded).toBe(true);
+  await fireEvent.press(header());
+  expect(header().props.accessibilityState.expanded).toBe(false);
+  await fireEvent.press(header());
+  await fireEvent.press(screen.getByRole('button', { name: 'My Trip' }));
+  expect(screen.getByRole('button', { name: 'My Trip' }).props.accessibilityState.selected).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Show all' }));
+  expect(screen.getByRole('button', { name: 'All' }).props.accessibilityState.selected).toBe(true);
+  await view.rerender(<LivePulseRail pulse={{ ...pulse, error: 'offline' }} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+  expect(pulse.refresh).toHaveBeenCalledTimes(1);
+});
+
 describe('Circle suggestions name what the Circle screen offers', () => {
   const card = (cardType: CompassCircleCard['cardType'], contextId: string, title: string): CompassCircleCard =>
     ({ cardType, contextType: 'trip', contextId, contextTitle: title, metadata: { activeCount: 2, othersActiveCount: 1 } });

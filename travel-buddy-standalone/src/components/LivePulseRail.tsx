@@ -42,16 +42,16 @@ function EmptyState() {
       <Text style={styles.emptySub}>Create an event, start a trip, or explore what's near you.</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.emptyActions}>
         {/* Routes match actual Expo Router file structure */}
-        <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/events/create' as any)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/events/create' as any)}>
           <Text style={styles.emptyBtnText}>Create Event</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/trip/new' as any)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/trip/new' as any)}>
           <Text style={styles.emptyBtnText}>New Trip</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/circle' as any)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/circle' as any)}>
           <Text style={styles.emptyBtnText}>Find Your Circle</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.emptyBtn} onPress={openCityPicker}>
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={openCityPicker}>
           <Text style={styles.emptyBtnText}>Choose City</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -98,7 +98,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
   if (!loading && !error && items.length === 0) {
     return (
       <View style={styles.container}>
-        <Pressable style={styles.headerRow} onPress={() => setExpanded((e) => !e)}>
+        <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
           <Text style={styles.headerTitle}>Live Pulse</Text>
           {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
         </Pressable>
@@ -110,7 +110,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
   return (
     <View style={styles.container}>
       {/* Collapsible header */}
-      <Pressable style={styles.headerRow} onPress={() => setExpanded((e) => !e)}>
+      <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
         <View style={styles.headerLeft}>
           <Text style={styles.headerTitle}>Live Pulse</Text>
           {!expanded && items.length > 0 && (
@@ -131,6 +131,8 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
             {RAIL_FILTERS.map((chip) => (
               <Pressable
                 key={chip}
+                accessibilityRole="button"
+                accessibilityState={{ selected: activeFilter === chip }}
                 style={[styles.chip, activeFilter === chip && styles.chipActive]}
                 onPress={() => setActiveFilter(chip)}
               >
@@ -149,7 +151,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
           ) : error ? (
             <View style={styles.errorState}>
               <Text style={styles.errorText}>Couldn't load live plans.</Text>
-              <Pressable style={styles.retryBtn} onPress={refresh}>
+              <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={refresh}>
                 <RefreshCw size={14} color={color.signal} />
                 <Text style={styles.retryText}>Retry</Text>
               </Pressable>
@@ -157,7 +159,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
           ) : filteredItems.length === 0 ? (
             <View style={styles.filterEmpty}>
               <Text style={styles.filterEmptyText}>Nothing matches this filter.</Text>
-              <Pressable onPress={() => setActiveFilter('All')}>
+              <Pressable accessibilityRole="button" onPress={() => setActiveFilter('All')}>
                 <Text style={styles.filterEmptyClear}>Show all</Text>
               </Pressable>
             </View>

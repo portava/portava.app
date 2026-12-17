@@ -134,7 +134,7 @@ export function CircleCompassSuggestions({ refreshKey = 0 }: { refreshKey?: numb
       <View style={styles.header}>
         <Users size={16} color={color.ink} />
         <Text style={styles.title}>Suggested for your Circle</Text>
-        <Pressable onPress={() => router.push('/circle' as any)} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Manage Circle" onPress={() => router.push('/circle' as any)} hitSlop={8}>
           <Text style={styles.seeAll}>Manage →</Text>
         </Pressable>
       </View>

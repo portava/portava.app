@@ -4583,7 +4583,7 @@ TV-U1, TV-P0**.
   not proof that a live traveler response supplies a badge.
   Source: `travel-buddy-standalone/src/components/TravelerRow.tsx:138#identityBadge={user.identityBadge}`,
   `travel-buddy-standalone/src/components/interaction/UserNameButton.tsx:39#<UserIdentityLink`,
-  `travel-buddy-standalone/src/services/follows.ts:177#identityBadge?`.
+  `travel-buddy-standalone/src/services/follows.ts:179#identityBadge?`.
 - TV-5a: the existing Safety & Verification hub now links to the existing verification screen and
   opens the existing SOS help sheet even after profile-status failure
   (`travel-buddy-standalone/app/profile/edit/safety.tsx:98#title="Verification status"`,

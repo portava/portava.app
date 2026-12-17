@@ -18,6 +18,7 @@ import {
   clearSuggestionsSeen,
   type TravelerSearchResult,
 } from '../services/follows.ts';
+import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
@@ -125,7 +126,16 @@ interface CardProps {
 }
 
 function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
-  const [following, setFollowing] = useState(user.isFollowing);
+  const [relationship, setRelationship] = useState<'none' | 'following' | 'outgoing_pending' | 'friends'>(
+    user.isFollowing ? 'following' : user.friendRequestPending ? 'outgoing_pending' : 'none',
+  );
+  const connected = relationship !== 'none';
+  const action = relationship === 'following' ? 'Following' : relationship === 'friends' ? 'Friends'
+    : relationship === 'outgoing_pending' ? 'Pending' : user.isPrivate ? 'Request' : 'Follow';
+  const [failed, setFailed] = useState(false);
+  const busy = useRef(false);
+  const generation = useRef(0);
+  React.useLayoutEffect(() => () => { generation.current++; }, []);
   const [toggling, setToggling] = useState(false);
   const opacity = useRef(new Animated.Value(1)).current;
   const scale = useRef(new Animated.Value(1)).current;
@@ -133,19 +143,33 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
   const marginRight = useRef(new Animated.Value(0)).current;
 
   async function handleFollow() {
-    if (toggling || following) return;
+    if (busy.current || connected) return;
+    const generationAtPress = generation.current;
+    const scope = currentDiscoveryScope();
+    const current = () => generationAtPress === generation.current && isCurrentDiscoveryScope(scope);
+    busy.current = true;
     setToggling(true);
-    setFollowing(true);
-    const res = await followUser(user.id);
-    if (res.ok) {
-      animateOut(() => onFollowed(user.id));
-    } else {
-      setFollowing(false);
-    }
+    setFailed(false);
+    const reply = await followUser(user.id).catch(() => null);
+    if (!current()) return;
+    const data = reply?.ok ? reply.data : null;
     setToggling(false);
+    if (data?.userId === user.id && data.following === true && !data.friendRequest) {
+      setRelationship('following');
+      animateOut(() => onFollowed(user.id));
+      return;
+    }
+    busy.current = false;
+    if (data?.userId === user.id && data.friendRequest && data.following === false
+        && (data.status === 'outgoing_pending' || data.status === 'friends')) {
+      setRelationship(data.status);
+    } else {
+      setFailed(true);
+    }
   }
 
   function animateOut(onDone: () => void) {
+    const attempt = generation.current;
     Animated.parallel([
       Animated.timing(opacity, { toValue: 0, duration: 200, useNativeDriver: false }),
       Animated.timing(scale, { toValue: 0.85, duration: 200, useNativeDriver: false }),
@@ -154,10 +178,12 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
         Animated.timing(width, { toValue: 0, duration: 180, useNativeDriver: false }),
         Animated.timing(marginRight, { toValue: -12, duration: 0, useNativeDriver: false }),
       ]),
-    ]).start(() => onDone());
+    ]).start(() => { if (attempt === generation.current) onDone(); });
   }
 
   function handleDismiss() {
+    if (busy.current) return;
+    busy.current = true;
     animateOut(() => onDismiss(user.id));
   }
 
@@ -171,46 +197,57 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
 
   return (
     <Animated.View style={{ opacity, transform: [{ scale }], width, marginRight, overflow: 'hidden' }}>
-      <Pressable style={styles.card} onPress={handlePress}>
+      <View style={styles.card}>
         <Pressable
           style={styles.dismissBtn}
+          accessibilityRole="button"
+          accessibilityLabel={`Dismiss ${displayName}`}
+          disabled={toggling}
           onPress={handleDismiss}
           hitSlop={8}
         >
           <X size={11} color={color.mute} />
         </Pressable>
-        <AvatarImage
-          uri={user.avatarUrl}
-          user={{ displayName: user.displayName, username: user.username }}
-          size={44}
-          style={styles.avatar}
-        />
-        <View style={styles.cardNameRow}>
-          <Text style={styles.cardName} numberOfLines={1}>{displayName}</Text>
-          {user.verified ? <VerifiedStamp size="sm" /> : null}
-        </View>
-        {handle ? <Text style={styles.cardHandle} numberOfLines={1}>{handle}</Text> : null}
-        {reason ? <CardReasonLines reason={reason} /> : null}
+        <Pressable style={styles.profile} onPress={handlePress} disabled={!user.username}
+          accessibilityRole="button" accessibilityLabel={`View profile ${displayName}`}
+          accessibilityHint={reason ?? undefined}>
+          <AvatarImage
+            uri={user.avatarUrl}
+            user={{ displayName: user.displayName, username: user.username }}
+            size={44}
+            style={styles.avatar}
+          />
+          <View style={styles.cardNameRow}>
+            <Text style={styles.cardName} numberOfLines={1}>{displayName}</Text>
+            {user.verified ? <VerifiedStamp size="sm" /> : null}
+          </View>
+          {handle ? <Text style={styles.cardHandle} numberOfLines={1}>{handle}</Text> : null}
+          {reason ? <CardReasonLines reason={reason} /> : null}
+        </Pressable>
         <Pressable
-          style={[styles.followBtn, following && styles.followingBtn]}
-          onPress={handleFollow}
-          disabled={toggling || following}
+          style={[styles.followBtn, connected && styles.followingBtn]}
+          accessibilityRole="button"
+          accessibilityLabel={`${action} ${displayName}`}
+          accessibilityState={{ busy: toggling, disabled: toggling || connected }}
+          onPress={() => { void handleFollow(); }}
+          disabled={toggling || connected}
         >
           {toggling ? (
-            <ActivityIndicator size="small" color={following ? color.mute : color.onInk} />
-          ) : following ? (
+            <ActivityIndicator size="small" color={connected ? color.mute : color.onInk} />
+          ) : connected ? (
             <>
               <UserCheck size={11} color={color.mute} />
-              <Text style={styles.followingText}>Following</Text>
+              <Text style={styles.followingText}>{action}</Text>
             </>
           ) : (
             <>
               <UserPlus size={11} color={color.onInk} />
-              <Text style={styles.followText}>Follow</Text>
+              <Text style={styles.followText}>{action}</Text>
             </>
           )}
         </Pressable>
-      </Pressable>
+        {failed && <Text accessibilityRole="alert" style={styles.cardName}>Could not confirm. Try again.</Text>}
+      </View>
     </Animated.View>
   );
 }
@@ -244,9 +281,11 @@ function UndoToast({ visible, onUndo }: UndoToastProps) {
     <Animated.View
       style={[styles.toast, { opacity, transform: [{ translateY }] }]}
       pointerEvents={visible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
       <Text style={styles.toastLabel}>Suggestion removed</Text>
-      <Pressable onPress={onUndo} hitSlop={8}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Undo dismissal" onPress={onUndo} hitSlop={8}>
         <Text style={styles.toastUndo}>Undo</Text>
       </Pressable>
     </Animated.View>
@@ -259,6 +298,14 @@ interface PeopleYouMayKnowProps {
 
 export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
   const { userId, isAuthed } = useSession();
+  const scope = usePrivateSurfaceKey();
+  // Pending Undo, dismissals, in-flight follows and private rows belong
+  // to one audience. Never reuse them across logout or a privacy change.
+  if (!isAuthed || !userId) return null;
+  return <SuggestionsForViewer key={JSON.stringify([userId, scope])} userId={userId} refreshKey={refreshKey} />;
+}
+
+function SuggestionsForViewer({ userId, refreshKey }: PeopleYouMayKnowProps & { userId: string }) {
   const [suggestions, setSuggestions] = useState<TravelerSearchResult[]>([]);
   const [followingCount, setFollowingCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -285,7 +332,6 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
     setSuggestions([]);
     setReadFailed(false);
     setFollowingCount(null);
-    if (!isAuthed || !userId) { setLoading(false); return; }
     setLoading(true);
     try {
       const scope = currentDiscoveryScope();
@@ -304,7 +350,7 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
     } finally {
       if (generation === readGeneration.current) setLoading(false);
     }
-  }, [userId, isAuthed]);
+  }, [userId]);
 
   useEffect(() => {
     void load();
@@ -411,7 +457,6 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
   }, [commitPending]);
 
   // Hide: not authed, still loading with no data, following >= threshold
-  if (!isAuthed) return null;
   if (loading && suggestions.length === 0) return null;
   if (followingCount !== null && followingCount >= FOLLOWING_THRESHOLD) return null;
   if (readFailed) return (
@@ -431,6 +476,9 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
             onPress={handleRefresh}
             hitSlop={8}
             disabled={refreshing || loading}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh people suggestions"
+            accessibilityState={{ busy: refreshing || loading }}
             style={styles.refreshBtn}
           >
             {refreshing ? (
@@ -451,6 +499,9 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
         <View style={styles.emptyState}>
           <Text style={styles.emptyText}>You've seen everyone for now</Text>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="See new faces"
+            accessibilityState={{ busy: refreshing || loading }}
             style={[styles.newFacesBtn, (refreshing || loading) && styles.newFacesBtnDisabled]}
             onPress={handleRefresh}
             disabled={refreshing || loading}
@@ -553,6 +604,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#F0EDE8',
+  },
+  profile: {
+    alignItems: 'center',
+    gap: 5,
+    width: '100%',
   },
   cardNameRow: {
     flexDirection: 'row' as const,
