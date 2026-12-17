@@ -21,12 +21,13 @@ import { cancelMessageRequest } from '../../../services/messaging.ts'; import { 
 
 export interface CancelRequestButtonProps {
   requestId: string;
-  onCancelled: () => void;
-  onRecheck?: () => void;
+  refreshing?: boolean;
+  onCancelled: () => void | Promise<unknown>; // a returned promise (the screen's status reread) keeps the control pending
+  onRecheck?: () => void | Promise<unknown>;
   isCurrent?: () => boolean;
 }
 
-export function CancelRequestButton({ requestId, onCancelled, onRecheck, isCurrent }: CancelRequestButtonProps) {
+export function CancelRequestButton({ requestId, refreshing = false, onCancelled, onRecheck, isCurrent }: CancelRequestButtonProps) {
   const [busy, setBusy] = useState(false);
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
   const prompt = useRef<symbol | null>(null);
@@ -36,8 +37,15 @@ export function CancelRequestButton({ requestId, onCancelled, onRecheck, isCurre
     return () => { prompt.current = running.current = null; };
   }, [requestId]);
 
+  // A foreground or realtime read can supersede the first reread. Until the
+  // newest one settles, the last known request cannot authorize another tap.
+  const pending = busy || refreshing;
+  useLayoutEffect(() => {
+    if (refreshing) prompt.current = null;
+  }, [refreshing]);
+
   function ask() {
-    if (running.current || isCurrent?.() === false) return;
+    if (pending || running.current || isCurrent?.() === false) return;
     const owner = captureObservedOwnerSnapshot();
     if (!owner?.isCurrent()) return;
     const key = Symbol();
@@ -49,27 +57,33 @@ export function CancelRequestButton({ requestId, onCancelled, onRecheck, isCurre
       setBusy(true);
       const result = await cancelMessageRequest(requestId).catch(() => null);
       if (running.current !== key) return;
-      running.current = null;
-      setBusy(false);
-      if (!owner.isCurrent() || isCurrent?.() === false) return;
+      try {
+        if (owner.isCurrent() && isCurrent?.() !== false) await reread(result);
+      } catch {
+        // The request page owns the read error and its explicit Retry action.
+      } finally {
+        if (running.current === key) {
+          running.current = null;
+          setBusy(false);
+        }
+      }
+    }
+    function reread(result: Awaited<ReturnType<typeof cancelMessageRequest>> | null) {
       if (result?.ok && result.data?.requestId === requestId && result.data.status === 'cancelled') {
-        onCancelled();
-        return;
+        return onCancelled();
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
         && /^Request is already (accepted|declined)$/.test(result.message ?? '')) {
         Alert.alert('Already answered', 'They responded to your request before it was cancelled.');
-        onCancelled();
-        return;
+        return onCancelled();
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
         && ['Request is no longer pending','Request is already cancelled'].includes(result.message ?? '')) {
         Alert.alert('Request closed', 'This request is no longer pending.');
-        onCancelled();
-        return;
+        return onCancelled();
       }
       Alert.alert('Cancellation not confirmed', 'Check the latest request status before trying again.');
-      onRecheck?.();
+      return onRecheck?.();
     }
     Alert.alert('Cancel request?', 'Your message request will be withdrawn from their requests.', [
       { text: 'Keep waiting', style: 'cancel', onPress: () => { if (prompt.current === key) prompt.current = null; } },
@@ -80,14 +94,15 @@ export function CancelRequestButton({ requestId, onCancelled, onRecheck, isCurre
   return (
     <Pressable
       style={s.btn}
-      disabled={busy}
+      disabled={pending}
+      accessibilityState={{ disabled: pending, busy: pending }}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel="Cancel message request"
       testID="telegraph-cancel-request"
       onPress={ask}
     >
-      {busy ? <ActivityIndicator size="small" color={amberFor(palette)} /> : <Text style={s.label}>Cancel</Text>}
+      {pending ? <ActivityIndicator size="small" color={amberFor(palette)} /> : <Text style={s.label}>Cancel</Text>}
     </Pressable>
   );
 }

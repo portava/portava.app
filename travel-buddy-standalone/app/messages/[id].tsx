@@ -1485,7 +1485,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // PENDING outgoing message request to this person. We check the server so
   // that normal friends/followers who simply haven't replied yet are never
   // blocked. The status clears automatically once the recipient accepts.
-  const { pending: hasOutgoingRequest, requestId: outgoingRequestId, reload: reloadOutgoingRequest, error: requestError, isCurrent: currentRequest } = useOutgoingRequestStatus(
+  const { pending: hasOutgoingRequest, requestId: outgoingRequestId, loading: refreshingRequest, reload: reloadOutgoingRequest, error: requestError, isCurrent: currentRequest } = useOutgoingRequestStatus(
     isDirect ? (otherUserId ?? null) : null,
   );
   const checkingRequest = isDirect && !!otherUserId && hasOutgoingRequest == null;
@@ -2330,7 +2330,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             {checkingRequest ? requestError ?? 'Checking request status…' : 'Waiting for reply — your message is in their requests.'}
           </Text>
           {requestError ? <Pressable accessibilityRole="button" onPress={reloadOutgoingRequest}><Text style={styles.waitingBannerText}>Retry</Text></Pressable> : null}
-          {outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} isCurrent={currentRequest}
+          {outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} refreshing={refreshingRequest} isCurrent={currentRequest}
             onCancelled={reloadOutgoingRequest} onRecheck={reloadOutgoingRequest} /> : null}
         </View>
       )}

@@ -22,7 +22,7 @@
  * Pure: imports only the pure itineraryTimes.ts. node:test-safe, and loadable
  * by the api-server's suites.
  */
-import { dateMs, usableZone, wallTimeToInstant, offsetWords, type ClockTime } from '../../../platform/input-assistance/paste/itineraryTimes.ts';
+import { dateMs, usableZone, partsInZone, wallTimeToInstant, offsetWords, type ClockTime } from '../../../platform/input-assistance/paste/itineraryTimes.ts';
 
 export { usableZone, offsetWords };
 
@@ -50,12 +50,8 @@ export function readClockText(text: string | null | undefined): ClockTime | null
  * rather than drawing the instant in some other zone.
  */
 export function instantInZone(iso: string | null | undefined, zone: string | null | undefined): { date: string; time: string } | null {
-  const z = usableZone(zone);
-  const ms = typeof iso === 'string' ? Date.parse(iso) : NaN;
-  if (!z || !Number.isFinite(ms)) return null;
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: z, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-  }).formatToParts(new Date(ms));
+  const parts = partsInZone(zone, typeof iso === 'string' ? Date.parse(iso) : NaN);
+  if (!parts) return null;
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 'NaN');
   const [y, mo, d, h, mi] = [get('year'), get('month'), get('day'), get('hour') % 24, get('minute')];
   if (![y, mo, d, h, mi].every(Number.isFinite)) return null;
