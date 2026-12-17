@@ -21,6 +21,8 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 import { RankingEvent, OUTCOME_TO_ANALYTICS_EVENT } from "../services/ranking/rankingAnalytics.js";
 import { recordNegativeDistributionSignal } from "../services/ranking/DiscoveryRankingService.js";
 import { recommendationIdFor } from "../lib/discoveryRecommendationId.js";  import { RECOMMENDATION_ID_SHAPE, RECOMMENDATION_ARBITER, RECOMMENDATION_ID_MIGRATION, isMissingRecommendationIdSchema, noteRecommendationIdAbsent, recommendationIdSchemaAbsent, reportRankEventsRejection, _resetRecommendationIdSchemaLatch as _resetSharedRecommendationIdLatch } from "../lib/rankEventsProvenance.js";  /* one line ON PURPOSE — see WHY THIS FILE IS EDITED IN PLACE, below. */  import { bindOutcomeToExposure, checkEventSchemaVersion, canonicalServedAt, isDuplicateExposureReplay, type OutcomeBinding } from "../lib/discoveryRecommendationRecord.js";  /* census-discovery §48 — the shared served-recommendation contract */
+import { communityPlaceAccess } from '../lib/discoveryCacheEligibility.js';
+import { DiscoveryServePoint } from '../lib/discoveryServeLog.js';
 import { decodeRecommendationToken } from '../compass/CompassExplanationEngine.js';
 
 const router = Router();
@@ -37,6 +39,18 @@ router.post('/rank-events/visible',asyncHandler(async(req,res)=>{
   if(!input.success)return sendError(res,'invalid_payload');
   const sc=getServiceClient(); if(!sc)return sendError(res,'server_not_configured');
   const {surface,item_id:item,recommendation_id:token}=input.data;
+  if (surface === 'discovery' && UUID_RE.test(item)) {
+    // A UUID can also name a non-community source. Check who issued this
+    // exposure before applying the community policy to it.
+    const issued = await readClaimedExposure(sc, auth.user.id, token, req.log);
+    if (issued.error) return sendError(res, 'degraded_unavailable');
+    if (issued.row?.surface !== surface || issued.row.item_id !== item) return sendError(res, 'conflict');
+    if (issued.row.features?.servePoint === DiscoveryServePoint.COMMUNITY) {
+      const access = await communityPlaceAccess(sc, auth.user.id, item);
+      if (access.status === 'unreadable') return sendError(res, 'degraded_unavailable');
+      if (access.status !== 'available') return sendError(res, 'conflict');
+    }
+  }
   if (surface==='compass') {
     const signed=decodeRecommendationToken(token);
     if(signed?.userId!==auth.user.id || signed.itemId!==item) return sendError(res,'conflict','This pick belongs to a different recommendation.');
@@ -253,6 +267,23 @@ router.post("/rank-events/outcome", asyncHandler(async (req, res) => {
     return;
   }
   const binding = claimedId ? bindOutcomeToExposure({ callerUserId: user.id, body: { item_id, surface, outcome }, row, upgradable: upgradableOutcomesFor(outcome) }) : null; if (binding && refuseUnboundOutcome(res, binding)) return; const cas = newOutcomeCas(outcome, binding); const recommendationId = claimedId ?? exposureTokenFor(row, user.id, item_id, surface);  // `04` §10.6; §48 DV-37/46 — bind a claimed id to THIS viewer, then compare-and-set
+  if (surface === 'discovery' && row.features?.servePoint != null) {
+    if (row.features.servePoint === DiscoveryServePoint.COMMUNITY) {
+      const access = await communityPlaceAccess(sc, user.id, item_id);
+      if (access.status === 'unreadable') return sendError(res, 'degraded_unavailable');
+      if (access.status !== 'available') return sendError(res, 'conflict');
+    }
+    // The v2 evidence contract requires a prior visible receipt for positive
+    // attribution. A direct bookmark or unstamped map action owns no exposure.
+    if (outcome === 'save' || outcome === TRIP_ADD) {
+      if (!claimedId || (session_id && row.session_id !== session_id)) return sendError(res, 'conflict');
+      const visible = await sc.from('rank_events').select('first_visible_at')
+        .eq('id', row.id).eq('user_id', user.id).eq('item_id', item_id)
+        .eq('surface', surface).eq('recommendation_id', claimedId).maybeSingle();
+      if (visible.error) return sendError(res, 'degraded_unavailable');
+      if (!visible.data?.first_visible_at) return sendError(res, 'conflict');
+    }
+  }
   const { error: updateErr } = await compareAndSetClient(sc
     .from("rank_events")
     .update({ outcome, outcome_at: new Date().toISOString(), ...(canStampExposureToken(recommendationId) ? { recommendation_id: recommendationId } : {}), ...(clientEventId && canStampOutcomeKey() ? { outcome_client_event_id: clientEventId } : {}) })

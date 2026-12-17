@@ -103,7 +103,7 @@ import { reasonCodesByIdFromProvenance } from "../lib/discoveryReasonCodes.js";
 // having read no claim — so the served order and JSON are byte-identical.
 import { parseIntentMode, withDiscoveryLiveRank, withDiscoveryLiveSafety } from "../lib/discoveryLiveRankRead.js";
 import {
-  blockFingerprint, authorizedContextKey, eligibleDbIdSet, withMutedAuthors, withCurrentRows,  // census-discovery §47 — the author policy (mutes, standing) and cache-B row revocation
+  blockFingerprint, authorizedContextKey, eligibleDbIdSet, withMutedAuthors, withCurrentRows, communityPlaceAccess,  // census-discovery §47 — the author policy (mutes, standing) and cache-B row revocation
   cacheBEntryUsable, inactiveSubmitterIds, submitterInGoodStanding, inactiveSubmittersFromEmbed, isAdultOnlyVenue,
   rankVersionKey,
   CACHE_B_TTL_MS,
@@ -3398,13 +3398,13 @@ router.post("/discovery/community/:placeId/save", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { res.json({ ok: false, reason: "server_not_configured" }); return; }
   try {
-    const { data: place, error: fetchErr } = await sc
-      .from("discovery_places")
-      .select("id, saved_count")
-      .eq("id", placeId)
-      .maybeSingle();
-    if (fetchErr) { res.json({ ok: false, reason: "unavailable" }); return; }
-    if (!place) { sendError(res, "not_found", "Place not found"); return; }
+    const place = await communityPlaceAccess(sc, user.id, placeId);
+    if (place.status === "unreadable") {
+      res.json({ ok: false, reason: "unavailable" }); return;
+    }
+    if (place.status !== "available") {
+      sendError(res, "not_found", "Place not found"); return;
+    }
     // Only a first-time save by this user may bump saved_count. Repeated POSTs
     // upsert the same idempotent (user_id, place_id) row, so incrementing
     // unconditionally let one account inflate saved_count without limit and
@@ -3429,7 +3429,7 @@ router.post("/discovery/community/:placeId/save", async (req, res) => {
       // versus the previous unbounded self-inflation.)
       const { error: updateErr } = await sc
         .from("discovery_places")
-        .update({ saved_count: ((place as any).saved_count ?? 0) + 1 })
+        .update({ saved_count: place.savedCount + 1 })
         .eq("id", placeId);
       if (updateErr) { res.json({ ok: false, reason: "unavailable" }); return; }
     }

@@ -8,6 +8,7 @@
 import React from 'react';
 import { AppState } from 'react-native';
 import { act, render } from '@testing-library/react-native';
+import { fireRankOutcome } from '../../../hooks/useRankOutcome.ts';
 import { VisibleRecommendation } from '../VisibleRecommendation.tsx';
 import { EventMenuFlatList } from '../../../features/eventMenu/EventMenuScrollView.tsx';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
@@ -190,6 +191,40 @@ describe('M8 hidden rows and duplicate delivery', () => {
     await act(async () => replies[0]!(204));
     await flush();
     await act(async () => readings[0]!(true));
+    expect(sent).toHaveLength(1);
+    await view.unmount();
+  });
+});
+
+describe('actions during a measured Discovery impression', () => {
+  it.each(['save', 'trip_add'] as const)('waits for the same card before %s', async outcome => {
+    const view = await render(card(A1));
+    await act(async () => readings[0]!(true));
+    await act(async () => mockTokens[0]!(observedOwnerAccessToken('traveler-a', 'a1')));
+    await flush();
+    fireRankOutcome('place-y', 'discovery', outcome, null, A1);
+    await flush();
+    expect(mockTokens).toHaveLength(1);
+    await act(async () => replies[0]!(204));
+    await flush();
+    expect(mockTokens).toHaveLength(2);
+    await act(async () => mockTokens[1]!(observedOwnerAccessToken('traveler-a', 'a1')));
+    await flush();
+    expect(sent[1]?.body).toMatchObject({ item_id: 'place-y', recommendation_id: A1, outcome });
+    await act(async () => replies[1]!(200));
+    await view.unmount();
+  });
+
+  it.each(['refusal', 'switch'])('drops the outstanding attribution on %s', async reason => {
+    const view = await render(card(A1));
+    await act(async () => readings[0]!(true));
+    await act(async () => mockTokens[0]!(observedOwnerAccessToken('traveler-a', 'a1')));
+    await flush();
+    fireRankOutcome('place-y', 'discovery', 'save', null, A1);
+    if (reason === 'switch') login('traveler-b', 'b1');
+    await act(async () => replies[0]!(reason === 'switch' ? 204 : 409));
+    await flush();
+    expect(mockTokens).toHaveLength(1);
     expect(sent).toHaveLength(1);
     await view.unmount();
   });

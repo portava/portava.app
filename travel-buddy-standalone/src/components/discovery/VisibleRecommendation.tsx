@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { View, type ViewProps } from 'react-native';
 import { useVisibleEvent } from '../../features/eventMenu/useVisibleEvent.ts';
+import { discoveryViewKey, publishView } from '../../services/pendingVisibleEvidence.ts';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
@@ -34,11 +35,17 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
     const current = binding.current;
     if (!current || current.item !== id || current.token !== recommendation || current.surface !== surface
         || current.session !== session || !current.owner.isCurrent()) throw new Error('Recommendation is no longer current');
-    const result = await fetchOwnedApi('/api/rank-events/visible', {
-      owner: current.owner, method: 'POST',
-      body: { item_id: id, recommendation_id: recommendation, session_id: session, surface },
-    });
-    if (!result.ok) throw new Error('Visible recommendation could not be matched');
+    const send = async () => {
+      const result = await fetchOwnedApi('/api/rank-events/visible', {
+        owner: current.owner, method: 'POST',
+        body: { item_id: id, recommendation_id: recommendation, session_id: session, surface },
+      });
+      return result.ok;
+    };
+    const accepted = surface === 'discovery'
+      ? await publishView(discoveryViewKey(id, recommendation), current.owner, send)
+      : await send();
+    if (!accepted) throw new Error('Visible recommendation could not be matched');
     if (binding.current === current && current.owner.isCurrent()) confirmation.current?.();
   }, [session, surface, page]);
 

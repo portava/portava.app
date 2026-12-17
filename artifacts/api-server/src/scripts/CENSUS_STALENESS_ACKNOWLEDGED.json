@@ -3649,6 +3649,7 @@
         "artifacts/api-server/src/domain/trips/services/TripReplan.ts",
         "artifacts/api-server/src/server/trips/integrationAdapters/reservationExtract.ts",
         "artifacts/api-server/src/server/trips/roamCoordinator.ts",
+        "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts",
         "artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts",
         "artifacts/api-server/src/test/db/rabAppointmentBridge.db.test.ts",
         "artifacts/api-server/src/test/db/tripContinuity.db.test.ts",
@@ -3759,7 +3760,9 @@
       "review20261215pr832guards": "2026-12-15 The scan now follows factory mounts, named handlers and the actor-bound session SQL. There are no new authorization exemptions or runtime permission changes.",
       "review20261215pr832Clock": "Three SQL suites compare exact instants and calendar-day retention across daylight-saving boundaries. The Trips kernel, retention rule and writes under test are unchanged.",
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. TR3, TR419 and TR434. The real invitation routes retain both writer paths and require a current host and reviewed return. The venue validator is a read contract, now recorded in the regenerated inventory. Crew and share readers narrow by session. The withdrawal SQL here is proposal-only. Existing tests preserve receipt, block and dispute boundaries. Local changes do not prove deployed coordination or settlement.",
+      "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts": "c0d87bc4a4f90c337ad5dfe2750695930e6da14c",
         "artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts": "fbdef18bcfe084f9308cecb42da13a4bbb284ed8",
         "artifacts/api-server/src/domain/trips/services/ReviewedVenueHours.ts": "9f30eca71d437602ea0dfbd3ac5ca8ab27c72a5c",
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "49c2bab767605d65d5fbd49edd4c773afaacfebb",

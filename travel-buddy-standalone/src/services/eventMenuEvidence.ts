@@ -2,15 +2,9 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './mess
 import { invalidateEventMenus } from './eventMenuRevision.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 
-type PendingView = { owner: MessagingOwnerRequest; request: Promise<boolean> };
-const pendingViews = new Map<string, PendingView>();
-const itemKey = (id: string, response: string) => JSON.stringify([response, id]);
+import { pendingFor, publishView } from './pendingVisibleEvidence.ts';
 
-function pendingFor(key: string, owner: MessagingOwnerRequest) {
-  const entry = pendingViews.get(key);
-  return entry && entry.owner.ownerId === owner.ownerId && entry.owner.sessionId === owner.sessionId
-    && entry.owner.isCurrent() ? entry.request : undefined;
-}
+const itemKey = (id: string, response: string) => JSON.stringify(['event', response, id]);
 
 async function submit(id: string, response: string, kind: 'visible_impression' | 'hide', owner: MessagingOwnerRequest) {
   try {
@@ -38,14 +32,7 @@ export function recordCardEvidence(id: string, response: string, kind: 'visible_
   if (!owner?.isCurrent()) return Promise.resolve(false);
   if (kind === 'hide') return submit(id, response, kind, owner);
   const key = itemKey(id, response);
-  const existing = pendingFor(key, owner);
-  if (existing) return existing;
-  const request = submit(id, response, kind, owner).finally(() => {
-    // The previous session can settle after a fresh view reused this item key.
-    if (pendingViews.get(key)?.request === request) pendingViews.delete(key);
-  });
-  pendingViews.set(key, { owner, request });
-  return request;
+  return publishView(key, owner, () => submit(id, response, kind, owner));
 }
 
 // A fast tap can navigate before the measured impression is acknowledged.

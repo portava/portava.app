@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useMemo } from 'react';
+import { discoveryViewKey, pendingFor } from '../services/pendingVisibleEvidence.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../services/messagingOwnerRequest.ts';
 import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
 import { invalidateDiscoveryCaches } from '../services/discoveryViewerScope.ts';
@@ -137,6 +138,10 @@ export function fireRankOutcome(
     try {
       const owner = captureMessagingOwnerRequest();
       if (!owner) return;
+      if (surface === 'discovery' && recommendationId && (outcome === 'save' || outcome === 'trip_add')) {
+        const pending = pendingFor(discoveryViewKey(itemId, recommendationId), owner);
+        if (pending && (!await pending || !owner.isCurrent())) return;
+      }
       const token = await messagingOwnerToken(owner);
       if (!token || !owner.isCurrent()) return;
       const body = outcomeBody(itemId, surface, outcome, sessionId, recommendationId, newClientEventId());

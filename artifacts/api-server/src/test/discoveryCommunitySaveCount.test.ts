@@ -54,8 +54,8 @@ function makeFakeClient(currentUserId: string, saves: Set<string>, place: { id: 
           place.saved_count = (upsertRow.saved_count as number);
           return { data: null, error: null };
         }
-        // select id, saved_count
-        return { data: { id: place.id, saved_count: place.saved_count }, error: null };
+        // The control is a current venue with no author.
+        return { data: { id: place.id, saved_count: place.saved_count, status: "active", submitted_by: null }, error: null };
       }
       if (table === "discovery_place_saves") {
         const key = `${eq.user_id ?? currentUserId}|${eq.place_id ?? place.id}`;
