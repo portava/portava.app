@@ -64,7 +64,7 @@ import { Text } from 'react-native';
 // ── Module-level mock state ────────────────────────────────────────────────
 
 const mockGetAccountStatus = jest.fn();
-let mockAuthCallback: ((uid: string | null) => void) | null = null;
+let mockAuthCallback: ((uid: string | null, sessionId?: string) => void) | null = null;
 
 const TOKEN_UNAVAILABLE = 'token_unavailable';
 
@@ -80,7 +80,7 @@ jest.mock('../../services/profile.ts', () => ({
 // client at import time.
 jest.mock('../../services/auth.ts', () => ({
   getSessionUserId: () => Promise.resolve('user-1'),
-  onAuthChange: (cb: (uid: string | null) => void) => {
+  onAuthChange: (cb: (uid: string | null, sessionId?: string) => void) => {
     mockAuthCallback = cb;
     return () => { mockAuthCallback = null; };
   },
@@ -138,6 +138,24 @@ beforeEach(() => {
 });
 
 describe('AccountStatusGate — false auth wall (3658)', () => {
+  it('reads once for repeated events on one session and checks afresh on replacement and remount', async () => {
+    mockGetAccountStatus.mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    const ui = await renderGate();
+    await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(1));
+    await act(async () => { mockAuthCallback!('user-1', 'login-a'); });
+    await act(async () => { mockAuthCallback!('user-1', 'login-a'); });
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(1);
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' } });
+    await act(async () => { mockAuthCallback!('user-1', 'login-b'); });
+    expect(await screen.findByText('Your account is deactivated')).toBeTruthy();
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
+    await ui.unmount();
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'unauthenticated' });
+    await renderGate();
+    expect(await screen.findByText(WALL)).toBeTruthy();
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(3);
+  });
+
   it('POSITIVE CONTROL: a real server verdict it cannot read still raises the wall', async () => {
     // Without this passing, every "no wall" assertion below is vacuous: they
     // would all pass against a gate that had simply stopped blocking.
