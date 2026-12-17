@@ -212,7 +212,15 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     assert.deepEqual([(await payout.row()).state, (await payout.row()).failure_code, b.paidOut, b.recipients[maya.recipient]], ["paid", null, { USD: 3600 }, { USD: 0 }]);
     assert.equal(await w.one("SELECT count(*)::int FROM public.rent_buddy_payment_refunds"), 0);
     assert.deepEqual(await shown(maya, next), agreed(3600, 0));
-    w.evidence("V-lost-payout-answer", { payout: await payout.row(), refund: refused, processor: b, journal: await w.buddyBooks(), buddySees: await shown(maya, next) });
+    // The booking's own entries are unchanged; the payout is booked once, on its own key. Maya's 36.00 leaves clearing.
+    const paidOut = await w.all<{ key: string; entries: Array<{ account: string; owner: string; minor: number }> }>(`SELECT t.idempotency_key AS key,
+      json_agg(json_build_object('account',a.account_type,'owner',coalesce(pr.name,pp.label),'minor',e.amount_minor::int) ORDER BY a.account_type) AS entries
+      FROM public.payment_transactions t JOIN public.payment_ledger_entries e ON e.transaction_id=t.id JOIN public.payment_accounts a ON a.id=e.account_id
+      LEFT JOIN public.payment_parties pp ON pp.id=a.owner_id LEFT JOIN public.profiles pr ON pr.id=pp.profile_id
+      WHERE t.scope='rab_payments' AND t.cause_kind='adjustment' AND t.cause_id='rab_payout:'||$1 GROUP BY t.id`, [payout.id]);
+    assert.deepEqual(paidOut.map((t) => t.entries), [[{ account: "processor_clearing", owner: "fake", minor: 3600 }, { account: "user_payable", owner: "maya", minor: -3600 }]], JSON.stringify(paidOut));
+    assert.deepEqual(await w.buddyBooks(), { "processor_clearing fake USD": -4400, "user_payable maya USD": 3600, "platform_revenue portava USD": 400, "tax_withheld portava USD": 400 });
+    w.evidence("V-lost-payout-answer", { payout: await payout.row(), refund: refused, processor: b, journal: await w.buddyBooks(), payoutJournal: paidOut, buddySees: await shown(maya, next) });
   });
 
   it("E10 one of two milestones was delivered: it alone is paid for, and its processor, journal, receipt and earnings agree", async () => {
