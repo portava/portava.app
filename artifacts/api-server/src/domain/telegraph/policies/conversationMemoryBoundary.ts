@@ -72,11 +72,11 @@ export const MEMORY_CREATION_TABLES = [
 ] as const;
 
 /**
- * Memory RPCs that CREATE or PROJECT memory rows. Erasure, retrieval, export,
- * reset and expiry sweeps destroy or read and are not creation.
+ * Include RPCs that create or project memory rows. Exclude reads, exports, resets and erasure.
  */
 export const MEMORY_CREATION_RPCS = [
   "memory_kernel_execute",
+  "compass_commit_memory",
   "telegraph_memory_draft_execute",
   "project_user_memory",
   "project_user_memory_with_retraction",
