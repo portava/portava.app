@@ -5,8 +5,8 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { duringLogin } from '../lib/signInPersistence.ts';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
-import { messagingSessionIdentity } from './messagingOwnerRequest.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, messagingSessionIdentity, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts';
 import { diagnosticError, diagnosticUserId } from '../lib/sentryPrivacy.ts';
 import { getSentry } from '../lib/sentry.ts';
 import { timeoutSignal } from '../lib/timeoutSignal.ts';
@@ -162,7 +162,12 @@ export async function signUp(email: string, password: string, meta?: { name?: st
  * The direct Supabase upsert fallback has been intentionally removed — PostgREST cannot
  * verify P-256 JWTs so auth.uid() returns NULL under RLS and direct inserts fail for new users.
  */
-export async function ensureProfile(userId: string, email: string, meta?: { name?: string; handle?: string }): Promise<void> {
+export async function ensureProfile(
+  userId: string,
+  email: string,
+  meta?: { name?: string; handle?: string },
+  reason: 'interactive' | 'recovery' = 'interactive',
+): Promise<void> {
   // When a test session token is injected, bypass the isSupabaseConfigured guard
   // (same pattern as _setTestAuthToken in profile.ts).
   if (!isSupabaseConfigured && !_testSessionToken) return;
@@ -172,11 +177,53 @@ export async function ensureProfile(userId: string, email: string, meta?: { name
     throw new Error('ensureProfile: EXPO_PUBLIC_API_BASE_URL is not configured');
   }
 
+  const owner = _testSessionToken ? null : captureMessagingOwnerRequest();
+  if (owner && owner.ownerId !== userId) throw new Error('ensureProfile: session changed');
+
+  // A provider remount can race the explicit sign-in and the first recovery.
+  // Only a defensive retry can join. Always forward explicit signup/SSO details.
+  const previous = profileBootstrap;
+  if (reason === 'recovery' && owner && previous?.owner.isCurrent()
+    && previous.owner.sessionId === owner.sessionId && previous.owner.ownerId === userId) {
+    const acknowledged = await previous.result.catch(() => null);
+    if (!owner.isCurrent()) throw new Error('ensureProfile: session changed');
+    if (acknowledged !== null) {
+      const age = Date.now() - acknowledged;
+      if (age >= 0 && age < 5000) return;
+    }
+  }
+  const result = writeProfile(owner, userId, apiBase, email, meta);
+  const entry = owner ? { owner, result } : undefined;
+  profileBootstrap = entry;
+  try {
+    await result;
+  } catch (error) {
+    if (profileBootstrap === entry) profileBootstrap = undefined;
+    throw error;
+  }
+}
+
+// One in-process acknowledgement, with no email, profile, token or response body.
+let profileBootstrap: { owner: MessagingOwnerRequest; result: Promise<number | null> } | undefined;
+
+async function writeProfile(
+  owner: MessagingOwnerRequest | null,
+  userId: string,
+  apiBase: string,
+  email: string,
+  meta?: { name?: string; handle?: string },
+): Promise<number | null> {
   let token: string | undefined;
   if (_testSessionToken && (__DEV__ || process.env.NODE_ENV === 'test')) {
     token = _testSessionToken;
+  } else if (owner) {
+    token = (await messagingOwnerToken(owner)) ?? undefined;
+    if (!owner.isCurrent()) throw new Error('ensureProfile: session changed');
   } else {
+    // During startup the viewer observer may not have published a scope yet.
+    // Verify the current account without sharing work across unknown sessions.
     token = (await freshApiToken()) ?? undefined;
+    if (token && !await isCurrentSessionToken(userId, token)) throw new Error('ensureProfile: session changed');
   }
   if (!token) {
     throw new Error('ensureProfile: no session token available');
@@ -197,6 +244,8 @@ export async function ensureProfile(userId: string, email: string, meta?: { name
       `ensureProfile: API returned ${res.status} — ${(body as any)?.message ?? 'unknown error'}`,
     );
   }
+  const receipt = await res.json().catch(() => null);
+  return receipt?.ok === true ? Date.now() : null;
 }
 
 export async function signIn(email: string, password: string, rememberMe = true): Promise<AuthResult> {

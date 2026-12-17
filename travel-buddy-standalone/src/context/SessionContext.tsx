@@ -303,7 +303,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
         const email = session.user?.email ?? '';
         const name = session.user?.user_metadata?.name ?? undefined;
-        await ensureProfile(session.user.id, email, { name });
+        await ensureProfile(session.user.id, email, { name }, 'recovery');
       } catch (e) {
         // Transient failure — reset the guard so the next sign-in attempt
         // can trigger another recovery attempt. Still fire-and-forget: this
