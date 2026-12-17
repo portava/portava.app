@@ -28,6 +28,7 @@ import { color, type as t } from '../../theme/tokens.ts';
 import { imageHydrationRef } from '../../lib/displayMedia.ts';
 import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): on this line so no cited line moves
+import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 
 /** What the avatar stands for. Drives the fallback glyph, not just the tint. */
 export type AvatarKind = 'person' | 'trip' | 'circle' | 'group';
@@ -90,11 +91,14 @@ export function Avatar({
   // the glyph/initials fallback below rather than an empty circle.
   const ref = imageHydrationRef(uri);
   const isPrivate = !!ref && isPrivateMediaRefOf(ref);
-  const { resolved: hydrated } = useHydratedMedia(ref ? [ref] : []);
+  const { resolved: hydrated, sources } = useHydratedMedia(ref ? [ref] : []);
   // Derive directly from the current viewer's answer. Missing authorization,
-  // including during an account switch, immediately shows the initials.
-  const url = ref && isPrivate ? hydrated[ref] : ref;
-  const source = useMemo(() => url ? { uri: url } : null, [url]);
+  // including during an account switch, immediately shows the initials. Only
+  // a public image paints before its answer arrives; an app relay source is
+  // used only with the request headers that answer resolved for it.
+  const answer = ref ? hydrated[ref] : null;
+  const url = answer !== undefined ? answer : isPrivate ? null : ref;
+  const source = useMemo(() => hydratedMediaSource(url, sources), [url, sources]);
   const [failed, setFailed] = useState<typeof source>(null);
 
   if (source && source !== failed) {
@@ -106,7 +110,8 @@ export function Avatar({
         // bite here. One prop has to serve both branches.
         style={[box, selected && s.selectedRing, style as StyleProp<ImageStyle>]}
         contentFit="cover"
-        cachePolicy={isPrivate ? 'none' : 'memory-disk'}
+        // Private avatars and authenticated relay sources never reach the disk cache.
+        cachePolicy={isPrivate || source.headers ? 'none' : 'memory-disk'}
         recyclingKey={ref ?? undefined}
         transition={150}
         onError={() => setFailed(source)}

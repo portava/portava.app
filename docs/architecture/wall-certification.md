@@ -191,7 +191,7 @@ ahead of the scroll.
 
 This should not be credited as an implementation of the specified behaviour. The
 codebase demonstrates it knows the difference —
-`components/media/WatchFeedList.tsx:487-494` implements real poster prefetch
+`components/media/WatchFeedList.tsx:494-501` implements real poster prefetch
 ("preload upcoming items", next 2 on active-index change via `Image.prefetch`).
 The Wall does not use it.
 
@@ -260,9 +260,9 @@ account deletion keeps an anonymised tombstone profile rather than deleting the
 of what the user typed (`2271_wall_session_intents.sql:40-42`,
 `WallSessionIntentService.ts:345`) — survived deletion as orphaned personal data.
 Fix: an explicit, audited, user-scoped delete step `delete_wall_session_intent`
-(`services/accountDeletion/AccountDeletionService.ts:1045`), classified in
-`lib/deletionDispositions.ts:151,659`. Test:
-`test/accountDeletionCascade.test.ts:427`. (The same PR fixed two Passport tables
+(`services/accountDeletion/AccountDeletionService.ts:1087`), classified in
+`lib/deletionDispositions.ts:151,660`. Test:
+`artifacts/api-server/src/test/accountDeletionCascade.test.ts:484#["wall_session_intents", "delete_wall_session_intent"],`. (The same PR fixed two Passport tables
 the same way; out of scope here.)
 
 ### 5.4 `#343` (D12) — `useWallFeed` in-flight guard released by a stale request — FIXED (client)
@@ -325,7 +325,7 @@ piece absent. **MISSING** = absent. *No section is MISSING.*
 | § | Topic | Verdict | Evidence (file · symbol · line at `8f186410d`) |
 | --- | --- | --- | --- |
 | 1–2 | Product definition / Wall jobs | BUILT | `components/WallScreen.tsx:103-137` composes QuickMedia→LiveForYou→Header→FeedMode→Feed; `WallFeed.tsx` renders projections with no dependency on intelligence (header is an optional `ListHeaderComponent`, `:56,101`). |
-| 3 | Primary screen architecture | BUILT | `WallScreen.tsx`; bottom nav is the app tab bar (`travel-buddy-standalone/app/(tabs)/_layout.tsx:408#name="wall"`, registered hidden behind `wall_enabled`; corrected 2026-09-27 from 423, where it sat at a739137a9 with `href: null`, and its `href` now follows the flag). |
+| 3 | Primary screen architecture | BUILT | `WallScreen.tsx`; bottom nav is the app tab bar (`travel-buddy-standalone/app/(tabs)/_layout.tsx:431#name="wall"`, registered hidden behind `wall_enabled`; corrected 2026-09-27 from 423, where it sat at a739137a9 with `href: null`, and its `href` now follows the flag). |
 | 4 | Live For You | BUILT | `services/wall/LiveForYouService.ts` · `MAX_LIVE_FOR_YOU = 4` (`:42`, clamped `:117`), `MAX_SUBJECT_PROBES = 16` (`:46,129`), feed dedup; `LiveForYouStrip.tsx:55` renders `null` when empty. Test: `wallLiveForYou.test.ts:100,115`. |
 | 5 | Feed modes | BUILT | For You `WallRankingService.rankForYou:273`; Following `FollowingFeedService.buildFollowing:105` (strict reverse-chron); `FeedModeSwitcher.tsx` (`WallScreen.tsx:128#/><WallMomentsStrip liveItems={live.items} />{/* TM-live WALL-F13:`). |
 | 6 | Feed object model | BUILT | `lib/wallProjection.ts:224-231` · `WallObjectType` 7-member union + `WallProjection` base. *See §3 for the 6/7 emittable caveat.* |
@@ -354,7 +354,7 @@ piece absent. **MISSING** = absent. *No section is MISSING.*
 | 29 | Client architecture | BUILT | `src/features/wall/` matches the spec tree (components/objects/hooks/services/types). Naming variance: `ContextThreadView.tsx` for the spec's `ContextThread.tsx`. `wallPrefetch.ts` absent — scored under §31. |
 | 30 | State ownership | BUILT | Rank score = Wall Ranking; cursor = Wall; intent = `wall_session_intents` (migration 2271, deleted with the account since `#342`); everything else read from its canonical owner. |
 | **31** | **Caching & prefetch** | **PARTIAL** | Live strip short-TTL (`hooks/useLiveForYou.ts:23`) + degrade-when-stale (`isValid:43-44`); feed keeps items on failure. **No explicit prefetch layer exists. §4.3.** |
-| 32 | Analytics | BUILT | `services/wallAnalytics.ts:72-202` full event set; ids + enums + counts only, never raw text (`services/wallApi.ts:249-264`). Test: `WallFeedAnalytics.component.test.tsx:105-166`. |
+| 32 | Analytics | BUILT | `services/wallAnalytics.ts:72-202` full event set; ids + enums + counts only, never raw text (`services/wallApi.ts:250-265`). Test: `WallFeedAnalytics.component.test.tsx:105-166`. |
 | **33** | **Performance targets** | **BUILT (construction)** *(was PARTIAL)* | Construction obligations met: `CANDIDATE_FETCH = 150` (`routes/wall.ts:99`), `LOADER_FETCH = 60` (`WallCandidateLoaders.ts:52`), live strip independent + probe-bounded (`LiveForYouService.ts:46`), lazy media. **Runtime targets unmeasured — §13, not a construction gap.** |
 | 34 | Failure modes | BUILT | Every subsystem call in `routes/wall.ts` wrapped: live→empty strip (`buildLiveStrip:555-571`), projection→empty (`:700-705`), each loader→empty (`:677-689`), context→unannotated (`:774-782`); ranking→input order (`WallRankingService.ts:324-327`). Test: `wallRouteDegradation.test.ts:208-252`. |
 | 35 | Design system rules | BUILT | One object at a time; Postcards break rhythm; purple as accent. Private-bucket media goes through `CachedImage` (§5.1). Runtime visual QA owed (§13). |
@@ -479,7 +479,7 @@ piece absent. **MISSING** = absent. *No section is MISSING.*
 8. **Analytics never log raw private text (§32).**
    `services/wallAnalytics.ts` events carry only `objectId`/`objectType`/enums/
    counts; server mutation payloads are ids + verb only
-   (`services/wallApi.ts:249-264`); session intent stores the *structured* intent
+   (`services/wallApi.ts:250-265`); session intent stores the *structured* intent
    plus a bounded echo, never a transcript (`WallSessionIntentService.ts:36,199,345`;
    `2271_wall_session_intents.sql:15,40-42`). **Strengthened by `#342`:** that
    echo is now deleted with the account (§5.3). Test:
@@ -558,7 +558,7 @@ postcondition that raises `POSTCONDITION FAILED: … seeded ON — … must ship
 if `on_count <> 0` (`2270:85-86`, `2272:72-73`). `wall_enabled` is the master
 gate and every route checks it before any canonical read (§9 #1);
 `isFlagEnabled` treats an unreadable flag as off. The client tab is registered
-but hidden (`travel-buddy-standalone/app/(tabs)/_layout.tsx:408#name="wall"`; corrected 2026-09-27 from 423: it is hidden while `wall_enabled` is off, because its `href` now follows the flag).
+but hidden (`travel-buddy-standalone/app/(tabs)/_layout.tsx:431#name="wall"`; corrected 2026-09-27 from 423: it is hidden while `wall_enabled` is off, because its `href` now follows the flag).
 
 **Migrations 2270 / 2271 / 2272 are present in the repository.**
 

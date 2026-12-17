@@ -42,7 +42,10 @@ describe("persistent media derivative queue on real PostgreSQL", { skip: !HAVE_D
   });
   after(() => {
     if (ownerId) {
-      exec(`DELETE FROM media_assets WHERE owner_user_id='${ownerId}'`);
+      // Fixture teardown on the disposable database: 4041's retained_media_purge_guard refuses every direct
+      // DELETE (production erases media only through account erasure), so the teardown lifts that one
+      // trigger inside a single transaction; a failure rolls the trigger state back with the delete.
+      exec(`BEGIN; DO $g$BEGIN IF EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retained_media_purge_guard' AND tgrelid='public.media_assets'::regclass) THEN ALTER TABLE public.media_assets DISABLE TRIGGER retained_media_purge_guard; END IF; END$g$; DELETE FROM public.media_assets WHERE owner_user_id='${ownerId}'; DO $g$BEGIN IF EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retained_media_purge_guard' AND tgrelid='public.media_assets'::regclass) THEN ALTER TABLE public.media_assets ENABLE TRIGGER retained_media_purge_guard; END IF; END$g$; COMMIT;`);
       deleteUser(ownerId);
     }
     exec(`UPDATE feature_flags SET enabled=${flagBefore === "t" || flagBefore === "true" ? "true" : "false"} WHERE flag='media_derivative_jobs_enabled'`);

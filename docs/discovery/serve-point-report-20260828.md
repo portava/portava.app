@@ -72,7 +72,7 @@ launch:
    *authenticated* serves. `logDiscoveryServe` returns early without a `userId`
    (`discoveryServeLog.ts:192`).
 2. **Serve point 7 has no caller.** `GET /discovery/feed` is implemented and instrumented
-   (`discovery.ts:1910`, log at `:2056`) but nothing in the repository calls it, so it cannot
+   (`discovery.ts:1889`, log at `:2035`) but nothing in the repository calls it, so it cannot
    contribute rows regardless of traffic.
 
 **Consequence for the programme:** Stages 0→4 are blocked on *having users*, not on
@@ -83,7 +83,7 @@ instrumentation work changes that. The engine work itself can continue — it si
 
 ## Also uncovered while producing this — and fixed
 
-`GET /discovery/community` (`discovery.ts:2115`, returns items at `:2329-2345`) was a genuine
+`GET /discovery/community` (`discovery.ts:2094`, returns items at `:2308-2324`) was a genuine
 serve point that recorded **nothing** — no `logDiscoveryServe`, no `logImpression`, no
 serve-point marker, no enum member. Ruling D4=C requires the baseline to cover everything users
 receive, and it did not: once traffic exists, this route's serves would have been invisible to
@@ -100,7 +100,7 @@ runs no ranker, so counting it in the D5 denominator would repeat the error desc
 **The PDE serve path (D5=B) — held, on the packet's own terms.**
 
 D5=B says: cache candidates user-independently, rank on every request. The engine side is
-close to ready — `rankForViewer` exists, and the Stage 2 shadow block at `discovery.ts:1508`
+close to ready — `rankForViewer` exists, and the Stage 2 shadow block at `discovery.ts:1487`
 already computes exactly the ranked page a pde serve would need, just after the response and
 with writes suppressed. Wiring it to serve is a small, well-understood change.
 
@@ -121,7 +121,7 @@ Two further reasons it would be inert anyway:
 1. **The mode cannot be turned on.** Migration 2091, which seeds `DISCOVERY_ENGINE_MODE`, is
    unapplied in CI *and* production, and `metadata.mode` — the field D2=A makes load-bearing —
    has **no write path**: `PATCH /admin/feature-flags/:flag` accepts only `{ enabled }`
-   (`admin.ts:655`) and the RPC behind it takes no metadata parameter. The three-valued switch
+   (`admin.ts:656`) and the RPC behind it takes no metadata parameter. The three-valued switch
    cannot be moved off `legacy` through any supported surface.
 2. **It could not be validated.** Divergence and engagement both need traffic.
 

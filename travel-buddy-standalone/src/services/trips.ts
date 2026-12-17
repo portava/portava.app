@@ -1,3 +1,4 @@
+import { withServiceRequest } from './serviceRequest.ts';
 /**
  * Profiles + Trips services — typed wrappers over supabase-js. Map DB rows
  * (snake_case) to the app's types (camelCase). UI calls these, never supabase
@@ -186,13 +187,20 @@ export async function listMyTrips(context?: OwnedApiContext): Promise<TripRow[]>
   // relying on RLS previously used a different visibility rule and could
   // return a different set/count of trips than the stat, e.g. the Trips tab
   // showing several trips while the passport stat said "1 Trips".
-  const token = context ? null : await freshToken();
-  if (!context && !token) return [];
-  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  const res = context ? await fetchOwnedApi('/api/trips/me', context)
-    : await fetch(`${apiBase}/api/trips/me`, {
-    headers: { Authorization: `Bearer ${token}` },
+  // An owned read is bounded and bound to its initiating owner by
+  // fetchOwnedApi; the unowned read gets one deadline and viewer fence.
+  if (context) return tripsFromResponse(await fetchOwnedApi('/api/trips/me', context));
+  return withServiceRequest<TripRow[]>(async (request) => {
+    const token = await request.token(freshToken);
+    if (!token) return [];
+    const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+    return tripsFromResponse(await request.fetch(`${apiBase}/api/trips/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }));
   });
+}
+
+async function tripsFromResponse(res: Pick<Response, 'ok' | 'status' | 'json'>): Promise<TripRow[]> {
   if (!res.ok) throw new TripsReadUnavailableError('Your trips', res.status);
   const data = await res.json().catch(() => null);
   // A body that would not parse is the same failure one step later: `data`
@@ -213,11 +221,14 @@ export async function listMyTrips(context?: OwnedApiContext): Promise<TripRow[]>
  * unreachable. `.maybeSingle()` keeps "no row" out of `error`.
  */
 export async function getTrip(id: string): Promise<TripRow | null> {
-  if (!isSupabaseConfigured) return null;
-  const { data, error } = await supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle();
-  if (error) throw new TripsReadUnavailableError('This trip', null);
-  if (!data) return null;
-  return mapTrip(data);
+  return withServiceRequest<TripRow | null>(async (request) => {
+    if (!isSupabaseConfigured) return null;
+    const { data, error } = await request.wait(() => supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle());
+    if (error) throw new TripsReadUnavailableError('This trip', null);
+    if (!data) return null;
+    return mapTrip(data);
+
+  });
 }
 
 /**
@@ -225,21 +236,24 @@ export async function getTrip(id: string): Promise<TripRow | null> {
  * Possible values: 'owner', 'co_host', 'member', 'invited'.
  */
 export async function getTripMemberRole(tripId: string): Promise<string | null> {
-  if (!isSupabaseConfigured) return null;
-  const { data: { session } } = await supabase.auth.getSession();
-  const userId = session?.user?.id;
-  if (!userId) return null;
-  const { data, error } = await supabase
-    .from('trip_members')
-    .select('role')
-    .eq('trip_id', tripId)
-    .eq('user_id', userId)
-    .maybeSingle();
-  // Unreadable is not "not a member": callers that gate on the role (a co-host
-  // managing the trip) must be able to tell an outage from a refusal (§79).
-  if (error) throw new TripsReadUnavailableError('Your role on this trip', null);
-  if (!data) return null;
-  return (data as any).role as string;
+  return withServiceRequest<string | null>(async (request) => {
+    if (!isSupabaseConfigured) return null;
+    const { data: { session } } = await request.wait(() => supabase.auth.getSession());
+    const userId = session?.user?.id;
+    if (!userId) return null;
+    const { data, error } = await request.wait(() => supabase
+      .from('trip_members')
+      .select('role')
+      .eq('trip_id', tripId)
+      .eq('user_id', userId)
+      .maybeSingle());
+    // Unreadable is not "not a member": callers that gate on the role (a co-host
+    // managing the trip) must be able to tell an outage from a refusal (§79).
+    if (error) throw new TripsReadUnavailableError('Your role on this trip', null);
+    if (!data) return null;
+    return (data as any).role as string;
+
+  });
 }
 
 export interface CreateTripInput {
@@ -403,6 +417,8 @@ async function freshToken(): Promise<string | null> {
 
 export async function getPendingTripInvites(context?: OwnedApiContext): Promise<TripInvite[]> {
   if (!isSupabaseConfigured) return [];
+  // fetchOwnedApi bounds token, headers and body under one deadline and binds
+  // the read to the initiating owner (it replaces a per-call service budget).
   const res = await fetchOwnedApi('/api/me/trip-invites/pending', context);
   if (!res.ok) throw new TripsReadUnavailableError('Your pending trip invites', res.status);
   const data = await res.json().catch(() => null);

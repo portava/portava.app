@@ -51,7 +51,7 @@ Three factual claims with no §N and no fact-layer entry behind them: "each key 
 
 ### 5. [minor] `00_VERIFIED_STATE.md:831-833 (§7.10)`
 
-Entry point A's 100 MB video ceiling is anchored to routes/postcards.ts:29 (entry point D's constant). A's own constant is routes/posts.ts:56, checked at :122-123. The figure is right, the anchor names the wrong endpoint, and §7.10 is what Option A's memory/bandwidth cost bullet cites.
+Entry point A's 100 MB video ceiling is anchored to routes/postcards.ts:30 (entry point D's constant). A's own constant is routes/posts.ts:56, checked at :122-123. The figure is right, the anchor names the wrong endpoint, and §7.10 is what Option A's memory/bandwidth cost bullet cites.
 
 ### 6. [minor] `upload-ingest-consolidation.md:120-122 (§3.3)`
 
@@ -67,7 +67,7 @@ Restates §7.3's census numbers as a fact of record without carrying that §7.3'
 
 ### 9. [minor] `00_VERIFIED_STATE.md:1030-1031 (§8.7)`
 
-"Every signed URL is issued behind it (routes/mediaFile.ts:23-24)" anchors a claim about call ordering to two import statements. The header at :11-12 ("Authorization runs before signing in both routes") is the evidence and is already cited in the same entry; :23-24 should be dropped or replaced with the call sites.
+"Every signed URL is issued behind it (routes/mediaFile.ts:11-12)" anchors a claim about call ordering to two import statements. The header at :11-12 ("Authorization runs before signing in both routes") is the evidence and is already cited in the same entry; :23-24 should be dropped or replaced with the call sites.
 
 ### 10. [minor] `00_VERIFIED_STATE.md:876-877 (§7.15)`
 
@@ -105,7 +105,7 @@ Restates §7.3's census numbers as a fact of record without carrying that §7.3'
 
 ## Citation errors — 6
 
-- 00_VERIFIED_STATE.md:831-833 (§7.10) — "Entry point A's declared video ceiling is 100 MB (routes/postcards.ts:29 for the postcard path's constant)." A's ceiling is declared at routes/posts.ts:56 (MAX_UPLOAD_VIDEO_BYTES) and enforced at :122-123; postcards.ts:29 is entry point D's constant. The number coincides; the anchor is the wrong entry point, and §7.10 is what Option A's cost bullet cites.
+- 00_VERIFIED_STATE.md:831-833 (§7.10) — "Entry point A's declared video ceiling is 100 MB (routes/postcards.ts:30 for the postcard path's constant)." A's ceiling is declared at routes/posts.ts:56 (MAX_UPLOAD_VIDEO_BYTES) and enforced at :122-123; postcards.ts:29 is entry point D's constant. The number coincides; the anchor is the wrong entry point, and §7.10 is what Option A's cost bullet cites.
 
 - 00_VERIFIED_STATE.md:1030-1031 (§8.7) — "Every signed URL is issued behind it (routes/mediaFile.ts:23-24)." Those two lines are the import statements for appStorageUrlInfo and authorizeMediaAccess. The supporting evidence is the header at :11-12 ("Authorization runs before signing in both routes"); an import is not evidence of call ordering.
 

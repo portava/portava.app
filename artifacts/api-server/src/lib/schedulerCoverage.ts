@@ -1,5 +1,5 @@
 /**
- * Current registry: 76 schedulers; 25 reported, 13 durable, 49 with no trace (73/46 until the three Roam workers — coordinator, delivery worker, slate retention — which report nothing yet).
+ * Current registry: 76 schedulers; 26 reported, 13 durable, 48 with no trace (the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *
@@ -71,7 +71,6 @@ export interface SchedulerRow {
  * Kept identical to `index.ts` by `check:scheduler-coverage`.
  */
 export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
-  { start: "startAccountDeletionScheduler" },
   { start: "startBuddyRequestSweeper", reportedAs: ["rentBuddyRequestSweeper"] },
   { start: "startCallSweepScheduler", reportedAs: ["callSweepScheduler"] },
   { start: "startCompassAbuseScanScheduler" },
@@ -91,6 +90,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startFxRefreshLoop" },
   { start: "startHealthMonitorLoop", persists: ["stamp_health_monitor"] }, { start: "startHighlightExpiryEventScheduler", reportedAs: ["highlightExpiryEvents"], persists: ["highlightExpiryEvents"] }, // census H157 (3677): reports and writes job_health, so the 45 holds; line-neutral
   { start: "startIntelAttributionScheduler" },
+  { start: "startHiggsfieldGenerationWorker", reportedAs: ["higgsfieldGeneration"] },
   { start: "startIntelCalibrationScheduler" },
   { start: "startIntelCoverageScheduler" },
   { start: "startIntelPatternScheduler" },

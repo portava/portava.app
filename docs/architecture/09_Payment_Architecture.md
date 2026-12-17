@@ -5,7 +5,7 @@
 > **§11's first bullet is false at `f71cfb85f`.** It says of §§3–10: *"No migration, no table, no
 > route, no flag."* All four nouns exist. **Nine** migrations implement §§4–10's shapes — 2901, 2920,
 > 2921, 2922, 2930, 3385, 3386, 3387, 3510 — creating **five** tables plus a view; **two** mounted
-> routers serve **eight** endpoints (`artifacts/api-server/src/routes/index.ts:251#router.use(rentABuddyMarketplaceRouter);`);
+> routers serve **eight** endpoints (`artifacts/api-server/src/routes/index.ts:253#router.use(rentABuddyMarketplaceRouter);`);
 > and `creator_attribution_enabled` is a flag, seeded FALSE
 > (`artifacts/api-server/src/migrations/2922_creator_attribution_flag.sql:60#false,`). The body below
 > is unedited and describes 2026-09-07; these corrections take precedence. The full inventory, with
@@ -568,7 +568,7 @@ transaction as the entries; if it cannot be written, the money does not move.
 ledger resolved it easily: non-cash, so no tax obligation, so erase with the contributions that
 earned it (`2204:30-32`). **Real money cannot take that route.** Meanwhile the current money tables
 — `rent_buddy_bookings`, `rent_buddy_earnings_ledger`, `rent_buddy_payouts`, `rent_buddy_tips` —
-are all in `UNCLASSIFIED_BACKLOG` in `lib/deletionDispositions.ts:622-639`, which that file is
+are all in `UNCLASSIFIED_BACKLOG` in `lib/deletionDispositions.ts:623-640`, which that file is
 explicit is **"NOT a decision"**: the data survives account deletion and nobody has said whether it
 should (`lib/deletionDispositions.ts:20-27`). The design's position is that financial records are
 `RETAINED_WITH_REASON` with a stated statutory period and the **personal** columns pseudonymised at

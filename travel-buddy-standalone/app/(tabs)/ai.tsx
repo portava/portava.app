@@ -233,7 +233,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       setEntries(prev => prev.map(e => e.id === pendingId ? { ...entry, passportScope } : e));
     }
     try {
-      const result = await postCompassAskStream(text, { city: currentCity, mediaId: mediaIdOverride, conversationId: thread.current.id, ...(includeArea ? { sensingZoneIds: [includeArea] } : {}) }, {
+      const result = await postCompassAskStream(text, { currentCity, mediaId: mediaIdOverride, conversationId: thread.current.id, ...(includeArea ? { sensingZoneIds: [includeArea] } : {}) }, {
         ...(guard ? { guard } : {}),
         onDelta: (messageSoFar) => (!plan || plan.owner.isCurrent()) && finish({ kind: 'stream', id: pendingId, text: messageSoFar }),
       });

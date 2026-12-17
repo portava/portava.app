@@ -941,6 +941,7 @@ export const CLIENT_SHARED_STORE_RE =
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
   { file: "src/features/eventMenu/EventMenuScrollView.tsx", carries: "The viewport context holds parent scroll host references to measure visible cards, with no message payload or history." },
   { file: "src/services/mediaUrl.ts", carries: "The external store subscription reads the Discovery scope epoch. Hydrated URL answers stay local to the hook and are ignored across epochs." },
+  { file: "src/hooks/useMediaScopeKey.ts", carries: "Subscribes to Discovery's viewer/epoch invalidation and returns only that serialized scope. Thread media uses it to re-check authorization after account or privacy changes. No message text, attachment bytes or draft input enters the hook or store." },
   { file: "src/features/telegraph/sharing/threadSharePlayback.tsx", carries: "The thread-local context carries message ids, visible/video membership, pause and mute choices, and callbacks. It schedules playback and contains no message text or Memory writer." },
   { file: "src/hooks/usePostPlaybackLayer.ts", carries: "The playback layer carries opaque symbols and subscriber callbacks. A stack grants playback to the topmost post modal. It stores no post or message contents." },
   { file: "src/hooks/useNotificationScope.ts", carries: "Viewer and session scope, visibility, access and social revisions invalidate local notification and invite state. The generic state hook stores values in the calling component. It does not publish messages to other screens or Memory." },
@@ -1060,6 +1061,7 @@ export interface ReviewedClientModuleState {
 
 export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] = [
   { file: "src/services/discoveryBookmarks.ts", writers: ["getSavedListIds"], carries: "In-flight badge reads share an owner-scoped place ID to list ID index. Scope changes clear the reads. Conversation text never enters this index." },
+  { file: "src/services/profile.ts", writers: ["subscribeOwnProfileChanges"], carries: "Only zero-argument notification callbacks enter ownProfileListeners. Persisted profile edits notify subscribers to re-read their own authenticated profile; the callback receives no profile or conversation content. Unsubscribe removes the callback." },
   { file: "src/hooks/usePostPlaybackLayer.ts", writers: ["enterPostPlaybackLayer"], carries: "The shared stack contains opaque layer symbols and notifies subscribers. Its writer pushes a symbol and returns a cleanup that removes it. It never stores media or message data." },
   { file: "src/services/discoveryViewerScope.ts", writers: ["onDiscoveryScopeChange"], carries: "The module adds/removes subscriber callbacks to signal viewer-scope replacement. Its state is account identity, epoch and listeners. Conversation bodies are not passed through those callbacks." },
   { file: "src/components/trip/NeighborhoodMatchSheet.tsx", writers: ["self:LocationCheckSheet"], carries: "`_sessionMapFullScreen = true` when the person opens the map full screen — one boolean UI preference for the session; no content." },

@@ -82,12 +82,12 @@ Two further blind spots were measured rather than assumed:
   through SQL functions that no `.from("table")` scan can see:
   `lib/intelPromotionScheduler.ts:55` (`system_promote_admissible_intel_claims`, which
   `INSERT`s into `intel_claims`, `migrations/2174_intel_system_claim_promotion.sql:85`);
-  `lib/intelRetentionScheduler.ts:81` (`purge_expired_intel_snapshots`, `DELETE FROM
+  `lib/intelRetentionScheduler.ts:82` (`purge_expired_intel_snapshots`, `DELETE FROM
   intel_state_snapshots`, `migrations/2133_intel_retention.sql:56`);
-  `lib/intelRetentionScheduler.ts:127` (`purge_intel_contributions_older_than`, deleting
+  `lib/intelRetentionScheduler.ts:128` (`purge_intel_contributions_older_than`, deleting
   `intel_evidence` / `intel_confirmations` / `intel_observations`,
   `migrations/2173_intel_contribution_retention.sql:71,75,82`); and
-  `services/accountDeletion/AccountDeletionService.ts:1108` (`erase_intel_for_actor`, deleting
+  `services/accountDeletion/AccountDeletionService.ts:1150` (`erase_intel_for_actor`, deleting
   `intel_scoped_trust`, `intel_attributions`, `intel_evidence`, `intel_confirmations`,
   `intel_observations` — `migrations/2278_intel_scoped_trust.sql:201,205,209,213,217`).
 - **A grep for `from("table")` is not a reference check.** An earlier attempt of exactly that shape
@@ -153,7 +153,7 @@ Supporting files, all reachable: `services/intel/CoverageService.ts`,
 `services/intel/IntelCaptureService.ts`, `services/intel/PresenceVerifier.ts`,
 `services/intel/RewardOracle.ts`, `services/intel/RewardService.ts`;
 `scripts/reportIntelFunnel.ts` (`package.json:39`, `report:intel-funnel`) and
-`scripts/reportIntelLineageAudit.ts` (`package.json:169`, `report:intel-lineage-audit`).
+`scripts/reportIntelLineageAudit.ts` (`package.json:170`, `report:intel-lineage-audit`).
 
 ## 2. The tables
 
@@ -170,9 +170,9 @@ No `sensing_*` table is created anywhere in this tree.
 | ✅ `intel_evidence` | `migrations/2130_intel_storage.sql` | `lib/intelEvidenceCapture.ts:262`, `lib/media/mediaEvidenceLink.ts:157`; SQL deletes (`2173:71`, `2278:209`) | 4 (e.g. `lib/intelProjectionAggregator.ts:196`) |
 | ✅ `intel_confirmations` | `migrations/2130_intel_storage.sql` | `services/intel/IntelCaptureService.ts:745`; SQL deletes (`2173:75`, `2278:213`) | 3 |
 | ✅ `intel_state_snapshots` | `migrations/2130_intel_storage.sql` | `lib/intelProjection.ts:408`, `lib/intelProjectionScheduler.ts:167`; SQL delete in `2133:56` | 12 (e.g. `routes/intelApi.ts:41`, `lib/liveClaimRead.ts:321`) |
-| ✅ `intel_mission_candidates` | `migrations/2167_intel_mission_candidates.sql` | 8 sites — `services/intel/CoverageService.ts:77,92,125,157,183`, `services/intel/PresenceVerifier.ts:438`, `services/media/MediaViewRequestService.ts:182`, `services/accountDeletion/AccountDeletionService.ts:1329#accepted_by` | 3 (`routes/intelCoverage.ts:103`, `services/intel/PresenceVerifier.ts:418`, `lib/intelCoverageScheduler.ts:205`) |
-| ✅ `intel_reward_ledger` | `migrations/2170_intel_reward_ledger.sql` | `services/intel/RewardService.ts:72`, `services/accountDeletion/AccountDeletionService.ts:1126` | 2 (`routes/intelObservability.ts:98`, `services/intel/RewardService.ts:78`) |
-| ✅ `intel_contribution_consent` | `migrations/2172_intel_contribution_consent.sql` | `lib/intelConsent.ts:118`, `services/accountDeletion/AccountDeletionService.ts:1116` | 5 (e.g. `lib/crowdFlowProducer.ts:1020`, `lib/trailServe.ts:312`) |
+| ✅ `intel_mission_candidates` | `migrations/2167_intel_mission_candidates.sql` | 8 sites — `services/intel/CoverageService.ts:77,92,125,157,183`, `services/intel/PresenceVerifier.ts:438`, `services/media/MediaViewRequestService.ts:182`, `services/accountDeletion/AccountDeletionService.ts:1371#accepted_by` | 3 (`routes/intelCoverage.ts:103`, `services/intel/PresenceVerifier.ts:418`, `lib/intelCoverageScheduler.ts:205`) |
+| ✅ `intel_reward_ledger` | `migrations/2170_intel_reward_ledger.sql` | `services/intel/RewardService.ts:72`, `services/accountDeletion/AccountDeletionService.ts:1168` | 2 (`routes/intelObservability.ts:98`, `services/intel/RewardService.ts:78`) |
+| ✅ `intel_contribution_consent` | `migrations/2172_intel_contribution_consent.sql` | `lib/intelConsent.ts:118`, `services/accountDeletion/AccountDeletionService.ts:1158` | 5 (e.g. `lib/crowdFlowProducer.ts:1020`, `lib/trailServe.ts:312`) |
 | ✅ `intel_live_promoted_scopes` | `migrations/2179_intel_live_promoted_scopes.sql` | **none found** | 1 — `lib/liveClaimRead.ts:229` |
 | ✅ `intel_coverage_snapshots` | `migrations/2181_intel_coverage_snapshots.sql` | `lib/intelCoverageScheduler.ts:112,198` | 1 — `routes/intelCoverage.ts:77` |
 | ❔ `intel_state_snapshot_versions` | `migrations/2273_intel_replayable_projection.sql` | `lib/intelProjection.ts:386` | 3 (`routes/mapProjectionTemporal.ts:397`, `lib/intelReplay.ts:181,306`) |
@@ -232,7 +232,7 @@ installs the scoped-trust fold that runs inside the attribution pass
 
 **There is no unregistered scheduler in this lane.** Registration is not the same as effect:
 eight of the nine read a feature flag before doing any work and return early when it is off
-(`lib/intelRetentionScheduler.ts:121-123` is the shape, `reason: "disabled"`), so under the seeded
+(`lib/intelRetentionScheduler.ts:122-124` is the shape, `reason: "disabled"`), so under the seeded
 defaults of §4 each registered pass is an inert no-op. Two exceptions matter:
 `intelligenceGraphScheduler` reads no flag at all and rebuilds on its own schedule, and
 `intelRewardScheduler`'s gate `intel_rewards` is TRUE in production (§4), so it is the one
@@ -290,7 +290,7 @@ are not part of this surface.
 ## 5. The HTTP routes
 
 Six intel routers are mounted in `routes/index.ts` — `routes/intel.ts`, `routes/intelCoverage.ts`, `routes/intelApi.ts`, `routes/intelReadModels.ts`,
-`routes/intelOutcomes.ts` and `routes/intelObservability.ts` (`routes/index.ts:340,342,343,344,347,349#router.use`) — carrying
+`routes/intelOutcomes.ts` and `routes/intelObservability.ts` (`routes/index.ts:342,344,345,346,349,351#router.use`) — carrying
 **24 endpoints**. Two further endpoints on other routers reach intel modules or tables directly.
 
 Mounting is not assumed: `test/intelRouterRegistrationGuard.test.ts` mounts the *composed* router
@@ -323,8 +323,8 @@ handler tests stayed green with the mount commented out (`:1-18`).
 | `GET /v1/experiences/:id/typical-patterns` | `routes/intelReadModels.ts:185` | reads `intel_historical_patterns` (`:201`) |
 | `GET /v1/neighborhoods/:id/pulse` | `routes/intelReadModels.ts:262` | |
 | `GET /v1/intel/prompt-eligibility` | `routes/intelReadModels.ts:351` | |
-| `POST /map/observations` | `routes/mapObservations.ts:901` | mounted `routes/index.ts:325#router.use(mapObservationsRouter)`; the only caller of `lib/intelEvidenceCapture.ts` |
-| `GET /map/projection/temporal` | `routes/mapProjectionTemporal.ts:412` | mounted `routes/index.ts:323#router.use(mapProjectionTemporalRouter)`; reads `intel_state_snapshot_versions` (`routes/mapProjectionTemporal.ts:397`) |
+| `POST /map/observations` | `routes/mapObservations.ts:901` | mounted `routes/index.ts:327#router.use(mapObservationsRouter)`; the only caller of `lib/intelEvidenceCapture.ts` |
+| `GET /map/projection/temporal` | `routes/mapProjectionTemporal.ts:412` | mounted `routes/index.ts:325#router.use(mapProjectionTemporalRouter)`; reads `intel_state_snapshot_versions` (`routes/mapProjectionTemporal.ts:397`) |
 
 ## 6. PR #475 — measured, not merged
 

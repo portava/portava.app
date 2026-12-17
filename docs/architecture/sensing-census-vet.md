@@ -63,7 +63,7 @@ S17 *"TLS in transit and encrypted storage at rest"*:
 
 - **Deployment half — genuinely unverifiable from the tree**, as the census says: TLS termination and
   Supabase at-rest encryption are platform facts.
-- **Code half — answerable, and BUILT.** `app.ts:26` `app.use(helmet())` sets
+- **Code half — answerable, and BUILT.** `app.ts:27` `app.use(helmet())` sets
   `Strict-Transport-Security` by default (helmet's HSTS is on unless disabled). And the World
   Intelligence store's own at-rest control is application-level: `contributor_token` and `group_token`
   are HMACs under a server pepper (`lib/sensingAnonStore.ts`), the device secret is never stored, and
@@ -119,7 +119,7 @@ code-answerable and the code half is now done (3).
 
 | Claim | Measured 2026-09-07 |
 |---|---|
-| census S26 / reuse map §12: flag `intel_retention` **absent** from production | No such flag name. The sweep reads `intel_retention_sweep_enabled` (`intelRetentionScheduler.ts:352#intel_retention_sweep_enabled`) = **TRUE** in production; the raw purge reads `intel_contribution_retention_enabled` (`intelRetentionScheduler.ts:397#intel_contribution_retention_enabled`) = **FALSE, present** (not absent). |
+| census S26 / reuse map §12: flag `intel_retention` **absent** from production | No such flag name. The sweep reads `intel_retention_sweep_enabled` (`intelRetentionScheduler.ts:353#intel_retention_sweep_enabled`) = **TRUE** in production; the raw purge reads `intel_contribution_retention_enabled` (`intelRetentionScheduler.ts:398#intel_contribution_retention_enabled`) = **FALSE, present** (not absent). |
 | reuse map §12: `intel_coverage` absent | **Present**, `false`. |
 | census / inventory / brief: "three intel flags TRUE in production" | **Eight**: `intel_capture_quick_signal`, `intel_claim_projection_crowd`, `intel_limited_live`, `intel_live_label_crowd`, `intel_missions`, `intel_retention_sweep_enabled`, `intel_rewards`, `intel_trail_followup`. |
 | reuse map §12: `map_world_intelligence_enabled` "seeded false" | Seeded false in **CI**; the row **does not exist** in production (reads false either way). |
@@ -231,7 +231,7 @@ contract and its tests, so a future feature pipeline meets a guarded engine.
 | S51 | NB | **BC** (inputs unproduced) | `vibeInference.ts` |
 | S52 | NB | **BC** | `vibeInference.ts` |
 | S26, S112, S125, S49 | BW | BW, improved | anonymous halves closed; canonical FK / Map coverage remain |
-| S17 | CV | CV (code half BC) | `app.ts:26`, peppered tokens |
+| S17 | CV | CV (code half BC) | `app.ts:27`, peppered tokens |
 | S43, S53, S59, S64 | NB/BW | would become BC | **Map sibling, uncommitted** — not counted below |
 
 **Recomputed over 127:** BUILT-AND-CORRECT **78** (was 65) → **CORRECT 61.4 %**; CONSTRUCTED

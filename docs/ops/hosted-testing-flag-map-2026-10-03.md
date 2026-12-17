@@ -252,7 +252,7 @@ quietly rather than loudly in most cases.
 | `FSQ_API_KEY_DEV` (prefer DEV so testing does not burn production quota) | venue search | silently disabled; `replit.md:53` records the current key being 401'd |
 | `TICKETMASTER_API_KEY` | City Pulse events | silently empty |
 | `MAPBOX_TOKEN` | server-side geocoding | no geocoding |
-| `TRANSLATION_PROVIDER=openai` | real translation | **defaults to `mock` while translation is ON** — fake translations that look real (`translation.ts:51,164`) |
+| `TRANSLATION_PROVIDER=openai` | real translation | **defaults to `mock` while translation is ON** — fake translations that look real (`translation.ts:52,165`) |
 | `IDENTITY_PROVIDER` + a sandbox key + `IDENTITY_WEBHOOK_SECRET` | identity verification, and with it Rent-a-Buddy booking creation | `mock` throws on a hosted deployment (`providers.ts:149-153`). **The C-11 thread owns this route.** |
 | `LAYOVER_EVENT_PRODUCER_SECRET` | the layover event producer endpoint | refused regardless of the flag (`layoverEvents.ts:113`) |
 | `LAYOVER_ROUTED_CORRIDOR_ENABLED` + `GOOGLE_MAPS_API_KEY` | real landside travel times | straight-line estimates |
@@ -263,7 +263,7 @@ quietly rather than loudly in most cases.
 | `SENSING_CONTRIBUTOR_PEPPER` (≥32 chars) | sensing writes throw (`sensingAnonStore.ts:157`) |
 | `INTEL_EVIDENCE_REFERENCE_KEY` (≥32 chars) | no evidence is stored (`intelEvidenceCapture.ts:400`) |
 | `INTEL_GROUP_KEY_SECRET`, `LAYOVER_OBSERVER_PEPPER`, `TRIP_OFFLINE_BUNDLE_SECRET` | they fall back to `SESSION_SECRET`; set dedicated ones so rotation is independent |
-| `ALLOWED_ORIGINS` | browser clients break unless the hosted web origin is listed (`app.ts:34`) |
+| `ALLOWED_ORIGINS` | browser clients break unless the hosted web origin is listed (`app.ts:35`) |
 
 ### B5. Mobile, build-time — these need an EAS rebuild, not a flag flip
 `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`: absent, the
@@ -412,7 +412,7 @@ five.
 | `safeReturnScheduler` writes no `job_health` row and has no `/healthz/schedulers` entry, so its silence is unobservable | scheduler | the story-retention thread owns scheduler health and PR #561 |
 | `circle_presence.expires_at` is nullable, and null-expiry rows are skipped by both delete passes **and** never hit the guard's hard-expiry branch, so they are served forever; flipping `presence_cleanup_enabled` does not fix it | circle presence | a data-retention defect in the story-retention thread's area |
 | Nine inert `MEDIA_*` flags gate nothing (likes, saves, grid/gems ranking, processing pipeline, four gem CTAs, provenance labels, admin review) | media | D2/D3 decide whether to wire or retire |
-| Six stale code comments each assert a production state that has since changed: `lib/mapTripProjectionWorker.ts:42-46`, `domain/trips/policies/tripOperationalProjections.ts:8-10`, `lib/discoveryTripProjectionConsumer.ts:138`, `lib/discoveryCandidate.ts:120-126`, `capability/registry.ts:160-162` and `:232-237`, `lib/compassRhythmGate.ts:19-22` | various | each would move line numbers that doc citations anchor to; they want one careful sweep with `check:doc-citations` re-measured, not a scatter |
+| Six stale code comments each assert a production state that has since changed: `lib/mapTripProjectionWorker.ts:42-46`, `domain/trips/policies/tripOperationalProjections.ts:8-10`, `lib/discoveryTripProjectionConsumer.ts:138`, `lib/discoveryCandidate.ts:120-126`, `capability/registry.ts:167-169` and `:318-323`, `lib/compassRhythmGate.ts:19-22` | various | each would move line numbers that doc citations anchor to; they want one careful sweep with `check:doc-citations` re-measured, not a scatter |
 | `2068_live_places_rollout_flags.sql:32` calls `live_places_enabled` a "master kill switch" in its description when the code reads it as a fail-closed CAPABILITY flag | migration text | a migration already applied to production cannot be edited; the correction belongs in a new one |
 ## 01 — MEDIA AND STORIES flags
 
@@ -450,14 +450,14 @@ all; `app/(tabs)/media.tsx` stays registered so deep links still resolve
 (`docs/architecture/census-media.md:235,248`).
 
 **Everything behind the tab is already on.** The three mode flags the tab filters
-its mode list by (`app/(tabs)/media.tsx:54-57,72`) are all **true** in
+its mode list by (`app/(tabs)/media.tsx:55-58,74`) are all **true** in
 production, and so is the server gate each mode's feed hits:
 
 | Mode | Client mode flag | Server feed gate | Prod |
 | --- | --- | --- | --- |
-| Watch | `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = true | `MEDIA_FOR_YOU_ENABLED` at `routes/mediaFeed.ts:1285-1288` = **true** | works |
-| Grid | `MEDIA_VIEW_MODE_GRID_ENABLED` = true | `MEDIA_VIEW_MODE_GRID_ENABLED` at `routes/mediaFeed.ts:588-590` = true | works |
-| Gems | `MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED` = true | `MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED` at `routes/mediaFeed.ts:813-815` = true | works |
+| Watch | `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = true | `MEDIA_FOR_YOU_ENABLED` at `routes/mediaFeed.ts:1269-1272` = **true** | works |
+| Grid | `MEDIA_VIEW_MODE_GRID_ENABLED` = true | `MEDIA_VIEW_MODE_GRID_ENABLED` at `routes/mediaFeed.ts:570-572` = true | works |
+| Gems | `MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED` = true | `MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED` at `routes/mediaFeed.ts:796-798` = true | works |
 
 The store's default mode is `watch`, so the tab opens on Watch
 (`src/stores/mediaStore.ts:104,145`, recorded at census-media:248-253).
@@ -475,15 +475,15 @@ What that one flip does **not** give you, each needing its own flip (detail in
 
 - **Following tab in Watch** — `MEDIA_FOLLOWING_ENABLED` false ⇒
   `GET /api/media/feed?feedType=following` answers `feature_disabled`
-  (`routes/mediaFeed.ts:1285-1288`).
+  (`routes/mediaFeed.ts:1269-1272`).
 - **"Near Me" in Gems** — `MEDIA_HIDDEN_GEMS_NEARBY_ENABLED` has **no row**
-  ⇒ `routes/mediaFeed.ts:827-829` refuses and the chip is hidden. Needs
+  ⇒ `routes/mediaFeed.ts:810-812` refuses and the chip is hidden. Needs
   migration 2300 first.
 - **View counting** — `MEDIA_RANKING_ENABLED` false ⇒ `POST /media/:id/view`
-  answers `{ counted: false }` (`routes/mediaFeed.ts:1988-1991`). Note this is a
+  answers `{ counted: false }` (`routes/mediaFeed.ts:2242-2245`). Note this is a
   graceful no-op, **not** an error: the feed still renders.
 - **Comments / Shares** — `MEDIA_COMMENTS_ENABLED` and `MEDIA_SHARES_ENABLED`
-  false ⇒ `routes/mediaFeed.ts:2473-2476` and `:2431-2432` refuse.
+  false ⇒ `routes/mediaFeed.ts:2453-2456` and `:2411-2412` refuse.
 - **Ranking** — `MEDIA_RANKING_ENABLED` false ⇒ the feed is reverse-chronological
   (census-media:15884-15887).
 - **The World shell** — `MEDIA_WORLD_SHELL_ENABLED` has no row; `/media-world` is
@@ -500,8 +500,8 @@ tree: every hit was either `src/migrations/*.sql`, a prose comment, or
 
 | Flag | Prod | Only appearances |
 | --- | --- | --- |
-| `MEDIA_LIKES_ENABLED` | false | seed `2038:41`; a prose mention at `routes/mediaFeed.ts:2427` |
-| `MEDIA_SAVES_ENABLED` | false | seed `2038:45`; prose at `routes/mediaFeed.ts:2427` |
+| `MEDIA_LIKES_ENABLED` | false | seed `2038:41`; a prose mention at `routes/mediaFeed.ts:2407` |
+| `MEDIA_SAVES_ENABLED` | false | seed `2038:45`; prose at `routes/mediaFeed.ts:2407` |
 | `MEDIA_GRID_RANKING_ENABLED` | false | seed `2038:25` |
 | `MEDIA_GEMS_RANKING_ENABLED` | false | seed `2038:27` |
 | `MEDIA_PROCESSING_PIPELINE_ENABLED` | false | seed `2038:33` |
@@ -517,20 +517,20 @@ which is on and inert, and `MEDIA_ADMIN_REVIEW_ENABLED`.)
 
 **The consequence for likes and saves is the opposite of what the flag names
 suggest: liking and saving ALREADY WORK in production.** `POST /media/:id/like`
-(`routes/mediaFeed.ts:2226`), `DELETE .../like` (`:2308`), `POST .../save`
+(`routes/mediaFeed.ts:2480`), `DELETE .../like` (`:2562`), `POST .../save`
 (`:2324`) and `DELETE .../save` (`:2373`) read **no** feature flag. They check
 auth, `verifyMediaAccess`, and a self-like guard, then write. Share (`:2408`) and
 comments (`:2462`) *are* gated; like and save are not. So "likes and saves are
 off in production" is false — the rows say off, the code never asks.
 
-`admin.ts:780-784` refuses to toggle a flag in its `HIDDEN_INERT_FLAGS` set
+`admin.ts:781-785` refuses to toggle a flag in its `HIDDEN_INERT_FLAGS` set
 (`:662`), but none of these eleven names is in that set — so the admin UI will
 happily toggle them and nothing will happen.
 
 #### 0.3 `MEDIA_SHARING_ENABLED` is not a flag — dropped
 
 It is a **misspelling**, documented as such at
-`2300_phantom_feature_flag_rows.sql:78` and `routes/mediaFeed.ts:2422-2430`: the
+`2300_phantom_feature_flag_rows.sql:78` and `routes/mediaFeed.ts:2402-2410`: the
 share route read `"MEDIA_SHARING_ENABLED"` until 2300, no such row ever existed
 in any migration or either live database, so `isFlagEnabled` returned false
 unconditionally and no operator action could change it. The literal was corrected
@@ -568,26 +568,26 @@ via `isFlagEnabled`); none is a kill switch.
 
 #### `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` — capability
 - **Gates**: UI only. Listing "Watch" in the mode selector
-  (`app/(tabs)/media.tsx:55`). No server gate — the Watch feed's own gate is
+  (`app/(tabs)/media.tsx:56`). No server gate — the Watch feed's own gate is
   `MEDIA_FOR_YOU_ENABLED`.
 - **Production**: `true`. **Why off**: not off. Seeded true at `2038:11`.
 - **To turn on**: already on.
 
 #### `MEDIA_VIEW_MODE_GRID_ENABLED` — capability
 - **Gates**: a READ **and** UI. Server: `handleGridFeed` at
-  `routes/mediaFeed.ts:588-590` answers `feature_disabled` ("Grid feed is not
-  available") for `GET /api/media/feed?mode=grid`. Client: `app/(tabs)/media.tsx:56`.
+  `routes/mediaFeed.ts:570-572` answers `feature_disabled` ("Grid feed is not
+  available") for `GET /api/media/feed?mode=grid`. Client: `app/(tabs)/media.tsx:57`.
 - **Production**: `true`. Seeded true at `2038:13`. **To turn on**: already on.
 
 #### `MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED` — capability
-- **Gates**: a READ **and** UI. Server: `routes/mediaFeed.ts:813-815`
+- **Gates**: a READ **and** UI. Server: `routes/mediaFeed.ts:796-798`
   (`GET /api/media/gems-feed`, "Gems mode is not available"). Client:
-  `app/(tabs)/media.tsx:57`.
+  `app/(tabs)/media.tsx:58`.
 - **Production**: `true`. Seeded true at `2038:15`. **To turn on**: already on.
 
 #### `MEDIA_FOR_YOU_ENABLED` — capability
 - **Gates**: a READ. The default (`for_you`) branch of `GET /api/media/feed` —
-  i.e. the **Watch feed itself**. `routes/mediaFeed.ts:1285-1288`.
+  i.e. the **Watch feed itself**. `routes/mediaFeed.ts:1269-1272`.
 - **Production**: `true`. Seeded `false` at `2038:19`; somebody flipped it on.
   The tree records no reason for the flip.
 - **To turn on**: already on. This is why one flip is enough for a working tab.
@@ -595,7 +595,7 @@ via `isFlagEnabled`); none is a kill switch.
 #### `MEDIA_FOLLOWING_ENABLED` — capability
 - **Gates**: a READ. The `following` branch of `GET /api/media/feed`;
   `feature_disabled` "following feed is not available".
-  `routes/mediaFeed.ts:1285-1288`.
+  `routes/mediaFeed.ts:1269-1272`.
 - **Production**: `false`.
 - **Why off**: `2038:21` — *"Enable the Following feed tab in Watch mode."*
   Conservative seed; no stated blocker.
@@ -604,7 +604,7 @@ via `isFlagEnabled`); none is a kill switch.
 - **Depends on**: `MEDIA_TAB_ENABLED` for the surface to be reachable.
 
 #### `MEDIA_RANKING_ENABLED` — capability
-- **Gates**: a WRITE. `POST /api/media/:id/view` — `routes/mediaFeed.ts:1988-1991`
+- **Gates**: a WRITE. `POST /api/media/:id/view` — `routes/mediaFeed.ts:2242-2245`
   answers `{ counted: false }` and records nothing. Also the ranking fallback:
   census-media:15884 records that with it false `rankMediaFeed` returns
   chronological order with no scoring.
@@ -618,7 +618,7 @@ via `isFlagEnabled`); none is a kill switch.
 
 #### `MEDIA_COMMENTS_ENABLED` — capability
 - **Gates**: a READ. `GET /api/media/:id/comments` —
-  `routes/mediaFeed.ts:2473-2476`, "Comments are not available". Client-side the
+  `routes/mediaFeed.ts:2453-2456`, "Comments are not available". Client-side the
   comment sheet renders *fail-open* on an unknown flag
   (`src/components/media/MediaCommentSheet.tsx:9` — *"only when
   MEDIA_COMMENTS_ENABLED is true (or unknown — fail-open on mobile)"*), so with
@@ -632,15 +632,15 @@ via `isFlagEnabled`); none is a kill switch.
 
 #### `MEDIA_SHARES_ENABLED` — capability
 - **Gates**: a WRITE. `POST /api/media/:id/share` —
-  `routes/mediaFeed.ts:2431-2432`, "Media sharing is not available".
+  `routes/mediaFeed.ts:2411-2412`, "Media sharing is not available".
 - **Production**: `false`. **Why off**: `2038:47`. Note the gate was *unreachable
   by any operator action* until 2300, because the literal read was misspelled —
-  `routes/mediaFeed.ts:2419-2430`.
+  `routes/mediaFeed.ts:2399-2410`.
 - **To turn on**: `FLAG FLIP ONLY`.
 
 #### `MEDIA_LIKES_ENABLED`, `MEDIA_SAVES_ENABLED` — capability, **INERT**
 - **Gates**: nothing. No reader. `POST/DELETE /media/:id/like`
-  (`routes/mediaFeed.ts:2226`, `:2308`) and `POST/DELETE /media/:id/save`
+  (`routes/mediaFeed.ts:2480`, `:2562`) and `POST/DELETE /media/:id/save`
   (`:2324`, `:2373`) read no flag — **both already work in production.**
 - **Production**: `false` (both). **Why off**: seeds `2038:41,45`.
 - **To turn on**: `DECISION` — *should the like/save routes be wired to the flags
@@ -654,9 +654,9 @@ via `isFlagEnabled`); none is a kill switch.
 
 #### `MEDIA_ANALYTICS_ENABLED` — capability
 - **Gates**: a WRITE (background, fire-and-forget). `recordMediaEvent` at
-  `lib/mediaAnalytics.ts:180` — with it false nothing is written to
-  `media_events`. Callers are `routes/mediaFeed.ts:2253`,
-  `routes/mediaAnalyticsBatch.ts`, `routes/routePlan.ts:292` and the mobile
+  `lib/mediaAnalytics.ts:220` — with it false nothing is written to
+  `media_events`. Callers are `routes/mediaFeed.ts:2242`,
+  `routes/mediaAnalyticsBatch.ts`, `routes/routePlan.ts:296` and the mobile
   `src/services/mediaInteractions.ts:154`. Never user-visible; the header at
   `lib/mediaAnalytics.ts:12` says it *"fails open = does nothing"*.
 - **Production**: `false`. **Why off**: `2038:65`; `2039_media_events.sql:4` —
@@ -754,14 +754,14 @@ via `isFlagEnabled`); none is a kill switch.
 #### `MEDIA_GRID_RANKING_ENABLED`, `MEDIA_GEMS_RANKING_ENABLED`, `MEDIA_PROCESSING_PIPELINE_ENABLED`, `MEDIA_GEMS_SUBMIT_ENABLED`, `MEDIA_GEMS_WRONG_PLACE_REPORT_ENABLED`, `MEDIA_GEMS_ADD_TO_TRIP_ENABLED`, `MEDIA_GEMS_DIRECTIONS_ENABLED`, `MEDIA_AI_PROVENANCE_LABELS_ENABLED`, `MEDIA_ADMIN_REVIEW_ENABLED` — capability, **INERT**
 - **Gates**: nothing. No reader anywhere (§0.2). The grid handler is explicit that
   *"No ranking is applied — items are returned in reverse-chronological order"*
-  (`routes/mediaFeed.ts:571`), with no flag consulted; the gem CTAs, provenance
+  (`routes/mediaFeed.ts:553`), with no flag consulted; the gem CTAs, provenance
   badges and the `/admin/media` queue are described in the seeds but not gated in
   code.
 - **Production**: all `false` except `MEDIA_GEMS_SUBMIT_ENABLED` = `true`.
 - **Why off**: seeds `2038:25,27,33,51,53,55,57,61,69`.
 - **To turn on**: `CODE` for each, if the described behaviour is actually wanted —
   the gate does not exist, so the flag cannot deliver it. Concretely: Grid ranking
-  needs `handleGridFeed` (`routes/mediaFeed.ts:574`) to call the ranking service
+  needs `handleGridFeed` (`routes/mediaFeed.ts:556`) to call the ranking service
   instead of its chronological order; the four Gems CTA flags need reads in the
   gems item components; `MEDIA_AI_PROVENANCE_LABELS_ENABLED` needs a read where the
   badge would render; `MEDIA_ADMIN_REVIEW_ENABLED` needs an `/admin/media` route
@@ -782,7 +782,7 @@ a migration."*
 
 #### `MEDIA_WORLD_SHELL_ENABLED` — capability
 - **Gates**: UI **and** two WRITEs. Client: the World entry pill
-  (`app/(tabs)/media.tsx:190`), the media viewer's World affordances, and
+  (`app/(tabs)/media.tsx:195`), the media viewer's World affordances, and
   `resolveMediaSurfaceDecisions` (`src/features/media/state/mediaSurfaceFlags.ts:64`).
   Server: `routes/mediaActions.ts:518-521` (`eventLinkPreamble` — every
   media→event link action answers `feature_disabled`) and
@@ -801,10 +801,10 @@ a migration."*
 - **Depends on**: `MEDIA_TAB_ENABLED` for the pill to be reachable.
 
 #### `MEDIA_HIDDEN_GEMS_NEARBY_ENABLED` — capability
-- **Gates**: a READ and UI. Server: `routes/mediaFeed.ts:827-829` —
+- **Gates**: a READ and UI. Server: `routes/mediaFeed.ts:810-812` —
   `areaMode === "near_me"` answers `feature_disabled` "Near Me mode is not
   available". Client: `GemsFeed`'s `nearMeEnabled` prop
-  (`app/(tabs)/media.tsx:117`, `src/components/media/GemsFilterBar.tsx:66`).
+  (`app/(tabs)/media.tsx:122`, `src/components/media/GemsFilterBar.tsx:66`).
 - **Production**: `row absent`.
 - **Why off**: `2300:118-121` — *"Location-adjacent, so it stays off until
   deliberately enabled."*
@@ -814,7 +814,7 @@ a migration."*
 
 #### `MEDIA_TAB_WORLD_DEFAULT_ENABLED` — capability
 - **Gates**: UI only. Whether the Media tab lists World first and opens on it —
-  `src/features/media/state/mediaSurfaceFlags.ts:64`, `app/(tabs)/media.tsx:54,72`.
+  `src/features/media/state/mediaSurfaceFlags.ts:64`, `app/(tabs)/media.tsx:55,74`.
 - **Production**: `row absent` (3340 not applied).
 - **Why off**: `3340_media_tab_world_default_flag.sql:76-78` — the postcondition
   **raises** if the flag is ON: *"making the World shell the Media tab's default is
@@ -909,7 +909,7 @@ a migration."*
   postcondition raises if it is seeded ON.
 - **To turn on**: `MIGRATION` (2255) then flip. **But** it also depends on the
   canonical columns: `mediaEvidenceLink` selects `provenance, captured_at` and
-  returns false on error, which `lib/mediaAssets.ts:167-187` lists as one of the
+  returns false on error, which `lib/mediaAssets.ts:169-189` lists as one of the
   four paths broken wherever 2250's columns are missing. Those columns **are**
   present in production now (2470 applied, §3), so that part is satisfied.
 - **Depends on**: `media_canonical_enabled` in practice — evidence links point at
@@ -927,7 +927,7 @@ a migration."*
   creates the storage: census-media:239-243 records that **`media_view_requests`
   and `media_view_request_optins` are absent from production**
   (`baseline/20260907_production_tables.txt`;
-  `scripts/checkProductionDrift.ts:173-176` classifies each *"In portava-ci, absent
+  `scripts/checkProductionDrift.ts:177-180` classifies each *"In portava-ci, absent
   from production"*). So: apply 2257 (tables + flag row), then flip.
 - **Depends on**: the §19 flow also references `intel_mission_candidates` (2167) by
   FK (`2257:7-11`), so that table must exist first.
@@ -1057,7 +1057,7 @@ a migration."*
   in both routes."* The only surviving readers are two operational scripts:
   `scripts/set-media-buckets-private.ts:31` (which **refuses** to run while the flag
   is OFF — `:36`) and the read-only `scripts/check-media-bucket-privacy.ts:29`.
-  `lib/mediaAccess.ts:993` mentions it in prose only.
+  `lib/mediaAccess.ts:1051` mentions it in prose only.
 - **Production**: `true`.
 - **To turn on**: already on. Leave it on — turning it off would block the
   bucket-privacy script and change nothing else. Not a hosted-testing lever.
@@ -1085,7 +1085,7 @@ Every caller is fire-and-forget (`void recordMediaAsset(...)`), and the file's o
 header states the design: *"Writes here are DUAL-WRITE, flag-gated
 (`media_canonical_enabled`) and fail-soft: legacy bare-URL columns keep working
 untouched; when the flag is off (or an insert fails) callers proceed exactly as
-before"* (`lib/mediaAssets.ts:7-10`). `:209` labels the off state
+before"* (`lib/mediaAssets.ts:7-10`). `:211` labels the off state
 *"`media_canonical_enabled` is off — no DB contact beyond the flag read."*
 
 **So: false = the dual-write's canonical half is skipped. The legacy stores
@@ -1096,14 +1096,14 @@ stores stay authoritative."*
 
 #### What false does cost you
 `media_assets` gets no new rows, and three read paths that consult it therefore
-see nothing new (enumerated at `lib/mediaAssets.ts:285-300`, re-stated at
+see nothing new (enumerated at `lib/mediaAssets.ts:289-304`, re-stated at
 `2336:46-52`):
 - `services/wall/WallCandidateLoaders.loadQuickMediaItems` — the §18 Stories /
   Quick Media row (assets from the last 24 h);
 - `services/media/MediaProjectionService` ~line 746 — the §30 My World "Uploads"
   bucket count, reached through a **variable** table name, which is the blind spot
   `src/scripts/checkWriterlessReads.ts` warns about;
-- `lib/mediaAccess.ts:238` — owner attribution before the bytes are served, i.e.
+- `lib/mediaAccess.ts:253` — owner attribution before the bytes are served, i.e.
   **an authorization input, not a display one.**
 
 And one request path hard-fails: `routes/sharedMoments.ts:230` gates a
@@ -1115,7 +1115,7 @@ breaking.
 
 #### Is the schema a problem? No — not any more.
 The schema-capability guard runs **after** the flag read and **before** any
-payload is built (`lib/mediaAssets.ts:263-272`, `:325-350`): `probeCanonicalAssetSchema`
+payload is built (`lib/mediaAssets.ts:267-276`, `:330-355`): `probeCanonicalAssetSchema`
 checks for the four columns migration 2250 adds
 (`CANONICAL_ASSET_COLUMNS_ADDED_BY_2250` at `:189-194` — `captured_at`,
 `location_visibility`, `provenance`, `intelligence_eligibility`). A `missing` or
@@ -1137,7 +1137,7 @@ present, so the writer is off BY THE FLAG, not refused by the schema; census-med
 > no migration — `2470:48-50` states exactly that for ORDER B.**
 
 #### The fallback — and why it is now the wrong tool
-`media_canonical_schema_fallback_enabled` (`lib/mediaAssets.ts:332`, `:437`) is
+`media_canonical_schema_fallback_enabled` (`lib/mediaAssets.ts:337`, `:442`) is
 **not** the fallback for the flag being off. It is the fallback for the **schema**
 being absent: when the verdict is `missing` **and** this flag is on, the writer
 drops **all four** 2250 columns up front and records a degraded row instead of
@@ -1146,7 +1146,7 @@ because PostgREST reports only the first unknown column — `:304-307`).
 
 - **Production**: `row absent` (2336 not applied per the ledger; the flag capture
   confirms no row). `isFlagEnabled` ⇒ false either way, so **the branch is
-  unreachable** (`lib/mediaAssets.ts:277-284`).
+  unreachable** (`lib/mediaAssets.ts:281-288`).
 - **Why off**: `2336:75-80` — *"SEEDED FALSE because it is a workaround, not the
   fix. The fix is to apply 2250 to production."*
 - **To turn on**: **do not.** `CONFIG`/`MIGRATION` are both the wrong answer here;
@@ -1175,7 +1175,7 @@ present, columns present, no code change), and reversible by flipping back.
 recipe: *"one upload writes one media_assets row (read-only count before and
 after)"*, with rollback *"set false; writes stop and the legacy stores stay
 authoritative."* Two cautions: the flip lights up three user-facing reads as a
-side effect (`lib/mediaAssets.ts:285-300`), and `3321_media_moderation_canonical_state.sql`
+side effect (`lib/mediaAssets.ts:289-304`), and `3321_media_moderation_canonical_state.sql`
 is stated to require the writer ON before it will run on production.
 
 ---
@@ -1272,7 +1272,7 @@ and propose no change to it.**
 
 #### `passport_memories_enabled` — capability
 - **Gates**: READs and WRITEs across the Passport memory routes, through a **local**
-  helper (`routes/passportStamps.ts:56` — `async function isFlagEnabled(flag: string)`,
+  helper (`routes/passportStamps.ts:58` — `async function isFlagEnabled(flag: string)`,
   deliberately fail-CLOSED *"to match the shared lib/featureFlags isFlagEnabled"*,
   `:65`). Seven gate sites: `:239` (`GET /me/passport/memories` — "Passport memories
   are not enabled"), `:280`, `:328`, `:373`, `:413`, `:446`, `:660`.
@@ -1293,12 +1293,12 @@ interaction must be on the record:
 - **Polarity**: kill switch. Read through `isKillSwitchEngaged`
   (`lib/featureFlags.ts:57-68`), so an **error engages the stop** and an absent row
   does not.
-- **Gate sites I found**: `lib/mediaPipeline.ts:112` inside `guardUploadRequest`
+- **Gate sites I found**: `lib/mediaPipeline.ts:115` inside `guardUploadRequest`
   — *"Gate that must pass before ANY upload is accepted or any signed upload URL is
-  minted"* (`:102-106`) — whose callers are `routes/postcards.ts:412`,
+  minted"* (`:102-106`) — whose callers are `routes/postcards.ts:422`,
   `routes/mediaVideoPoster.ts:57` and `routes/telegraphVoice.ts:145`; plus direct
   reads at `routes/events.ts:5930`, `routes/messaging.ts:3253`,
-  `routes/postcardMediaTransport.ts:116`, and `routes/profile.ts:1171` and `:1244`.
+  `routes/postcardMediaTransport.ts:122`, and `routes/profile.ts:1171` and `:1244`.
   `POST /media/upload` consumes the same verdict, decided before the body is read
   (`routes/posts.ts:102-103`, `admitUploadBeforeBody`).
 - **Interaction**: while this stop is engaged, **nothing in my domain that writes
@@ -1507,7 +1507,7 @@ no-op explicitly.
    `message_edits`, `message_attachments`, `conversation_action_refs` (2811) are
    all absent. The edit route still overwrites `messages.body` in place and
    `messages.media_url` is still the live single-attachment path
-   (`checkProductionDrift.ts:588-625`).
+   (`checkProductionDrift.ts:592-629`).
 
 **ALREADY WORKS (not blocked by this flag):**
 
@@ -1569,7 +1569,7 @@ this section reports their state and does not plan their apply.
 - `api/migrations/2811_telegraph_message_side_tables.sql` adds
   `message_reactions` (and `message_edits`, `message_attachments`,
   `conversation_action_refs`). **Not applied.** 2811 shares 2810's flag
-  deliberately — `checkProductionDrift.ts:570-575`: *"two switches for one
+  deliberately — `checkProductionDrift.ts:574-579`: *"two switches for one
   capability is how a half-on state gets created by accident."* So reactions
   cannot be turned on without 2810 also being on.
 - `api/migrations/2325_telegraph_unsend_before_seen.sql` and
@@ -1583,7 +1583,7 @@ this section reports their state and does not plan their apply.
 
 **`DECISION`** — *Do we accept an unbounded `telegraph_outbox` for the duration of
 hosted testing?* 2810's own header (`:65-69`) and
-`checkProductionDrift.ts:555-568` both state that **nothing drains it**: turning
+`checkProductionDrift.ts:559-572` both state that **nothing drains it**: turning
 the flag on makes the trigger write one row per message lifecycle transition,
 `published_at` stays NULL forever, and the table only grows.
 `telegraphMessageKernel.ts:29-34` confirms no drainer is shipped on purpose.
@@ -1658,7 +1658,7 @@ message of subtype `live_reference`) and `:198` gates
 `GET /api/telegraph/live-references/:messageId` (resolves a shared reference
 against current state with `changedSinceShare`). Both answer the flag's refusal
 before anything is read or written. The router is mounted behind the flag's own
-file per `routes/index.ts:377`.
+file per `routes/index.ts:379`.
 
 **Production value.** Row absent. Seeded FALSE by
 `api/migrations/2802_telegraph_live_references_flag.sql`, **not applied**.
@@ -1690,7 +1690,7 @@ works in production today; the evidence snapshot does not.**
 `api/migrations/2812_telegraph_report_evidence.sql`, **not applied**;
 `telegraph_report_evidence` is absent from production's table list.
 
-**Why off / what it costs.** `checkProductionDrift.ts:628-648` calls this
+**Why off / what it costs.** `checkProductionDrift.ts:632-652` calls this
 *"the one table in this lane whose ABSENCE is a live harm rather than a missing
 feature"*: a reported message deleted by its sender is **destroyed**, because
 deletion blanks `messages.body` in place and nothing copied it first
@@ -1700,7 +1700,7 @@ deletion blanks `messages.body` in place and nothing copied it first
 ENABLED with FORCE and **no policy at all** (service-role read only), with a
 postcondition that raises if any policy is ever added.
 **`DECISION` rider:** `retention_until` is NULL and **nothing purges**
-(`checkProductionDrift.ts:644-647`): a deletion schedule for moderation evidence
+(`checkProductionDrift.ts:648-651`): a deletion schedule for moderation evidence
 is an owner decision, and the migration deliberately invented no number.
 **Recommended default: apply 2812 and turn the flag ON for hosted testing, and
 leave `retention_until` NULL.** Reason: it closes a live data-destruction harm;
@@ -1802,7 +1802,7 @@ cannot be made atomic from Node.
 `:118-120` `isMemoryKernelEnabled`, `:125-131` `memoryKernelClient` — which
 returns the service client when the flag is TRUE and **null** otherwise, and
 "null means run the pre-kernel direct write exactly as before". Consumed at
-`routes/memories.ts:2611` and `routes/highlights.ts:1425`.
+`routes/memories.ts:2527` and `routes/highlights.ts:1425`.
 
 **What the app loses with it off (`memoryCommandBus.ts:48-56`,
 `routes/highlights.ts:1425-1431`):**
@@ -1843,7 +1843,7 @@ audit, event and idempotency substrate.
   tables (`memory_domain_events`, `memory_event_outbox`,
   `memory_command_receipts`, `memory_command_audit`) **and** the function
   `memory_kernel_execute` are present in production.
-  `checkProductionDrift.ts:514-529` records the 2711 apply in detail, including
+  `checkProductionDrift.ts:518-533` records the 2711 apply in detail, including
   that `sha256(stored_text || "\n")` matched the file, and that two of its
   postconditions were specifically *"a client role cannot EXECUTE it, and
   `memory_kernel_enabled` is still FALSE"*. Its summary: *"the four kernel
@@ -1852,7 +1852,7 @@ audit, event and idempotency substrate.
   production's 164-function list. Migrations `2993_highlight_command_boundary`
   and `3001_highlight_kernel_admits_unhide` are **not applied**.
 
-**This is the finding that matters.** `memoryCommandBus.ts:623` picks the
+**This is the finding that matters.** `memoryCommandBus.ts:626` picks the
 function from the command's subject (`const fn = highlight ? HIGHLIGHT_KERNEL_FN
 : MEMORY_KERNEL_FN`), and `:648-664` turns any RPC error into
 `MEMORY_KERNEL_UNAVAILABLE`, which `sendMemoryCommandRejection` renders as a
@@ -1871,13 +1871,13 @@ aggregates, one of which has no function behind it.
 **and** `api/migrations/3001_highlight_kernel_admits_unhide.sql` before the flip.
 Neither is in `production-applied-migrations.json`. 3001 `CREATE OR REPLACE`s
 2993's function to admit `UNHIDE_HIGHLIGHT`
-(`scripts/checkMemoryTableOwnership.ts:164`), so the order is **2993 → 3001**,
+(`scripts/checkMemoryTableOwnership.ts:169`), so the order is **2993 → 3001**,
 and 2993 alone would refuse `UNHIDE_HIGHLIGHT` as
 `MEMORY_COMMAND_UNKNOWN_TYPE` — audited, not silent, but still a refused
 archive-undo (`memoryCommandBus.ts:87-101`).
 
 **`DECISION`** — *Do we accept an undrained `memory_event_outbox`?*
-`checkProductionDrift.ts:511-518`: *"memory_event_outbox STILL HAS NO
+`checkProductionDrift.ts:515-522`: *"memory_event_outbox STILL HAS NO
 CONSUMER … nothing writes to it while the kernel flag is FALSE, and no worker
 drains it."* A drainer **is** now wired —
 `api/services/memoryProjections/outboxDrainRunner.ts`, started from
@@ -1894,7 +1894,7 @@ not reveal.
 **Not in scope of the flip, stated so it is not assumed**
 (`memoryCommandBus.ts:71-86`): `MERGE_MEMORY` and `SPLIT_MEMORY` are **not
 declared** (`memory_relations`, migration 2994, is unapplied everywhere and is
-recorded `unapplied` at `checkProductionDrift.ts:228-243`);
+recorded `unapplied` at `checkProductionDrift.ts:232-247`);
 `PUBLISH_HIGHLIGHT` is **not declared** (`highlights` has no `published_at` and
 `lifecycle_state`'s value space has no `PUBLISHED`); `SET_RESURFACING_POLICY` is
 **not declared**. Turning the flag on does not make any of these appear.
@@ -2008,7 +2008,7 @@ registered at `api/lib/capability/registry.ts:216`.
 
 Consumers (verified by grep): `server/trips/readRoutes/tripProjections.ts:141`
 and `:684`, `server/trips/readRoutes/tripMapProjection.ts:233` and `:420`,
-`compass/CompassTools.ts:1371`, `domain/trips/services/TripCloseoutService.ts:68`,
+`compass/CompassTools.ts:1374`, `domain/trips/services/TripCloseoutService.ts:68`,
 `TripImpactState.ts:18`, `TripCrewLocationService.ts:428`,
 `TripDecisionLedger.ts:134` and `:155`,
 `domain/trips/projections/TripOpportunityProjection.ts` (via `refusalForGate`).
@@ -2286,7 +2286,7 @@ production** (snapshot-confirmed; 2338 applied `20260915080240`).
 
 **To turn on: `FLAG FLIP ONLY`.**
 **`DECISION` rider** — `2721`'s header names an open owner decision,
-`LOCATION_PRECISION_DEFAULT` (cited at `checkProductionDrift.ts:499-501`), which
+`LOCATION_PRECISION_DEFAULT` (cited at `checkProductionDrift.ts:503-505`), which
 this flag's flip does not settle. **Recommended default: flip it ON and leave the
 default at whatever 2338 set.** Reason: the column is there, the feature is
 additive and more private (it lets an owner be *less* precise), and the open
@@ -2322,7 +2322,7 @@ do we accept that capping removes highlights from a screen?* The constants
 it ON for hosted testing.** Reason: every sibling feed is already bounded, an
 uncapped feed is the kind of thing that only hurts at scale (so testing will not
 reveal the problem it causes), and pagination is what a real client needs.
-`checkProductionDrift.ts:502-507` records this flag as one of four under a
+`checkProductionDrift.ts:506-511` records this flag as one of four under a
 settled ruling that *"every capability is still seeded FALSE … and no
 user-visible behaviour changed by this ruling: the code already refused, and the
 ruling makes the refusal intended rather than provisional."* So flipping it is a
@@ -2499,7 +2499,7 @@ route. Nothing below contradicts it; where a flag is theirs it is marked
 `KNOWN` map contains only two live entries (`intel_capture_quick_signal:401`,
 `intel_trail_followup:407`). **No flag in my domain has a schema-prerequisite
 entry**, and `trust_engine_enabled`'s former entry was struck when 2371 landed
-(`checkFlagSchemaPrerequisites.ts:264`); `2371_trust_profiles_evidence` is present
+(`checkFlagSchemaPrerequisites.ts:268`); `2371_trust_profiles_evidence` is present
 in `lib/capability/production-applied-migrations.json`. So none of my flags is a
 "reads TRUE but schema unapplied" case — except the creator-ledger family, which
 is C-11's and is exactly that case.
@@ -2644,7 +2644,7 @@ Evidence. Every read is the pair, OR'd, in one `if`, and I read all five:
 
 | route | handler decl | gate lines |
 |---|---|---|
-| `POST /rent-a-buddy/bookings` | `rentABuddy.ts:1987` | `rentABuddy.ts:2003-2004` |
+| `POST /rent-a-buddy/bookings` | `rentABuddy.ts:2003` | `rentABuddy.ts:2053-2054` |
 | `POST /rent-a-buddy/bookings/:bookingId/rebook` | `rentABuddy.ts:7983` | via `enforceBookingCreationGates(..., applyKillSwitch:true)` at `rentABuddy.ts:8058`, gate body at `rentABuddy.ts:1767-1773` |
 | `POST /rent-a-buddy/buddies/:buddyId/request` | `rentABuddySpec.ts:397` | `rentABuddySpec.ts:419-420` |
 | `POST /rent-a-buddy/offers/:offerId/accept` | `rentABuddyMarketplace.ts:1190` | `rentABuddyMarketplace.ts:1204-1205` |
@@ -2654,7 +2654,7 @@ There is **no route that reads one and not the other**. Grep over the whole tree
 found no other non-test reader of either name. The pairing is deliberate and
 documented: `lib/featureFlags.ts:163-177` — *"Two flag names stop Rent-a-Buddy
 booking creation (FL-06: both are honoured)"* — and
-`rentABuddy.ts:2001-2002` records why: `disable_rab_bookings` *"was an orphan with
+`rentABuddy.ts:2051-2052` records why: `disable_rab_bookings` *"was an orphan with
 no reader, so that admin toggle was a silent no-op"*, i.e. the duplicate exists
 because an admin-visible row had to be made to work rather than deleted.
 
@@ -2819,7 +2819,7 @@ is the single dependency to carry into the rollout.
 
 | flag | polarity | gates | prod | why | to turn on |
 |---|---|---|---|---|---|
-| `trust_engine_enabled` | capability | `services/trust/TrustEventService.ts:89-109` (`isTrustEnabled`, exported so the scheduler uses the identical gate — `:82-88`). Off ⇒ every trust emitter returns `flag_off` and the trust ledger is silent. Also gates `lib/trustMaintenanceScheduler.ts:37` (background job, fail-closed), `services/location/LocationSafetyService.ts:8`, `lib/intelScopedTrustApply.ts:199`, `index.ts:327`. Custom reader, **not** `isFlagEnabled`: a read error logs and returns false (`:101-105`) — fail-closed but never silent. | **`true`** | already on. Schema prerequisite 2371 is applied (`checkFlagSchemaPrerequisites.ts:264`; `2371_trust_profiles_evidence` present in `production-applied-migrations.json`) | `FLAG FLIP ONLY` — **nothing to do**. One thing to expect, stated by the code: `services/trust/TrustScoreService.ts:575` and `TrustEventService.ts:522` describe backfill behaviour on a *first* enable; that already happened, so hosted testing inherits a live engine. |
+| `trust_engine_enabled` | capability | `services/trust/TrustEventService.ts:89-109` (`isTrustEnabled`, exported so the scheduler uses the identical gate — `:82-88`). Off ⇒ every trust emitter returns `flag_off` and the trust ledger is silent. Also gates `lib/trustMaintenanceScheduler.ts:37` (background job, fail-closed), `services/location/LocationSafetyService.ts:8`, `lib/intelScopedTrustApply.ts:199`, `index.ts:327`. Custom reader, **not** `isFlagEnabled`: a read error logs and returns false (`:101-105`) — fail-closed but never silent. | **`true`** | already on. Schema prerequisite 2371 is applied (`checkFlagSchemaPrerequisites.ts:268`; `2371_trust_profiles_evidence` present in `production-applied-migrations.json`) | `FLAG FLIP ONLY` — **nothing to do**. One thing to expect, stated by the code: `services/trust/TrustScoreService.ts:575` and `TrustEventService.ts:522` describe backfill behaviour on a *first* enable; that already happened, so hosted testing inherits a live engine. |
 | `trust_gaming_detection_enabled` | capability | `services/trust/TrustGamingDetectionService.ts:55-66` (`isGamingDetectionEnabled`). Off ⇒ no `trust_reviews` rows of type `gaming_suspected` are created (`:68-85`) and `trustMaintenanceScheduler.ts:763` self-skips its scan. A WRITE plus a background job. Custom reader; read error ⇒ treated as disabled (`:62-65`), i.e. fail-closed. | **`true`** | already on | `FLAG FLIP ONLY` — **nothing to do**. Worth flagging to Chelsi only as an expectation: synthetic accounts doing scripted check-ins can trip the cluster/rapid-jump heuristics (defaults at `TrustGamingDetectionService.ts:46-47`: cluster limit 5, mutual-rate 0.80, rapid-jump 20 points, overridable per-row in `trust_settings`), producing open gaming reviews during testing. Those are admin-visible rows, not blocks. |
 | `events_trust_gates_enabled` | **capability by name, inverted by failure semantics** — and this is the subtlety | `routes/events.ts:6969-6972` (`eventTrustGatesRun`). Reads **three-state** via `readFlagState`, not `isFlagEnabled`, and returns true for `"on"` **and** `"unreadable"`. The reason is documented at `events.ts:6956-6968`: read through `isFlagEnabled`, a *failed read* answered false, which means "skip the gates", and *"a failed flag read listed 18+ events to verified minors, seated them on waitlists and let them RSVP."* So `off` and `absent` skip the gates exactly as before; `unreadable` now **runs** them. Gates the verified/trust/age viewer checks on event listing, waitlist seating and RSVP (`checkEventEligibility`, used by `eligibleWaitlisted` at `events.ts:6996-7006`). READ + WRITE. | **`true`** | already on | `FLAG FLIP ONLY` — **nothing to do, and do not turn it off.** Turning it off in a testing deployment would disable age and trust gating on events, which is the exact failure `events.ts:6961-6963` records. If a synthetic tester is blocked from an event, the fix is the test account's verification level, not this flag. |
 
@@ -2973,7 +2973,7 @@ flag hierarchy (`live_places_enabled=1`, `intel_limited_live=1` in prod).
 
 **Gates** a READ-only route: `routes/opportunities.ts:116` → `feature_disabled`.
 Flag constant at `routes/opportunities.ts:63`. Also consulted as a *platform*
-flag inside Compass Ask: `routes/compass.ts:1824` —
+flag inside Compass Ask: `routes/compass.ts:1856` —
 `if (askKernel && (await isPlatformFlagEnabled(sc, "opportunity_engine_enabled")))`,
 so with it off the Compass Ask kernel does not run the Opportunity stage either.
 
@@ -3000,11 +3000,11 @@ fabricated (2840:14-18).
 #### 2.3 `compass_ai_writing_enabled` — capability
 
 **Gates** the AI suggestion arm of the input-assistance gateway. Chokepoint:
-`lib/inputAssistance/aiWriting.ts:88` (`isCompassAiWritingEnabled`), consumed at
-`lib/inputAssistance/gateway.ts:721-737`. OFF ⇒ no `ai_suggestion` row is added
+`lib/inputAssistance/aiWriting.ts:90` (`isCompassAiWritingEnabled`), consumed at
+`lib/inputAssistance/gateway.ts:723-739`. OFF ⇒ no `ai_suggestion` row is added
 for caption / event title / event description / trip title / plan title /
 `compass_prompt`; the deterministic assistance is unaffected
-(`gateway.ts:710-717` "degrade-to-no-AI"). UI-visible, no write.
+(`gateway.ts:712-719` "degrade-to-no-AI"). UI-visible, no write.
 
 **Production value:** `false` (row present; migration 2221 applied
 `20260921105203`).
@@ -3015,11 +3015,11 @@ for caption / event title / event description / trip title / plan title /
 policy)."*
 
 **To turn on for hosted testing:** `CONFIG` — the gateway comment at
-`lib/inputAssistance/gateway.ts:712` states the path requires *"an available
+`lib/inputAssistance/gateway.ts:714` states the path requires *"an available
 model"* via `getOpenAI → gpt-5-mini`, and `lib/openai.ts:4` reads
 `process.env.AI_INTEGRATIONS_OPENAI_API_KEY`. Chelsi must supply that secret in
 the hosted deployment; with the flag on and the key missing the arm silently
-yields no suggestions (`.catch(() => [])` at `gateway.ts:723`).
+yields no suggestions (`.catch(() => [])` at `gateway.ts:725`).
 
 **Depends on:** not `compass_ai_enabled` — 2221:9-16 deliberately keeps the two
 independent.
@@ -3094,7 +3094,7 @@ flags. Constants: `lib/discoveryTrendExplanation.ts:62` and `:394`.
 **To turn on for hosted testing:** `MIGRATION` — apply `3410` and `3475`;
 neither is in `production-applied-migrations.json`. The list endpoint is further
 empty without the v2 trend model, which needs `3475` + `3476` + `3477` (see the
-internal table below) — and `checkProductionDrift.ts:908` classifies
+internal table below) — and `checkProductionDrift.ts:912` classifies
 `area_momentum` (3476) as **unapplied**, *"Rehearsed on the local PostgreSQL
 harness only; applied to no Supabase project."*
 
@@ -3263,7 +3263,7 @@ the search.
 `services/location/CompassLocationContext.ts:101` each read the row directly
 (`.eq("flag", "hidden_gems_compass_enabled")`). Both fail closed via a value
 initialised *before* the try —
-`check-flag-polarity.mjs:1315-1316` records this:
+`check-flag-polarity.mjs:1324-1325` records this:
 *"fail-closed via the `empty` context object built before the try"* /
 *"fail-closed via `hiddenGems` initialized to [] before the try."*
 
@@ -3278,8 +3278,8 @@ initialised *before* the try —
 #### 2.13 `compass_location_context_enabled` — capability (LIVE)
 
 **Gates** the Compass location context attached to Telegraph.
-`routes/telegraph.ts:107` reads the row directly.
-`check-flag-polarity.mjs:1314`: *"Read directly, error branch … catch is
+`routes/telegraph.ts:108` reads the row directly.
+`check-flag-polarity.mjs:1323`: *"Read directly, error branch … catch is
 `/* non-fatal */`. Fail-closed comes from `compassCtx` initialized null before
 the try — degrades to no location context."*
 
@@ -3294,7 +3294,7 @@ the try — degrades to no location context."*
 |---|---|---|---|
 | `map_compass_commands_enabled` | `routes/mapSearch.ts:304` → route answers `{ enabled: false }` when off (`travel-buddy-standalone/src/services/mapCompassCommands.ts:19`). READ. | `true` | seeded `0188_map_search_flags.sql`. Depends on `map_search_enabled=1` (on). |
 | `neighborhood_match_enabled` | `routes/neighborhoods.ts:33` (`const FLAG = …`). READ. | `true` | seeded `0173_neighborhood_areas.sql`. |
-| `nl_trip_creation_enabled` | `routes/tripDraft.ts:75`. READ (extracts a trip DRAFT from free text). | `true` | seeded `0172_trip_reservations.sql`. |
+| `nl_trip_creation_enabled` | `routes/tripDraft.ts:76`. READ (extracts a trip DRAFT from free text). | `true` | seeded `0172_trip_reservations.sql`. |
 
 All three: `FLAG FLIP ONLY`, already flipped. Nothing to do.
 
@@ -3303,15 +3303,15 @@ All three: `FLAG FLIP ONLY`, already flipped. Nothing to do.
 #### 2.15 `compass_ai_enabled` — capability (LIVE, but **inert**)
 
 **Production value:** `true` (seeded `0117_beta_feature_flags.sql:27`, per
-`check-flag-polarity.mjs:931` `kind: 'CAPABILITY'`).
+`check-flag-polarity.mjs:941` `kind: 'CAPABILITY'`).
 
 **Gates:** nothing I could find. A repo-wide grep for the literal
 `compass_ai_enabled` outside tests and scripts returns exactly one hit, a
-*comment* at `lib/inputAssistance/aiWriting.ts:52` —
+*comment* at `lib/inputAssistance/aiWriting.ts:54` —
 *"from `compass_ai_enabled` (the recommendation-engine capability, left
 untouched)"*. The only other references are
 `scripts/src/verify-db-beta-flags.mjs:37` (a beta-flag presence check) and
-`check-flag-polarity.mjs:931`. 2221's header calls it the flag that
+`check-flag-polarity.mjs:941`. 2221's header calls it the flag that
 *"nominally gates"* the Compass AI recommendation engine — "nominally" is doing
 real work in that sentence.
 
@@ -3393,23 +3393,23 @@ byte-identical to the tree before §85."*
 | flag | gates | prod | to turn on |
 |---|---|---|---|
 | `discovery_ranking_modifiers_enabled` | the §7/§8 ranking modifiers: momentum, city confidence, Trail affinity, exploration governor — `lib/discoveryModifiers.ts:67`, consumed `lib/discoveryPde.ts:535`, `services/ranking/FeedSlotAllocator.ts:351`, `services/trails/TrailService.ts:1089`. OFF the module returns an inert record and *"logImpression writes the feature vector verbatim into `rank_events.features` against the viewer's user_id, so an OFF flag was still shaping per-user rows in production. The OFF path now stamps nothing"* (`discoveryModifiers.ts:49-56`). | absent | `MIGRATION` 2289 — and **2289 is not applied**: the row would exist otherwise, since 2084/2090/2091 rows from the same era do. |
-| `discovery_live_rank_enabled` | live "why now" grades attached to the outgoing slice, never persisted — `lib/discoveryLiveRankRead.ts:45`; mobile mirror `travel-buddy-standalone/src/services/discovery.ts:267` | absent | `MIGRATION` 2850 (not applied — no row) |
+| `discovery_live_rank_enabled` | live "why now" grades attached to the outgoing slice, never persisted — `lib/discoveryLiveRankRead.ts:45`; mobile mirror `travel-buddy-standalone/src/services/discovery.ts:268` | absent | `MIGRATION` 2850 (not applied — no row) |
 | `discovery_buddy_launch_gate_enabled` | closes the Rent-a-Buddy launch leg in traveler search — `lib/inputAssistance/searchCandidates.ts:450`. Gate OFF ⇒ legacy, buddies unchanged; ON + `rent_buddy_enabled` false or unreadable ⇒ buddies withheld (`:435-442`) | absent | `MIGRATION` 2360 (not applied). Then `DECISION` with `rent_buddy_enabled`. |
 | `discovery_cache_a_ranked_enabled` | see §2.7 | absent | `MIGRATION` 3456 |
 | `discovery_search_protected_zones_enabled` | protected-zone classification in discovery search — `lib/discoverySearchProtection.ts:74`, cited at `routes/discoverySearch.ts:650` | absent | `MIGRATION` 3366 + `3460_discovery_search_protection_scope.sql` |
-| `discovery_dwell_telemetry_enabled` | every dwell WRITE — `lib/discoveryDwell.ts:100`, client `travel-buddy-standalone/src/hooks/useDiscoveryDwell.ts:9` and `src/services/discoveryDwell.ts:44` | absent | `MIGRATION` 3395, then `DECISION`. `lib/discoveryDwellSkip.ts:57` states the blocker: *"dwell is collected only when discovery_dwell_telemetry_enabled (3395) is on, which waits on the owner's consent (B-1, register D-W10-O-9)."* **Recommended: leave OFF** unless hosted testers are told dwell is measured. |
+| `discovery_dwell_telemetry_enabled` | every dwell WRITE — `lib/discoveryDwell.ts:97`, client `travel-buddy-standalone/src/hooks/useDiscoveryDwell.ts:9` and `src/services/discoveryDwell.ts:44` | absent | `MIGRATION` 3395, then `DECISION`. `lib/discoveryDwellSkip.ts:57` states the blocker: *"dwell is collected only when discovery_dwell_telemetry_enabled (3395) is on, which waits on the owner's consent (B-1, register D-W10-O-9)."* **Recommended: leave OFF** unless hosted testers are told dwell is measured. |
 | `discovery_stop_enforcement_enabled` | arms the §12 stop conditions — `lib/discoveryStopConditions.ts:558`. Arming additionally requires `metadata.values_version === "stop-values-2026-09-28.1"` (`:561-568`), so a bare `enabled: true` arms nothing | absent | `MIGRATION` 3470, then `CONFIG` of the metadata string (see §4) |
 | `discovery_platform_graph_provenance_enabled` | provenance only — the bounded platform-coverage window on a graph reading (`lib/discoveryPlatformGraphProvenance.ts:57`). OFF ⇒ `{status:"platform_producer"}`, no snapshot read. *"Provenance only: nothing here is read back into a score or an order"* (`:48-49`) | absent | `MIGRATION` 3490 |
-| `discovery_community_byline_canonical_enabled` | the canonical community byline on community discovery items — `routes/discovery.ts:3072` (read once per request, only when a byline will be built). UI text only | absent | `MIGRATION` 3490 |
+| `discovery_community_byline_canonical_enabled` | the canonical community byline on community discovery items — `routes/discovery.ts:3051` (read once per request, only when a byline will be built). UI text only | absent | `MIGRATION` 3490 |
 | `discovery_trip_viewer_projections_enabled` | Discovery's two Trip-owned viewer projections: plan-item search and next-trip city — `lib/discoveryTripViewerConsumer.ts:31`. OFF each site takes its legacy arm *byte-identical*; ON the next-trip city can change because Trips counts joined trips (`:22-25`) | absent | `MIGRATION` 3467, then `DECISION` — the §57.10 Q3 decision is *the reason for the flag* (`:25`) |
-| `discovery_place_cooccurrence_enabled` | the Trail-derived place co-occurrence projection, both its rebuild and its read — `lib/discoveryPlaceCooccurrence.ts:40`, `:111` | absent | `MIGRATION` 3495 (table) + 3496 (flag). `checkProductionDrift.ts:908` classifies `place_cooccurrence` **unapplied**: *"Harness only; applied to no Supabase project."* |
+| `discovery_place_cooccurrence_enabled` | the Trail-derived place co-occurrence projection, both its rebuild and its read — `lib/discoveryPlaceCooccurrence.ts:40`, `:111` | absent | `MIGRATION` 3495 (table) + 3496 (flag). `checkProductionDrift.ts:912` classifies `place_cooccurrence` **unapplied**: *"Harness only; applied to no Supabase project."* |
 | `discovery_trend_normalised_enabled` | the v2 trend model — `lib/discoveryTrendState.ts:338`, `lib/discoveryLocalMomentum.ts:240` | absent | `MIGRATION` 3475 + 3476 (`area_momentum`, classified **unapplied**) + 3477 |
 | `discovery_trend_rebuild_scheduler_enabled` | the background rebuild tick — `lib/discoveryTrendRebuildScheduler.ts:70` → `{status:"skipped", reason:"disabled"}`. BACKGROUND JOB | absent | `MIGRATION` 3475 + 3477 |
 | `discovery_trend_snapshot_retention_enabled` | the retention prune inside that tick — `lib/discoveryTrendRebuildScheduler.ts:80-91`. BACKGROUND JOB; also carries a config value (§4) | absent | `MIGRATION` 3475, then `CONFIG` of `metadata.keep_days` |
 | `discovery_trend_rediscovery_retest_enabled` | the §9-step-5 rediscovery retest slot — `lib/discoveryTrendRediscovery.ts:110` | absent | `MIGRATION` 3475 |
 | `discovery_trend_post_convergence_enabled` | the post-after-visit convergence leg — `lib/discoveryTrendPostConvergence.ts:53`, read at `lib/discoveryLocalMomentum.ts:457` | absent | `MIGRATION` 3496 + 3497 |
 | `discovery_trend_lists_enabled` | see §2.6 | absent | `MIGRATION` 3475 |
-| `discovery_trail_exploration_enabled` | DV-22/DV-21/DC-04 Trail exploration machinery — `services/trails/trailExploration.ts:58`, both read fail-closed in `readTrailRankingFlags` (`:64-70`) | absent | `MIGRATION` 3485 + 3487 (`trail_member_exposures`, *"Read and written only behind discovery_trail_exploration_enabled (3485, FALSE). Harness only"* — `checkProductionDrift.ts:908`) |
+| `discovery_trail_exploration_enabled` | DV-22/DV-21/DC-04 Trail exploration machinery — `services/trails/trailExploration.ts:58`, both read fail-closed in `readTrailRankingFlags` (`:64-70`) | absent | `MIGRATION` 3485 + 3487 (`trail_member_exposures`, *"Read and written only behind discovery_trail_exploration_enabled (3485, FALSE). Harness only"* — `checkProductionDrift.ts:912`) |
 | `discovery_trail_health_order_enabled` | DC-05's health order for Trails — `services/trails/trailExploration.ts:60` | absent | `MIGRATION` 3485 |
 | `discovery_trail_objective_rank_enabled` | per-surface objective rank, Trail surface — `lib/discoverySurfaceObjectiveRank.ts:73`, `:80` | absent | `MIGRATION` 3500 |
 | `discovery_trending_objective_rank_enabled` | same, trending surface — `:74`, `:81` | absent | `MIGRATION` 3500 |
@@ -3490,7 +3490,7 @@ gate that nothing can currently turn on through the admin surface.
 
 | flag | read at | state |
 |---|---|---|
-| `COMPASS_TELEGRAPH` | `routes/compass.ts:4695` — `await isEnabled(sc, "COMPASS_TELEGRAPH").catch(() => false)` | row absent in prod. `2300_phantom_feature_flag_rows.sql:135,152` concerns this name; prod has no row, so Telegraph's Compass leg is off. |
+| `COMPASS_TELEGRAPH` | `routes/compass.ts:4740` — `await isEnabled(sc, "COMPASS_TELEGRAPH").catch(() => false)` | row absent in prod. `2300_phantom_feature_flag_rows.sql:135,152` concerns this name; prod has no row, so Telegraph's Compass leg is off. |
 | `COMPASS_LAUNCH_CONTROL_ENABLED` | `compass/CompassSafetyFilter.ts:131` — `if (preloadedFlags["COMPASS_LAUNCH_CONTROL_ENABLED"] && item.country)` | row absent ⇒ no launch containment applied |
 | `COMPASS_COUNTRY_LAUNCH_REQUIRED` | `compass/CompassEligibilityEngine.ts:75` | row absent |
 | `COMPASS_CITY_LAUNCH_REQUIRED` | `compass/CompassEligibilityEngine.ts:84` | row absent |
@@ -3510,13 +3510,13 @@ Production carries `COMPASS_ACTIVE_REWARDS_ENABLED=1`, seeded plural by
 (`'COMPASS_ACTIVE_REWARDS_ENABLED', true, 'Active user reward engine'`).
 
 The **singular** `COMPASS_ACTIVE_REWARD_ENABLED` is a different string, and it
-appears in `routes/admin.ts:698` and `routes/featureFlags.ts:43` — the admin
+appears in `routes/admin.ts:699` and `routes/featureFlags.ts:43` — the admin
 filter list and the public endpoint filter — and in
 `2080_retire_inert_seeded_flags.sql:117,141,162` as one of the six retired names.
 `2080:72-83` explains why the filters stay after the row is deleted. So the
 singular name is correctly handled as retired, and the plural name is the live
 one. **`CODE` (low severity):** the two names differ by one letter and sit in the
-same files; a reader of `routes/admin.ts:698` can reasonably conclude the live
+same files; a reader of `routes/admin.ts:699` can reasonably conclude the live
 reward engine flag is filtered out of the admin list when it is not. A comment
 distinguishing them would prevent that.
 
@@ -3540,7 +3540,7 @@ claim."*
 
 **To turn on for hosted testing:** nothing. There is no capability behind them.
 They remain filtered from `GET /admin/feature-flags` and from the public endpoint
-the mobile app fetches (`routes/admin.ts:697-702`, `routes/featureFlags.ts:42-47`),
+the mobile app fetches (`routes/admin.ts:698-703`, `routes/featureFlags.ts:42-47`),
 which is deliberate (`2080:72-83`). `COMPASS_FRONTLOAD_ENABLED` is worth one
 note: `compass/CompassFrontLoadEngine.ts` still exists and still calls the shared
 `fetchCompassFlags`, but the flag that would have gated it was retired as unread.
@@ -3799,7 +3799,7 @@ projections over corpora a fresh test deployment will not have.
 | Flag | Value | What being false costs | Gate |
 |---|---|---|---|
 | `intel_presence_verification_enabled` | false | Nothing is blocked — this is the **only** thing that can *raise* a stored presence level above the unattested clamp. With it off, every live-grade claim is clamped by `resolvePresenceAttestation` and the P2/P3/P4 rungs (geofence+dwell, receipt, mission nonce) never run, so no contribution can ever be marked server-verified. The header says the path is "byte-identical to before this unit landed". | `artifacts/api-server/src/services/intel/IntelCaptureService.ts:307`; verifier `artifacts/api-server/src/services/intel/PresenceVerifier.ts:15`; route note `artifacts/api-server/src/routes/intel.ts:230` |
-| `intel_contribution_retention_enabled` | false | A **background job** only. The 180-day identifiable-retention sweep never runs, so actor-linked rows in `intel_evidence` / `intel_confirmations` / `intel_observations` are kept past the ruled retention. No user-visible feature is lost; this is a compliance debt, and it is deliberately a separate switch because the deletion is irreversible. | `artifacts/api-server/src/lib/intelRetentionScheduler.ts:395`; pass registered at `:583` |
+| `intel_contribution_retention_enabled` | false | A **background job** only. The 180-day identifiable-retention sweep never runs, so actor-linked rows in `intel_evidence` / `intel_confirmations` / `intel_observations` are kept past the ruled retention. No user-visible feature is lost; this is a compliance debt, and it is deliberately a separate switch because the deletion is irreversible. | `artifacts/api-server/src/lib/intelRetentionScheduler.ts:396`; pass registered at `:584` |
 | `intel_compass_rhythm_actor_gate` | false | A **READ / prose line**. The time-sliced "Destination rhythm — <city> (<slice>): typically active around … " line is suppressed entirely and Compass falls back to the city-wide non-time-sliced summary (`CompassGraphEngine.ts:1797`–`:1800`). Cost is a less specific Compass answer, never a wrong one. | `artifacts/api-server/src/compass/CompassGraphEngine.ts:1789`–`:1790`; policy `artifacts/api-server/src/lib/compassRhythmGate.ts:41` |
 | `intel_coverage` | false | A **background job**, and it is load-bearing beyond itself. `intelCoverageScheduler` is an inert no-op: no coverage cells, no coverage snapshots, and — because mission generation happens *inside* the coverage pass — **no missions are ever generated even though `intel_missions=1`**. The admin gap dashboard reads empty. | `artifacts/api-server/src/lib/intelCoverageScheduler.ts:29`; mission generation `artifacts/api-server/src/services/intel/CoverageService.ts:58` |
 | `intel_live_scope_promotion_enabled` | false | **This is the single most consequential false flag in the domain.** It is the only writer of `intel_live_promoted_scopes`, and `readLiveClaims` refuses on an empty allowlist: `artifacts/api-server/src/lib/liveClaimRead.ts:358`–`:359` (`if (promotedScopes.size === 0) return [];`), with the per-snapshot check again at `:397`. So **no Live/Emerging intel label is ever served to anyone**, even though `intel_limited_live=1`, `intel_live_label_crowd=1`, `intel_claim_projection_crowd=1`, `intel_capture_quick_signal=1` and the kill switch `disable_intel_live_labels=0`. Those four "on" flags are serving nothing. | writer `artifacts/api-server/src/lib/intelLiveScopePromotion.ts:49`,`:62`; expiry pass `artifacts/api-server/src/lib/intelPromotionScheduler.ts:115`; read gate `artifacts/api-server/src/lib/liveClaimRead.ts:358` |
@@ -3807,7 +3807,7 @@ projections over corpora a fresh test deployment will not have.
 Note on the fifth row: the only other way to promote a scope is the admin surface,
 and `intel_live_scope_admin_surface_enabled` has **row absent** — the admin gate
 even says so in its own refusal message
-(`artifacts/api-server/src/routes/admin.ts:3313`: "has no row (or could not be read)
+(`artifacts/api-server/src/routes/admin.ts:3336`: "has no row (or could not be read)
 — migration 2570 seeds it"). `2570` is not in the applied list. So today there is
 *no* path, automated or manual, to put a scope on the Live allowlist.
 
@@ -3857,9 +3857,9 @@ every landside travel time is a straight-line estimate
 |---|---|---|---|---|---|
 | `map_search_enabled` | capability | **true** | READ. `artifacts/api-server/src/routes/mapSearch.ts:154` | n/a | **FLAG FLIP ONLY — already on** |
 | `map_compass_commands_enabled` | capability | **true** | READ. `artifacts/api-server/src/routes/mapSearch.ts:304` | n/a | **FLAG FLIP ONLY — already on** |
-| `map_telemetry_retention_enabled` | capability | **true** | Background job (retention sweep over `map_telemetry_events`). `artifacts/api-server/src/lib/intelRetentionScheduler.ts:147`, pass at `:585` | n/a | **FLAG FLIP ONLY — already on** |
+| `map_telemetry_retention_enabled` | capability | **true** | Background job (retention sweep over `map_telemetry_events`). `artifacts/api-server/src/lib/intelRetentionScheduler.ts:148`, pass at `:587` | n/a | **FLAG FLIP ONLY — already on** |
 | `map_telemetry_enabled` | capability | **false** | WRITE (analytics only). Off ⇒ `POST /api/map/telemetry` answers `{ok:true,accepted:0,enabled:false}` and the client keeps queueing locally; nothing is collected and, per the long comment, nothing is written to `map_telemetry_drops` either. `artifacts/api-server/src/routes/mapTelemetry.ts:167` | the contract from `2202_map_telemetry.sql`, quoted in place at `artifacts/api-server/src/routes/mapTelemetry.ts:184`–`:187`: "OFF by default: the route answers `{ ok: true, accepted: 0, enabled: false }` … Nothing is collected until switched on." | **DECISION** — Q: do we want map interaction telemetry collected from hosted testers? RECOMMENDED: **leave off**. Reason: it collects no product capability, the client loses nothing (it queues locally), and 2202 states "off by default" as a privacy contract rather than a rollout step. `map_telemetry_events`, `map_telemetry_drops` and `map_telemetry_disabled_discards` are all present in the snapshot, so it is a pure flip if the answer is yes. |
-| `map_trip_projection_read_enabled` | capability | **false** | READ. The trip read-model on the map. Flag constant `artifacts/api-server/src/lib/mapProjectionTripContract.ts:99`; reader `artifacts/api-server/src/lib/mapProjectionTripRead.ts:12`; reached through the capability definition, not a literal read site (see `artifacts/api-server/src/lib/capability/registry.ts:224`–`:239`) | `migrations/2610_map_trip_projection_anchor.sql:182` seeds it FALSE | **FLAG FLIP ONLY**, with one note. `2610_map_trip_projection_anchor` **is** in `production-applied-migrations.json` and `trip_map_projections` **is** in the snapshot. ⚠ `registry.ts:236`–`:238` says "production has no row for `map_trip_projection_read_enabled` and no `trip_map_projections` table" — **that comment is now stale on both counts** (`prod-sorted.txt:138` has the row at 0; the snapshot has the table). **Depends on**: `trip_map_projection_worker_enabled` (=0, another section's) must be on or the projection table will be empty. |
+| `map_trip_projection_read_enabled` | capability | **false** | READ. The trip read-model on the map. Flag constant `artifacts/api-server/src/lib/mapProjectionTripContract.ts:99`; reader `artifacts/api-server/src/lib/mapProjectionTripRead.ts:12`; reached through the capability definition, not a literal read site (see `artifacts/api-server/src/lib/capability/registry.ts:310`–`:325`) | `migrations/2610_map_trip_projection_anchor.sql:182` seeds it FALSE | **FLAG FLIP ONLY**, with one note. `2610_map_trip_projection_anchor` **is** in `production-applied-migrations.json` and `trip_map_projections` **is** in the snapshot. ⚠ `registry.ts:236`–`:238` says "production has no row for `map_trip_projection_read_enabled` and no `trip_map_projections` table" — **that comment is now stale on both counts** (`prod-sorted.txt:138` has the row at 0; the snapshot has the table). **Depends on**: `trip_map_projection_worker_enabled` (=0, another section's) must be on or the projection table will be empty. |
 | `map_projection_enabled` | capability | **row absent** | READ gateway. Fail-soft: answers `enabled:false`, client falls back. `artifacts/api-server/src/routes/mapProjection.ts:472`; temporal twin `artifacts/api-server/src/routes/mapProjectionTemporal.ts:429`; client `travel-buddy-standalone/src/hooks/useMapEntities.ts:786` | seeded FALSE by `migrations/2201_map_projection_flag.sql:17` | **MIGRATION** — `2201_map_projection_flag.sql` is not in the applied list. It is the parent of the six rows below. |
 | `map_contributions_enabled` | capability | **row absent** | WRITE. `artifacts/api-server/src/routes/mapObservations.ts:738`; client `travel-buddy-standalone/src/components/map/LivePlaceSheet.tsx:183`, `travel-buddy-standalone/src/features/map/interaction/longPress.ts:357` | seeded FALSE by `migrations/2216_map_observations.sql:86` | **MIGRATION** — `2216_map_observations.sql` not applied; `map_observations` is **absent** from the snapshot. **Depends on**: `intel_capture_quick_signal` (=1, satisfied) — the client requires both. |
 | `map_crowd_flow_enabled` | capability | **row absent** | READ layer. `artifacts/api-server/src/routes/mapProjection.ts:878`, `artifacts/api-server/src/routes/mapProjectionTemporal.ts:221`; producer `artifacts/api-server/src/lib/crowdFlowProducer.ts:265` | `migrations/2218_crowd_flow.sql:58` seeds FALSE; `artifacts/api-server/src/lib/crowdFlowProducer.ts:234` lists it as reason 1 of why nothing flows | **MIGRATION** — `2218_crowd_flow.sql` not applied; `crowd_flow` **absent** from the snapshot. The producer itself derives from `intel_observations` + `route_plans`/`route_stops`/`route_legs`, which all exist, so the corpus is not the blocker — the output table is. **Depends on**: `map_projection_enabled`. |
@@ -3881,19 +3881,19 @@ every landside travel time is a straight-line estimate
 | `disable_intel_live_labels` | **KILL SWITCH** | **false** (not engaged) | READ. Global emergency stop over Live labels, read with inverted failure polarity so a DB error ENGAGES it. `artifacts/api-server/src/lib/liveClaimRead.ts:315`, `artifacts/api-server/src/routes/intelApi.ts:36` | n/a — correct resting state | **nothing to do**. ⚠ Do not "turn it on" for testing: enabled=true means STOP. Row seeded by `migrations/2168_intel_limited_live_flags.sql:53`. |
 | `intel_trail_followup` | capability | **true** | WRITE/prompt. `artifacts/api-server/src/lib/intelContracts.ts:746`; dependency `intel_capture_quick_signal` | n/a | already on |
 | `intel_missions` | capability | **true** | WRITE (mission generation). `artifacts/api-server/src/services/intel/CoverageService.ts:27, 58` | n/a | already on, **but dark**: generation only runs inside the `intel_coverage` pass, which is off. **Depends on**: `intel_coverage`. |
-| `intel_rewards` | capability | **true** | WRITE (reward ledger + reversals). `artifacts/api-server/src/services/intel/RewardService.ts:17`, `artifacts/api-server/src/services/ledger/RewardReversal.ts:59` | n/a | already on. **Registered schema capability** — `artifacts/api-server/src/lib/capability/registry.ts:179`–`:191` requires `2900_intel_reward_ledger_reversals.sql`, which **is** in the applied list, and `intel_reward_ledger` is in the snapshot. Safe. |
-| `intel_retention_sweep_enabled` | capability | **true** | Background job (expired-snapshot purge). `artifacts/api-server/src/lib/intelRetentionScheduler.ts:350`, pass at `:582` | n/a | already on |
+| `intel_rewards` | capability | **true** | WRITE (reward ledger + reversals). `artifacts/api-server/src/services/intel/RewardService.ts:17`, `artifacts/api-server/src/services/ledger/RewardReversal.ts:59` | n/a | already on. **Registered schema capability** — `artifacts/api-server/src/lib/capability/registry.ts:186`–`:198` requires `2900_intel_reward_ledger_reversals.sql`, which **is** in the applied list, and `intel_reward_ledger` is in the snapshot. Safe. |
+| `intel_retention_sweep_enabled` | capability | **true** | Background job (expired-snapshot purge). `artifacts/api-server/src/lib/intelRetentionScheduler.ts:351`, pass at `:583` | n/a | already on |
 | `intel_coverage` | capability | **false** | Background job. See §0 Q4. `artifacts/api-server/src/lib/intelCoverageScheduler.ts:29` | `migrations/2181_intel_coverage_snapshots.sql:75` seeds FALSE; "SHADOW: no client-facing surface; snapshots are admin-only" (`intelCoverageScheduler.ts:16`) | **MIGRATION** — `intel_coverage_cells` is **absent** from the production snapshot (`intel_coverage_snapshots` is present), so `2181_intel_coverage_snapshots.sql` is at best partially applied there; it is not in `production-applied-migrations.json`. Flipping the flag against a missing table would make the pass error every 10 minutes. |
 | `intel_presence_verification_enabled` | capability | **false** | WRITE-quality. See §0 Q4. `artifacts/api-server/src/services/intel/IntelCaptureService.ts:307` | `artifacts/api-server/src/services/intel/IntelCaptureService.ts:265`–`:267`: off ⇒ "the capture path is byte-identical to before this unit landed"; no stated owner reason beyond caution | **FLAG FLIP ONLY**. `2276_intel_presence_verification` **is** in the applied list and `intel_presence_verifications` **is** in the snapshot. Worth turning on for hosted testing: it is the only way a tester's contribution can earn a verified presence rung, and it can only ever *lower* a claim. **Depends on**: `intel_capture_quick_signal` (satisfied). |
-| `intel_contribution_retention_enabled` | capability | **false** | Background job, irreversible deletion. See §0 Q4. `artifacts/api-server/src/lib/intelRetentionScheduler.ts:395` | `artifacts/api-server/src/lib/intelRetentionScheduler.ts:382`–`:386`: "Separate flag from the snapshot sweep … because this is IRREVERSIBLE deletion of contributor data, not recomputable hygiene" | **DECISION** — Q: should a hosted-testing deployment irreversibly delete actor-linked intel contributions older than 180 days? RECOMMENDED: **leave off for hosted testing**. Reason: a test corpus is young, so the sweep would delete nothing while adding an irreversible-deletion job to a deployment people are poking at; turn it on with the real launch. (It also calls `purge_intel_contributions_older_than`, an RPC I did not verify exists in production.) |
+| `intel_contribution_retention_enabled` | capability | **false** | Background job, irreversible deletion. See §0 Q4. `artifacts/api-server/src/lib/intelRetentionScheduler.ts:396` | `artifacts/api-server/src/lib/intelRetentionScheduler.ts:383`–`:387`: "Separate flag from the snapshot sweep … because this is IRREVERSIBLE deletion of contributor data, not recomputable hygiene" | **DECISION** — Q: should a hosted-testing deployment irreversibly delete actor-linked intel contributions older than 180 days? RECOMMENDED: **leave off for hosted testing**. Reason: a test corpus is young, so the sweep would delete nothing while adding an irreversible-deletion job to a deployment people are poking at; turn it on with the real launch. (It also calls `purge_intel_contributions_older_than`, an RPC I did not verify exists in production.) |
 | `intel_compass_rhythm_actor_gate` | capability | **false** | READ (Compass prose). See §0 Q4. `artifacts/api-server/src/compass/CompassGraphEngine.ts:1789` | `artifacts/api-server/src/lib/compassRhythmGate.ts:19`–`:22`: "Deploying this SUPPRESSES it until (a) the graph build records a per-slice distinct-actor count and (b) an owner enables `intel_compass_rhythm_actor_gate`" | **FLAG FLIP ONLY** — prerequisite (a) is now **satisfied**: `buildCityWorldModels` records `distinctActors` per slice at `artifacts/api-server/src/compass/CompassGraphEngine.ts:1158` (assembled at `:1077`–`:1090`), and `compass_city_models` / `compass_graph_edges` are both in the production snapshot. That header sentence is stale. Caveat: the line still needs ≥ `COMPASS_RHYTHM_K` = 5 distinct contributors per slice (`artifacts/api-server/src/lib/compassRhythmGate.ts:34`), which a small hosted test will not reach — so flipping it is safe but may change nothing visible. |
 | `intel_live_scope_promotion_enabled` | capability | **false** | WRITE (the Live allowlist) — and therefore the real gate on every Live READ. See §0 Q4. `artifacts/api-server/src/lib/intelLiveScopePromotion.ts:62`; expiry `artifacts/api-server/src/lib/intelPromotionScheduler.ts:115`; state machines `artifacts/api-server/src/lib/stateMachines/registry.ts:727, 742, 758` | seeded FALSE by `migrations/2430_intel_live_scope_promotion_writer.sql:353` | **FLAG FLIP ONLY** — `2430_intel_live_scope_promotion_writer` **is** in `production-applied-migrations.json` and `intel_live_promoted_scopes` **is** in the snapshot, so the three SECURITY DEFINER writers exist. **This is the highest-value single flip in the whole domain**: it is what makes `intel_limited_live`, `intel_live_label_crowd`, `intel_claim_projection_crowd` and `intel_capture_quick_signal` — four flags already on — actually produce a Live label. |
-| `intel_live_scope_admin_surface_enabled` | capability | **row absent** | READ/WRITE (admin). `artifacts/api-server/src/routes/admin.ts:3279, 3307`; the refusal names the missing row at `:3313`; client `travel-buddy-standalone/app/admin/live-scopes.tsx:13` | seeded FALSE by `migrations/2570_intel_live_scope_admin_surface_flag.sql:107` | **MIGRATION** — `2570_intel_live_scope_admin_surface_flag.sql` is not applied. Worth doing alongside the flip above if you want to promote scopes *by hand* rather than wait for the scheduler. |
+| `intel_live_scope_admin_surface_enabled` | capability | **row absent** | READ/WRITE (admin). `artifacts/api-server/src/routes/admin.ts:3302, 3307`; the refusal names the missing row at `:3336`; client `travel-buddy-standalone/app/admin/live-scopes.tsx:13` | seeded FALSE by `migrations/2570_intel_live_scope_admin_surface_flag.sql:107` | **MIGRATION** — `2570_intel_live_scope_admin_surface_flag.sql` is not applied. Worth doing alongside the flip above if you want to promote scopes *by hand* rather than wait for the scheduler. |
 | `intel_outcome_attribution_enabled` | capability | **row absent** | Background job (attribution of outcomes to contributions; feeds honest reward reversal). `artifacts/api-server/src/lib/intelAttributionScheduler.ts:38`; consumer check `artifacts/api-server/src/lib/intelRewardScheduler.ts:268`; note at `artifacts/api-server/src/services/ledger/RewardReversal.ts:23` | seeded FALSE by `migrations/2277_intel_outcomes_attribution.sql:259` | **MIGRATION** — `2277_intel_outcomes_attribution.sql` not applied; `intel_outcomes` and `intel_attributions` are **absent** from the production snapshot. |
 | `intel_safety_candidates_enabled` | capability | **row absent** | READ/WRITE (admin safety-candidate surface). `artifacts/api-server/src/routes/adminSafetyCandidates.ts:76, 104, 184` | seeded FALSE by `migrations/2803_intel_safety_candidates_flag.sql:71` | **MIGRATION** — `2803_intel_safety_candidates_flag.sql` not applied. |
-| `sensing_presence_context_enabled` | capability | **row absent** | READ. Compass sensing-presence context. `artifacts/api-server/src/compass/CompassSensingPresence.ts:115`; route note `artifacts/api-server/src/routes/compass.ts:1127` | seeded FALSE by `migrations/3004_sensing_presence_context_flag.sql:71`; `CompassSensingPresenceProducer.ts:38` adds that the flag "MUST NOT be able to" change the privacy posture | **MIGRATION** — `3004_sensing_presence_context_flag.sql` not applied. |
+| `sensing_presence_context_enabled` | capability | **row absent** | READ. Compass sensing-presence context. `artifacts/api-server/src/compass/CompassSensingPresence.ts:115`; route note `artifacts/api-server/src/routes/compass.ts:1130` | seeded FALSE by `migrations/3004_sensing_presence_context_flag.sql:71`; `CompassSensingPresenceProducer.ts:38` adds that the flag "MUST NOT be able to" change the privacy posture | **MIGRATION** — `3004_sensing_presence_context_flag.sql` not applied. |
 | `sensing_publication_enabled` | capability | **row absent** | Background job (publishes sensing aggregates). `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:62`, gate at `:32` | seeded FALSE by `migrations/3313_sensing_publication_flag.sql:43` | **MIGRATION** — `3313_sensing_publication_flag.sql` not applied, and `sensing_published_aggregates` is **absent** from the production snapshot. |
-| `place_provenance_stamping_enabled` | capability | **row absent** | WRITE (adds `source_id` to place rows at insert). `artifacts/api-server/src/lib/placeProvenance.ts:27, 41`; callers `artifacts/api-server/src/lib/places/placeResolve.ts:19`, `artifacts/api-server/src/routes/wishlist.ts:2`, `artifacts/api-server/src/routes/discovery.ts:22` | `artifacts/api-server/src/lib/placeProvenance.ts:16`–`:18`: off "is also the only safe state on any database where 2101's `source_id` column does not yet exist: stamping a column that is not there would fail the write. Flip the flag only after 2101 has been applied" | **MIGRATION** — the `sources` table is **absent** from the production snapshot, so 2101 is not applied there and this flag must stay off. Turning it on would break place writes in Wishlist and Discovery. |
+| `place_provenance_stamping_enabled` | capability | **row absent** | WRITE (adds `source_id` to place rows at insert). `artifacts/api-server/src/lib/placeProvenance.ts:27, 41`; callers `artifacts/api-server/src/lib/places/placeResolve.ts:19`, `artifacts/api-server/src/routes/wishlist.ts:2`, `artifacts/api-server/src/routes/discovery.ts:23` | `artifacts/api-server/src/lib/placeProvenance.ts:16`–`:18`: off "is also the only safe state on any database where 2101's `source_id` column does not yet exist: stamping a column that is not there would fail the write. Flip the flag only after 2101 has been applied" | **MIGRATION** — the `sources` table is **absent** from the production snapshot, so 2101 is not applied there and this flag must stay off. Turning it on would break place writes in Wishlist and Discovery. |
 
 ---
 
@@ -3982,7 +3982,7 @@ declared-but-unwired, not as a live gate), `intel_outcome_success`,
 `intel_materially_incorrect_confident`, `intel_retention_sweep` /
 `map_telemetry_retention` / `intel_contribution_retention` (these three are
 `RETENTION_PASSES[].name` values at
-`artifacts/api-server/src/lib/intelRetentionScheduler.ts:581`–`:588`, **not** the
+`artifacts/api-server/src/lib/intelRetentionScheduler.ts:582`–`:590`, **not** the
 flags — the flags are the `_enabled` siblings).
 
 **Env vars, not flag rows:** `LAYOVER_ROUTED_CORRIDOR_ENABLED`,
@@ -3995,7 +3995,7 @@ flags — the flags are the `_enabled` siblings).
 **Retired flags with no readers** (deleted by
 `artifacts/api-server/src/migrations/2962_retire_unread_sensing_flags.sql`, and
 suppressed from both the admin surface and the mobile flag payload —
-`artifacts/api-server/src/routes/admin.ts:669`–`:670`,
+`artifacts/api-server/src/routes/admin.ts:670`–`:671`,
 `artifacts/api-server/src/routes/featureFlags.ts:41`):
 `intel_sensing_credentials_enabled`, `intel_sensing_device_enrollment_enabled`.
 Do not wire these: 2962's header (`:16`–`:31`) rules that
@@ -4093,7 +4093,7 @@ It is read at six non-test sites and every crew *read* goes through one of them:
 - `src/domain/trips/projections/TripPulseCrewPresence.ts:39-40` (READ)
 - `src/domain/trips/projections/TripTodayProjection.ts:195,212` (READ)
 - `src/domain/trips/services/TripReplanService.ts:86-87` (READ)
-- `src/compass/CompassTools.ts:1596-1597` (READ, via `isKernelFlagEnabled`)
+- `src/compass/CompassTools.ts:1599-1600` (READ, via `isKernelFlagEnabled`)
 - `src/server/trips/readRoutes/tripProjections.ts:763-766` (READ)
 
 `trip_crew_live_share_enabled` is read at **exactly one site** —
@@ -4120,14 +4120,14 @@ Three of its four endpoints refuse while it is FALSE:
 
 Refusals are **fail-soft** — an explicitly-disabled envelope, not an error
 (`src/lib/locateFriendsSession.ts:100-104`). The router is mounted
-(`src/routes/index.ts:143,322`), so the endpoints exist and answer "off".
+(`src/routes/index.ts:144,324`), so the endpoints exist and answer "off".
 
 There is a second, independent consumer: the Passport §5 `with_crew` signal, gated
 by **three** gates in order, all fail-closed
 (`src/services/passport/PassportProjectionService.ts:1840-1861`): consumer contract →
 viewer's §23/TABLE 24 location gate → `capability = locate_friends_enabled ON &&
 2219 schema ready` (`:1878-1903`, registry entry
-`src/lib/capability/registry.ts:120-139`). **2219 IS applied to production**
+`src/lib/capability/registry.ts:127-146`). **2219 IS applied to production**
 (`src/lib/capability/production-applied-migrations.json`, version `20260908013420`),
 so this capability is off purely on the flag, not on schema.
 
@@ -4202,7 +4202,7 @@ no trusted contact is notified. **To turn on: already on.**
 
 **`safe_return_admin_logs_enabled`** — admin-only surface. Gates
 `GET /admin/safe-return/logs` and two siblings
-(`src/routes/admin.ts:1023-1032` helper, used at `:1043`, `:1070`, `:1102`) — READS.
+(`src/routes/admin.ts:1024-1033` helper, used at `:1044`, `:1071`, `:1103`) — READS.
 Note this helper is a **shadow reader**: it is a local `isFlagEnabled` that is *not*
 the shared one, and it does not distinguish `unknown` (`:1032` `catch { return false }`).
 Off/unreadable ⇒ an admin investigating a live safety incident is told the logs
@@ -4245,7 +4245,7 @@ Nothing in the repository proves the process is alive in the hosted deployment:
    durable artefact that could distinguish "ticking" from "stopped".
 2. There is **no `pg_cron`** and **no HTTP trigger endpoint** for it. Account deletion
    has one (`POST /internal/deletion-requests/execute-due`,
-   `src/routes/profile.ts:1913`) and circle presence has one
+   `src/routes/profile.ts:1559`) and circle presence has one
    (`POST /circle/internal/cleanup-presence`, `src/routes/circle.ts:2198`); Safe
    Return has neither. If the Node process is not running, nothing else does this work.
 3. The story-retention thread's document establishes that **all 58 timers in this
@@ -4281,7 +4281,7 @@ check-in escalation is the one job in this domain whose value is destroyed by
 lateness rather than merely degraded, and it is also the only one with no external
 trigger path to fall back on. If that spend is refused, the cheaper second-best is
 **CODE**: add an internal HTTP trigger for `tick()` mirroring
-`src/routes/profile.ts:1913`, plus a `job_health` row so its silence becomes visible.
+`src/routes/profile.ts:1559`, plus a `job_health` row so its silence becomes visible.
 This is the same decision the story-retention thread put to Chelsi in its §5; I am
 not re-opening it, only confirming that nothing in my domain changes the answer.
 
@@ -4318,7 +4318,7 @@ INSERT INTO feature_flags (flag, enabled, description, metadata) VALUES
 - `src/lib/accountDeletionScheduler.ts:31` (`FEATURE_FLAG`), checked at `:60`;
   `POLL_INTERVAL_MS` 15 min, `BATCH_LIMIT` 25 (`:29-30`). Its own local
   `isFlagEnabled` (`:33-44`) returns false on error — fail-closed, correct polarity
-  here. The scheduler **is** started: `src/index.ts:44,235`.
+  here. The scheduler **is** started: `src/index.ts:45,235`.
 - `POST /internal/deletion-requests/execute-due` — `src/routes/profile.ts:1923`,
   answering `503 {ok:false, skipped:true, error:"feature_disabled"}`. Gated behind
   `INTERNAL_API_SECRET` (`:1899-1910`, constant-time compare).
@@ -4364,14 +4364,14 @@ cascade at all (§5.2) — so even the manual path leaves a coordinate trail beh
 
 **Polarity:** capability flag, fail-closed. **Production: `false`** (row present).
 **Gates a background job**: `runPresenceCleanup` at
-`src/lib/intelRetentionScheduler.ts:264`, registered in that scheduler's pass table at
+`src/lib/intelRetentionScheduler.ts:265`, registered in that scheduler's pass table at
 `:586`. Off ⇒ the pass returns `{skipped:true, reason:"disabled"}` and neither of its
 two actions runs: marking rows `is_stale` (`:309`) and deleting rows past `expires_at`
 (`:318`).
 
 **Why off:** `src/migrations/2957_presence_cleanup_flag.sql:35` — *"disabled by
 default until scheduler rollout is verified"*. The code restates it and asks not to be
-overridden: `src/lib/intelRetentionScheduler.ts:252-256` — *"GATED ON
+overridden: `src/lib/intelRetentionScheduler.ts:253-257` — *"GATED ON
 presence_cleanup_enabled, WHICH IS FALSE IN BOTH LIVE DATABASES … this pass DELETEs,
 so it stays inert until an owner turns it on. Do not change the seeded default to make
 the sweep visible."* 2957 is itself a record of a migration applied out of band by a
@@ -4399,7 +4399,7 @@ costs disk and retention, not exposure.
 `expires_at` is **nullable** (`0108:161`, no default) and the upsert writes it only
 when the client supplies one: `src/routes/circle.ts:1137` — `if (expiresAt !== null)
 upsertPayload["expires_at"] = expiresAt;`. Both delete passes then skip such rows:
-`src/lib/intelRetentionScheduler.ts:300-303` only collects `expired` where
+`src/lib/intelRetentionScheduler.ts:301-304` only collects `expired` where
 `Number.isFinite(Date.parse(row.expires_at))`, and the internal route's pass filters
 `.not("expires_at","is",null)` (`src/routes/circle.ts:2238-2241`). Meanwhile
 `circleAccessGuard.ts:337` never fires for a null expiry, so the row falls through to
@@ -4528,13 +4528,13 @@ is unenforced in the test environment only. **Depends on:** nothing.
 **Polarity:** capability flag — but note its polarity is *inverted in consequence*:
 off means data is **retained**, not withheld. **Production: `true`.**
 **Gates a background job**: `runMapTelemetryRetentionSweep`,
-`src/lib/intelRetentionScheduler.ts:147`, pass table `:585`. It calls
+`src/lib/intelRetentionScheduler.ts:148`, pass table `:587`. It calls
 `purge_expired_map_telemetry()` (`:152`), which deletes `map_telemetry_events` and
 `map_telemetry_drops` rows past `expires_at` and returns the combined count
 (`src/migrations/2960_map_telemetry_retention.sql:143-145`).
 
 **This is the only flag in my domain seeded TRUE on purpose, and the reasoning is
-worth quoting** — `src/lib/intelRetentionScheduler.ts:127-138`: *"The usual house
+worth quoting** — `src/lib/intelRetentionScheduler.ts:128-139`: *"The usual house
 instinct — ship an irreversible DELETE switched off — is the wrong polarity for a
 RETENTION control … A collection flag shipped off withholds a capability; a retention
 flag shipped off declares a 90-day privacy promise and then does not keep it."*
@@ -4648,7 +4648,7 @@ carries it as an event name. Nothing reads a flag by that name. Report it as a
 non-flag; the real gate for that surface is `open_to_plans_windows_enabled` above.
 
 **`nearby_reachable_enabled` — ROW ABSENT.** Read at
-`src/routes/nearbyReachable.ts:105` (router mounted at `src/routes/index.ts:405-406`).
+`src/routes/nearbyReachable.ts:105` (router mounted at `src/routes/index.ts:407-408`).
 Gates `GET /api/nearby/reachable` — a READ, answering an explicitly-disabled envelope
 while off. The row is absent because
 `src/migrations/2990_nearby_reachable_flag.sql` has not been applied to production
@@ -4693,7 +4693,7 @@ phone. **To turn on: `FLAG FLIP ONLY` (already on).**
 references them (`:106-134`) and a postcondition that none survives (`:152-176`). They
 were seeded-but-inert: no reader anywhere. They remain in two allow-lists so the
 behaviour is identical on a database where 2080 has not run —
-`src/routes/admin.ts:703-706` (`HIDDEN_INERT_FLAGS`, so a PATCH says "this control
+`src/routes/admin.ts:704-707` (`HIDDEN_INERT_FLAGS`, so a PATCH says "this control
 does not exist" rather than "wrong URL") and `src/routes/featureFlags.ts:48-51`
 (`INERT_FLAGS`, filtered out of what the mobile app's `FeatureFlagsContext` fetches,
 because *"an inert name reaching the client is a toggle a future screen could gate on,
@@ -4710,7 +4710,7 @@ not a safety control** — the safety notification path is
 a per-user privacy preference, on by default. Read at
 `src/domain/trips/services/TripCrewLocationService.ts:361` and filtered at `:380`
 (*"FAIL CLOSED AT THE FIELD, don't refuse the request"*, `:363`), and at
-`src/routes/passportStamps.ts:488`. It is what suppresses exact coordinates near a
+`src/routes/passportStamps.ts:522`. It is what suppresses exact coordinates near a
 hotel/home on the crew map (`TripMapCrewPresence.ts:18-21`). No flag row; nothing to
 flip.
 
@@ -4795,7 +4795,7 @@ this two ways.
    `node scripts/check-flag-polarity.mjs` → exit 0,
    `253 flags classified (17 STOP, 234 CAPABILITY, 2 CONFIG) across 1308 files`,
    `494 flag reads`. Its **rule R2**
-   (`scripts/check-flag-polarity.mjs:2122-2134`) fails the build if any flag
+   (`scripts/check-flag-polarity.mjs:2131-2143`) fails the build if any flag
    classified `STOP` is read through anything but `isKillSwitchEngaged`:
 
    > `STOP READ THROUGH THE WRONG READER: "<flag>" is classified STOP but is read via <reader> at <file>:<line>.`
@@ -4805,7 +4805,7 @@ this two ways.
    (`RENT_BUDDY_ADMIN_ONLY_MODE`, `RENT_BUDDY_MVP_MODE`,
    `RENT_BUDDY_BETA_ONLY_MODE` — another agent's). I checked the script's
    waiver lists (`DIRECT_READS` `covers`, `UNRESOLVABLE`, `SHADOW_READERS`,
-   `scripts/check-flag-polarity.mjs:1089/1171/1281`): **none of my kill switches
+   `scripts/check-flag-polarity.mjs:1104/1171/1281`): **none of my kill switches
    is waived**, so R2 genuinely verifies each of them rather than accepting a
    human's note.
 
@@ -4881,10 +4881,10 @@ inverted: DB **error ⇒ engaged**; **absent row ⇒ not engaged**
 | # | flag | prod | gate sites (file:line) | kind of gate | what stops |
 |---|---|---|---|---|---|
 | A.2 | `disable_signups` | `false` | `routes/auth.ts:159` (GET `/auth/signup-status`), `routes/auth.ts:205` (POST `/auth/signup`) | WRITE + the status READ the app pre-flights | New account creation. 403 `feature_disabled`. The status route's no-client branch answers `503 {signupsEnabled:false}` (`routes/auth.ts:154`) so the app never renders a form guaranteed to 403. |
-| A.3 | `disable_posting` | `false` | `routes/posts.ts:556` (POST `/posts`, guarded by `killSwitchStateUnknown` at `:552`), `routes/postcards.ts:261` (POST postcard — "the postcard shell is a post row by another name") | WRITE | Both composers. Postcards were added after the audit found they bypassed the stop. |
+| A.3 | `disable_posting` | `false` | `routes/posts.ts:595` (POST `/posts`, guarded by `killSwitchStateUnknown` at `:591`), `routes/postcards.ts:268` (POST postcard — "the postcard shell is a post row by another name") | WRITE | Both composers. Postcards were added after the audit found they bypassed the stop. |
 | A.4 | `disable_messaging` | `false` | `routes/messaging.ts:2704` (text send), `routes/messaging.ts:3249` (media send), `lib/telegraphThreadWrite.ts:88` (`guardTelegraphThreadWrite` — shared by the §5 share route, the §6.2 typed-kind route and `routes/telegraphVoice.ts`) | WRITE | Every write into `messages`. All three sites use `messagingStopUnknownRefusal` first, answering `degraded_unavailable`, not `feature_disabled`, when the client is absent. |
 | A.5 | `disable_tagging` | `false` | `routes/tags.ts:73` | WRITE | Creating a tag. The in-file comment at `:67-72` is the canonical explanation of why this is not `isFlagEnabled`. |
-| A.6 | `disable_media_uploads` | `false` | `lib/mediaPipeline.ts:112` (`guardUploadRequest` — the gate before any upload or signed URL), `routes/messaging.ts:3253`, `routes/profile.ts:1171` (avatar), `routes/profile.ts:1244`, `routes/events.ts:5930` (event media — "audit: this path previously ignored it"), `routes/postcardMediaTransport.ts:116` (every postcard transport route) | WRITE | All media ingest, including signed-URL minting. Six doors; the shared one is `mediaPipeline`. |
+| A.6 | `disable_media_uploads` | `false` | `lib/mediaPipeline.ts:115` (`guardUploadRequest` — the gate before any upload or signed URL), `routes/messaging.ts:3253`, `routes/profile.ts:1171` (avatar), `routes/profile.ts:1244`, `routes/events.ts:5930` (event media — "audit: this path previously ignored it"), `routes/postcardMediaTransport.ts:122` (every postcard transport route) | WRITE | All media ingest, including signed-URL minting. Six doors; the shared one is `mediaPipeline`. |
 | A.7 | `disable_new_event_creation` | `false` | `routes/meetups.ts:147` (guarded by `killSwitchStateUnknown` at `:143`), `services/media/MediaActionResolver.ts:551` (`.catch(() => true)` — fail-closed) | WRITE + UI affordance | Creating meetups; the "meet here" action on media is suppressed. Note it gates **meetups**, not `POST /events` (which is gated by `events_enabled`, B.1). |
 | A.8 | `disable_profile_search` | `false` | `routes/follows.ts:690` | READ | `GET /users/search`. Soft stop: answers **200** with `{users:[]}` plus a `discoveryRefusal("feature_disabled","profile_search_stopped")` body so the client can say nothing was searched. |
 | A.9 | `disable_unknown_message_requests` | `false` | `routes/messaging.ts:663` | WRITE | First-contact message requests from non-connections. Ordinary thread sends are unaffected (that is A.4). |
@@ -5041,7 +5041,7 @@ default: drop the rows** (one migration deleting the six), because the
 capabilities are unconditionally on and nobody has asked for them to be
 switchable, and a toggle that does nothing is worse than no toggle during an
 incident. Not blocking for hosted testing — the features all work. **Note these
-six are *not* in `routes/admin.ts:662` `HIDDEN_INERT_FLAGS` nor in
+six are *not* in `routes/admin.ts:663` `HIDDEN_INERT_FLAGS` nor in
 `routes/featureFlags.ts:38` `INERT_FLAGS`**, so unlike the retired freeze /
 sensing / COMPASS flags they **do** appear on the admin toggle surface and
 **are** shipped to the mobile client — the exact outcome those two lists exist to
@@ -5055,16 +5055,16 @@ prevent. Same applies to `passport_contribution_enabled` (B.2),
 
 | flag | prod | read via | gate site(s) | gates |
 |---|---|---|---|---|
-| `passport_stamps_enabled` | `true` | local shadow `isFlagEnabled` (`routes/passportStamps.ts:56-74`), shared helper elsewhere | `routes/passportStamps.ts:131,208`, `routes/airport.ts:3732`, `services/passport/StampAwardEngine.ts:200` (direct), `routes/safeReturn.ts:587` (direct), `routes/geofence.ts:828` (direct) | READ + WRITE + the award engine |
-| `passport_memories_enabled` | `true` | same | `routes/passportStamps.ts:239,280,328`, `routes/safeReturn.ts:615`, `routes/geofence.ts:857`, `routes/hiddenGems.ts:1010` (all direct) | READ + WRITE |
-| `passport_map_enabled` | `true` | local shadow | `routes/passportStamps.ts:472` | READ (the passport map) |
-| `passport_contribution_events_enabled` | `true` | `isFlagEnabled` | `services/passport/PassportContributionService.ts:113`, `routes/passportStamps.ts:311` | WRITE (contribution event emission) |
+| `passport_stamps_enabled` | `true` | local shadow `isFlagEnabled` (`routes/passportStamps.ts:58-76`), shared helper elsewhere | `routes/passportStamps.ts:133,210`, `routes/airport.ts:3732`, `services/passport/StampAwardEngine.ts:200` (direct), `routes/safeReturn.ts:587` (direct), `routes/geofence.ts:828` (direct) | READ + WRITE + the award engine |
+| `passport_memories_enabled` | `true` | same | `routes/passportStamps.ts:241,314,362`, `routes/safeReturn.ts:615`, `routes/geofence.ts:857`, `routes/hiddenGems.ts:1010` (all direct) | READ + WRITE |
+| `passport_map_enabled` | `true` | local shadow | `routes/passportStamps.ts:506` | READ (the passport map) |
+| `passport_contribution_events_enabled` | `true` | `isFlagEnabled` | `services/passport/PassportContributionService.ts:113`, `routes/passportStamps.ts:345` | WRITE (contribution event emission) |
 | `passport_entry_intelligence_enabled` | `true` | `isFlagEnabled` via `ENTRY_FLAG` (`lib/entryRequirements.ts:18`) | `routes/entryRequirements.ts`, `services/airport/layoverEntryGate.ts:116` (both declared in `DIRECT_READS` `covers`) | READ |
 | `passport_travel_dna_enabled` | **`false`** | `isFlagEnabled` | `services/passport/PassportTravelIdentityService.ts:532` (`TRAVEL_DNA_FLAG`, `:38`) | READ |
 | `passport_contribution_enabled` | `true` | — | **none (inert)** | nothing |
 | `passport_event_share_enabled` | **ROW ABSENT** | `isFlagEnabled` | `services/passport/EventPassportService.ts:221,306,386`, `routes/passport.ts:1961`, mobile route `travel-buddy-standalone/src/navigation/portavaRoutes.ts:629` | READ + WRITE |
 
-The **local shadow** `isFlagEnabled` in `routes/passportStamps.ts:56-74` is a
+The **local shadow** `isFlagEnabled` in `routes/passportStamps.ts:58-76` is a
 one-argument function that fetches its own service client. It **is** fail-closed
 and says so (`:65-67`: "FL-05: fail-CLOSED to match the shared lib/featureFlags
 isFlagEnabled (this local copy previously failed OPEN, an inconsistency)"). It is
@@ -5139,7 +5139,7 @@ artwork generator needs `AI_INTEGRATIONS_OPENAI_API_KEY` or it emits placeholder
 SVGs — `lib/stamps/generationWorker.ts:1417` logs exactly that
 ("all recent artwork generations produced placeholder SVGs; configure
 `AI_INTEGRATIONS_OPENAI_API_KEY` / `STAMP_IMAGE_MODEL` so artwork renders
-correctly on device"), key read at `lib/stamps/imageProvider.ts:153`.
+correctly on device"), key read at `lib/stamps/imageProvider.ts:154`.
 
 **Depends on:** `passport_stamps_enabled` (B.2) is the passport-side parent of the
 stamp surfaces in practice (the award engine reads both
@@ -5411,7 +5411,7 @@ the single largest dark surface in my domain, so it gets the fullest treatment.
 | `wall_rab_integration_enabled` | **`false`** | `isFlagEnabled` | `services/wall/wallRabGate.ts:48` | READ. **Necessary but not sufficient** — `wallRabGate` requires it **and** `rent_buddy_enabled` (`:49`), both fail-closed. Off ⇒ no buddy Context Thread is ever built. |
 | `wall_moments_enabled` | **ROW ABSENT** | `isFlagEnabled` | `routes/wallMoments.ts:108` (`WALL_MOMENTS_FLAG`, `:43`) | READ. `GET /api/wall/moments` — server-built WallMoments routed through the Attention Engine. Absent ⇒ `feature_disabled`. |
 
-Mobile is wired and waiting: `travel-buddy-standalone/app/(tabs)/_layout.tsx:70`,
+Mobile is wired and waiting: `travel-buddy-standalone/app/(tabs)/_layout.tsx:81`,
 `:126`, `:291`, `:463` and
 `travel-buddy-standalone/src/navigation/portavaRoutes.ts:219` all gate the Wall
 tab on `wall_enabled`. With the flag false the **tab does not appear at all**, so
@@ -5532,7 +5532,7 @@ path as verified**. Stated as a gap, not a finding.
 | MIGRATION-1 | MIGRATION | `src/migrations/2308_wall_telemetry_events.sql` not applied — `wall_telemetry_events` absent from production; with `wall_enabled` on, 13 of 15 §32 Wall analytics events are silently discarded behind a 200. |
 | MIGRATION-2 | MIGRATION | `src/migrations/2801_wall_moments_flag.sql` not applied — `wall_moments_enabled` has no row; `GET /api/wall/moments` answers `feature_disabled`. |
 | MIGRATION-3 | MIGRATION | `src/migrations/2294_event_passport_shares.sql` not applied — `passport_event_share_enabled` row absent and `event_passport_shares` table absent; event passport sharing is dead. |
-| CONFIG-1 | CONFIG | `AI_INTEGRATIONS_OPENAI_API_KEY` (+ `STAMP_IMAGE_MODEL`) — required by `ai_visual_provider_enabled=true` (`openaiImageProvider.ts:92`) and by stamp artwork (`imageProvider.ts:153`); without it stamps render placeholder SVGs (`generationWorker.ts:1417`). |
+| CONFIG-1 | CONFIG | `AI_INTEGRATIONS_OPENAI_API_KEY` (+ `STAMP_IMAGE_MODEL`) — required by `ai_visual_provider_enabled=true` (`openaiImageProvider.ts:92`) and by stamp artwork (`imageProvider.ts:154`); without it stamps render placeholder SVGs (`generationWorker.ts:1417`). |
 | CONFIG-2a | CONFIG | Valid Foursquare key as `FSQ_API_KEY_PROD` (or `FOURSQUARE_API_KEY`) — `replit.md:53` says the current key 401s; `lib/foursquarePlaces.ts:58-68` then silently disables venue search in `/api/places/search`. I could not re-verify the 401 without calling the API. |
 | CONFIG-2b | CONFIG | `fsq_places` must be ingested per test city via `scripts/load-fsq-city.mjs` (needs the FSQ parquet + DuckDB); otherwise `GET /api/cities/:cityKey/places` answers `{places:[], enabled:true}`. I could not establish which `city_key`s are loaded. |
 | CONFIG-3 | CONFIG (unverified) | `budget_fx_conversion_enabled` — I did **not** establish whether FX conversion calls an external provider needing a key or uses seeded rates. Must be confirmed, not assumed clean. |
@@ -5574,13 +5574,13 @@ values from exactly one public endpoint:
 
 * **Server**: `artifacts/api-server/src/routes/featureFlags.ts:14` —
   `GET /api/feature-flags`, mounted at
-  `artifacts/api-server/src/routes/index.ts:241` (imported :75). It selects
+  `artifacts/api-server/src/routes/index.ts:243` (imported :75). It selects
   `flag, enabled, description` from `feature_flags` (:19-22), filters a
   hardcoded `INERT_FLAGS` set (:38-53), and returns
   `{ flags: resolveFeatureFlags(flags) }` (:60).
 * **Client**: `travel-buddy-standalone/src/context/FeatureFlagsContext.tsx:55`
   fetches it; the provider is mounted once at the app root,
-  `travel-buddy-standalone/app/_layout.tsx:378` (import :52, closes :443).
+  `travel-buddy-standalone/app/_layout.tsx:372` (import :52, closes :443).
 * **Two extra, independent clients for two single flags**:
   `src/hooks/useRentABuddyFlag.ts:46` / `:114` / `:174` (`rent_buddy_enabled`)
   and `src/hooks/useCircleFlag.ts:27` (`find_your_circle_enabled`). Each hits
@@ -5714,7 +5714,7 @@ including a `preview`/`development` *distribution* built in release mode):
 | `travel-buddy-standalone/src/hooks/useCityPulse.ts:83`, `:99`, `:113` | City Pulse falls back to `mockEvents` in dev only. In a hosted build an empty/failed `/api/events` shows a real empty state — so Ticketmaster config (Part 3) actually matters. |
 | `travel-buddy-standalone/app/gems/share-icon-preview.tsx:56/61`, `app/gems/bookmark-preview.tsx:142/147` | whole dev-only preview screens; return `null` in a release build. |
 | `travel-buddy-standalone/src/services/verification.ts:156` | a mock-complete verification call documented as "Should only be called from the mock-complete screen (gated by `__DEV__`)". |
-| `travel-buddy-standalone/app/_layout.tsx:20`, `:28` | Sentry enabled only when `!__DEV__`, and `:28` warns when a release build has no `EXPO_PUBLIC_SENTRY_DSN`. |
+| `travel-buddy-standalone/app/_layout.tsx:20`, `:33` | Sentry enabled only when `!__DEV__`, and `:33` warns when a release build has no `EXPO_PUBLIC_SENTRY_DSN`. |
 | `travel-buddy-standalone/app/index.tsx:28` | a release build with no backend config renders "App not configured" instead of the mock-data app. |
 
 `app.json` / `eas.json` — **no feature flags found**. Checked in full:
@@ -5831,7 +5831,7 @@ durable: objects are not usually removed.
 
 #### 2.3 Every capability in the registry
 
-`CAPABILITIES` is frozen at `lib/capability/registry.ts:193-238` and has **six**
+`CAPABILITIES` is frozen at `lib/capability/registry.ts:194-239` and has **six**
 entries. A seventh definition exists and is deliberately *not* registered
 (`:221-237`). Flag values are the 2026-10-03 production capture
 (`scratchpad/flags/prod-sorted.txt`).
@@ -5839,11 +5839,11 @@ entries. A seventh definition exists and is deliberately *not* registered
 | Capability (definition site) | Flag (polarity) | Requires (migrations) | Applied per `production-applied-migrations.json` | Present in snapshot `20260922` (verified column by column) | Prod flag 2026-10-03 | **Real state** |
 | --- | --- | --- | --- | --- | --- | --- |
 | `INTEL_REWARD_REVERSAL` — `registry.ts:179-191` | `intel_rewards` (capability) | `2900_intel_reward_ledger_reversals.sql` → `intel_reward_ledger.reverses_entry_id` | **YES**, `20260914193020` | **READY** | `true` | **LIVE.** Flag ON, schema ready. Note `registry.ts:160-162` says "2900 appears NOWHERE in production-applied-migrations.json" — that comment is **stale**: 2900 is listed, applied 2026-09-14, and the column is in the capture. |
-| `MEDIA_CANONICAL` — `registry.ts:55-70` | `media_canonical_enabled` (capability) | `2250_media_asset_canonical_model.sql`, or `2470_..._flag_agnostic.sql` → `media_assets.captured_at / location_visibility / provenance / intelligence_eligibility` | 2250 **NO**; **2470 YES**, `20260916173740` | **READY** (all four columns) | **`false`** | **Schema ready, flag OFF.** The founding case has inverted: the columns exist and the flag is now off. `registry.ts:52-54` still records the owner decision as open (`MEDIA_CANONICAL_FLAG`); the 2026-09-16 note at `src/scripts/checkFlagSchemaPrerequisites.ts:355-357` says ORDER B was taken and "the flag was already TRUE and is untouched". **Somebody turned it off between 2026-09-16 and 2026-10-03 and I can find no record of why in the tree.** → `FLAG FLIP ONLY`, but with a `DECISION` attached: who turned it off and why. |
+| `MEDIA_CANONICAL` — `registry.ts:55-70` | `media_canonical_enabled` (capability) | `2250_media_asset_canonical_model.sql`, or `2470_..._flag_agnostic.sql` → `media_assets.captured_at / location_visibility / provenance / intelligence_eligibility` | 2250 **NO**; **2470 YES**, `20260916173740` | **READY** (all four columns) | **`false`** | **Schema ready, flag OFF.** The founding case has inverted: the columns exist and the flag is now off. `registry.ts:52-54` still records the owner decision as open (`MEDIA_CANONICAL_FLAG`); the 2026-09-16 note at `src/scripts/checkFlagSchemaPrerequisites.ts:359-361` says ORDER B was taken and "the flag was already TRUE and is untouched". **Somebody turned it off between 2026-09-16 and 2026-10-03 and I can find no record of why in the tree.** → `FLAG FLIP ONLY`, but with a `DECISION` attached: who turned it off and why. |
 | `LOCATE_FRIENDS_CREW_PRESENCE` — `registry.ts:120-139` | `locate_friends_enabled` (capability) | `2219_locate_friends_sessions.sql` → `locate_friends_members(session_id,user_id,left_at)`, `locate_friends_sessions(id,started_at,expires_at,ended_at)` | **YES**, `20260908013420` | **READY** | `false` | **Schema ready, flag OFF.** Turning it on also turns on a Passport `with_crew` read whose audience is an **open owner decision** (`registry.ts:111-118`, `PASSPORT_CREW_PRESENCE_AUDIENCE`). → `DECISION` then `FLAG FLIP ONLY`. |
 | `DISCOVERY_TRIP_PROJECTION` — `lib/discoveryTripProjectionConsumer.ts:141-166` | `discovery_trip_projection_enabled` (capability) | `2420_trip_kernel_foundation.sql` (adds `trips.version`), `2550_discovery_trip_projection_consumer_flag.sql` (seeds FALSE) | **YES**: 2420 `20260908005403`, 2550 `20260908023317` | **READY** (all 20 columns of `TRIP_DISCOVERY_SOURCE_COLUMNS`, `domain/trips/contracts/tripDiscoveryProjection.ts:136-139`, present on `trips`) | `false` | **Schema ready, flag OFF.** Refusal falls back to the legacy pre-2420 read, so OFF is a correct answer, not a degraded one (`discoveryTripProjectionConsumer.ts:40-50`). Turning it on makes owners' `show_exact_dates` / `show_destination_city` / `show_header_publicly` toggles apply to Discovery searchers (`:64-73`) — a behaviour change, in the more-private direction. → `FLAG FLIP ONLY`. |
 | `TRIP_OPERATIONAL_PROJECTIONS` — `domain/trips/policies/tripOperationalProjections.ts:31-77` | `trip_operational_projections_enabled` (capability) | 2420, 2760, 2761, 2762, 2778 (seeds FALSE), 2780, 2781, 2784, 2785, 2794 | **YES, all ten** (2760 `20260916201420` … 2794 `20260916210038`; plus the 2796 privilege repair `20260917031001`) | **READY** — all 13 tables and every named column present | `false` | **Schema ready, flag OFF.** This is the single highest-leverage flip in the mechanism: `checkFlagSchemaPrerequisites.ts:144-149` records that Safe Return's subgroup branch is behind this gate and "`POST /me/safe-return/sessions` still refuses `feature_disabled` before either table is read". → `FLAG FLIP ONLY`. |
-| `COMPASS_CONVERSATION_PHASE1` — `services/compass/CompassConversationService.ts:40-58` | `COMPASS_ENABLED` (capability) | `2996_compass_conversations_phase1_schema.sql`, `2997_compass_recommendation_lineage.sql` → `compass_conversations(trip_id,status)`, `compass_served_recommendations(revoked_at,revocation_reason)`, `compass_outcome_events(weight_nudge)` | **YES**: 2996 `20260920194626`, 2997 `20260920194928` | **READY** | `true` | **LIVE.** Flag ON, schema ready. The former `KNOWN.COMPASS_ENABLED` exemption was struck for exactly this reason (`checkFlagSchemaPrerequisites.ts:293-310`). Caveat carried from that note (`:299-303`): "2910 created all six tables EMPTY, so a Trail plan compiles over no rows … **Applied is not enabled.**" |
+| `COMPASS_CONVERSATION_PHASE1` — `services/compass/CompassConversationService.ts:40-58` | `COMPASS_ENABLED` (capability) | `2996_compass_conversations_phase1_schema.sql`, `2997_compass_recommendation_lineage.sql` → `compass_conversations(trip_id,status)`, `compass_served_recommendations(revoked_at,revocation_reason)`, `compass_outcome_events(weight_nudge)` | **YES**: 2996 `20260920194626`, 2997 `20260920194928` | **READY** | `true` | **LIVE.** Flag ON, schema ready. The former `KNOWN.COMPASS_ENABLED` exemption was struck for exactly this reason (`checkFlagSchemaPrerequisites.ts:297-314`). Caveat carried from that note (`:303-307`): "2910 created all six tables EMPTY, so a Trail plan compiles over no rows … **Applied is not enabled.**" |
 | `MAP_TRIP_PROJECTION_CAPABILITY` — `lib/mapProjectionTripContract.ts:141-161` — **deliberately NOT in `CAPABILITIES`** (`registry.ts:221-237`) | `map_trip_projection_read_enabled` (capability) | 2420, 2520, 2610 → `trip_map_projections` + its columns | **YES**: 2520 `20260908010109`, 2610 `20260908010501` | **READY** (all 11 columns) | `false` (**the registry comment at `:232-235` says "production has no row … and no trip_map_projections table" — both halves are now wrong**) | **Schema ready, flag OFF, and the registry's stated reason for leaving it unregistered is stale.** `resolveCapability` takes the definition directly so the Map reader is guarded either way (`:222-223`). `registry.ts:236-237` says "Register it when 2520 -> 2610 are applied and the flag has a row" — both conditions are met. → `FLAG FLIP ONLY` for the feature; a separate small `CODE` tidy-up to register the entry. |
 
 #### 2.4 "Flag TRUE in production is not proof the feature works" — every case today
@@ -5854,7 +5854,7 @@ largely done its job.
 **Case 1 and 2 — the two live `unguarded` entries. `intel_capture_quick_signal`
 and `intel_trail_followup` are both TRUE in production over an absent database
 function.**
-`src/scripts/checkFlagSchemaPrerequisites.ts:393-404` (quick_signal) and
+`src/scripts/checkFlagSchemaPrerequisites.ts:427-438` (quick_signal) and
 `:405-412` (trail_followup). Both charge the same single object,
 `intel_contributor_token()`, to the same closure
 (`services/intel/IntelCaptureService.findReplayedObservation`).
@@ -5884,7 +5884,7 @@ function.**
 **Case 3 — `COMPASS_V1_RULE_BASED_ENABLED` is TRUE over objects production
 lacks, and the ratchet no longer charges it.**
 * Production: `COMPASS_V1_RULE_BASED_ENABLED=1`.
-* `checkFlagSchemaPrerequisites.ts:415-427` records that the Compass-gated
+* `checkFlagSchemaPrerequisites.ts:449-461` records that the Compass-gated
   `GET /discovery` handler reaches `rankForViewer`, whose §85 post-rank stages
   name `3484`'s three `compass_city_confidence` columns and `2892`'s
   `place_momentum`. Verified: `2892` and `3484` appear **zero** times in
@@ -5908,7 +5908,7 @@ lacks, and the ratchet no longer charges it.**
   any §85 / `discovery_trend_*` flip, not after.
 
 **Case 4 — a general caution, not a specific defect.** The 2026-09-08 retirement
-note at `checkFlagSchemaPrerequisites.ts:244-277` applies to a large set of
+note at `checkFlagSchemaPrerequisites.ts:248-281` applies to a large set of
 flags that are ON in production today — `trust_engine_enabled=1`,
 `layover_plans_enabled=1`, `airport_mode_enabled=1`,
 `layover_safety_engine_enabled=1`, `hidden_gems_enabled=1`,
@@ -5961,12 +5961,12 @@ Boot-time contract: `artifacts/api-server/src/lib/envValidation.ts:9-14` —
 
 | Var | Gates | file:line | Default if unset | Set to, for hosted testing |
 | --- | --- | --- | --- | --- |
-| `STAMP_WORKER_ENABLED` | the stamp **generation worker** loop — no worker, no stamps are ever generated from queued jobs (background job) | `artifacts/api-server/src/index.ts:261`; also `lib/stamps/generationWorker.ts:1005`, `:1339` | **OFF** (strict `=== "true"`) | `STAMP_WORKER_ENABLED=true` — required for stamps to work at all |
-| `FX_REFRESH_ENABLED` | the daily FX refresh loop that pulls ECB rates into `fx_rates`; without it budget conversions use whatever is already in the table (background job) | `artifacts/api-server/src/index.ts:275` | **OFF** | `FX_REFRESH_ENABLED=true` |
+| `STAMP_WORKER_ENABLED` | the stamp **generation worker** loop — no worker, no stamps are ever generated from queued jobs (background job) | `artifacts/api-server/src/index.ts:257`; also `lib/stamps/generationWorker.ts:1005`, `:1339` | **OFF** (strict `=== "true"`) | `STAMP_WORKER_ENABLED=true` — required for stamps to work at all |
+| `FX_REFRESH_ENABLED` | the daily FX refresh loop that pulls ECB rates into `fx_rates`; without it budget conversions use whatever is already in the table (background job) | `artifacts/api-server/src/index.ts:271` | **OFF** | `FX_REFRESH_ENABLED=true` |
 | `PLACE_COLLECTIONS_WORKER_ENABLED` | the place-collections worker (background job) | `artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:683` (`!== "true"` → return) | **OFF** | `PLACE_COLLECTIONS_WORKER_ENABLED=true` |
 | `STAMP_COUNTRY_SWEEP_ENABLED` | the periodic XX-catalog sweep that re-keys stamp catalog entries once a country becomes resolvable (background job) | `artifacts/api-server/src/lib/stamps/xxCatalogRepair.ts:474`; started unconditionally at `index.ts:282` | **⚠ ON** — only the exact string `"false"` disables it | leave unset |
-| `TRANSLATION_ENABLED` | the whole translation feature (detect + translate) | `artifacts/api-server/src/lib/translation.ts:51` | **⚠ ON** — `(… ?? 'true') !== 'false'` | leave unset (on), **but see `TRANSLATION_PROVIDER`** |
-| `TRANSLATION_PROVIDER` | which translation engine; `openai` is the only real one | `artifacts/api-server/src/lib/translation.ts:164` | **`mock`** | `TRANSLATION_PROVIDER=openai` **and** `AI_INTEGRATIONS_OPENAI_API_KEY` — otherwise translation is on and returns mock output |
+| `TRANSLATION_ENABLED` | the whole translation feature (detect + translate) | `artifacts/api-server/src/lib/translation.ts:52` | **⚠ ON** — `(… ?? 'true') !== 'false'` | leave unset (on), **but see `TRANSLATION_PROVIDER`** |
+| `TRANSLATION_PROVIDER` | which translation engine; `openai` is the only real one | `artifacts/api-server/src/lib/translation.ts:165` | **`mock`** | `TRANSLATION_PROVIDER=openai` **and** `AI_INTEGRATIONS_OPENAI_API_KEY` — otherwise translation is on and returns mock output |
 | `IDENTITY_PROVIDER` | identity verification. **`mock` THROWS in production or any hosted deployment** | `artifacts/api-server/src/services/identityVerification/providers.ts:149-153`; guard `lib/paymentsMode.ts` via `providers.ts:167` | `mock` → **hard error on a hosted deployment** | `IDENTITY_PROVIDER=stripe` **or** `persona`, + that provider's key below. This is a **hard blocker** for ID verification in hosted testing, not a degradation |
 | `SMS_PROVIDER` | phone verification SMS delivery. `mock` throws when `NODE_ENV=production`; `twilio` and `messagebird` **are stubs whose `send` throws** | `artifacts/api-server/src/services/phoneVerification/smsProvider.ts:170-181`; `IMPLEMENTED_PROVIDERS = new Set(["mock"])` at `:112`; `REQUIRED_ENV` at `:115-118` | `mock` | **There is no working setting.** With `NODE_ENV=production`, mock throws and both real adapters throw. → `CODE`: implement an adapter, or run the hosted test server with `NODE_ENV` not `production` and `SMS_PROVIDER` unset to use mock. Chelsi cannot configure her way out of this one |
 | `PAYMENTS_ALLOW_LIVE` | permits a **live** (non-sandbox) Stripe/Persona key; `unknown`-prefix keys are refused regardless | `artifacts/api-server/src/lib/paymentsMode.ts:78-80` (rule `:24-27`) | **OFF** (exact `"true"` only) | leave unset — use `sk_test_` / `persona_sandbox_` keys |
@@ -5994,7 +5994,7 @@ Boot-time contract: `artifacts/api-server/src/lib/envValidation.ts:9-14` —
 | `INTERNAL_API_SECRET` | server-to-server internal calls | listed optional at `lib/envValidation.ts:20` | internal calls unauthenticated/refused |
 | `REDIS_URL` | distributed rate limiting and crash-report dedup; falls back to in-memory | `lib/rateLimit.ts:69`; `routes/crashReport.ts:27` | per-instance only — fine for single-instance hosted testing |
 | `FX_REFRESH_URL` | FX source endpoint | `lib/fx.ts:123` | defaults to `https://api.frankfurter.dev/v1/latest?base=EUR` — no key needed |
-| `ALLOWED_ORIGINS` | CORS. **If the hosted web origin is not listed, browser clients break** | `app.ts:34` | must include the hosted web origin |
+| `ALLOWED_ORIGINS` | CORS. **If the hosted web origin is not listed, browser clients break** | `app.ts:35` | must include the hosted web origin |
 | `APP_RETURN_BASE_URL` | the deep link users return to after identity verification | `routes/verification.ts:234` | defaults to `travelbuddy://profile/verification` |
 | `GENERIC_COVER_URL` | fallback cover image | `routes/mediaFile.ts:36` | has a built-in default |
 | `NODE_ENV` | **not a feature flag, but it moves three gates**: `mock` identity (`providers.ts:151`) and `mock` SMS (`smsProvider.ts:174`) are refused when it is `production`; Foursquare key selection branches on it (`lib/foursquareApiKey.ts:37-39`) | — | for hosted testing this is the single most consequential setting; see the `SMS_PROVIDER` row |
@@ -6017,7 +6017,7 @@ server flag flip.
 
 Four, and they are the ones to watch because nobody will think to check them:
 
-1. **`TRANSLATION_ENABLED`** — `lib/translation.ts:51`,
+1. **`TRANSLATION_ENABLED`** — `lib/translation.ts:52`,
    `(process.env.TRANSLATION_ENABLED ?? 'true').toLowerCase() !== 'false'`.
    Unset means **on**. Combined with `TRANSLATION_PROVIDER` defaulting to
    `mock` (`:164`), the hosted deployment will serve **mock translations as if
@@ -6048,7 +6048,7 @@ In the safe direction, for completeness: `PAYMENTS_ALLOW_LIVE`
 ### 9. How a flag actually gets flipped, and the one rule that follows from it
 
 The audited path is `PATCH /api/admin/feature-flags/:flag` with
-`{ "enabled": true }` (`artifacts/api-server/src/routes/admin.ts:775`), admin JWT
+`{ "enabled": true }` (`artifacts/api-server/src/routes/admin.ts:776`), admin JWT
 only. It calls the `toggle_feature_flag_with_audit` RPC (migration 0119), so the
 `feature_flags` update and the `feature_flag_audit_log` row commit in one
 transaction — which is why an audited flip always leaves a record and a direct
@@ -6056,7 +6056,7 @@ transaction — which is why an audited flip always leaves a record and a direct
 
 **The rule: a flag with no row cannot be flipped at all.** The RPC raises
 `Flag not found` and the handler returns 404
-(`routes/admin.ts:821-826`); it never inserts. So for the 107 flags with no
+(`routes/admin.ts:822-827`); it never inserts. So for the 107 flags with no
 production row, "turn it on" is never a flip — it is **apply the seeding
 migration first**, then flip. That is why so many lines in the sections above
 are labelled `MIGRATION` rather than `FLAG FLIP ONLY`.
@@ -6064,14 +6064,14 @@ are labelled `MIGRATION` rather than `FLAG FLIP ONLY`.
 Two smaller mechanics worth knowing:
 
 - **17 flags are blocked from the admin surface on purpose.**
-  `HIDDEN_INERT_FLAGS` (`routes/admin.ts:662-708`) hides and refuses them with
+  `HIDDEN_INERT_FLAGS` (`routes/admin.ts:663-709`) hides and refuses them with
   `not_operational`, because they gate nothing and an operator reaching for one
   during an incident would get false confidence. They are the four `freeze_*`,
   six retired `COMPASS_*`, four notification flags, and the two
   `intel_sensing_*`. None of them is anything hosted testing needs — this is
   recorded so nobody files a bug when the toggle refuses.
 - **Metadata is a separate call.** `PATCH /api/admin/feature-flags/:flag/metadata`
-  (`routes/admin.ts:891`) replaces the whole metadata document, it does not
+  (`routes/admin.ts:892`) replaces the whole metadata document, it does not
   patch it. Flags whose behaviour lives in metadata rather than in `enabled`
   (the Live Places `requires` lists, `DISCOVERY_ENGINE_MODE`,
   `account_deletion_worker_enabled`) need the full document sent.
