@@ -39,7 +39,7 @@ import { CompassStatusCard } from '../../src/components/compass/CompassStatusCar
 import { CompassPassportSuggestions } from '../../src/components/compass/CompassPassportSuggestions';
 import { getMyBuddyProfile, type BuddyProfile } from '../../src/services/rentABuddy';
 import type { VerificationLevelStatus } from '../../src/components/VerificationLevelsRail';
-
+import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 // ── New passport design components ──────────────────────────────────────────
 import { PassportIdentityCard, PassportStatsRow } from '../../src/components/passport/PassportIdentityCard';
 import { PassportDivider } from '../../src/components/passport/PassportDivider';
@@ -732,7 +732,7 @@ function PassportContent({
           </View>
         </View>
       </Animated.View>
-      <ScrollView
+      <PassportScrollView
         testID="main-scroll"
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: bottomInset }}
@@ -921,7 +921,7 @@ function PassportContent({
         />
 
         <View style={{ height: 24 }} />
-      </ScrollView>
+      </PassportScrollView>
 
       {/* Share + bell are now in the compact sticky bar above — no duplicate floaters */}
 

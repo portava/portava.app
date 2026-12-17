@@ -165,6 +165,7 @@ export function StampsTab({
   const allStampsRef   = React.useRef<PassportStampNew[]>([]);
   const serverTotalRef = React.useRef(0);
   const loadingMoreRef = React.useRef(false);
+  const endMeasured = React.useRef(false);
 
   const load = useCallback(async () => {
     if (external) return; // parent pipeline owns the data
@@ -251,7 +252,8 @@ export function StampsTab({
     if (!loadMoreRef || viewingUsername) return;
     // After a failed page, scrolling must not trigger a retry loop.
     if (external && (dataError || dataLoading || dataLoadingMore || data.length >= (dataTotal ?? 0))) return;
-    loadMoreRef.current = external ? (onLoadMore ?? null) : loadMore;
+    const next = external ? onLoadMore : loadMore;
+    loadMoreRef.current = next ? () => { if (endMeasured.current) next(); } : null;
     return () => { loadMoreRef.current = null; };
   }, [loadMoreRef, loadMore, external, onLoadMore, isBlocked, viewingUsername, dataError, dataLoading, dataLoadingMore, data, dataTotal]);
 
@@ -465,6 +467,7 @@ export function StampsTab({
           page; all other stamps open the detail modal. */}
       <StampGrid
         stamps={gridStamps}
+        endMeasured={loadMoreRef ? endMeasured : undefined}
         loading={effLoading}
         error={effError}
         isOwner={isOwner}
