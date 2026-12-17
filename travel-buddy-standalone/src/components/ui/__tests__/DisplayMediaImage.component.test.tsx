@@ -569,8 +569,8 @@ describe('DisplayMediaImage — hydrateMediaUrls loading (auth-window)', () => {
     });
   });
 
-  it('shows skeleton — not a broken fallback box — while hydrateMediaUrls is pending', () => {
-    const tr = create(
+  it('shows skeleton — not a broken fallback box — while hydrateMediaUrls is pending', async () => {
+    const tr = await createHydrated(
       <DisplayMediaImage
         uri="https://example.com/img.jpg"
         width={100}
