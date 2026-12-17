@@ -1007,6 +1007,33 @@ const EXEMPT = [
       'this file must import the guard.',
   },
   {
+    file: 'src/test/trailFundingSnapshot.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for the Trail funding snapshot, fare disputes and the chargeback recovery core. It ' +
+      'builds the REAL @supabase/supabase-js client so the RPC request shape is asserted as production sends ' +
+      'it, but it CANNOT DIAL SUPABASE: each createClient is given an injected fetch that answers in-process ' +
+      'and is the only transport the client has. The URL is the literal loopback discard port ' +
+      '"http://127.0.0.1:1", written in the file and never read from the environment; the key is the literal ' +
+      '"fixture". It names no Supabase credential variable, and it imports the guard-free recovery core, not ' +
+      'the guarded shell. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the injected fetch is ever removed, or the ' +
+      'URL ever comes from the environment, the exemption is void and this file must import the guard.',
+  },
+  {
+    file: 'src/test/recoverTrailChargebacksFrontDoor.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered refusal test for the guarded chargeback recovery shell, src/scripts/recoverTrailChargebacks.ts. ' +
+      'It names Supabase credential variables only to hand SYNTHETIC targets (refs "cifixture", "prodfixture", ' +
+      '"otherfixture" and the loopback URL the test script pins) to child processes running that shell; this ' +
+      'process constructs no client and reads none of those variables for itself. Every case is a refusal (the ' +
+      'shell\'s first import, src/lib/ciSupabaseGuard.mjs, or its --target check), no case is allowed to ' +
+      'proceed, and each child also gets a fetch that throws, so a regressed gate fails the test instead of ' +
+      'sending a request. Importing the guard here would refuse the loopback target the test script pins. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if a case is ever added that lets the shell proceed, or the ' +
+      'throwing fetch is removed, the exemption is void.',
+  },
+  {
     file: 'src/test/db/tripContinuity.http.db.test.ts',
     pinnedTestEnv: true,
     reason:

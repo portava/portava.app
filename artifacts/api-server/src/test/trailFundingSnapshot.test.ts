@@ -22,7 +22,7 @@ import {_setTestServiceClient} from '../lib/supabase.js';
 import {shadowReplanReviewedTrip} from '../lib/masterRanking/tripsHandoff.js';
 import {FUNDING_SNAPSHOT_PASSES,decideFare,fareHistory,planFareChargeback,recordFareDispute,recoverFareChargebacks,personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
   type TrailFundingSnapshot} from '../services/payments/trailFareAuthority.js';
-import {recoverTrailChargebacks} from '../scripts/recoverTrailChargebacks.ts';
+import {planChargebackRecovery,recoverTrailChargebacks} from '../scripts/lib/trailChargebackRecoveryCore.ts';
 import {intentHandle,type PaymentProvider} from '../services/payments/PaymentProvider.js';
 import {createFakePaymentProvider} from '../services/payments/FakePaymentProvider.js';
 import {rankingDigest} from '../lib/masterRanking/rank.js';
@@ -987,8 +987,10 @@ describe('recovering trail fare losses the journal lacks, with no webhook',()=>{
     const held=[{fare:randomUUID(),reason:'exceeds_fare'}];
     const {ledger,losses}=setup(t,3,held);
     const lines:string[]=[];
-    const script=(...args:string[])=>recoverTrailChargebacks(args,ledger,l=>lines.push(l));
+    let connected=0;
+    const script=(...args:string[])=>recoverTrailChargebacks([...args,'--target=cifixture'],'https://cifixture.supabase.co',()=>{connected++;return ledger;},l=>lines.push(l));
     assert.equal(await script('--aply'),2);
+    assert.equal(connected,0,'a refused run builds no client');
     assert.equal(await script(),1);
     assert.equal(ledger.postings.size,0);
     assert.equal(await script('--apply'),1,'a held loss still needs a person');
@@ -997,6 +999,41 @@ describe('recovering trail fare losses the journal lacks, with no webhook',()=>{
     assert.equal(await script(),0);
     assert.deepEqual(lines.slice(1).map(l=>JSON.parse(l).mode),['read only','apply','read only']);
     for(const l of losses) for(const secret of [l.dispute,l.journal_key,l.chargeback.payer,l.chargeback.trip]) assert.ok(!lines.join().includes(secret));
+  });
+
+  it('the operator script reads nothing until the operator has named the configured project, and builds no client before that',async t=>{
+    const {ledger}=setup(t,2);
+    const lines:string[]=[];
+    let connected=0;
+    const run=(args:readonly string[],url='https://cifixture.supabase.co',connect:()=>typeof ledger|null=()=>ledger)=>
+      recoverTrailChargebacks(args,url,()=>{connected++;return connect();},l=>lines.push(l));
+    const refused:Array<{args:string[];url?:string;why:RegExp}>=[
+      {args:[],why:/No --target/},
+      {args:['--apply'],why:/No --target/},
+      {args:['--target=cifixture','--target=cifixture'],why:/more than once/},
+      {args:['--target=cifixture','--apply','--apply'],why:/--apply is given more than once/},
+      {args:['--target=cifixture','--dry-run'],why:/Unknown argument "--dry-run"/},
+      {args:['--target='],why:/bare project ref/},
+      {args:['--target=CIFIXTURE'],why:/bare project ref/},
+      {args:['--target=https://cifixture.supabase.co'],why:/bare project ref/},
+      {args:['--target=prodfixture','--apply'],why:/not the one named/},
+      {args:['--target=cifixture','--apply'],url:'https://prodfixture.supabase.co',why:/not the one named/},
+      {args:['--target=cifixture'],url:'',why:/cannot be compared/},
+      {args:['--target=cifixture'],url:'http://127.0.0.1:9',why:/cannot be compared/},
+      {args:['--target=cifixture'],url:'https://cifixture.supabase.co.elsewhere.test',why:/cannot be compared/},
+    ];
+    for(const r of refused) {
+      lines.length=0;
+      assert.equal(await run(r.args,r.url),2,JSON.stringify(r.args));
+      assert.match(lines.join(),r.why,JSON.stringify(r.args));
+      assert.match(lines.join(),/Nothing was read or posted/);
+    }
+    assert.deepEqual([connected,ledger.postings.size],[0,0],'no refusal built a client, read or posted');
+    assert.deepEqual(planChargebackRecovery(['--apply','--target=cifixture'],'https://cifixture.supabase.co/'),{ok:true,apply:true,target:'cifixture'});
+    assert.equal(await run(['--target=cifixture'],undefined,()=>null),2,'a confirmed target with no client is refused too');
+    assert.deepEqual([connected,ledger.postings.size],[1,0]);
+    assert.equal(await run(['--target=cifixture']),1,'confirmed: it reads, and two losses are owed');
+    assert.deepEqual([connected,ledger.postings.size],[2,0]);
   });
 
   it('never posts under a key the database did not look for, and throws when the store is unavailable or malformed',async t=>{
