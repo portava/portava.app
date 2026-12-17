@@ -10,7 +10,7 @@ import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { useSession } from '../../src/context/SessionContext';
 import { supabase } from '../../src/lib/supabase';
 import { color, space, type as t, radius, layout, icon, dot } from '../../src/theme/tokens';
-import { updateTelegraphChatSettings, getTelegraphChatSettings } from '../../src/services/telegraphChat';
+import { useTelegraphSettings } from '../../src/components/settings/TelegraphSettings.tsx';
 import { fetchPreferences, patchPreferences, resetLearnedPreferences } from '../../src/services/intelligence';
 import {
   deactivateAccount, requestAccountDeletion, reactivateAccount,
@@ -78,17 +78,7 @@ function ViewerSettings() {
     };
   }, [isAdmin, owner, current]));
 
-  const [telegraphDM, setTelegraphDM] = useState(true);
-  const [telegraphTrip, setTelegraphTrip] = useState(true);
-  const [telegraphCircle, setTelegraphCircle] = useState(true);
-  useEffect(() => {
-    getTelegraphChatSettings().then((s) => {
-      if (!s) return;
-      if (typeof s.show_telegraph_dm === 'boolean') setTelegraphDM(s.show_telegraph_dm);
-      if (typeof s.show_telegraph_trip === 'boolean') setTelegraphTrip(s.show_telegraph_trip);
-      if (typeof s.show_telegraph_circle === 'boolean') setTelegraphCircle(s.show_telegraph_circle);
-    }).catch(() => {});
-  }, []);
+  const chat = useTelegraphSettings(userId);
 
   const [prefLoading, setPrefLoading] = useState(false);
   const [prefSaving, setPrefSaving] = useState(false);
@@ -338,16 +328,6 @@ function ViewerSettings() {
     }
   }
 
-  async function handleTelegraphToggle(
-    key: 'show_telegraph_dm' | 'show_telegraph_trip' | 'show_telegraph_circle',
-    value: boolean,
-  ) {
-    if (key === 'show_telegraph_dm') setTelegraphDM(value);
-    if (key === 'show_telegraph_trip') setTelegraphTrip(value);
-    if (key === 'show_telegraph_circle') setTelegraphCircle(value);
-    await updateTelegraphChatSettings({ [key]: value }).catch(() => {});
-  }
-
   const SAFETY_ITEMS = ['Blocked accounts', 'Muted accounts', 'Restricted accounts', 'Safety & Privacy', 'Safe Return history', 'Emergency Contacts'];
   const ACCOUNT_ITEMS = ['Edit profile', 'Change password', 'Notifications', 'Location settings', 'Reminders', 'Compass Preferences', 'Compass Settings', 'My Appeals',
     // Intelligence Gathering prompt-pause controls — only surfaced when capture is enabled (flag off by default).
@@ -385,47 +365,54 @@ function ViewerSettings() {
             Smart suggestions appear above the composer when Telegraph detects travel planning in your chats.
           </Text>
 
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Direct messages</Text>
-              <Text style={styles.toggleSub}>Show suggestions in 1-on-1 chats</Text>
+          {chat.status}
+          {chat.settings && <>
+            <View style={styles.toggleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.toggleLabel}>Direct messages</Text>
+                <Text style={styles.toggleSub}>Show suggestions in 1-on-1 chats</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Suggestions in direct messages"
+                value={chat.settings.show_telegraph_dm}
+                disabled={chat.disabled}
+                onValueChange={(v) => chat.change?.('show_telegraph_dm', v)}
+                trackColor={{ true: color.signal }}
+                thumbColor={color.onInk}
+              />
             </View>
-            <Switch
-              accessibilityLabel="Suggestions in direct messages"
-              value={telegraphDM}
-              onValueChange={(v) => handleTelegraphToggle('show_telegraph_dm', v)}
-              trackColor={{ true: color.signal }}
-              thumbColor={color.onInk}
-            />
-          </View>
 
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Trip chats</Text>
-              <Text style={styles.toggleSub}>Show suggestions in trip group chats</Text>
+            <View style={styles.toggleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.toggleLabel}>Trip chats</Text>
+                <Text style={styles.toggleSub}>Show suggestions in trip group chats</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Suggestions in trip chats"
+                value={chat.settings.show_telegraph_trip}
+                disabled={chat.disabled}
+                onValueChange={(v) => chat.change?.('show_telegraph_trip', v)}
+                trackColor={{ true: color.signal }}
+                thumbColor={color.onInk}
+              />
             </View>
-            <Switch
-              accessibilityLabel="Suggestions in trip chats"
-              value={telegraphTrip}
-              onValueChange={(v) => handleTelegraphToggle('show_telegraph_trip', v)}
-              trackColor={{ true: color.signal }}
-              thumbColor={color.onInk}
-            />
-          </View>
 
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Circle chats</Text>
-              <Text style={styles.toggleSub}>Show suggestions in circle group chats</Text>
+            <View style={styles.toggleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.toggleLabel}>Circle chats</Text>
+                <Text style={styles.toggleSub}>Show suggestions in circle group chats</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Suggestions in circle chats"
+                value={chat.settings.show_telegraph_circle}
+                disabled={chat.disabled}
+                onValueChange={(v) => chat.change?.('show_telegraph_circle', v)}
+                trackColor={{ true: color.signal }}
+                thumbColor={color.onInk}
+              />
             </View>
-            <Switch
-              accessibilityLabel="Suggestions in circle chats"
-              value={telegraphCircle}
-              onValueChange={(v) => handleTelegraphToggle('show_telegraph_circle', v)}
-              trackColor={{ true: color.signal }}
-              thumbColor={color.onInk}
-            />
-          </View>
+          </>}
+
         </View>
 
         {/* Travel Preferences section */}

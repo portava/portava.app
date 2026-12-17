@@ -109,24 +109,24 @@ export async function resolvePrivacyVerdict(
   threadId: string,
 ): Promise<TelegraphChatPrivacyVerdict> {
   // Load thread metadata
-  const { data: thread } = await client
+  const { data: thread, error: threadError } = await client
     .from("message_threads")
-    .select("id, thread_type, trip_id, circle_owner_id")
+    .select("id, thread_type, trip_id, circle_owner_id, is_e2ee")
     .eq("id", threadId)
     .maybeSingle();
 
-  if (!thread) {
+  if (threadError || !thread || thread.is_e2ee !== false) {
     return {
       canUseTripContext: false,
       canUseCircleContext: false,
       canUseAvailability: false,
       canShowRecommendation: false,
-      reason: "thread_not_found",
+      reason: !threadError && thread?.is_e2ee === true ? "encrypted" : "thread_not_found",
       tripId: null,
       circleOwnerId: null,
       tripDestination: null,
       threadType: "direct",
-      tripAttention: attentionNotConsulted(null, "the thread could not be read"),
+      tripAttention: attentionNotConsulted(null, "no confirmed plaintext thread"),
     };
   }
 

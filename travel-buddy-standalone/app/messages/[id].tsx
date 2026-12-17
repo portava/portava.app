@@ -89,6 +89,7 @@ import { ComposerPlusMenu } from '../../src/features/telegraph/composer/Composer
 import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
 import { sendTypedMessage, type SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts';
 import { TelegraphRecommendationCard } from '../../src/components/TelegraphRecommendationCard';
+import { loadOwnedTripChoices, type PortavaTripIntent, type OwnedTripChoice } from '../../src/features/telegraph/composer/portavaTripPickerApi.ts';
 import type { TelegraphSuggestion, MeetupPrefill } from '../../src/services/telegraphChat';
 import { blockUser } from '../../src/services/blocks';
 import { sendFeedback } from '../../src/services/intelligence';
@@ -1181,24 +1182,41 @@ function MessageBubble({
 
 // ── Add-to-Plan sheet ─────────────────────────────────────────────────────────
 
+interface SuggestionChoice {
+  suggestion: TelegraphSuggestion;
+  intent: PortavaTripIntent;
+  finish: (tripId: string | null) => void;
+}
+
 function AddToPlanSheet({
-  visible,
+  intent,
   suggestion,
   onClose,
   onConfirm,
 }: {
-  visible: boolean;
-  suggestion: TelegraphSuggestion | null;
+  intent: PortavaTripIntent;
+  suggestion: TelegraphSuggestion;
   onClose: () => void;
   onConfirm: (tripId: string) => void;
 }) { const { palette, styles: sheetStyles } = useTelegraphTheme(makeAddToPlanStyles);
   const plainInsetForSheets = usePlainBottomInset();
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
 
-  if (!suggestion) return null;
+  const [choices, setChoices] = useState<OwnedTripChoice[] | null>(null);
+  const [failure, setFailure] = useState('');
+  useEffect(() => {
+    let mounted = true;
+    void loadOwnedTripChoices(intent).then(result => {
+      if (!mounted || !intent.isCurrent()) return;
+      if (result.ok) setChoices(result.trips);
+      else setFailure(result.message);
+    });
+    return () => { mounted = false; };
+  }, [intent]);
 
   function handleConfirm() {
-    if (!selectedTripId) {
+    if (!intent.isCurrent()) return;
+    if (!selectedTripId || !choices?.some(trip => trip.id === selectedTripId)) {
       Alert.alert('Select a trip', 'Please choose a trip to add this to.');
       return;
     }
@@ -1207,7 +1225,7 @@ function AddToPlanSheet({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={intent.isCurrent()} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={sheetStyles.overlay} onPress={onClose} />
       <View style={[sheetStyles.sheet, { paddingBottom: plainInsetForSheets }]}>
         <View style={sheetStyles.handle} />
@@ -1217,27 +1235,23 @@ function AddToPlanSheet({
         </Text>
 
         <Text style={sheetStyles.sectionLabel}>Choose your trip</Text>
-        <View style={sheetStyles.tripOption}>
-          <Text style={sheetStyles.tripName}>My Trip</Text>
-          <Pressable
-            style={[
-              sheetStyles.radioBtn,
-              selectedTripId === 'current' && sheetStyles.radioBtnSelected,
-            ]}
-            onPress={() => setSelectedTripId('current')}
-          >
-            {selectedTripId === 'current' && <Check size={12} color={palette.operationalOn} />}
-          </Pressable>
-        </View>
-
-        <Text style={sheetStyles.hint}>
-          To add to a specific trip, open the trip chat and use the suggestion there.
-        </Text>
-
-        <Pressable style={sheetStyles.confirmBtn} onPress={handleConfirm}>
+        {failure ? <Text accessibilityRole="alert" style={sheetStyles.hint}>{failure}</Text>
+          : !choices ? <ActivityIndicator accessibilityLabel="Loading your trips" />
+          : !choices.length ? <Text style={sheetStyles.hint}>No trips you own are available.</Text>
+          : <FlatList data={choices} style={{maxHeight:240}} keyExtractor={item => item.id}
+              renderItem={({item}) => (
+                <Pressable accessibilityRole="radio" accessibilityState={{selected:item.id === selectedTripId}}
+                  style={sheetStyles.tripOption} onPress={() => setSelectedTripId(item.id)}>
+                  <Text style={sheetStyles.tripName}>{item.title}</Text>
+                  <View style={[sheetStyles.radioBtn, item.id === selectedTripId && sheetStyles.radioBtnSelected]}>
+                    {item.id === selectedTripId && <Check size={12} color={palette.operationalOn} />}
+                  </View>
+                </Pressable>
+              )} />}
+        <Pressable style={sheetStyles.confirmBtn} accessibilityRole="button" onPress={handleConfirm} disabled={!selectedTripId}>
           <Text style={sheetStyles.confirmLabel}>Add to Plan</Text>
         </Pressable>
-        <Pressable style={sheetStyles.cancelBtn} onPress={onClose}>
+        <Pressable style={sheetStyles.cancelBtn} accessibilityRole="button" onPress={onClose}>
           <Text style={sheetStyles.cancelLabel}>Cancel</Text>
         </Pressable>
       </View>
@@ -1297,7 +1311,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionVisible, setMentionVisible] = useState(false);
-  const [addToPlanSuggestion, setAddToPlanSuggestion] = useState<TelegraphSuggestion | null>(null);
+  const [addToPlanSuggestion, setAddToPlanSuggestion] = useState<SuggestionChoice | null>(null);
+  const [suggestionMessageId, setSuggestionMessageId] = useState<string>();
   const [meetupSheetCtx, setMeetupSheetCtx] = useState<MeetupSheetCtx | null>(null);
   // §24 / census T295: the plan control, the E2EE badge/edit affordance and the member count come
   // from GET /threads/:id/capabilities (server-built), not from message_thread_members / message_threads.
@@ -1339,6 +1354,10 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // Telegraph §16.2 / §17.4 — the degradation ladder. Consulted here for
   // media; the AI tray consults it for `ai`.
   const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // census T404: off (the seed), a raised safety mode or data saver ⇒ no request and no preview (Q-LP6)
+  const canSuggest = isAcceptedMember && !treatAsE2eeForEdit(conversationProjection)
+    && !hideAiSuggestions && !safetyQuiet && dataSaver.mayLoad('ai')
+    && !isDmBlocked && !checkingBlocks && !loadFailed;
+  useEffect(() => { if (!canSuggest) setSuggestionMessageId(undefined); }, [canSuggest]);
   const sharedPlayback = useThreadSharePlayback(dataSaver.mayLoad('mediaPreview') && !safetyQuiet && !actionMsg && !showSafetySheet);
   const [showMediaPickerSheet, setShowMediaPickerSheet] = useState(false);
 
@@ -1757,38 +1776,32 @@ function ThreadContent({ params, userId, sessionRevision }: {
       replyToBody: actionPreview(currentReply) ?? currentReply.displayBody ?? currentReply.body ?? null,
       replyToSenderName: currentReply.senderName ?? null,
     } : {}) });
+    if (res?.ok && res.data?.threadId === id && res.data.senderId === userId && !res.data.deleted
+      && activeRoute.current && canSuggest && telegraphHeader.isCurrent()) {
+      setSuggestionMessageId(res.data.id);
+    }
     if (!res?.ok) setSendFailed(true); reportThreadSend(id, !!res?.ok); // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
     listRef.current?.scrollToEnd({ animated: true });
   }
 
   const handleAddToPlan = useCallback(
-    async (suggestion: TelegraphSuggestion): Promise<string | null> => {
-      return new Promise((resolve) => {
-        setAddToPlanSuggestion(suggestion);
-        // The sheet calls resolve via onConfirm; we store the resolver to call later
-        // Simplified: we use inline Alert for trip selection in DM threads
-        if (threadType !== 'trip') {
-          Alert.alert(
-            'Add to Trip Plan',
-            `Add "${suggestion.title}" to your trip plan?`,
-            [
-              { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
-              {
-                text: 'Add',
-                onPress: () => {
-                  setAddToPlanSuggestion(null);
-                  resolve('current');
-                },
-              },
-            ],
-          );
-        } else {
-          resolve(id ?? null);
-          setAddToPlanSuggestion(null);
-        }
-      });
-    },
-    [threadType, id],
+    (suggestion: TelegraphSuggestion, intent: PortavaTripIntent) => new Promise<string | null>(resolve => {
+      if (!intent.isCurrent()) { resolve(null); return; }
+      let closed = false;
+      const cancel = () => finish(null);
+      const finish = (tripId: string | null) => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(expiry);
+        intent.signal.removeEventListener('abort', cancel);
+        setAddToPlanSuggestion(previous => previous?.intent === intent ? null : previous);
+        resolve(intent.isCurrent() ? tripId : null);
+      };
+      const expiry = setTimeout(cancel, Math.max(0, Date.parse(suggestion.expires_at) - Date.now()));
+      intent.signal.addEventListener('abort', cancel, {once:true});
+      setAddToPlanSuggestion({suggestion, intent, finish});
+    }),
+    [],
   );
 
   const handleCreateMeetup = useCallback((prefill: MeetupPrefill) => {
@@ -2351,10 +2364,15 @@ function ThreadContent({ params, userId, sessionRevision }: {
         the person's own hide-AI preference is still the other condition — it is
         simply not fetched, which is where the bytes are.
       */}
-      {id && !hideAiSuggestions && !safetyQuiet && dataSaver.mayLoad('ai') && (
+      {addToPlanSuggestion && canSuggest && (
+        <AddToPlanSheet key={addToPlanSuggestion.suggestion.id}
+          intent={addToPlanSuggestion.intent} suggestion={addToPlanSuggestion.suggestion}
+          onClose={() => addToPlanSuggestion.finish(null)} onConfirm={addToPlanSuggestion.finish} />
+      )}
+      {id && canSuggest && (
         <TelegraphSuggestionTray
           threadId={id}
-          lastSentMessage={lastSentMessage}
+          messageId={suggestionMessageId}
           tripEndDate={tripData?.endDate}
           onAddToPlan={handleAddToPlan}
           onCreateMeetup={handleCreateMeetup}

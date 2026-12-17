@@ -305,7 +305,7 @@ describe("§30A.12 the LINK restriction reaches every door that carries text (V-
   });
   it("start-poll: a URL in the caller's question or in an option is refused; a plain poll goes (V-TG2 R1)", async () => {
     const SUGG = "5ac00000-0000-4000-8000-000000000001";
-    const over = { telegraph_chat_suggestions: [{ id: SUGG, user_id: B, thread_id: G, title: "Dinner", status: "active", dismissed_at: null }] };
+    const over = { telegraph_chat_suggestions: [{ id: SUGG, user_id: B, thread_id: G, title: "Dinner", status: "shown", expires_at: "2099-01-01T00:00:00Z", dismissed_at: null }] };
     const poll = (body: unknown) => call(harness.base, "POST", `/threads/${G}/telegraph/suggestions/${SUGG}/start-poll`, B, body);
     use({ controls: { [G]: { link_policy: "hosts_only" } }, over });
     const q = await poll({ question: "vote at https://scam.example", options: ["a", "b"] });

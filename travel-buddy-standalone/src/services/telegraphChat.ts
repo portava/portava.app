@@ -3,90 +3,8 @@
  * Wraps all /api/threads/:threadId/telegraph/* endpoints.
  */
 
-import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
-
-function apiBase(): string {
-  return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-}
-
-async function freshToken(): Promise<string | null> {
-  try {
-    return freshApiToken();
-  } catch {
-    return null;
-  }
-}
-
-async function apiGet<T>(path: string): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
-  try {
-    const res = await fetch(`${apiBase()}${path}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? `HTTP ${res.status}` };
-    }
-    const data = await res.json();
-    return { ok: true, data };
-  } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'Network error' };
-  }
-}
-
-async function apiPost<T>(
-  path: string,
-  body?: unknown,
-): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
-  try {
-    const res = await fetch(`${apiBase()}${path}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    if (!res.ok) {
-      const b = await res.json().catch(() => ({}));
-      return { ok: false, error: (b as any).message ?? `HTTP ${res.status}` };
-    }
-    const data = await res.json();
-    return { ok: true, data };
-  } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'Network error' };
-  }
-}
-
-async function apiPatch<T>(
-  path: string,
-  body?: unknown,
-): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
-  try {
-    const res = await fetch(`${apiBase()}${path}`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    if (!res.ok) {
-      const b = await res.json().catch(() => ({}));
-      return { ok: false, error: (b as any).message ?? `HTTP ${res.status}` };
-    }
-    const data = await res.json();
-    return { ok: true, data };
-  } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'Network error' };
-  }
-}
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -99,6 +17,7 @@ export interface TelegraphSuggestion {
   action_type: 'add_to_plan' | 'create_meetup' | 'start_time_poll' | 'view_place';
   location_context: string | null;
   time_context: string | null;
+  trip_id?: string | null;
   created_at: string;
   expires_at: string;
 }
@@ -119,76 +38,104 @@ export interface TelegraphChatSettings {
 
 // ── API calls ─────────────────────────────────────────────────────────────────
 
-/**
- * Fetch active suggestions for a thread. Optionally pass the last sent
- * message text so the server can run intent detection and generate new cards.
- */
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value);
+
+async function suggestionsRequest(threadId: string, context: OwnedApiContext,
+  action?: { id: string; name: string }, body?: object) {
+  const owner = context.owner ?? captureMessagingOwnerRequest();
+  if (!owner?.isCurrent() || !isId(threadId) || (action && !isId(action.id))) return null;
+  const suffix = action ? '/' + action.id + '/' + action.name : '';
+  try {
+    const response = await fetchOwnedApi('/api/threads/' + threadId + '/telegraph/suggestions' + suffix, {
+      ...context, owner, method: action || body ? 'POST' : 'GET', body,
+    });
+    if (!response.ok || response.status !== 200) return null;
+    const result = await response.json();
+    if (result?.userId !== owner.ownerId || result.threadId !== threadId || !owner.isCurrent()) return null;
+    if (action && (result.ok !== true || result.suggestionId !== action.id)) return null;
+    return result;
+  } catch { return null; }
+}
+
 export async function getTelegraphSuggestions(
-  threadId: string,
-  lastMessage?: string,
+  threadId: string, messageId?: string, context: OwnedApiContext = {},
 ): Promise<TelegraphSuggestion[]> {
-  const qs = lastMessage
-    ? `?message=${encodeURIComponent(lastMessage.slice(0, 200))}`
-    : '';
-  const res = await apiGet<{ suggestions: TelegraphSuggestion[] }>(
-    `/api/threads/${threadId}/telegraph/suggestions${qs}`,
-  );
-  return res.data?.suggestions ?? [];
+  // Only a server-issued message ID may trigger generation. Never transmit a draft.
+  const result = await suggestionsRequest(threadId, context, undefined, isId(messageId) ? {messageId} : undefined);
+  if (!Array.isArray(result?.suggestions)) return [];
+  const cards = new Map<string, TelegraphSuggestion>();
+  for (const row of result.suggestions) {
+    if (!isId(row?.id) || !(Date.parse(row.expires_at) > Date.now())
+      || typeof row.category !== 'string' || typeof row.title !== 'string' || typeof row.reason !== 'string'
+      || !['view_place','add_to_plan','start_time_poll','create_meetup'].includes(row.action_type)
+      || row.trip_id != null && !isId(row.trip_id)) continue;
+    cards.set(row.id, row);
+  }
+  return [...cards.values()];
 }
 
 export async function dismissSuggestion(
-  threadId: string,
-  suggestionId: string,
+  threadId: string, suggestionId: string, context: OwnedApiContext = {},
 ): Promise<boolean> {
-  const res = await apiPost(
-    `/api/threads/${threadId}/telegraph/suggestions/${suggestionId}/dismiss`,
-  );
-  return res.ok;
+  return !!await suggestionsRequest(threadId, context, {id:suggestionId, name:'dismiss'});
 }
 
 export async function addSuggestionToPlan(
-  threadId: string,
-  suggestionId: string,
-  tripId: string,
-  opts?: { title?: string; dayDate?: string; startsAt?: string },
+  threadId: string, suggestionId: string, tripId: string,
+  opts?: { title?: string; dayDate?: string; startsAt?: string }, context: OwnedApiContext = {},
 ): Promise<{ ok: boolean; planItemId?: string; error?: string }> {
-  const res = await apiPost<{ ok: boolean; planItem: { id: string; title: string } }>(
-    `/api/threads/${threadId}/telegraph/suggestions/${suggestionId}/add-to-plan`,
-    { tripId, ...opts },
-  );
-  return { ok: res.ok, planItemId: res.data?.planItem?.id, error: res.error };
+  if (!isId(tripId)) return {ok:false};
+  const result = await suggestionsRequest(threadId, context, {id:suggestionId, name:'add-to-plan'}, {tripId, ...opts});
+  return result?.tripId === tripId && isId(result.planItem?.id)
+    ? {ok:true, planItemId:result.planItem.id} : {ok:false};
 }
 
 export async function getSuggestionMeetupPrefill(
-  threadId: string,
-  suggestionId: string,
+  threadId: string, suggestionId: string, context: OwnedApiContext = {},
 ): Promise<MeetupPrefill | null> {
-  const res = await apiPost<{ ok: boolean; prefill: MeetupPrefill }>(
-    `/api/threads/${threadId}/telegraph/suggestions/${suggestionId}/create-meetup`,
-  );
-  return res.data?.prefill ?? null;
+  const result = await suggestionsRequest(threadId, context, {id:suggestionId, name:'create-meetup'});
+  const prefill = result?.prefill;
+  return prefill?.threadId === threadId && typeof prefill.title === 'string'
+    && typeof prefill.location === 'string' && (prefill.tripId === null || isId(prefill.tripId)) ? prefill : null;
 }
 
 export async function startTimePoll(
-  threadId: string,
-  suggestionId: string,
-  opts?: { options?: string[]; question?: string },
+  threadId: string, suggestionId: string, opts?: { options?: string[]; question?: string }, context: OwnedApiContext = {},
 ): Promise<{ ok: boolean; messageId?: string; error?: string }> {
-  const res = await apiPost<{ ok: boolean; messageId: string }>(
-    `/api/threads/${threadId}/telegraph/suggestions/${suggestionId}/start-poll`,
-    opts,
-  );
-  return { ok: res.ok, messageId: res.data?.messageId, error: res.error };
+  const result = await suggestionsRequest(threadId, context, {id:suggestionId, name:'start-poll'}, opts);
+  return isId(result?.messageId) ? {ok:true, messageId:result.messageId} : {ok:false};
 }
 
-export async function getTelegraphChatSettings(): Promise<TelegraphChatSettings | null> {
-  const res = await apiGet<{ settings: TelegraphChatSettings }>('/api/me/telegraph-chat-settings');
-  return res.ok && res.data ? res.data.settings : null;
+async function chatSettings(context: OwnedApiContext, patch?: Partial<TelegraphChatSettings>): Promise<TelegraphChatSettings | null> {
+  const owner = context.owner ?? captureMessagingOwnerRequest();
+  if (!owner?.isCurrent()) return null;
+  try {
+    const response = await fetchOwnedApi('/api/me/telegraph-chat-settings', {
+      ...context, owner, method: patch ? 'PATCH' : 'GET', body: patch,
+    });
+    if (!response.ok || response.status !== 200) return null;
+    const result = await response.json();
+    if (result?.ok !== true || result.userId !== owner.ownerId || !owner.isCurrent()) return null;
+    const row = result.settings;
+    if (typeof row?.show_telegraph_dm !== 'boolean' || typeof row.show_telegraph_trip !== 'boolean'
+      || typeof row.show_telegraph_circle !== 'boolean') return null;
+    if (patch && Object.entries(patch).some(([key,value]) => row[key] !== value)) return null;
+    return {show_telegraph_dm:row.show_telegraph_dm, show_telegraph_trip:row.show_telegraph_trip, show_telegraph_circle:row.show_telegraph_circle};
+  } catch { return null; }
+}
+
+export function getTelegraphChatSettings(context: OwnedApiContext = {}) {
+  return chatSettings(context);
 }
 
 export async function updateTelegraphChatSettings(
   settings: Partial<TelegraphChatSettings>,
+  context: OwnedApiContext = {},
+  confirmed?: (row: TelegraphChatSettings) => void,
 ): Promise<boolean> {
-  const res = await apiPatch('/api/me/telegraph-chat-settings', settings);
-  return res.ok;
+  const saved = await chatSettings(context, settings);
+  if (!saved) return false;
+  confirmed?.(saved);
+  return true;
 }

@@ -3,8 +3,8 @@
  *
  * GET  /api/threads/:threadId/telegraph/suggestions
  *   Returns active, non-expired suggestions for the authed user in a thread.
- *   Accepts optional ?message=<text> to run live intent detection and persist
- *   new suggestions.
+ *   Legacy clients can still supply ?message. New clients use the POST
+ *   variant with {messageId} so no text enters the request URL.
  *
  * POST /api/threads/:threadId/telegraph/suggestions/:id/dismiss
  * POST /api/threads/:threadId/telegraph/suggestions/:id/add-to-plan
@@ -21,7 +21,10 @@
  *   - Trip/circle context is only used when the caller is a confirmed member.
  */
 
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
+import { applyLifecycleExclusion, messageKernelEnabled } from "../services/telegraphMessageKernel.js";
+import { isStructuredEnvelopeBody } from "../services/messageTranslation.js";
+import { KERNEL_INTENT_RECENCY_MS } from "../services/telegraph/contextKernel.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
@@ -134,12 +137,14 @@ async function markSuggestionActed(
   suggestionId: string,
   userId: string,
 ): Promise<boolean> {
-  const { error } = await client
+  const { data, error } = await client
     .from("telegraph_chat_suggestions")
     .update({ status: "acted", acted_on_at: new Date().toISOString() })
     .eq("id", suggestionId)
-    .eq("user_id", userId);
-  if (error) {
+    .eq("user_id", userId)
+    .eq("status", "shown")
+    .select("id, status").maybeSingle();
+  if (error || data?.id !== suggestionId || data.status !== "acted") {
     chatLogger.error({ err: error, suggestionId, userId },
       "suggestion acted-retirement failed — the card stays on screen and a repeat tap would duplicate the action");
     return false;
@@ -149,7 +154,8 @@ async function markSuggestionActed(
 
 // ── GET /api/threads/:threadId/telegraph/suggestions ─────────────────────────
 
-router.get("/threads/:threadId/telegraph/suggestions", async (req, res) => {
+const listSuggestions: RequestHandler<{threadId: string}> = async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { client, user } = auth;
@@ -164,10 +170,34 @@ router.get("/threads/:threadId/telegraph/suggestions", async (req, res) => {
   const membership = await verifyThreadMember(client, threadId, user.id);
   if (refuseUnlessMember(res, membership, "You are not an active member of this thread")) return;
 
-  // Optionally run intent detection on a new message body
-  const messageText = typeof req.query.message === "string" ? req.query.message : null;
+  let messageText = typeof req.query.message === "string" ? req.query.message : null;
+  if (req.method === "POST") {
+    const input = z.object({messageId: z.string().regex(UUID)}).strict().safeParse(req.body);
+    if (!input.success || req.query.message !== undefined) {
+      sendError(res, "invalid_payload", "Supply the sent message ID only.");
+      return;
+    }
+    if (!await mayUseSuggestion(client, threadId, user.id, res, false)) return;
+    // Same recent-text and unsend rules as the context kernel. Only the
+    // viewer's own sent messages qualify, including after a rejoin.
+    const kernelOn = await messageKernelEnabled(client);
+    const query = client.from("messages").select("body")
+      .eq("id", input.data.messageId).eq("thread_id", threadId)
+      .eq("sender_id", user.id).eq("msg_type", "text").is("deleted_at", null)
+      .gte("created_at", new Date(Date.now() - KERNEL_INTENT_RECENCY_MS).toISOString());
+    const { data, error } = await applyLifecycleExclusion(query, kernelOn).maybeSingle();
+    if (error) {
+      sendError(res, "degraded_unavailable", "Unable to check this message.");
+      return;
+    }
+    if (typeof data?.body !== "string" || isStructuredEnvelopeBody(data.body)) {
+      sendError(res, "not_found", "Message unavailable.");
+      return;
+    }
+    messageText = data.body.slice(0, 200);
+  }
 
-  if (messageText && messageText.trim().length >= 6) {
+  if (messageText && messageText.trim().length >= 6 && !isStructuredEnvelopeBody(messageText)) {
     const intent = detectIntent(messageText);
     if (intent) {
       const verdict = await resolvePrivacyVerdict(client, user.id, threadId);
@@ -230,7 +260,7 @@ router.get("/threads/:threadId/telegraph/suggestions", async (req, res) => {
   const { data: suggestions, error: suggestionsErr } = await client
     .from("telegraph_chat_suggestions")
     .select(
-      "id, intent_type, title, reason, category, action_type, location_context, time_context, created_at, expires_at",
+      "id, trip_id, intent_type, title, reason, category, action_type, location_context, time_context, created_at, expires_at",
     )
     .eq("user_id", user.id)
     .eq("thread_id", threadId)
@@ -246,8 +276,17 @@ router.get("/threads/:threadId/telegraph/suggestions", async (req, res) => {
       "We could not load Telegraph suggestions right now. Please try again shortly.");
     return;
   }
-  res.status(200).json({ suggestions: suggestions ?? [] });
-});
+  // A previously issued card does not establish current permission. Check
+  // after the read, including when no message was supplied for generation.
+  const verdict = suggestions?.length ? await mayUseSuggestion(client, threadId, user.id, res, false) : null;
+  if (suggestions?.length && !verdict) return;
+  const trip = verdict?.canUseTripContext ? verdict.tripId : null;
+  res.status(200).json({ userId: user.id, threadId,
+    suggestions: (suggestions ?? []).filter(row => Date.parse(row.expires_at) > Date.now()
+      && (!row.trip_id || row.trip_id === trip)).map(row => ({ ...row, trip_id: trip })) });
+};
+router.get("/threads/:threadId/telegraph/suggestions", listSuggestions);
+router.post("/threads/:threadId/telegraph/suggestions", listSuggestions);
 
 // ── POST .../dismiss ──────────────────────────────────────────────────────────
 
@@ -273,7 +312,7 @@ router.post(
     // no such suggestion", which is what discarding the error made it.
     const { data: suggestion, error: suggestionErr } = await client
       .from("telegraph_chat_suggestions")
-      .select("category, intent_type")
+      .select("category, intent_type, status")
       .eq("id", suggestionId)
       .eq("user_id", user.id)
       .eq("thread_id", threadId)
@@ -297,15 +336,32 @@ router.post(
       return;
     }
 
-    const { error } = await client
+    if (suggestion?.status === "dismissed") {
+      res.status(200).json({ ok: true, userId: user.id, threadId, suggestionId });
+      return;
+    }
+    const { data: dismissed, error } = await client
       .from("telegraph_chat_suggestions")
       .update({ status: "dismissed", dismissed_at: new Date().toISOString() })
       .eq("id", suggestionId)
       .eq("user_id", user.id)
-      .eq("thread_id", threadId);
+      .eq("thread_id", threadId)
+      .eq("status", "shown")
+      .select("id, status").maybeSingle();
 
     if (error) {
       sendError(res, "db_error", "Failed to dismiss suggestion", { exposeDetail: true });
+      return;
+    }
+
+    if (dismissed?.id !== suggestionId || dismissed.status !== "dismissed") {
+      // A second caller can win between the lookup and the conditional
+      // update. Acknowledge that receipt without writing another signal.
+      const {data: latest, error: readError} = await client.from("telegraph_chat_suggestions")
+        .select("status").eq("id", suggestionId).eq("thread_id", threadId).eq("user_id", user.id).maybeSingle();
+      if (readError) sendError(res, "degraded_unavailable", "Could not confirm dismissal.");
+      else if (latest?.status === "dismissed") res.status(200).json({ok:true, userId:user.id, threadId, suggestionId});
+      else sendError(res, "not_found", "Suggestion no longer available");
       return;
     }
 
@@ -322,7 +378,7 @@ router.post(
       if (evtError) chatLogger.warn({ err: evtError, suggestionId }, "dismiss preference event insert failed (best-effort)");
     }
 
-    res.status(200).json({ ok: true });
+    res.status(200).json({ ok: true, userId: user.id, threadId, suggestionId });
   },
 );
 
@@ -363,10 +419,11 @@ router.post(
     // accepted member of that trip" from a read that never happened.
     const { data: tripMembership, error: tripMembershipErr } = await client
       .from("trip_members")
-      .select("role")
+      .select("role, status")
       .eq("trip_id", tripId)
       .eq("user_id", user.id)
-      .in("role", ["owner", "member"])
+      .eq("status", "accepted")
+      .in("role", ["owner", "co_host", "member"])
       .maybeSingle();
     if (tripMembershipErr) {
       chatLogger.error(
@@ -388,9 +445,12 @@ router.post(
     // Load suggestion for title/context
     const { data: suggestion, error: suggestionErr } = await client
       .from("telegraph_chat_suggestions")
-      .select("id, title, location_context, time_context")
+      .select("id, title, location_context, time_context, trip_id")
       .eq("id", suggestionId)
       .eq("user_id", user.id)
+      .eq("thread_id", threadId)
+      .eq("status", "shown")
+      .gt("expires_at", new Date().toISOString())
       .maybeSingle();
     if (suggestionErr) {
       chatLogger.error({ err: suggestionErr, suggestionId, threadId },
@@ -401,6 +461,13 @@ router.post(
     }
     if (!suggestion) {
       sendError(res, "not_found", "Suggestion not found");
+      return;
+    }
+    const verdict = await mayUseSuggestion(client, threadId, user.id, res, true);
+    if (!verdict) return;
+    if ((verdict.canUseTripContext && verdict.tripId !== tripId)
+      || (suggestion.trip_id && (!verdict.canUseTripContext || suggestion.trip_id !== tripId))) {
+      sendError(res, "forbidden", "This suggestion belongs to a different trip.");
       return;
     }
 
@@ -466,7 +533,7 @@ router.post(
     // Mark suggestion as acted
     const suggestionRetired = await markSuggestionActed(client, suggestionId, user.id);
 
-    res.status(200).json({ ok: true, planItem, suggestionRetired });
+    res.status(200).json({ ok: true, userId: user.id, threadId, suggestionId, tripId, planItem, suggestionRetired });
   },
 );
 
@@ -493,6 +560,9 @@ router.post(
       .select("id, title, location_context, time_context, trip_id, circle_id")
       .eq("id", suggestionId)
       .eq("user_id", user.id)
+      .eq("thread_id", threadId)
+      .eq("status", "shown")
+      .gt("expires_at", new Date().toISOString())
       .maybeSingle();
     if (suggestionErr) {
       chatLogger.error({ err: suggestionErr, suggestionId, threadId },
@@ -505,20 +575,26 @@ router.post(
       sendError(res, "not_found", "Suggestion not found");
       return;
     }
+    const verdict = await mayUseSuggestion(client, threadId, user.id, res, true);
+    if (!verdict) return;
+    if (suggestion.trip_id && (!verdict.canUseTripContext || verdict.tripId !== suggestion.trip_id)) {
+      sendError(res, "forbidden", "This suggestion belongs to a different trip.");
+      return;
+    }
 
     // Return prefill data — actual meetup created by the meetup endpoint after user confirms
     const prefill = {
       title: (suggestion as any).title ?? "",
       location: (suggestion as any).location_context ?? "",
       suggestedTime: (suggestion as any).time_context ?? null,
-      tripId: (suggestion as any).trip_id ?? null,
+      tripId: verdict.canUseTripContext ? verdict.tripId : null,
       threadId,
     };
 
     // Mark as acted
     const suggestionRetired = await markSuggestionActed(client, suggestionId, user.id);
 
-    res.status(200).json({ ok: true, prefill, suggestionRetired });
+    res.status(200).json({ ok: true, userId: user.id, threadId, suggestionId, prefill, suggestionRetired });
   },
 );
 
@@ -586,6 +662,9 @@ router.post(
       .select("id, title")
       .eq("id", suggestionId)
       .eq("user_id", user.id)
+      .eq("thread_id", threadId)
+      .eq("status", "shown")
+      .gt("expires_at", new Date().toISOString())
       .maybeSingle();
     if (suggestionErr) {
       chatLogger.error({ err: suggestionErr, suggestionId, threadId },
@@ -598,6 +677,7 @@ router.post(
       sendError(res, "not_found", "Suggestion not found");
       return;
     }
+    if (!await mayUseSuggestion(client, threadId, user.id, res, true)) return;
 
     const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { text: textOfPayload({ question, options, title: (suggestion as { title?: unknown }).title }) } }); if (!guard.ok) { sendThreadWriteRefusal(res, guard); return; } // census-telegraph §42: the shared send guard — the messaging stop, the 1:1 block and the burst limit this door lacked — run last, so a refused or invalid request never spends a send. Then post the poll card (body is JSON-encoded).
     const pollBody = JSON.stringify({
@@ -626,32 +706,52 @@ router.post(
     // Mark suggestion as acted
     const suggestionRetired = await markSuggestionActed(client, suggestionId, user.id);
 
-    res.status(200).json({ ok: true, messageId: (msg as any).id, options, suggestionRetired });
+    res.status(200).json({ ok: true, userId: user.id, threadId, suggestionId, messageId: (msg as any).id, options, suggestionRetired });
   },
 );
+
+async function mayUseSuggestion(
+  client: Parameters<typeof resolvePrivacyVerdict>[0], threadId: string, userId: string,
+  res: import("express").Response, action: boolean,
+) {
+  const verdict = await resolvePrivacyVerdict(client, userId, threadId);
+  if (verdict.canShowRecommendation) return verdict;
+  if (verdict.reason === "telegraph_settings_unavailable" || verdict.reason === "thread_not_found") {
+    sendError(res, "degraded_unavailable", "Unable to verify chat suggestions. Try again.");
+  } else if (action) {
+    sendError(res, "forbidden", "This suggestion is no longer available.");
+  } else {
+    res.status(200).json({ userId, threadId, suggestions: [] });
+  }
+  return null;
+}
+
+const SettingsSchema = z.object({
+  show_telegraph_dm: z.boolean(),
+  show_telegraph_trip: z.boolean(),
+  show_telegraph_circle: z.boolean(),
+});
+const SettingsPatch = SettingsSchema.partial().strict();
+const settingsColumns = "id, show_telegraph_dm, show_telegraph_trip, show_telegraph_circle";
+
+function sendSettings(res: import("express").Response, userId: string, row: unknown,
+  expected: z.infer<typeof SettingsPatch> = {}) {
+  const parsed = SettingsSchema.safeParse(row);
+  if (!parsed.success || (row as {id?: unknown})?.id !== userId ||
+      Object.entries(expected).some(([key, value]) => parsed.data[key as keyof typeof parsed.data] !== value)) {
+    sendError(res, "degraded_unavailable", "Unable to confirm Telegraph settings. Check your settings again.");
+    return;
+  }
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
+  res.status(200).json({ ok: true, userId, settings: parsed.data });
+}
 
 router.get("/me/telegraph-chat-settings", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { client, user } = auth;
-  const { data, error } = await client
-    .from("profiles")
-    .select("show_telegraph_dm, show_telegraph_trip, show_telegraph_circle")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (error || !data) {
-    sendError(res, "db_error", "Failed to load Telegraph settings", { exposeDetail: true });
-    return;
-  }
-  res.status(200).json({ ok: true, settings: data });
-});
-
-// ── PATCH /api/me/telegraph-chat-settings ────────────────────────────────────
-
-const SettingsSchema = z.object({
-  show_telegraph_dm: z.boolean().optional(),
-  show_telegraph_trip: z.boolean().optional(),
-  show_telegraph_circle: z.boolean().optional(),
+  const { data, error } = await client.from("profiles").select(settingsColumns).eq("id", user.id).maybeSingle();
+  sendSettings(res, user.id, error ? null : data);
 });
 
 router.patch("/me/telegraph-chat-settings", async (req, res) => {
@@ -659,28 +759,17 @@ router.patch("/me/telegraph-chat-settings", async (req, res) => {
   if (!auth) return;
   const { client, user } = auth;
 
-  const parsed = SettingsSchema.safeParse(req.body);
-  if (!parsed.success) {
-    sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
+  const parsed = SettingsPatch.safeParse(req.body);
+  if (!parsed.success || Object.keys(parsed.data).length === 0) {
+    sendError(res, "invalid_payload", "Choose at least one valid chat setting.");
     return;
   }
 
-  if (Object.keys(parsed.data).length === 0) {
-    sendError(res, "invalid_payload", "At least one setting is required");
-    return;
-  }
-
-  const { error } = await client
-    .from("profiles")
-    .update(parsed.data)
-    .eq("id", user.id);
-
-  if (error) {
-    sendError(res, "db_error", "Failed to update Telegraph settings", { exposeDetail: true });
-    return;
-  }
-
-  res.status(200).json({ ok: true, settings: parsed.data });
+  // Return the row changed by this statement. A filtered update can affect
+  // zero profiles even when the database reports no error.
+  const { data, error } = await client.from("profiles").update(parsed.data)
+    .eq("id", user.id).select(settingsColumns).maybeSingle();
+  sendSettings(res, user.id, error ? null : data, parsed.data);
 });
 
 export default router;

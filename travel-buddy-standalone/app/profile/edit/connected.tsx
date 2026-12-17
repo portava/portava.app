@@ -12,6 +12,8 @@ import {
   View, Text, Pressable, Modal, FlatList, ActivityIndicator, Alert, StyleSheet,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useSession } from '../../../src/context/SessionContext';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
 import { Check, TriangleAlert, X } from 'lucide-react-native';
 import { supabase } from '../../../src/lib/supabase';
 import { adminGet } from '../../../src/services/adminApi';
@@ -25,7 +27,7 @@ import {
 } from '../../../src/components/settings/SettingsUI';
 import { PP } from '../../../src/theme/passportTokens';
 import { space, radius, type as t, icon, dot} from '../../../src/theme/tokens';
-import { updateTelegraphChatSettings, getTelegraphChatSettings } from '../../../src/services/telegraphChat';
+import { useTelegraphSettings } from '../../../src/components/settings/TelegraphSettings.tsx';
 import {
   getTagPermission, updateTagPermission,
   type TagPermission, tagPermissionOptions, fetchPendingTags, withoutPendingTag, type PendingTag,
@@ -73,26 +75,19 @@ async function fetchCachedDriftReport(): Promise<SchemaDriftReport | null> {
 }
 
 export default function ConnectedFeaturesScreen() {
+  const { userId } = useSession();
+  const scope = usePrivateSurfaceKey();
+  return <ViewerConnected key={JSON.stringify([scope,userId])} userId={userId} />;
+}
+
+function ViewerConnected({userId}: {userId:string | null}) {
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
   const { preferredLanguage, updateLanguage } = useLanguagePreference();
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [driftReport, setDriftReport] = useState<SchemaDriftReport | null>(null);
 
-  // Telegraph toggles — hydrated from the server so displayed state matches
-  // what's actually saved (previously they always rendered ON).
-  const [telegraphDM, setTelegraphDM] = useState(true);
-  const [telegraphTrip, setTelegraphTrip] = useState(true);
-  const [telegraphCircle, setTelegraphCircle] = useState(true);
-  const [telegraphBusy, setTelegraphBusy] = useState<string | null>(null);
-  useEffect(() => {
-    getTelegraphChatSettings().then((s) => {
-      if (!s) return;
-      if (typeof s.show_telegraph_dm === 'boolean') setTelegraphDM(s.show_telegraph_dm);
-      if (typeof s.show_telegraph_trip === 'boolean') setTelegraphTrip(s.show_telegraph_trip);
-      if (typeof s.show_telegraph_circle === 'boolean') setTelegraphCircle(s.show_telegraph_circle);
-    }).catch(() => {});
-  }, []);
+  const chat = useTelegraphSettings(userId);
 
   // Tag permission
   const [tagPermission, setTagPermission] = useState<TagPermission>('anyone');
@@ -142,27 +137,6 @@ export default function ConnectedFeaturesScreen() {
     return () => { alive = false; };
   }, []);
 
-  // Telegraph toggle — save immediately, revert on failure (preserves legacy wiring).
-  const handleTelegraphToggle = useCallback(async (
-    key: 'show_telegraph_dm' | 'show_telegraph_trip' | 'show_telegraph_circle',
-    value: boolean,
-  ) => {
-    const setters: Record<typeof key, React.Dispatch<React.SetStateAction<boolean>>> = {
-      show_telegraph_dm: setTelegraphDM,
-      show_telegraph_trip: setTelegraphTrip,
-      show_telegraph_circle: setTelegraphCircle,
-    };
-    const setter = setters[key];
-    setter(value);
-    setTelegraphBusy(key);
-    const ok = await updateTelegraphChatSettings({ [key]: value }).catch(() => false);
-    setTelegraphBusy(null);
-    if (!ok) {
-      setter(!value);
-      Alert.alert('Error', 'Could not update Telegraph setting. Try again.');
-    }
-  }, []);
-
   const handleTagPermission = useCallback(async (next: TagPermission) => {
     if (next === tagPermission) return;
     const prev = tagPermission;
@@ -194,29 +168,32 @@ export default function ConnectedFeaturesScreen() {
         title="Telegraph"
         subtitle="Smart suggestions appear above the composer when Telegraph detects travel planning in your chats."
       >
-        <ToggleRow
-          title="Direct messages"
-          subtitle="Show suggestions in 1-on-1 chats"
-          value={telegraphDM}
-          disabled={telegraphBusy === 'show_telegraph_dm'}
-          onValueChange={(v) => handleTelegraphToggle('show_telegraph_dm', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          title="Trip chats"
-          subtitle="Show suggestions in trip group chats"
-          value={telegraphTrip}
-          disabled={telegraphBusy === 'show_telegraph_trip'}
-          onValueChange={(v) => handleTelegraphToggle('show_telegraph_trip', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          title="Circle chats"
-          subtitle="Show suggestions in circle group chats"
-          value={telegraphCircle}
-          disabled={telegraphBusy === 'show_telegraph_circle'}
-          onValueChange={(v) => handleTelegraphToggle('show_telegraph_circle', v)}
-        />
+        {chat.status}
+        {chat.settings && <>
+          <ToggleRow
+            title="Direct messages"
+            subtitle="Show suggestions in 1-on-1 chats"
+            value={chat.settings.show_telegraph_dm}
+            disabled={chat.disabled}
+            onValueChange={(v) => chat.change?.('show_telegraph_dm', v)}
+          />
+          <SettingsDivider />
+          <ToggleRow
+            title="Trip chats"
+            subtitle="Show suggestions in trip group chats"
+            value={chat.settings.show_telegraph_trip}
+            disabled={chat.disabled}
+            onValueChange={(v) => chat.change?.('show_telegraph_trip', v)}
+          />
+          <SettingsDivider />
+          <ToggleRow
+            title="Circle chats"
+            subtitle="Show suggestions in circle group chats"
+            value={chat.settings.show_telegraph_circle}
+            disabled={chat.disabled}
+            onValueChange={(v) => chat.change?.('show_telegraph_circle', v)}
+          />
+        </>}
       </SettingsSection>
 
       {/* Rent a Buddy — only when flag enabled */}

@@ -126,7 +126,7 @@ touch no messaging table.
 | `src/routes/meetups.ts` | 12 | message_threads, messages |
 | `src/routes/messaging.ts` | 32 | message_requests, message_thread_members, message_threads, message_translations, messages, saved_messages |
 | `src/routes/rentABuddy.ts` | 142 | message_thread_members, message_threads, messages |
-| `src/routes/telegraphChat.ts` | 7 | message_thread_members, message_threads, messages |
+| `src/routes/telegraphChat.ts` | 8 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphCoordination.ts` | 9 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphForward.ts` | 3 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphGroups.ts` | 7 | message_thread_members, message_threads |

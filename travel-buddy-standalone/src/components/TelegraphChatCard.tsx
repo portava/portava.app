@@ -80,6 +80,9 @@ export function TelegraphChatCard({
           </Text>
         </View>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={'Dismiss ' + suggestion.title}
+          disabled={acting}
           style={styles.dismissBtn}
           onPress={() => onDismiss(suggestion.id)}
           hitSlop={8}
@@ -121,7 +124,10 @@ export function TelegraphChatCard({
       {/* Action button */}
       <Pressable
         style={[styles.actionBtn, acting && { opacity: 0.6 }]}
-        onPress={handleAction}
+        accessibilityRole="button"
+        accessibilityLabel={actionLabel}
+        accessibilityState={{busy:acting, disabled:acting}}
+        onPress={() => void handleAction()}
         disabled={acting}
       >
         {acting ? (
