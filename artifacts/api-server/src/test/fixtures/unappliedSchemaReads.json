@@ -113,7 +113,7 @@
     "names": [
       "function account_deletion_terminal_ready"
     ],
-    "why": "4043 terminal readiness is a read-only probe. Missing, false or unreadable readiness refuses before claim or erasure; the protocol-1 claim gates every subsequent dispatch/settlement/finalization. Exact request/token/generation and authoritative Auth absence are required; no missing-RPC legacy fallback or time-based redispatch. Existing native/account SQL proofs cover these refusals. Old deployed workers still require quiescence. No production application or original834 closure is claimed."
+    "why": "4370 protocol 2 checks the 4043 terminal readiness probe, accumulation and partial finish before any destructive step. Missing, false or unreadable readiness refuses before claim or erasure; the protocol-1 claim gates every subsequent dispatch/settlement/finalization. Exact request/token/generation and authoritative Auth absence are required; no missing-RPC legacy fallback or time-based redispatch. Existing native/account SQL proofs cover these refusals. Old deployed workers still require quiescence. No production application or original834 closure is claimed."
   },
   {
     "file": "src/services/accountDeletion/AccountDeletionService.ts",
@@ -124,7 +124,7 @@
       "function prepare_account_auth_deletion",
       "function settle_account_auth_deletion"
     ],
-    "why": "4043 terminal readiness is a read-only probe. Missing, false or unreadable readiness refuses before claim or erasure; the protocol-1 claim gates every subsequent dispatch/settlement/finalization. Exact request/token/generation and authoritative Auth absence are required; no missing-RPC legacy fallback or time-based redispatch. Existing native/account SQL proofs cover these refusals. Old deployed workers still require quiescence. No production application or original834 closure is claimed."
+    "why": "4370 protocol 2 checks the 4043 terminal readiness probe, accumulation and partial finish before any destructive step. Missing, false or unreadable readiness refuses before claim or erasure; the protocol-1 claim gates every subsequent dispatch/settlement/finalization. Exact request/token/generation and authoritative Auth absence are required; no missing-RPC legacy fallback or time-based redispatch. Existing native/account SQL proofs cover these refusals. Old deployed workers still require quiescence. No production application or original834 closure is claimed."
   },
   {
     "file": "src/lib/mediaAccess.ts",

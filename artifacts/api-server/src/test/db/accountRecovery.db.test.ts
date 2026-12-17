@@ -170,7 +170,9 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     await db.exec(`INSERT INTO user_deletion_requests(user_id,status,scheduled_at) VALUES('${user}','pending',NULL)`);
     const r = (await db.query<{ recovery_generation: string }>(`SELECT recovery_generation FROM user_deletion_requests WHERE user_id='${user}'`))[0];
     assert.equal((await restore({ user, generation: r.recovery_generation }, admin)).error, 'legacy_recovery_unverified');
-    for (const fn of ['reactivate_deactivated_account_admin(uuid,uuid,uuid,text)','account_recovery_status(uuid)','set_account_self_deactivation(uuid)','reactivate_self_deactivated_account(uuid)','lock_recoverable_account_identity(uuid)','request_recoverable_account_deletion(uuid)','recover_deleted_account(uuid,uuid,uuid,text)','claim_account_permanent_deletion(uuid,uuid,uuid,uuid,text)','claim_account_permanent_deletion(uuid,uuid,uuid,uuid,text,integer)','finish_account_deletion_attempt(uuid,uuid,boolean)']) {
+    for (const fn of ['account_deletion_terminal_ready(integer)','account_deletion_totals(jsonb,jsonb)',
+      'finish_account_deletion_attempt(uuid,uuid,boolean,uuid,uuid,jsonb,jsonb,text,text)',
+      'reactivate_deactivated_account_admin(uuid,uuid,uuid,text)','account_recovery_status(uuid)','set_account_self_deactivation(uuid)','reactivate_self_deactivated_account(uuid)','lock_recoverable_account_identity(uuid)','request_recoverable_account_deletion(uuid)','recover_deleted_account(uuid,uuid,uuid,text)','claim_account_permanent_deletion(uuid,uuid,uuid,uuid,text)','claim_account_permanent_deletion(uuid,uuid,uuid,uuid,text,integer)','finish_account_deletion_attempt(uuid,uuid,boolean)']) {
       const rows = await db.query<{ allowed: boolean }>(`SELECT has_function_privilege(role,'public.${fn}','EXECUTE') AS allowed FROM (VALUES('anon'),('authenticated')) r(role)`); assert.ok(rows.every(r => !r.allowed));
     }
   });
@@ -354,6 +356,92 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
       } finally { _setTestClient(db.client, true); }
     });
   }
+  it('preserves prior post counts through an explicit retry after a confirmed pre-Auth failure', async () => {
+    const s = await source(), original = executionClient(s.user);
+    const opts = { actorId: admin, generation: s.generation, reason: 'Synthetic reviewed retry' };
+    const post = randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${post}','${s.user}','Synthetic partial cleanup','private','active')`);
+    let authCalls = 0;
+    const client = new Proxy(original, { get(target, property) {
+      if (property === 'auth') return { admin: { deleteUser: async (id: string) => {
+        authCalls++;
+        return original.auth.admin.deleteUser(id);
+      } } };
+      if (property === 'rpc') return (name: string, args: Record<string, unknown>) => name === 'erase_memory_for_user'
+        ? {data: null, error: { message: 'Synthetic interruption after post cleanup' }} : db.client.rpc(name, args);
+      return Reflect.get(target, property);
+    } });
+    const receipt = async () => (await db.query(`SELECT deletion_request_id,status,deleted_counts,tombstoned_counts,
+      worker_version,policy_version,retry_count FROM user_deletion_requests WHERE recovery_generation='${s.generation}'`))[0]!;
+    const first = await executeAccountDeletion(client, s.user, opts);
+    assert.equal(first.ok, false);
+    assert.equal(authCalls, 0);
+    assert.equal(first.deletedCounts.posts, 1);
+    assert.deepEqual(await db.query(`SELECT id FROM posts WHERE id='${post}'`), []);
+    const held = await receipt();
+    assert.equal(held.status, 'failed');
+    assert.equal(held.retry_count, 1);
+    assert.equal((await restore(s, admin)).ok, false);
+    const retry = await executeAccountDeletion(original, s.user, opts);
+    const final = await receipt();
+    assert.equal(retry.ok, true);
+    assert.equal(final.status, 'completed');
+    assert.equal(final.deletion_request_id, held.deletion_request_id);
+    assert.equal(retry.deletionRequestId, first.deletionRequestId);
+    assert.deepEqual({ interrupted: held.deleted_counts, completed: final.deleted_counts },
+      { interrupted: first.deletedCounts, completed: first.deletedCounts });
+    assert.deepEqual(final.tombstoned_counts, first.tombstonedCounts);
+    assert.equal(final.worker_version, held.worker_version);
+    assert.equal(final.policy_version, held.policy_version);
+  });
+  it('applies each acknowledged cleanup delta once, only to its original attempt', async () => {
+    const s = await source(), c = await claim(s);
+    const common = { p_request:c.requestId, p_actor:admin, p_generation:s.generation,
+      p_policy:'synthetic-policy', p_worker:'synthetic-worker' };
+    const partial = { ...common, p_token:c.token, p_success:false,
+      p_deleted:{media_events:2,media_assets:4,posts:1}, p_tombstoned:{posts:3} };
+    const finish = (patch = {}) => rpc('finish_account_deletion_attempt', { ...partial, ...patch });
+    for (const patch of [{p_generation:randomUUID()}, {p_actor:randomUUID()}, {p_token:randomUUID()}, {p_success:true}]) {
+      assert.equal(await finish(patch), false);
+    }
+    for (const invalid of [{posts:-1}, {posts:1.5}, {posts:'1'}, {subject:1}, {posts:9007199254740992}]) {
+      const result = await db.client.rpc('finish_account_deletion_attempt', {...partial,p_deleted:invalid});
+      assert.ok(result.error);
+    }
+    const read = async () => db.query(`SELECT status,retry_count,deleted_counts,tombstoned_counts
+      FROM user_deletion_requests WHERE recovery_generation='${s.generation}'`);
+    assert.deepEqual(await read(), [{status:'executing',retry_count:0,deleted_counts:{},tombstoned_counts:{}}]);
+    assert.equal(await finish(), true);
+    assert.equal(await finish(), false);
+    assert.deepEqual(await read(), [{status:'failed',retry_count:1,deleted_counts:partial.p_deleted,tombstoned_counts:partial.p_tombstoned}]);
+    const next = await claim(s);
+    assert.equal(next.requestId, c.requestId);
+    assert.notEqual(next.token, c.token);
+    assert.equal(await finish(), false);
+    const nextCounts = { ...common, p_token:next.token, p_deleted:{media_events:0,posts:2},p_tombstoned:{posts:1} };
+    assert.equal(await rpc('prepare_account_auth_deletion',{...nextCounts,p_token:c.token}), false);
+    assert.equal(await rpc('prepare_account_auth_deletion',nextCounts), true);
+    assert.equal(await rpc('prepare_account_auth_deletion',nextCounts), false);
+    assert.equal(await finish({p_token:next.token}), false);
+    assert.deepEqual(await read(), [{status:'executing',retry_count:1,
+      deleted_counts:{media_events:2,media_assets:4,posts:3},tombstoned_counts:{posts:4}}]);
+  });
+
+  it('refuses before claiming when the partial receipt writer is absent', async () => {
+    const s = await source(), before = await state(s.user);
+    const signature = '(uuid,uuid,boolean,uuid,uuid,jsonb,jsonb,text,text)';
+    await db.exec(`ALTER FUNCTION public.finish_account_deletion_attempt${signature} RENAME TO test_missing_partial_finish`);
+    try {
+      const outcome = await executeAccountDeletion(executionClient(s.user), s.user, {
+        actorId:admin, generation:s.generation, reason:'Synthetic partial receipt rollout',
+      });
+      assert.equal(outcome.ok, false);
+      assert.deepEqual(outcome.steps.map(step => step.step), ['authorize_permanent_deletion']);
+      assert.deepEqual(await state(s.user), before);
+    } finally {
+      await db.exec(`ALTER FUNCTION public.test_missing_partial_finish${signature} RENAME TO finish_account_deletion_attempt`);
+    }
+  });
   it('old API claim signatures and unsupported protocols cannot begin erasure', async () => {
     const s=await source(), before=await state(s.user);
     const args={p_actor:admin,p_user:s.user,p_generation:s.generation,p_token:randomUUID(),p_reason:'Synthetic old client'};

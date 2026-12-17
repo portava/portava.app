@@ -6381,7 +6381,7 @@ and the triggers write only the new tables.
 - Deletes now cascade into the new tables from the crew-expiry sweep
   (`artifacts/api-server/src/lib/layoverCrewExpiryScheduler.ts:300#const del = await db.from(CREW_TABLE).delete().in("id", ids);`)
   and from account deletion's membership step
-  (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1404#step(steps, "delete_layover_crew_memberships"`).
+  (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1413#step(steps, "delete_layover_crew_memberships"`).
 - Only `routes/layoverCrewLocation.ts`, through `services/layover/LayoverCrewLocationStore.ts`, reads or writes the new
   tables, and only behind the flag, except the owner's stop.
 

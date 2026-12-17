@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-11-14.1";
+export const DELETION_WORKER_VERSION = "2026-12-17.1";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -486,7 +486,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   // command against the exact deletion generation reviewed in the UI.
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
   try {
-    const readiness = await sc.rpc('account_deletion_terminal_ready');
+    const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 2 });
     if (readiness.error || readiness.data !== true) return refused('Permanent deletion reconciliation schema is unavailable');
   } catch { return refused('Permanent deletion reconciliation schema is unavailable'); }
   const token = randomUUID();
@@ -500,7 +500,16 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   // leaves its existing claim visible for reconciliation, and recovery closed.
   const outcome = await executeAccountDeletionSteps(sc, userId, opts, token, claim.requestId);
   try {
-    const { data: finished, error: finishError } = await sc.rpc('finish_account_deletion_attempt', { p_request: claim.requestId, p_token: token, p_success: outcome.ok });
+    // A confirmed pre-dispatch failure and its partial counts must commit
+    // together. A prepared or uncertain Auth dispatch stays held by 4043.
+    const { data: finished, error: finishError } = await sc.rpc('finish_account_deletion_attempt', {
+      p_request: claim.requestId, p_token: token, p_success: outcome.ok,
+      ...(!outcome.ok && {
+        p_actor: opts.actorId, p_generation: opts.generation,
+        p_deleted: outcome.deletedCounts, p_tombstoned: outcome.tombstonedCounts,
+        p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
+      }),
+    });
     if (finishError || finished !== true) throw new Error('Execution receipt not confirmed');
   } catch {
     outcome.ok = false;
