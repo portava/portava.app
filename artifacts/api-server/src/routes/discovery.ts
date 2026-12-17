@@ -103,7 +103,7 @@ import { reasonCodesByIdFromProvenance } from "../lib/discoveryReasonCodes.js";
 // having read no claim — so the served order and JSON are byte-identical.
 import { parseIntentMode, withDiscoveryLiveRank, withDiscoveryLiveSafety } from "../lib/discoveryLiveRankRead.js";
 import {
-  blockFingerprint, authorizedContextKey, eligibleDbIdSet, withMutedAuthors, withCurrentRows, communityPlaceAccess,  // census-discovery §47 — the author policy (mutes, standing) and cache-B row revocation
+  blockFingerprint, authorizedContextKey, eligibleDbIdSet, withMutedAuthors, withCurrentRows,  // census-discovery §47 — the author policy (mutes, standing) and cache-B row revocation
   cacheBEntryUsable, inactiveSubmitterIds, submitterInGoodStanding, inactiveSubmittersFromEmbed, isAdultOnlyVenue,
   rankVersionKey,
   CACHE_B_TTL_MS,
@@ -3383,7 +3383,7 @@ router.post("/discovery/community", async (req, res) => {
  * POST /api/discovery/community/:placeId/save  — save a community discovery place.
  * Increments saved_count on discovery_places and upserts a row in
  * discovery_place_saves so the user's saved set persists across sessions.
- * Requires migrations 0029_discovery_places.sql and 0062_discovery_place_saves.sql.
+ * Requires the 0029 and 0062 tables and migration 4355 for transactional saves.
  * Gracefully returns ok:false if either table does not exist yet.
  */
 router.post("/discovery/community/:placeId/save", async (req, res) => {
@@ -3398,40 +3398,16 @@ router.post("/discovery/community/:placeId/save", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { res.json({ ok: false, reason: "server_not_configured" }); return; }
   try {
-    const place = await communityPlaceAccess(sc, user.id, placeId);
-    if (place.status === "unreadable") {
-      res.json({ ok: false, reason: "unavailable" }); return;
-    }
-    if (place.status !== "available") {
+    // 4355 checks the active place, author and current exclusions at the
+    // write. The save receipt and popularity increment commit together.
+    const { data, error } = await sc.rpc("discovery_save_community_place", {
+      actor: user.id, item: placeId,
+    });
+    if (error?.code === "PT409") {
       sendError(res, "not_found", "Place not found"); return;
     }
-    // Only a first-time save by this user may bump saved_count. Repeated POSTs
-    // upsert the same idempotent (user_id, place_id) row, so incrementing
-    // unconditionally let one account inflate saved_count without limit and
-    // promote any place to the top of the popular/discovery feeds
-    // (saved_count drives sortBy=popular here and in pulse). Check for an
-    // existing save first and only increment when none exists.
-    const { data: existingSave, error: existErr } = await sc
-      .from("discovery_place_saves")
-      .select("place_id")
-      .eq("user_id", user.id)
-      .eq("place_id", placeId)
-      .maybeSingle();
-    if (existErr) { res.json({ ok: false, reason: "unavailable" }); return; }
-    // Record the per-user save so saved-ids endpoint can return it later.
-    const { error: upsertErr } = await sc
-      .from("discovery_place_saves")
-      .upsert({ user_id: user.id, place_id: placeId }, { onConflict: "user_id,place_id" });
-    if (upsertErr) { res.json({ ok: false, reason: "unavailable" }); return; }
-    if (!existingSave) {
-      // First save by this user — bump the aggregate. (Two truly-concurrent
-      // first saves can still race to +1 each, a bounded, benign over-count
-      // versus the previous unbounded self-inflation.)
-      const { error: updateErr } = await sc
-        .from("discovery_places")
-        .update({ saved_count: place.savedCount + 1 })
-        .eq("id", placeId);
-      if (updateErr) { res.json({ ok: false, reason: "unavailable" }); return; }
+    if (error || data !== true) {
+      res.json({ ok: false, reason: "unavailable" }); return;
     }
     res.json({ ok: true, placeId });
   } catch {

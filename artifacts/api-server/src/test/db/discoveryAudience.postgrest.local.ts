@@ -40,6 +40,7 @@ let server: Server | undefined;
 let api = '';
 const completed: Done[] = [];
 let inflight = 0;
+let beforeWrite: ((method: string, path: string) => Promise<void>) | undefined;
 
 function note(id: string, fields: Record<string, unknown>) { evidence.push({schedule: id, ...fields}); }
 /** Name every serve A has received by its session, in serve order (s1, s2, then re-serves r3, r4 ...). */
@@ -121,6 +122,7 @@ describe('Discovery audience lab — persistence across a change of access', () 
       assert.equal(u.hostname, '127.0.0.1', 'gateway must be loopback');
       inflight++;
       try {
+        await beforeWrite?.((init?.method ?? 'GET').toUpperCase(), u.pathname);
         const res = await fetch(u, init);
         completed.push({method: (init?.method ?? 'GET').toUpperCase(), path: u.pathname + u.search, status: res.status});
         return res;
@@ -411,6 +413,120 @@ describe('Discovery audience lab — persistence across a change of access', () 
     await idle();
     assert.deepEqual(exposures(item), before);
     note('S16', {item, retry: retry.body, blockedAdd: add.status, blockedBookmark: save.status});
+  });
+
+  // Pause exactly at the gateway, after the route has made its last read.
+  // These cases run last so no earlier schedule depends on the new fixture rows.
+  const savesPath = (id: string) => '/api/discovery/community/' + id + '/save';
+  const saving = (method: string, path: string) => method === 'POST' &&
+    (path === '/discovery_place_saves' || path === '/rpc/discovery_save_community_place');
+
+  function newPlace() {
+    const id = randomUUID();
+    exec(`INSERT INTO discovery_places(id,city,name,place_type,submitted_by)
+          VALUES('${id}','${CITY}','Race fixture','traveler_pick','${people['C']}')`);
+    return id;
+  }
+
+  for (const which of ['visible', 'outcome', 'bookmark'] as const) {
+    it('an access change after the last API read stops the ' + which + ' write', async () => {
+      const actor = people['O']!, author = people['C']!, item = newPlace();
+      const session = randomUUID(), key = randomUUID();
+      await logDiscoveryServe(getServiceClient(), {
+        userId: actor, sessionId: session, servePoint: DiscoveryServePoint.COMMUNITY,
+        items: [{id: item}], route: '/discovery/community',
+      });
+      await idle();
+      const where = `user_id='${actor}' AND session_id='${session}' AND item_id='${item}'`;
+      const token = scalar(`SELECT recommendation_id FROM rank_events WHERE ${where}`);
+      assert.ok(token);
+      const card = {surface: 'discovery', item_id: item, recommendation_id: token, session_id: session};
+      if (which === 'outcome') {
+        assert.equal((await call(actor, 'POST', '/api/rank-events/visible', card)).status, 204);
+      }
+      const seen = () => scalar(`SELECT COALESCE(first_visible_at::text,'unset') FROM rank_events WHERE ${where} AND outcome <> 'analytics'`);
+      const original = seen();
+      let changed = false;
+      beforeWrite = async (method, path) => {
+        if (changed) return;
+        if (which === 'visible' && path === '/rpc/discovery_note_visible') {
+          exec(`INSERT INTO blocks(blocker_id,blocked_id) VALUES('${author}','${actor}')`);
+        } else if (which === 'outcome' && method === 'PATCH' && path === '/rank_events') {
+          exec(`INSERT INTO user_mutes(muter_id,muted_id) VALUES('${actor}','${author}')`);
+        } else if (which === 'bookmark' && saving(method, path)) {
+          exec(`UPDATE discovery_places SET status='removed' WHERE id='${item}'`);
+        } else return;
+        changed = true;
+      };
+      try {
+        const result = which === 'bookmark'
+          ? await call(actor, 'POST', savesPath(item))
+          : await call(actor, 'POST', '/api/rank-events/' + which,
+              which === 'visible' ? card : {...card, outcome: 'save', client_event_id: key});
+        await idle();
+        const events = rows(`SELECT outcome,first_visible_at FROM rank_events WHERE ${where}`);
+        const receipts = Number(scalar(`SELECT count(*) FROM rank_event_outcome_receipts WHERE user_id='${actor}' AND client_event_id='${key}'`));
+        note('withdraw-' + which, {changed, status: result.status, events, receipts, saves: saves(actor, item), count: savedCount(item)});
+        assert.equal(changed, true, 'the barrier was actually crossed');
+        assert.equal(result.status, which === 'bookmark' ? 404 : 409);
+        assert.equal(events.length, 1);
+        assert.equal(seen(), original);
+        assert.equal(scalar(`SELECT outcome FROM rank_events WHERE ${where}`), 'impression');
+        assert.equal(receipts, 0);
+        assert.equal(saves(actor, item), 0);
+        assert.equal(savedCount(item), 0);
+      } finally {
+        beforeWrite = undefined;
+        exec(`DELETE FROM blocks WHERE blocker_id='${author}' AND blocked_id='${actor}';
+              DELETE FROM user_mutes WHERE muter_id='${actor}' AND muted_id='${author}'`);
+      }
+    });
+  }
+
+  it('concurrent distinct bookmarks and duplicate deliveries count each traveler once', async () => {
+    const item = newPlace(), viewers = [people['O']!, people['B']!, people['B']!];
+    let arrived = 0, release!: () => void;
+    const start = new Promise<void>(resolve => { release = resolve; });
+    const timeout = setTimeout(release, 5000);
+    beforeWrite = async (method, path) => {
+      if (!saving(method, path)) return;
+      if (++arrived === viewers.length) release();
+      await start;
+    };
+    try {
+      const results = await Promise.all(viewers.map(v => call(v, 'POST', savesPath(item))));
+      const count = savedCount(item);
+      note('concurrent-bookmarks', {arrived, count, results});
+      assert.equal(arrived, viewers.length);
+      for (const result of results) assert.deepEqual(result.body, {ok: true, placeId: item});
+      for (const id of new Set(viewers)) assert.equal(saves(id, item), 1);
+      assert.equal(count, 2);
+    } finally {
+      clearTimeout(timeout);
+      beforeWrite = undefined;
+    }
+  });
+
+  it('a counter failure rolls back the user bookmark and the identical retry can succeed', async () => {
+    const actor = people['O']!, item = newPlace();
+    exec(`CREATE FUNCTION public.fixture_reject_count() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN RAISE EXCEPTION 'synthetic counter failure'; END $$;
+          CREATE TRIGGER fixture_count BEFORE UPDATE OF saved_count ON discovery_places
+          FOR EACH ROW WHEN (NEW.id='${item}') EXECUTE FUNCTION public.fixture_reject_count();`);
+    try {
+      const result = await call(actor, 'POST', savesPath(item));
+      note('failed-count', {result, saves: saves(actor, item), count: savedCount(item)});
+      assert.deepEqual(result.body, {ok: false, reason: 'unavailable'});
+      assert.equal(saves(actor, item), 0);
+      assert.equal(savedCount(item), 0);
+    } finally {
+      exec('DROP TRIGGER fixture_count ON discovery_places; DROP FUNCTION public.fixture_reject_count();');
+    }
+    for (let n = 0; n < 2; n++) {
+      assert.deepEqual((await call(actor, 'POST', savesPath(item))).body, {ok: true, placeId: item});
+      assert.equal(saves(actor, item), 1);
+      assert.equal(savedCount(item), 1);
+    }
   });
 
 });

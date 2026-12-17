@@ -464,14 +464,14 @@ export function isAdultOnlyVenue(
   return adultTypes.has(venueKey(place.type)) || adultTypes.has(venueKey(place.category));
 }
 
-/** The same author and status check applies to a retained card and a direct save.
+/** Early refusal for a retained card. Migration 4353 repeats the decision at the write.
  * Use the joined profile from the place read, just as the community list does. */
 export async function communityPlaceAccess(
   sc: any, viewer: string, id: string,
-): Promise<{ status: 'available'; savedCount: number } | { status: 'withdrawn' | 'unreadable' }> {
+): Promise<{ status: 'available' } | { status: 'withdrawn' | 'unreadable' }> {
   try {
     const { data, error } = await sc.from('discovery_places')
-      .select('id, saved_count, status, submitted_by, profiles:submitted_by!left (account_status)')
+      .select('status, submitted_by, profiles:submitted_by!left (account_status)')
       .eq('id', id).maybeSingle();
     if (error) return { status: 'unreadable' };
     if (!data || data.status !== 'active') return { status: 'withdrawn' };
@@ -484,7 +484,7 @@ export async function communityPlaceAccess(
         return { status: 'withdrawn' };
       }
     }
-    return { status: 'available', savedCount: data.saved_count ?? 0 };
+    return { status: 'available' };
   } catch {
     return { status: 'unreadable' };
   }

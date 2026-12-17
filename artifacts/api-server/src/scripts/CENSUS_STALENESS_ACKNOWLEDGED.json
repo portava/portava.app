@@ -1742,11 +1742,12 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "0ac497dcfee15e5ccf8f48b7b945e56318c0064d",
+        "docs/architecture/telegraph-phase0-inventory.md": "3aeed7fbbd64b1acdbc993b624dec1e1117e09c0",
         "travel-buddy-standalone/app/messages/[id].tsx": "f5dd5cb73fe62055f27d57ced5c7099def584933",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51"
       },
+      "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks."
     },
     {
@@ -3760,9 +3761,11 @@
       "review20261215pr832guards": "2026-12-15 The scan now follows factory mounts, named handlers and the actor-bound session SQL. There are no new authorization exemptions or runtime permission changes.",
       "review20261215pr832Clock": "Three SQL suites compare exact instants and calendar-day retention across daylight-saving boundaries. The Trips kernel, retention rule and writes under test are unchanged.",
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. TR3, TR419 and TR434. The real invitation routes retain both writer paths and require a current host and reviewed return. The venue validator is a read contract, now recorded in the regenerated inventory. Crew and share readers narrow by session. The withdrawal SQL here is proposal-only. Existing tests preserve receipt, block and dispute boundaries. Local changes do not prove deployed coordination or settlement.",
+      "review20261217Community": "The two local Discovery suites coordinate block, mute, moderation, bookmark and visibility writes and verify count and receipt consistency. A synthetic trip_add receipt exercises ranking only. Neither suite changes an itinerary, a booking or Trips authorization.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
-        "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts": "c0d87bc4a4f90c337ad5dfe2750695930e6da14c",
+        "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts": "38049e11e8fe3fd16ad29569d538fc85e6cf572d",
+        "artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts": "ae466d7f2bbd2cb700d10a4748b0bf389fda1b59",
         "artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts": "fbdef18bcfe084f9308cecb42da13a4bbb284ed8",
         "artifacts/api-server/src/domain/trips/services/ReviewedVenueHours.ts": "9f30eca71d437602ea0dfbd3ac5ca8ab27c72a5c",
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "49c2bab767605d65d5fbd49edd4c773afaacfebb",

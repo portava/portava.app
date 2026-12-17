@@ -30,50 +30,29 @@ const USER_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 // written so tests can assert the increment fired exactly once per distinct user.
 
 function makeFakeClient(currentUserId: string, saves: Set<string>, place: { id: string; saved_count: number }, counters: { updates: number }) {
-  function chain(table: string) {
-    const eq: Record<string, unknown> = {};
-    let op: "select" | "update" | "upsert" = "select";
-    let upsertRow: any = null;
-
-    const obj: any = {
-      select() { op = "select"; return obj; },
-      update(row: any) { op = "update"; upsertRow = row; return obj; },
-      upsert(row: any) { op = "upsert"; upsertRow = row; return obj; },
-      eq(col: string, val: unknown) { eq[col] = val; return obj; },
-      maybeSingle() { return resolve(); },
-      then(onF: any, onR: any) { return resolve().then(onF, onR); },
-    };
-
-    async function resolve(): Promise<{ data: any; error: null }> {
-      if (table === "profiles") {
-        return { data: { account_status: "active" }, error: null };
-      }
-      if (table === "discovery_places") {
-        if (op === "update") {
-          counters.updates += 1;
-          place.saved_count = (upsertRow.saved_count as number);
-          return { data: null, error: null };
-        }
-        // The control is a current venue with no author.
-        return { data: { id: place.id, saved_count: place.saved_count, status: "active", submitted_by: null }, error: null };
-      }
-      if (table === "discovery_place_saves") {
-        const key = `${eq.user_id ?? currentUserId}|${eq.place_id ?? place.id}`;
-        if (op === "upsert") {
-          saves.add(`${upsertRow.user_id}|${upsertRow.place_id}`);
-          return { data: null, error: null };
-        }
-        // select place_id .eq(user).eq(place).maybeSingle -> existing or null
-        return { data: saves.has(key) ? { place_id: place.id } : null, error: null };
-      }
-      return { data: null, error: null };
-    }
-
-    return obj;
-  }
-
   return {
-    from(table: string) { return chain(table); },
+    // Preserve the authenticated caller lookup, but disallow a client-side
+    // read / increment / write sequence. Real DB races run in the PG suite.
+    from(table: string) {
+      assert.equal(table, "profiles");
+      const profile = {
+        select() { return profile; },
+        eq() { return profile; },
+        maybeSingle: async () => ({ data: { account_status: "active" }, error: null }),
+      };
+      return profile;
+    },
+    async rpc(fn: string, args: { actor: string; item: string }) {
+      assert.equal(fn, "discovery_save_community_place");
+      assert.deepEqual(args, { actor: currentUserId, item: place.id });
+      const key = args.actor + "|" + args.item;
+      if (!saves.has(key)) {
+        saves.add(key);
+        counters.updates++;
+        place.saved_count++;
+      }
+      return { data: true, error: null };
+    },
     auth: {
       getUser: async (_token: string) => ({ data: { user: { id: currentUserId } }, error: null }),
     },

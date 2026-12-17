@@ -137,3 +137,93 @@ it('a retained event save rechecks a committed block after waiting on its respon
     deleteUser(host);
   }
 });
+
+// Migration 4355. Each schedule waits for a real blocker, including insertion
+// of a previously absent block or mute. No guessed interleavings.
+it('serializes Discovery community writes with a committed or rolled-back withdrawal', {skip: !HAVE_DB}, async t => {
+  const connectionString = pressedPostgresServer(currentDatabaseUrl()).toString();
+  const holder = new Client({connectionString}), waiting = new Client({connectionString});
+  const viewer = seedUser('disc_write'), author = seedUser('disc_source');
+  const place = randomUUID();
+  let history = 0;
+  const accessChanges = {
+    'author block': `INSERT INTO blocks(blocker_id,blocked_id) VALUES('${author}','${viewer}')`,
+    'viewer block': `INSERT INTO blocks(blocker_id,blocked_id) VALUES('${viewer}','${author}')`,
+    'mute': `INSERT INTO user_mutes(muter_id,muted_id) VALUES('${viewer}','${author}')`,
+    'author standing': `UPDATE profiles SET account_status='deactivated' WHERE id='${author}'`,
+    'moderation': `UPDATE discovery_places SET status='removed' WHERE id='${place}'`,
+  };
+  try {
+    await holder.connect();
+    await waiting.connect();
+    await holder.query(`INSERT INTO discovery_places(id,city,name,place_type,submitted_by)
+      VALUES('${place}','Fixture','Community race','traveler_pick','${author}')`);
+    await waiting.query("SET statement_timeout='8s'; SET ROLE service_role");
+    const pid = (await waiting.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+    for (const [change, withdrawal] of Object.entries(accessChanges)) {
+      for (const name of ['visible', 'bookmark', 'credit']) {
+        for (const order of ['withdraw first', 'rollback withdrawal', 'write first']) {
+          const label = [change, name, order].join(' / ');
+          const event = randomUUID(), session = randomUUID();
+          const stamp = randomUUID().replaceAll('-', '').slice(0, 22);
+          const write = name === 'visible'
+            ? `SELECT discovery_note_visible('${viewer}','${place}','discovery','${stamp}','${session}') accepted`
+            : name === 'bookmark'
+            ? `SELECT discovery_save_community_place('${viewer}','${place}') accepted`
+            : `UPDATE rank_events SET outcome='trip_add',outcome_at=now(),outcome_client_event_id=gen_random_uuid()
+                 WHERE id='${event}' AND outcome='impression' RETURNING true accepted`;
+          await holder.query(`
+            DELETE FROM blocks WHERE (blocker_id,blocked_id) IN (('${author}','${viewer}'),('${viewer}','${author}'));
+            DELETE FROM user_mutes WHERE muter_id='${viewer}' AND muted_id='${author}';
+            UPDATE profiles SET account_status='active' WHERE id='${author}';
+            DELETE FROM discovery_place_saves WHERE user_id='${viewer}' AND place_id='${place}';
+            UPDATE discovery_places SET status='active',saved_count=0 WHERE id='${place}';
+            INSERT INTO rank_events(id,user_id,item_id,item_kind,position,surface,session_id,recommendation_id,features,first_visible_at)
+              VALUES('${event}','${viewer}','${place}','place',0,'discovery','${session}','${stamp}','{"servePoint":10}',
+                ${name === 'credit' ? 'statement_timestamp()' : 'NULL'});
+          `);
+          const firstWrite = order === 'write first';
+          await holder.query('BEGIN');
+          if (firstWrite) {
+            await holder.query('SET LOCAL ROLE service_role');
+            assert.equal((await holder.query(write)).rows[0].accepted, true, label);
+          } else {
+            await holder.query(withdrawal);
+          }
+          const pending = waiting.query(firstWrite ? withdrawal : write)
+            .then(res => firstWrite ? res.rowCount === 1 : res.rows[0]?.accepted, (e: unknown) => (e as {code?: string}).code);
+          const until = Date.now() + 5000;
+          let blocked = false;
+          while (!blocked && Date.now() < until) {
+            blocked = (await holder.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) waiting',[pid])).rows[0].waiting;
+            if (!blocked) await new Promise(resolve => setTimeout(resolve, 5));
+          }
+          assert.ok(blocked, label + ' must wait on the other transaction');
+          await holder.query(order === 'rollback withdrawal' ? 'ROLLBACK' : 'COMMIT');
+          const allowed = order !== 'withdraw first';
+          assert.equal(await pending, allowed ? true : 'PT409', label);
+          const actual = (await holder.query(`
+            SELECT first_visible_at IS NOT NULL seen, outcome, outcome_client_event_id IS NOT NULL keyed,
+              (SELECT count(*)::integer FROM rank_event_outcome_receipts WHERE rank_event_id='${event}') receipts,
+              (SELECT count(*)::integer FROM discovery_place_saves WHERE user_id='${viewer}' AND place_id='${place}') saves,
+              (SELECT saved_count FROM discovery_places WHERE id='${place}') total
+            FROM rank_events WHERE id='${event}'`)).rows[0];
+          const saved = Number(allowed && name === 'bookmark'), moved = allowed && name === 'credit';
+          assert.deepEqual(actual, {
+            seen: name === 'credit' || (allowed && name === 'visible'), outcome: moved ? 'trip_add' : 'impression',
+            keyed: moved, receipts: Number(moved), saves: saved, total: saved,
+          }, label);
+          if (moved) history++;
+          assert.equal((await holder.query('SELECT count(*)::integer total FROM rank_event_outcome_receipts WHERE user_id=$1', [viewer])).rows[0].total, history, label);
+          t.diagnostic(label + ' waited, decision and durable state verified');
+        }
+      }
+    }
+  } finally {
+    await holder.query('ROLLBACK').catch(() => {});
+    await Promise.all([holder.end(), waiting.end()]);
+    exec(`DELETE FROM rank_events WHERE user_id='${viewer}' AND item_id='${place}'; DELETE FROM discovery_places WHERE id='${place}';`);
+    deleteUser(viewer);
+    deleteUser(author);
+  }
+});

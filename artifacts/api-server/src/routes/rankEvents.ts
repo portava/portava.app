@@ -58,6 +58,7 @@ router.post('/rank-events/visible',asyncHandler(async(req,res)=>{
   const {data,error}=surface==='compass'
     ? await sc.rpc('compass_note_visible',{actor:auth.user.id,item,token})
     : await sc.rpc('discovery_note_visible',{actor:auth.user.id,item,surface_name:surface,token,load_session:input.data.session_id});
+  if(error?.code === 'PT409')return sendError(res,'conflict');
   if(error)return sendError(res,'degraded_unavailable');
   if(data!==true)return sendError(res,'conflict','The served recommendation could not be matched.');
   res.sendStatus(204);
@@ -289,6 +290,7 @@ router.post("/rank-events/outcome", asyncHandler(async (req, res) => {
     .update({ outcome, outcome_at: new Date().toISOString(), ...(canStampExposureToken(recommendationId) ? { recommendation_id: recommendationId } : {}), ...(clientEventId && canStampOutcomeKey() ? { outcome_client_event_id: clientEventId } : {}) })
     .eq("id", row.id), cas);
 
+  if (updateErr?.code === 'PT409') return sendError(res, 'conflict');
   const settled = await settleKeyedOutcomeUpdate(sc, row.id, outcome, recommendationId, updateErr, req.log, cas, clientEventId);  // §62 DV-37 — a key that already landed elsewhere is a duplicate
   if (!settled.ok) {
     sendError(res, settled.notFound ? "not_found" : "db_error", settled.message);
