@@ -522,7 +522,7 @@ async function feedPrivacy(sc: SupabaseClient, userId: string) {
       : createHash("sha256").update(JSON.stringify([
         settings, ignored.data, temporary, outgoing, incoming, muted, tags.data, audience.location.data,
       ])).digest("hex");
-    return { settings, audience, revision, suppressed: new Set(temporary) };
+    return { settings, audience, revision, ignored: new Set(ignored.data), suppressed: new Set(temporary) };
   } catch {
     return null;
   }
@@ -5242,6 +5242,42 @@ router.get("/compass/people/:userId/passport", async (req, res) => {
   } catch (err) {
     req.log.warn({ err, userId }, "compass person card projection failed");
     sendError(res, "db_error", "Could not load person card");
+  }
+});
+
+// The client opens one served community place. The feed snapshot is not a
+// permission grant, and a place name or description never needs to enter a URL.
+router.get("/compass/places/:id", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
+  if (!auth) return;
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured"); return; }
+  const parsed = z.string().uuid().safeParse(req.params.id);
+  if (!parsed.success) { sendError(res, "invalid_payload"); return; }
+  const id = parsed.data.toLowerCase();
+  const userId = auth.user.id;
+  try {
+    if (!await isCompassEnabled(sc) || !await isEnabled(sc, "COMPASS_FEED_ENABLED")) {
+      sendError(res, "feature_disabled"); return;
+    }
+    const privacy = await feedPrivacy(sc, userId);
+    if (!privacy || typeof privacy === "string") {
+      sendError(res, "degraded_unavailable"); return;
+    }
+    if ([id, "place:" + id, "db/" + id].some(key => privacy.ignored.has(key) || privacy.suppressed.has(key))) {
+      sendError(res, "not_found"); return;
+    }
+    const {blocks, mutes} = privacy.audience;
+    const excluded = new Set([...blocks.outgoing, ...blocks.incoming, ...mutes.ids]);
+    const { readCompassPlace } = await import("./discovery.js");
+    const place = await readCompassPlace(userId, id, excluded);
+    if (place === undefined) { sendError(res, "degraded_unavailable"); return; }
+    if (!place) { sendError(res, "not_found"); return; }
+    if (!await stillAuthorized(sc, userId, privacy.revision, res)) return;
+    res.json({place});
+  } catch {
+    sendError(res, "degraded_unavailable");
   }
 });
 

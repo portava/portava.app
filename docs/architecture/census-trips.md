@@ -629,7 +629,7 @@ ids named in that row; each id remains individually addressable.
 | TR6 | Trips owns history (immutable domain events, decisions, snapshots, replay references, durable outcomes) | **N** | No events (§4.2), no decision ledger (§21.2), no snapshots (§22.1), no replay (§22.2), no outcomes (§20.1). `trip_activity_log` (`0079_trip_sub_tables.sql:240-247`) is a best-effort audit line, not domain history — see TR58. |
 | TR7 | Trips does not become a booking engine | **C** | `0172_trip_reservations.sql:1-6` stores references and operational facts only; no payment column, no provider API, no inventory. The nearest booking system is Rent-a-Buddy and it is a separate domain. |
 | TR8 | Trips does not become a payment ledger | **C** | `trip_budget` (`0079`) holds planned amounts; `0183_budget_fx_conversion.sql` converts currency for display. No ledger, no transaction table, no settlement. |
-| TR9 | Trips does not become a generic messaging system | **C** | `app/trip/chat.tsx` routes into the existing Telegraph/messaging domain (`src/services/messaging.ts` `openTripChat`, used at `TripPage.tsx:214#openTripChat`); Trips stores no messages. |
+| TR9 | Trips does not become a generic messaging system | **C** | `app/trip/chat.tsx` routes into the existing Telegraph/messaging domain (`src/services/messaging.ts` `openTripChat`, used at `travel-buddy-standalone/src/components/TripPage.tsx:215#openTripChat`); Trips stores no messages. |
 | TR10 | Trips does not become a global location tracker | **C** | `domain/trips/services/tripCrewLocation.ts:1-16` — exact coordinates are released only under an *active live-share grant* and are withheld anyway when hotel blur is on (`:320#resolveExactCoords` `resolveExactCoords`); ghost mode is absolute (`:217-218#TRIP_PRESENCE_GHOST`); the whole surface is behind `trip_crew_map_enabled`, seeded false (`0041_trip_crew_location.sql:63`). |
 | TR11 | Specialist domains retain ownership of regulated or sensitive state | **C** | Safety lives in `services/safeReturn/` with its own tables (`0167_safety_ddl_reconcile.sql:21`), documents in `trip_documents`, identity in `services/identityVerification/`, payments outside Trips entirely. Trips references, it does not absorb. |
 
@@ -6456,7 +6456,7 @@ production flag (`0041:63`).
   (`travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx:148#function ExplanationHeader(`),
   each category row carries its `because`, and the trip hero's semicircle
   ring — "Trip Progress · 70 %", fed by the same number — is the headline
-  and the seven checks (`travel-buddy-standalone/src/components/TripPage.tsx:107#testID="trip-hero-readiness"`).
+  and the seven checks (`travel-buddy-standalone/src/components/TripPage.tsx:108#testID="trip-hero-readiness"`).
   An older server that sends no explanation gets the counts and the rows;
   the client does not write a sentence the server did not.
 - **Also in this commit — §53's 2795, corrected on the chain.** CI's

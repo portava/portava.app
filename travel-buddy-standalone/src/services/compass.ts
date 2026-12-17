@@ -2130,3 +2130,16 @@ export async function postMemoryReset(
     return { ok: false, error: 'network_error' };
   }
 }
+
+/** A served Compass place is a community record, not a canonical location. */
+export async function readCompassPlace(id: string, context: OwnedApiContext) {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return null;
+  try {
+    const result = await fetchOwnedApi('/api/compass/places/' + id, context);
+    if (!result.ok) return null;
+    const place = (await result.json())?.place;
+    if (place?.id !== 'db/' + id || typeof place.name !== 'string' || !place.name.trim() ||
+        typeof place.category !== 'string') return null;
+    return place as import('./discovery.ts').DiscoveryPlace & { city?: string };
+  } catch { return null; }
+}

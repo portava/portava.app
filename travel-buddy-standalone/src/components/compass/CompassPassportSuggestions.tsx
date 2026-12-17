@@ -10,6 +10,7 @@
  *   - No items returned
  *   - Network / auth error
  */
+import { compassPlaceRoute } from '../../hooks/compass/useCompassCards.ts';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator,
@@ -77,8 +78,7 @@ function SuggestionCard({
       const rawId = (item.data as any)?.id ?? item.id.replace(/^gem:/, '');
       router.push(`/gems/${rawId}` as any);
     } else if (item.type === 'place') {
-      // No standalone place detail route — navigate to Discovery tab
-      router.push('/(tabs)/discovery' as any);
+      router.push(compassPlaceRoute(item) as any);
     } else if (isTraveler) {
       const handle = (item.data as any)?.handle ?? (item.data as any)?.username;
       if (followState === 'following' || followState === 'requested') {

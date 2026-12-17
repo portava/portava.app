@@ -152,10 +152,13 @@
         "travel-buddy-standalone/app/passport/[username].tsx": "5e4a5f60fb8c3df6803509802c37627e728cc4a9",
         "travel-buddy-standalone/app/passport/journeys.tsx": "6984480312166aea7d2707222e85df0a2e6d8072",
         "travel-buddy-standalone/src/features/passport/JourneysScreen.tsx": "bf16ab4425ddd6bf79642d2e0e4d891994c02275",
-        "travel-buddy-standalone/src/features/passport/__tests__/JourneysScreen.component.test.tsx": "0c66bef750446fda4ef9b4a4be88797fda0f8baf"
+        "travel-buddy-standalone/src/features/passport/__tests__/JourneysScreen.component.test.tsx": "0c66bef750446fda4ef9b4a4be88797fda0f8baf",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62",
+        "artifacts/api-server/src/routes/discovery.ts": "3d3cc9e133f8f43905f4243f7eb883b1299020f8"
       },
       "review20261217StartReceipt": "Reviewed-start source facts are passed only to the timer service. The Passport stamp and consumer projections retain their current guards and behavior.",
-      "review20261217PassportDestinations": "The existing Passport and stamp destinations now consume tab, stamp and journey links. A requested journey can only highlight a trip in the viewer-scoped projection. The mounted tests cover unavailable and late replies across traveler changes. No new fields, write paths, viewer entitlements or changes to the service grouping."
+      "review20261217PassportDestinations": "The existing Passport and stamp destinations now consume tab, stamp and journey links. A requested journey can only highlight a trip in the viewer-scoped projection. The mounted tests cover unavailable and late replies across traveler changes. No new fields, write paths, viewer entitlements or changes to the service grouping.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. Passport place suggestions use the Discovery sheet with the selected ID. No change to profile fields or visitor scope."
     },
     {
       "census": "census-discovery.md",
@@ -897,7 +900,10 @@
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "50e3d959dc8cf7d8ab85b6b71a89b073cd995b59",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "6ef33655d9e1051382aa908a5b7670a88258f631",
         "artifacts/api-server/package.json": "f3ac8ebe3b8db63df5446b8c3d19e8a703276bca",
-        "travel-buddy-standalone/app/search.tsx": "f84b06183ce980c493b8e20a0e80dec100a2ed55"
+        "travel-buddy-standalone/app/search.tsx": "f84b06183ce980c493b8e20a0e80dec100a2ed55",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62",
+        "artifacts/api-server/src/routes/discovery.ts": "3d3cc9e133f8f43905f4243f7eb883b1299020f8",
+        "travel-buddy-standalone/app/(tabs)/discovery.tsx": "468ea633e4e0f38300f80fd0938b15282d84093f"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -905,7 +911,8 @@
       "review20261217Mixed": "Only the API test command changes to register the rolled-back mixed Trail reader regression. No Discovery ranking, visibility, source or analytics behavior changes.",
       "review20261217Timer": "Only the API database test list changes to register the interrupted Safe Return suite. No Discovery data, ranking, serving, eligibility or exposure logic changes.",
       "review20261217NotificationDispatch": "Registered the notification concurrency suite. No Discovery read, ranking, attribution or exposure decision changes.",
-      "review20261217Destination": "The two empty-search creation actions route directly to the existing event wizard and post composer. No change to search results, suggestion ordering, input policy or partial coverage. The mounted refusal suite now checks both destinations."
+      "review20261217Destination": "The two empty-search creation actions route directly to the existing event wizard and post composer. No change to search results, suggestion ordering, input policy or partial coverage. The mounted refusal suite now checks both destinations.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The linked trip city remains local to Discovery. Place details require the same community row and never attach a Compass tap to a Discovery exposure. Other city pages retain the 200-row retrieval and 60-row result bounds."
     },
     {
       "census": "census-telegraph.md",
@@ -1764,7 +1771,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "9e6c458d4964b187102e37a6513d2bb4843f7d44",
+        "docs/architecture/telegraph-phase0-inventory.md": "a70233f0d89b4d0811f48b1e6e8f1097e89ee1dc",
         "travel-buddy-standalone/app/messages/[id].tsx": "59af286a4ffdb7db1141461a3844631e62d5ca9f",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
@@ -1791,7 +1798,8 @@
       "review20261217StartReceipt": "The two new Safe Return migrations raise the file total to 1037. The same 61 reference messaging. Reviewed starts bind current sources and contacts and the route citation follows the unchanged recipient check. No Telegraph write, delivery or audience rule changed.",
       "review20261217NotificationDispatch": "4362 rechecks rolling and causal decisions at insert and queues explicit internal sends. Existing channel delivery and message writes remain with the router. The inventory includes the dispatch caller and one more migration, with the same 61 messaging migrations. No new persistent ephemeral alerts or new messaging permission.",
       "review20261217RoamWithdrawal": "4363 invalidates a pending Roam coordination review on withdrawal. The inventory now counts 1039 migrations. The same 61 touch messaging tables. No Telegraph permission, message, notification or delivery behavior changed.",
-      "review20261217EventOfferWithdrawal": "The capacity edit now claims waitlist withdrawal pushes after the capacity cycle. Only Events opts in to complete preference reads. It sends no Telegraph message and changes no chat membership. The migration count is 1040, with 61 messaging migrations unchanged."
+      "review20261217EventOfferWithdrawal": "The capacity edit now claims waitlist withdrawal pushes after the capacity cycle. Only Events opts in to complete preference reads. It sends no Telegraph message and changes no chat membership. The migration count is 1040, with 61 messaging migrations unchanged.",
+      "review20261217CompassDetail": "Rebuilt the Phase 0 inventory after adding one GET for opening a place pick. Only the route count changed from 45 to 46 in compass.ts. There is no new message or thread access."
     },
     {
       "census": "census-compass.md",
@@ -2020,9 +2028,12 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "artifacts/api-server/src/test/memoryPassportRemembers.test.ts": "f7ffd2ecf55cdc71b87520868d6fe2bbc7e8ef7a",
         "artifacts/api-server/src/routes/telegraphChat.ts": "d912a2d71c69b78f80e7bd7667fcc05253f62eca",
-        "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6"
+        "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62",
+        "travel-buddy-standalone/src/services/compass.ts": "07332076a077b18edb7509b2261e1abf5f668d17"
       },
-      "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks."
+      "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The existing private feed revision is compared again before returning the selected place. Mutes, both block directions, withdrawal during a read and hidden rows have mounted or handler tests."
     },
     {
       "census": "census-media.md",
@@ -2829,10 +2840,12 @@
         "travel-buddy-standalone/src/services/media/storyForeground.ts": "cf08e0a742724d40e6f81aa192819f0b7fcbf72c",
         "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "5d46c38b583d2d1e2dc509f2efa84c895596acc1",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "66e074ecab7ecb7848a263f6e583e50f6ed3a975",
-        "travel-buddy-standalone/app/gems/submit.tsx": "9aa925e4fd07625718633e422cfa6488a33e0e28"
+        "travel-buddy-standalone/app/gems/submit.tsx": "9aa925e4fd07625718633e422cfa6488a33e0e28",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
-      "review20261217PassportDestinations": "Returning from an acknowledged Gem submission now dismisses to Gems. Upload, media rendering and eligibility are unchanged."
+      "review20261217PassportDestinations": "Returning from an acknowledged Gem submission now dismisses to Gems. Upload, media rendering and eligibility are unchanged.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. No photo selection, upload, playback or media publication changes."
     },
     {
       "census": "census-sensing.md",
@@ -3107,9 +3120,13 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/migrations/4324_telegraph_live_reference_visibility.sql": "cea5fb524ff1c2c2958a8f1c4f26b0939ec92b6e",
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "010787c9cf37c7bb8058fe4a9cdebff2fe7d9208",
-        "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed"
+        "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62",
+        "artifacts/api-server/src/routes/discovery.ts": "3d3cc9e133f8f43905f4243f7eb883b1299020f8",
+        "travel-buddy-standalone/src/services/compass.ts": "07332076a077b18edb7509b2261e1abf5f668d17"
       },
-      "review20261217EventOfferWithdrawal": "The Events withdrawal path requests exact counts on the two batch preference reads and suppresses push if the read is incomplete. Other callers retain their previous defaults. Quiet hours, attention rules, location reads and sensing inputs are unchanged."
+      "review20261217EventOfferWithdrawal": "The Events withdrawal path requests exact counts on the two batch preference reads and suppresses push if the read is incomplete. Other callers retain their previous defaults. Quiet hours, attention rules, location reads and sensing inputs are unchanged.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The linked city is a temporary choice on Discovery. It does not mutate location state, sensing mode or consent."
     },
     {
       "census": "census-trips.md",
@@ -3855,7 +3872,10 @@
         "artifacts/api-server/src/test/db/notificationDispatch.db.test.ts": "6ce67fb039fa6779a032f87af1a821172fe6ac8a",
         "artifacts/api-server/src/lib/pushWithRetry.ts": "ddb523be6ddd3d04c746f8d974387ad0db36b1de",
         "travel-buddy-standalone/app/trip/[id].tsx": "6efcafb92cf719c7ef588f882c191ff4940c45b3",
-        "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "3db60f9f162b4d7af5948e9fcf5af5458d109a86"
+        "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "3db60f9f162b4d7af5948e9fcf5af5458d109a86",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62",
+        "travel-buddy-standalone/src/components/TripPage.tsx": "5a63b012ccca0385c6566b86ff9703fe9ed59a0f",
+        "travel-buddy-standalone/src/services/compass.ts": "07332076a077b18edb7509b2261e1abf5f668d17"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -3869,7 +3889,8 @@
       "review20261217StartReceipt": "Interrupted Safe Return review rechecks the admitted plan scope, current crew via 2337, subgroup and saved contacts under database locks. Database checks cover ownership without membership, concurrent edits, cancellation, check-in, receipt recovery and grants. No change to trip membership, ordinary starts, payments or calendar writes.",
       "review20261217NotificationDispatch": "The database checks use a synthetic notification referencing a random source. They do not create or modify Trips records, change participant permissions or promote a Trips verdict.",
       "review20261217EventOfferWithdrawal": "The Events database suite adds assertions on holder notices, raced claims, stale queue entries and rollback. The optional inbox ID on push retry is supplied only for Events withdrawal receipts. It exercises no Trips booking or party authority and retains the previous seat checks.",
-      "review20261217Brief": "After a matching server acknowledgement the active Trip screen opens the existing plan, meetup, ballot or Telegraph control. The mounted test checks the plan and structured prompt without another trip push. This grants no membership, changes no trip write contract and bypasses no confirmation."
+      "review20261217Brief": "After a matching server acknowledgement the active Trip screen opens the existing plan, meetup, ballot or Telegraph control. The mounted test checks the plan and structured prompt without another trip push. This grants no membership, changes no trip write contract and bypasses no confirmation.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The trip recommendation opens its place by served key. No change to trip chat, itinerary or payment authority."
     },
     {
       "census": "census-map.md",
@@ -4735,7 +4756,9 @@
         "artifacts/api-server/src/test/eventsWaitlistSeatLockRace.test.ts": "47cebb49d3d8db0fb09961bbaded109866193e6f",
         "artifacts/api-server/src/routes/safeReturn.ts": "6d6d6decbbb93233d85f5d0559a1fd38872fcddb",
         "travel-buddy-standalone/app/explore-portava.tsx": "7a32ac546643a2293b3cabc40766d6f2d8e0f016",
-        "travel-buddy-standalone/app/u/[username].tsx": "d5f3b680c484de37c9f031906c77de3337ead18f"
+        "travel-buddy-standalone/app/u/[username].tsx": "d5f3b680c484de37c9f031906c77de3337ead18f",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62",
+        "artifacts/api-server/src/routes/discovery.ts": "3d3cc9e133f8f43905f4243f7eb883b1299020f8"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
       "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC.",
@@ -4744,7 +4767,8 @@
       "review20261217StartReceipt": "The reviewed timer passes the admitted source to the final write. Location-share notice, recipient and Passport checks are unchanged.",
       "review20261217NotificationDispatch": "The test double models a missing notification insert function while preserving its Events permission behavior. No Trust or waitlist authority changes.",
       "review20261217EventOfferWithdrawal": "Two seat-lock fallback tests now require the single guarded notification call and reject any repeated seat probe. Only a holder whose live offer was withdrawn gets an Activity Center record. The follow-up push uses the existing preferences and device registry. No trust calculation, attendance, host permission, offer order or admission rule changed.",
-      "review20261217PassportDestinations": "The existing stamp and Passport destinations consume links. No trust projection, review disclosure, reputation or viewer permission is added."
+      "review20261217PassportDestinations": "The existing stamp and Passport destinations consume links. No trust projection, review disclosure, reputation or viewer permission is added.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. No rating, review or trust mutation or change to withholding rules."
     },
     {
       "census": "census-wall.md",
@@ -5272,9 +5296,11 @@
         "artifacts/api-server/src/test/memoryPassportRemembers.test.ts": "f7ffd2ecf55cdc71b87520868d6fe2bbc7e8ef7a",
         "artifacts/api-server/src/test/memoryPlannedNotExperienced.test.ts": "05a46bb8c8f090630e401f445f19690a5f60c950",
         "artifacts/api-server/src/test/telegraphShare.test.ts": "722064cf147f56494c7da81e58a55a5b6b319163",
-        "artifacts/api-server/src/routes/safeReturn.ts": "6d6d6decbbb93233d85f5d0559a1fd38872fcddb"
+        "artifacts/api-server/src/routes/safeReturn.ts": "6d6d6decbbb93233d85f5d0559a1fd38872fcddb",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62"
       },
-      "review20261217StartReceipt": "Only the reviewed timer start changed. Safe Return stamp and memory behavior are unchanged."
+      "review20261217StartReceipt": "Only the reviewed timer start changed. Safe Return stamp and memory behavior are unchanged.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. No changes to memory production, projection or access rules."
     },
     {
       "census": "census-layover.md",
@@ -5823,14 +5849,17 @@
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "765b01495d7d987d2cfe6e6ab8e1b34d2cf9dc59",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "93f184b4048534b5ba22cf860260b06537df96a0",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
-        "travel-buddy-standalone/app/trip/[id].tsx": "6efcafb92cf719c7ef588f882c191ff4940c45b3"
+        "travel-buddy-standalone/app/trip/[id].tsx": "6efcafb92cf719c7ef588f882c191ff4940c45b3",
+        "artifacts/api-server/src/routes/compass.ts": "f589a997419294cfda8cfc24d06d71900cdaeb62",
+        "artifacts/api-server/src/routes/discovery.ts": "3d3cc9e133f8f43905f4243f7eb883b1299020f8"
       },
       "review20261217Notifications": "The notification route still records per-device iOS capabilities at registration. Removal now checks the caller, token and registration time. Legacy cleanup, paging and receipt retries do not change airport warning timing or priority.",
       "review20261217InboxPaging": "Inbox continuation only changes the user notification list. The device capability registration and the airport warning clock, priority and escalation rules are unchanged.",
       "review20261217StartReceipt": "The scheduler now attempts a bounded, independent start-event publication batch under system audit. It cannot notify a traveler or contact, change a deadline, or change the existing live-share and missed check-in jobs.",
       "review20261217NotificationDispatch": "The internal notification writer reports an uncertain insert and queues explicit sends. The device capability endpoint, warning routes and safety priorities remain unchanged. The bounded attempt survives an unreadable or truncated supersession history.",
       "review20261217PassportDestinations": "Passport tab link selection and Gem return coverage are separate from the Layover link and do not touch disruption or itinerary handling.",
-      "review20261217Brief": "The brief controls scroll to existing sections or open the existing meetup sheet. Layover entry and its trip binding are unchanged."
+      "review20261217Brief": "The brief controls scroll to existing sections or open the existing meetup sheet. Layover entry and its trip binding are unchanged.",
+      "review20261217PlaceLinks": "The new Compass read checks the existing community source, audience, hides, submitter standing, moderation and dismissals on a single place selection. No ranking change, new write or grant. The existing city lookup still applies to layover. Exact selection adds no change to layover windows or ranking."
     }
   ],
   "retired": [

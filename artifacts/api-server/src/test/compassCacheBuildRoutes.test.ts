@@ -117,7 +117,11 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
           });
           return builder;
         };
-        if (["like", "ilike", "order", "limit", "range", "or", "not"].includes(property)) return () => builder;
+        if (property === "not") return (column:string, op:string, value:unknown) => {
+          if (op === "eq") predicates.push(row => row[column] !== value);
+          return builder;
+        };
+        if (["like", "ilike", "order", "limit", "range", "or"].includes(property)) return () => builder;
         if (property === "delete") return () => { operation = "delete"; return builder; };
         if (property === "insert" || property === "upsert" || property === "update") return (value: Row | Row[]) => {
           operation = property;
@@ -583,4 +587,69 @@ it("withdraws a published post on both served pages without issuing per-card que
     clearL1Cache();
     assert.doesNotMatch(JSON.stringify(await invoke(surface)),/Public post/);
   }
+});
+
+describe("Compass place openings", () => {
+  function selection(barrier = readBarrier(() => false)) {
+    const userId = randomUUID(), id = randomUUID(), author = randomUUID();
+    const fake = fakeDatabase(userId, barrier);
+    _setTestClient(fake.db, true);
+    fake.tables.profiles!.push({id:author, account_status:"active", user_account_states:[]});
+    fake.tables.discovery_places = [
+      {id:randomUUID(), name:"Unrelated", status:"active"},
+      {id, name:"River park", city:"Lisbon", lat:38.7, lng:-9.1, status:"active", submitted_by:author,
+        blurb:"Shaded riverside walk", category:"parks", source:"native"},
+    ];
+    const headers:Row={};
+    const open = (expected=200) => invoke("places/:id", expected, undefined, headers, {}, id);
+    return {fake, id, author, userId, headers, open};
+  }
+
+  it("rereads one active community row and keeps the Discovery ID and current fields", async () => {
+    const {fake,id,headers,open} = selection();
+    const response = await open();
+    assert.equal(headers["Cache-Control"], "private, no-store");
+    assert.equal((response.place as Row).id, "db/"+id);
+    assert.equal((response.place as Row).description, "Shaded riverside walk");
+    assert.equal((response.place as Row).lat, 38.7);
+    assert.ok(fake.reads.some(q => q.table==="discovery_places" && q.filters.id===id && q.filters.status==="active"));
+    assert.doesNotMatch(JSON.stringify(response), /Unrelated|submitted_by/);
+    fake.tables.discovery_places![1]!.status="hidden";
+    await open(404);
+  });
+
+  for (const reason of ["block", "blocked", "mute", "hide", "temporary", "moderation", "inactive", "fixture"] as const) {
+    it("withholds a place after "+reason, async () => {
+      const {fake,id,author,userId,open} = selection();
+      const tables = fake.tables;
+      if (reason==="block") tables.blocks=[{blocker_id:userId,blocked_id:author}];
+      if (reason==="blocked") tables.blocks=[{blocker_id:author,blocked_id:userId}];
+      if (reason==="mute") tables.user_mutes=[{muter_id:userId,muted_id:author}];
+      if (reason==="hide") tables.compass_user_preferences=[{user_id:userId, ignored_item_ids:["place:"+id]}];
+      if (reason==="temporary") tables.compass_recent_context=[{user_id:userId,signals:{session_suppressed_ids:[id]},expires_at:"2099-01-01T00:00:00Z"}];
+      if (reason==="inactive") tables.profiles![1]!.account_status="suspended";
+      if (reason==="fixture") tables.discovery_places![1]!.source="demo";
+      if (reason==="moderation") tables.places=[{id, moderation_status:"withheld", merged_into_place_id:null}];
+      assert.doesNotMatch(JSON.stringify(await open(404)), /River park|Shaded/);
+    });
+  }
+
+  it("fails closed on unknown moderation and unreadable membership facts", async () => {
+    const {fake,id,open} = selection();
+    fake.tables.places=[{id, moderation_status:"unrecognized", merged_into_place_id:null}];
+    assert.doesNotMatch(JSON.stringify(await open(503)), /River park|Shaded/);
+    fake.tables.places=[];
+    fake.faults.add("blocks");
+    assert.doesNotMatch(JSON.stringify(await open(503)), /River park|Shaded/);
+  });
+
+  it("refuses when the audience changes during the read", async () => {
+    const barrier = readBarrier(q => q.table==="discovery_places" && !!q.filters.id);
+    const {fake,id,userId,open} = selection(barrier);
+    const result = open(503);
+    await Promise.race([barrier.entered, result.then(() => assert.fail("expected a place read"))]);
+    fake.tables.compass_user_preferences=[{user_id:userId, ignored_item_ids:["place:"+id]}];
+    barrier.release();
+    assert.doesNotMatch(JSON.stringify(await result), /River park|Shaded/);
+  });
 });

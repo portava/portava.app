@@ -4,10 +4,18 @@ import type { useCompassFeed } from './useCompassFeed.ts';
 
 // Hydrated places and gems carry a namespace on the served ID, but the
 // underlying destination and moderation ID do not.
-export function compassDestinationId(item: CompassFeedItem) {
+export function compassDestinationId(item: Pick<CompassFeedItem, 'id' | 'type'>) {
   if (item.type === 'hidden_gem') return item.id.replace(/^gem:/, '');
   if (item.type === 'place') return item.id.replace(/^place:/, '');
   return item.id;
+}
+
+export function compassPlaceRoute(item: Pick<CompassFeedItem, 'id' | 'type'> & { data?: Record<string, unknown> | null }) {
+  const raw = compassDestinationId(item);
+  const nested = item.data?.id;
+  const valid = item.type === 'place' && (nested == null || nested === raw || nested === item.id)
+    && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(raw);
+  return '/(tabs)/discovery?compassPlaceId=' + (valid ? raw.toLowerCase() : 'unavailable');
 }
 
 function unambiguous(items: CompassFeedItem[]) {
