@@ -69,8 +69,15 @@ import { usePassportViewedTelemetry } from '../../src/features/passport/usePassp
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 
 export default function PassportScreen() {
+  // A retained tab must retire its open sheets, page callbacks and local
+  // selection before the next account can render.
+  const { userId } = useSession();
+  return <ViewerPassport key={userId ?? 'signed-out'} />;
+}
+
+function ViewerPassport() {
   const { pickMedia } = useMediaPicker();
-  const { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, loadMoreStamps, updateStamp, reload, lastLoadedAt } = usePassport();
+  const { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps, updateStamp, reload, lastLoadedAt } = usePassport();
   const { markFirstContent, epoch } = useScreenTiming('Passport');
   const { userId: ownUserId, signOut } = useSession();
   // Deep links (e.g. the stamp-earned toast) can request a specific tab via
@@ -303,6 +310,7 @@ export default function PassportScreen() {
         reload={reload}
         stampsTotal={stampsTotal}
         loadingMoreStamps={loadingMoreStamps}
+        stampsError={stampsError}
         loadMoreStamps={loadMoreStamps}
         lastLoadedAt={lastLoadedAt}
         insets={insets}
@@ -389,7 +397,7 @@ function PassportContent({
   profile, postcards, postcardsUnreadable, stamps, stampsNew, onStampUpdated, memories, memoriesUnreadable, sectionLoading, trips, tripsLoaded, tripsError, onRetryTrips, tab, setTab,
   menuOpen, setMenuOpen,
   openSettings, actions, handleEditProfile, handleViewAsPublic,
-  reload, stampsTotal, loadingMoreStamps, loadMoreStamps,
+  reload, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps,
   lastLoadedAt, insets, hasHighlights, allHighlightsViewed, highlights, highlightsUnreadable, onRetryHighlights,
   onHighlightRingPress, onNewHighlightPress, onDirectAddHighlight, onHighlightBubblePress, onAddPostcard,
   stampsViewOpen, setStampsViewOpen, verificationLevels, noSafetyFlags, cardRef, share, sharing,
@@ -423,6 +431,7 @@ function PassportContent({
   stampsTotal: number;
   /** True while a next stamps page is being fetched. */
   loadingMoreStamps: boolean;
+  stampsError?: 'initial' | 'more' | null;
   /** Fetch the next page of stamps (no-op when all loaded). */
   loadMoreStamps: () => void;
   /** Ref from usePassport stamped only on successful fetch — used for focus TTL. */
@@ -579,6 +588,17 @@ function PassportContent({
     }
   }, [navScrollHandler, tab]);
 
+  const stampPage = {
+    data: stampsNew,
+    dataTotal: stampsTotal,
+    dataLoading: sectionLoading?.stamps,
+    dataLoadingMore: loadingMoreStamps,
+    dataError: stampsError,
+    onLoadMore: loadMoreStamps,
+    onStampUpdated,
+    onRetry: reload,
+  };
+
   const renderTabsSection = () => (
     <>
       <ScrollView
@@ -641,12 +661,7 @@ function PassportContent({
             isOwner
             viewingUserId={profile.id}
             loadMoreRef={stampsLoadMoreRef}
-            data={stampsNew}
-            dataTotal={stampsTotal}
-            dataLoadingMore={loadingMoreStamps}
-            onLoadMore={loadMoreStamps}
-            onStampUpdated={onStampUpdated}
-            onRetry={reload}
+            {...stampPage}
           />
         )}
         {tab === 'map' && (
@@ -896,6 +911,8 @@ function PassportContent({
           onClose={() => setStampsViewOpen(false)}
           stamps={stamps}
           isOwner
+          viewingUserId={profile.id}
+          page={stampPage}
           totalCount={verifiedStamps}
         />
 

@@ -77,12 +77,27 @@ jest.mock('../../../src/components/PostcardsTab', () => {
 jest.mock('../../../src/components/StampsTab', () => {
   const React = require('react');
   const { Text } = require('react-native');
-  return { StampsTab: () => React.createElement(Text, null, 'STUB_STAMPS_TAB') };
+  return { StampsTab: (props: unknown) => { mockStampTabProps = props; return React.createElement(Text, null, 'STUB_STAMPS_TAB'); } };
 });
 
 import { usePassport } from '../../../src/hooks/usePassport';
 
+let mockStampTabProps: unknown;
+let mockPassportViewer = MINIMAL_OWN_PROFILE.id;
+// NOTE: Only change the viewer identity. No auth or native storage is used.
+jest.mock('../../../src/context/SessionContext', () => ({
+  useSession: () => ({ userId: mockPassportViewer, isAuthed: true, signOut: jest.fn() }),
+}));
+// NOTE: Only expose the collection's real open action for this navigation test.
+jest.mock('../../../src/components/passport/PassportStampCollection', () => {
+  const React = require('react');
+  const { Pressable } = require('react-native');
+  return { PassportStampCollection: ({ onViewAll }: { onViewAll: () => void }) =>
+    React.createElement(Pressable, { testID: 'open-all-stamps', onPress: onViewAll }) };
+});
+
 beforeEach(() => {
+  mockPassportViewer = MINIMAL_OWN_PROFILE.id;
   jest.clearAllMocks();
   mockSearchParams = {};
   (usePassport as jest.Mock).mockReturnValue(
@@ -120,4 +135,22 @@ it('keeps the stamp grid and a named close button available in the full-screen v
   expect(screen.getByText('3 collected')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Close stamps' }));
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('shared stamp page closes the collection on a viewer change and keeps the new viewer separate', async () => {
+  const state = makePassportMock({ profile: MINIMAL_OWN_PROFILE });
+  const stampsNew = [{ id: 'only-this-account' }];
+  (usePassport as jest.Mock).mockReturnValue({ ...state, stampsNew, stampsTotal: 200 });
+  await render(<PassportScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Stamp collection' }));
+  await fireEvent.press(screen.getByTestId('open-all-stamps'));
+  expect(screen.getByRole('button', { name: 'Close stamps' })).toBeTruthy();
+  expect(mockStampTabProps).toEqual(expect.objectContaining({
+    data: stampsNew, dataTotal: 200, onLoadMore: state.loadMoreStamps, onStampUpdated: state.updateStamp,
+    isOwner: true, viewingUserId: MINIMAL_OWN_PROFILE.id,
+  }));
+  mockPassportViewer = 'second-viewer';
+  (usePassport as jest.Mock).mockReturnValue(makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, id: mockPassportViewer } }));
+  await screen.rerender(<PassportScreen />);
+  expect(screen.queryByRole('button', { name: 'Close stamps' })).toBeNull();
 });

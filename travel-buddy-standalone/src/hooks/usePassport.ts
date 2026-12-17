@@ -75,6 +75,7 @@ export interface PassportState {
   stampsTotal: number;
   /** True while a next-page stamps fetch is in flight. */
   loadingMoreStamps: boolean;
+  stampsError?: 'initial' | 'more' | null;
   /** Fetch the next page of stamps (no-op when all loaded or already fetching). */
   loadMoreStamps: () => void;
   /** Replace one stamp in the shared list (e.g. after a visibility change). */
@@ -113,6 +114,9 @@ export function usePassport(): PassportState {
   const stampsRef = useRef<PassportStampNew[]>([]);
   const stampsTotalRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  const [stampsError, setStampsError] = useState<PassportState['stampsError']>(null);
+  // Only a successful first page establishes an offset for this generation.
+  const stampPage = useRef<symbol | null>(null);
   const [tick, setTick] = useState(0);
   // Ref tracks whether we already have data — always current, no stale closure.
   const hasDataRef = useRef(false);
@@ -126,7 +130,10 @@ export function usePassport(): PassportState {
   // guards can't be silenced by a failed reload.
   const lastLoadedAt = useRef(0);
 
-  const reload = useCallback(() => setTick((t) => t + 1), []);
+  const reload = useCallback(() => {
+    stampPage.current = null;
+    setTick((t) => t + 1);
+  }, []);
 
   /** Single place the stamp list is written — keeps the v2 list, the derived
    *  legacy list, and the pagination ref in lockstep. */
@@ -141,28 +148,40 @@ export function usePassport(): PassportState {
   }, [applyStamps]);
 
   const loadMoreStamps = useCallback(() => {
-    if (loadingMoreRef.current) return;
-    // Sentinel: server-reported total. When we already have everything, stop.
-    if (stampsRef.current.length >= stampsTotalRef.current) return;
+    const page = stampPage.current;
+    if (!page || loadingMoreRef.current) return;
+    const offset = stampsRef.current.length;
+    if (offset >= stampsTotalRef.current) return;
     loadingMoreRef.current = true;
     setLoadingMoreStamps(true);
-    getMyPassportStamps({ offset: stampsRef.current.length })
+    setStampsError(null);
+    getMyPassportStamps({ offset })
       .then((res) => {
-        if (res.ok && res.data && res.data.length > 0) {
-          applyStamps([...stampsRef.current, ...res.data]);
+        if (stampPage.current !== page) return;
+        if (!res.ok) {
+          setStampsError('more');
+          return;
         }
-        if (typeof res.total === 'number') {
-          stampsTotalRef.current = res.total;
-          setStampsTotal(res.total);
-        } else if (!res.ok || !res.data || res.data.length === 0) {
-          // Defensive: an empty/failed page without a total would otherwise
-          // retry forever — clamp the sentinel to what we have.
-          stampsTotalRef.current = stampsRef.current.length;
-          setStampsTotal(stampsRef.current.length);
+        // The offset can overlap after an insertion. Keep any local edits on
+        // rows that were already loaded, including a newly private stamp.
+        const seen = new Set(stampsRef.current.map(stamp => stamp.id));
+        const added = res.data.filter(stamp => {
+          if (seen.has(stamp.id)) return false;
+          seen.add(stamp.id);
+          return true;
+        });
+        if (!added.length && (res.total ?? offset) > offset) {
+          setStampsError('more');
+          return;
         }
+        if (added.length) applyStamps([...stampsRef.current, ...added]);
+        const total = Math.max(stampsRef.current.length, res.total ?? 0);
+        stampsTotalRef.current = total;
+        setStampsTotal(total);
       })
-      .catch(() => {})
+      .catch(() => { if (stampPage.current === page) setStampsError('more'); })
       .finally(() => {
+        if (stampPage.current !== page) return;
         loadingMoreRef.current = false;
         setLoadingMoreStamps(false);
       });
@@ -199,6 +218,11 @@ export function usePassport(): PassportState {
 
   useEffect(() => {
     let alive = true;
+    stampPage.current = null;
+    loadingMoreRef.current = false;
+    setLoadingMoreStamps(false);
+    setStampsError(null);
+    if (!stampsRef.current.length) setSectionLoading(s => ({ ...s, stamps: true }));
     // Only show the full-screen spinner on the very first load attempt.
     // Subsequent reloads (focus events) and retries after an error refresh
     // silently in the background — PassportContent stays mounted throughout.
@@ -301,6 +325,8 @@ export function usePassport(): PassportState {
     });
     const stampsRead = getMyPassportStamps().catch(() => ({ ok: false, data: null })).then((stRes) => {
       if (!alive) return stRes;
+      if (stRes.ok) stampPage.current = Symbol();
+      else setStampsError('initial');
       const firstPage = stRes.ok ? (stRes.data ?? []) : [];
       applyStamps(firstPage);
       const total = stRes.ok && 'total' in stRes && typeof stRes.total === 'number' ? stRes.total : firstPage.length;
@@ -345,8 +371,8 @@ export function usePassport(): PassportState {
       // Snapshot persistence is best-effort; the live sections already rendered.
     });
 
-    return () => { alive = false; };
-  }, [tick]);
+    return () => { alive = false; stampPage.current = null; };
+  }, [tick, userId]);
 
-  return { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, loadMoreStamps, updateStamp, reload, lastLoadedAt };
+  return { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps, updateStamp, reload, lastLoadedAt };
 }
