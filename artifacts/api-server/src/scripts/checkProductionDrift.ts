@@ -1048,6 +1048,8 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   trip_invitation_response_scope: { classification: "unapplied", note: "4327_trip_invitation_replay.sql binds each invitation response key to its reviewed generation. Absent from the 20261109 snapshot. Verify on the target before enabling invitation retries." },
   postcard_shell_receipts: { classification: "unapplied", note: "4338_postcard_shell_receipts.sql binds a draft to one post per author. Absent from the 20261109 snapshot. Verify permissions, rollback and duplicate handling on target before shipping the keyed composer." },
   trip_return_invitations: { classification: "unapplied", note: "4328_trip_return_invitations.sql records fresh invitations following departure. Absent from the 20261109 snapshot. Verify on the target before enabling returns and the 4329 chat trigger." },
+  safe_return_start_receipts: { classification: "unapplied", note: "4360_safe_return_start_receipts.sql records timer activation in the start transaction. Absent from the 20261109 snapshot. Verify the trigger, owner-only access, 4361 review and recovery on the intended target before rollout." },
+  notification_dispatch_pending: { classification: "unapplied", note: "4362_notification_atomic_delivery.sql records pending delivery with the original notice. Absent from the 20261109 snapshot. Verify service-role access, atomic writes, worker recovery and a drained rollback on the intended target before switching producers." },
 };
 
 /**
