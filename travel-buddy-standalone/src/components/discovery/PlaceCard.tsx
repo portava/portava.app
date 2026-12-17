@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, Linking } from 'react-native';
+import { View, Text, Pressable, StyleSheet, Linking, PixelRatio, useWindowDimensions } from 'react-native';
 import { MapPin, Plus, Check, ChevronRight, Bookmark, Navigation, Route, ListPlus, ThumbsUp, ThumbsDown } from 'lucide-react-native';
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import type { DiscoveryPlace, PlaceLiveStatus } from '../../services/discovery.ts';
@@ -73,6 +73,9 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   const [saved, setSaved]               = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [savedCount, setSavedCount]     = useState(0);
+  // The header spans the card, so it never needs more pixels than the window
+  // is wide. Without a width, a private header is signed as its full original.
+  const headerPixelWidth = PixelRatio.getPixelSizeForLayoutSize(useWindowDimensions().width);
   const accent = categoryColor(place.category);
 
   // Outcome reporting for the ranking loop (impression → tap → save). Ids only;
@@ -259,6 +262,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           uri={resolved?.url ?? null}
           width={0}
           height={HEADER_HEIGHT}
+          thumbnailWidth={headerPixelWidth}
           style={styles.headerImage}
           resizeMode="cover"
           alt={placeImage.accessibilityLabel ?? place.name}

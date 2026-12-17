@@ -555,6 +555,27 @@ describe('MD325 — hydration serves the cached file only when signing is UNREAC
     assert.match(String(r['post-media/u/1.jpg']), /^file:\/\/\/docs\/media-offline\/acct-A\//);
   });
 
+  it('a denied resize purges the offline copy and evicts the original and smaller rendition', async () => {
+    const ref = 'post-media/u/1.jpg';
+    const cache = await (await import('../mediaCache.ts')).getMediaCache();
+    assert.ok(await cache.localFileFor(ref));
+    const requests: (number | undefined)[] = [];
+    (globalThis as { fetch: unknown }).fetch = async (_url: string, init: RequestInit) => {
+      const { transform } = JSON.parse(String(init.body));
+      requests.push(transform?.width);
+      const value = requests.length <= 2 ? 'https://signed.test/' + requests.length : null;
+      return { ok: true, status: 200, json: async () => ({ signed: { [ref]: value }, ttlSeconds: 3600 }) };
+    };
+    const small = { width: 480, quality: 80 };
+    assert.ok((await hydrateMediaUrls([ref]))[ref]);
+    assert.ok((await hydrateMediaUrls([ref], small))[ref]);
+    assert.equal((await hydrateMediaUrls([ref], { width: 1170, quality: 80 }))[ref], null);
+    assert.equal(await cache.localFileFor(ref), null);
+    assert.equal((await hydrateMediaUrls([ref]))[ref], null);
+    assert.equal((await hydrateMediaUrls([ref], small))[ref], null);
+    assert.deepEqual(requests, [undefined, 480, 1170, undefined, 480]);
+  });
+
   it('the server DENIES it → null, and the cached copy is deleted', async () => {
     (globalThis as { fetch: unknown }).fetch = async () => ({ ok: true, status: 200, json: async () => ({ signed: { 'post-media/u/1.jpg': null }, ttlSeconds: 3600 }) });
     const r = await hydrateMediaUrls(['post-media/u/1.jpg']);

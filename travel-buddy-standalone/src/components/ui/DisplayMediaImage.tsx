@@ -10,11 +10,8 @@
  *   - Respect reduce-motion (skeleton omits pulse animation when enabled)
  *   - Forward accessibilityLabel from alt / title
  *
- * Media sources are resolved through useHydratedMedia() so that when the
- * `media_private_buckets_enabled` flag is ON, images are served via signed
- * URLs. When the flag is OFF (default) the original URL is used with no
- * overhead.  On a 403/onError the cached entry is evicted and one re-hydration
- * attempt is made before transitioning to the designed fallback.
+ * Private images wait for the viewer's signed source. A load error evicts
+ * that source and permits one retry before showing the fallback.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -30,7 +27,7 @@ import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import { color, radius, space, type as t, icon } from '../../theme/tokens.ts';
 import { type IdentityInput, fallbackInitials } from '../../utils/identity.ts';
-import { resolveDisplayMedia } from '../../lib/displayMedia.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97)
+import { imageHydrationRef, resolveDisplayMedia } from '../../lib/displayMedia.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97)
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { hydrateMediaUrls, useHydratedMedia } from '../../services/mediaUrl.ts';
 import { _evictBatchSignEntry } from '../../lib/batchSignMedia.ts';
@@ -183,9 +180,28 @@ export interface DisplayMediaImageProps {
   filterId?: string | null;
   /** Filter strength 0–100. Defaults to full strength when absent. */
   filterIntensity?: number | null;
+  /**
+   * Pixel width to request for a private-bucket image: the signer returns a
+   * resized rendition, as it does for AvatarImage, instead of the original.
+   * Absent ⇒ the original, as before. Public URLs pass through unchanged.
+   */
+  thumbnailWidth?: number;
   onLoad?: () => void;
   onError?: () => void;
   testID?: string;
+}
+
+// A retry belongs to one viewer, source and size. Returning to an earlier
+// size still starts a new request, even if the old retry has yet to finish.
+function useImageRequest(uri: string | null, width?: number) {
+  const epoch = currentDiscoveryScope().epoch;
+  const request = React.useMemo(() => ({
+    uri, epoch, transform: width ? { width, quality: 80 } : undefined,
+  }), [uri, epoch, width]);
+  const active = useRef(request);
+  const changed = active.current !== request;
+  active.current = request;
+  return { request, active, changed };
 }
 
 type Phase = 'loading' | 'loaded' | 'error';
@@ -206,11 +222,12 @@ export function DisplayMediaImage({
   attribution,
   filterId,
   filterIntensity,
+  thumbnailWidth,
   onLoad,
   onError,
   testID,
 }: DisplayMediaImageProps) {
-  const resolved = resolveDisplayMedia([uri]);
+  const resolved = imageHydrationRef(resolveDisplayMedia([uri]));
   // A null/absent `uri` starts in the 'error' phase so the fallback renders,
   // but it deliberately does NOT notify the consumer's onError: nothing
   // failed here, the caller simply had no image to show. onError is reserved
@@ -223,28 +240,20 @@ export function DisplayMediaImage({
   // told; rejected URL → the parent is told. Both components follow that rule.
   const [phase, setPhase] = useState<Phase>(resolved ? 'loading' : 'error');
 
-  // Initialized with the plain URI so ExpoImage mounts immediately (correct for
-  // flag-OFF, the common case, and required for component tests). useHydratedMedia
-  // updates to the signed URL once the async call resolves.
+  // Only public images can load before hydration.
   const [resolvedSource, setResolvedSource] = useState<{ uri: string } | null>(
     resolved && !PRIVATE_BUCKET_ERROR_RE.test(resolved) ? { uri: resolved } : null,
   );
 
-  // Hydrate via signed-URL layer — replaces the old mediaSource() useEffect.
-  // Re-evaluate when the URI prop changes (e.g. list recycling).
-  const prevUri = useRef(uri);
   const reHydrated = useRef(false);
-  const scopeEpoch = currentDiscoveryScope().epoch;
-  const previousEpoch = useRef(scopeEpoch);
-  if (prevUri.current !== uri || previousEpoch.current !== scopeEpoch) {
-    previousEpoch.current = scopeEpoch;
-    prevUri.current = uri;
+  const { request, active, changed } = useImageRequest(resolved, thumbnailWidth);
+  if (changed) {
     setResolvedSource(resolved && !PRIVATE_BUCKET_ERROR_RE.test(resolved) ? { uri: resolved } : null);
     setPhase(resolved ? 'loading' : 'error');
     reHydrated.current = false;
   }
 
-  const { resolved: hydratedMap } = useHydratedMedia(resolved ? [resolved] : []);
+  const { resolved: hydratedMap } = useHydratedMedia(resolved ? [resolved] : [], request.transform);
 
   useEffect(() => {
     if (!resolved) {
@@ -270,6 +279,7 @@ export function DisplayMediaImage({
   // profile-media) — other URLs can't benefit from signing, so they go straight
   // to the error phase.
   const handleError = useCallback(() => {
+    if (active.current !== request) return;
     if (!resolved) {
       setPhase('error');
       onError?.();
@@ -280,8 +290,8 @@ export function DisplayMediaImage({
       reHydrated.current = true;
       _evictBatchSignEntry(resolved);
       const scope = currentDiscoveryScope();
-      hydrateMediaUrls([resolved]).then((result) => {
-        if (!isCurrentDiscoveryScope(scope) || prevUri.current !== uri) return;
+      hydrateMediaUrls([resolved], request.transform).then((result) => {
+        if (!isCurrentDiscoveryScope(scope) || active.current !== request) return;
         const newUrl = result[resolved];
         if (newUrl == null) {
           setPhase('error');
@@ -296,7 +306,7 @@ export function DisplayMediaImage({
       setPhase('error');
       onError?.();
     }
-  }, [resolved, onError]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, request, resolved, onError]);
 
   const label = alt ?? title;
   const contentFit = FIT_MAP[resizeMode] ?? 'cover';
@@ -348,7 +358,7 @@ export function DisplayMediaImage({
             placeholder={blurhash ? { blurhash } : undefined}
             accessibilityLabel={label}
             accessible={!!label}
-            onLoad={() => { setPhase('loaded'); onLoad?.(); }}
+            onLoad={() => { if (active.current === request) { setPhase('loaded'); onLoad?.(); } }}
             onError={handleError}
           />,
         )
@@ -404,15 +414,12 @@ export interface AvatarImageProps {
  * Circular avatar that degrades to an initials chip instead of a blank circle.
  * Covers three cases: null URL, broken URL, and missing user data.
  *
- * The avatar URL is resolved through useHydratedMedia() so that when the
- * `media_private_buckets_enabled` flag is ON the signed URL is used —
- * preventing broken circles for private-bucket profile photos.
- * When the flag is OFF (default) the original URL is used with zero overhead.
+ * Private sources wait for the viewer's authorization via useHydratedMedia().
  * On a 403/onError the cache entry is evicted and one re-hydration attempt is
  * made before falling back to the initials chip.
  */
 export function AvatarImage({ uri, user, size, style, bg, testID, priority, thumbnailWidth }: AvatarImageProps) {
-  const resolvedUri = resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)]); // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing (initials)
+  const resolvedUri = imageHydrationRef(resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)])); // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing (initials)
   const initials = user ? fallbackInitials(user) : (uri ? '?' : '?');
   const [imgError, setImgError] = useState(false);
   const reHydrated = useRef(false);
@@ -423,20 +430,15 @@ export function AvatarImage({ uri, user, size, style, bg, testID, priority, thum
     resolvedUri && !PRIVATE_BUCKET_ERROR_RE.test(resolvedUri) ? { uri: resolvedUri } : null,
   );
 
-  const prevUri = useRef(resolvedUri);
-  const scopeEpoch = currentDiscoveryScope().epoch;
-  const previousEpoch = useRef(scopeEpoch);
-  if (prevUri.current !== resolvedUri || previousEpoch.current !== scopeEpoch) {
-    previousEpoch.current = scopeEpoch;
-    prevUri.current = resolvedUri;
+  const { request, active, changed } = useImageRequest(resolvedUri, thumbnailWidth);
+  if (changed) {
     setImgError(false);
     setResolvedSource(resolvedUri && !PRIVATE_BUCKET_ERROR_RE.test(resolvedUri) ? { uri: resolvedUri } : null);
     reHydrated.current = false;
   }
 
   // Hydrate via signed-URL layer — replaces the old mediaSource() useEffect.
-  const transform = thumbnailWidth ? { width: thumbnailWidth, quality: 80 } : undefined;
-  const { resolved: hydratedMap } = useHydratedMedia(resolvedUri ? [resolvedUri] : [], transform);
+  const { resolved: hydratedMap } = useHydratedMedia(resolvedUri ? [resolvedUri] : [], request.transform);
 
   useEffect(() => {
     if (!resolvedUri) {
@@ -458,6 +460,7 @@ export function AvatarImage({ uri, user, size, style, bg, testID, priority, thum
 
   // One-time re-hydration on 403 / onError (private-bucket URLs only).
   const handleAvatarError = useCallback(() => {
+    if (active.current !== request) return;
     if (!resolvedUri) {
       setImgError(true);
       return;
@@ -467,8 +470,8 @@ export function AvatarImage({ uri, user, size, style, bg, testID, priority, thum
       reHydrated.current = true;
       _evictBatchSignEntry(resolvedUri);
       const scope = currentDiscoveryScope();
-      hydrateMediaUrls([resolvedUri], transform).then((result) => {
-        if (!isCurrentDiscoveryScope(scope) || prevUri.current !== resolvedUri) return;
+      hydrateMediaUrls([resolvedUri], request.transform).then((result) => {
+        if (!isCurrentDiscoveryScope(scope) || active.current !== request) return;
         const newUrl = result[resolvedUri];
         if (newUrl == null) {
           setImgError(true);
@@ -481,7 +484,7 @@ export function AvatarImage({ uri, user, size, style, bg, testID, priority, thum
     } else {
       setImgError(true);
     }
-  }, [resolvedUri]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, request, resolvedUri]);
 
   const privateSource = !!resolvedUri && PRIVATE_BUCKET_ERROR_RE.test(resolvedUri);
   const showImage = !!resolvedUri && !imgError && (!privateSource || !!hydratedMap[resolvedUri]);

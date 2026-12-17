@@ -4984,7 +4984,7 @@ CAP: cache-through only. A city's map is stored when it is viewed online; the
   there is no override) and, over HTTP,
   `artifacts/api-server/src/test/mediaWorldProjection.test.ts:2190#it("GET /media/map serves each cluster's cover, and not a hidden crew member's"`.
 - Client: `travel-buddy-standalone/src/features/media/__tests__/searchAndStores.test.ts:271#test('MD300 fetchMediaMap carries each cluster`
-  and `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:628#describe('MD300 — Map thumbnails:`
+  and `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:649#describe('MD300 — Map thumbnails:`
   (4 cases).
 
 **RED WHEN (narrowed from §22.5):** the Media Map's cluster source reads
@@ -7850,7 +7850,7 @@ draw. Five more had not been measured.
 1. **The image-error fallback. Fixed.**
    - When an image cannot load, CachedImage and DisplayMediaImage draw
      MediaFallback: a `haze` box captioned "Image unavailable" in `paper`
-     (`travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx:117#label: { ...t.small, color: color.paper, fontWeight: '600'`).
+     (`travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx:114#label: { ...t.small, color: color.paper, fontWeight: '600'`).
      That reads 1.19:1.
    - Eight Media sites show the caption. Each now passes a `mute` ground,
      on which it reads 5.27:1.
@@ -7864,11 +7864,11 @@ draw. Five more had not been measured.
    - The caption fails the same way on every non-Media surface in the app.
      MediaFallback's own colour is app-wide, so this lane did not change it.
 2. **Avatar. Passes.** With no photo, it draws initials in ink on a `haze`
-   disc (`travel-buddy-standalone/src/components/ui/Avatar.tsx:166#initial: { ...t.small, fontWeight: '700', color: color.ink },`).
+   disc (`travel-buddy-standalone/src/components/ui/Avatar.tsx:160#initial: { ...t.small, fontWeight: '700', color: color.ink },`).
    That reads 15.03:1 on the Watch, gems, World-viewer and Grid-viewer
    author rows.
    - The initials opt out of OS font scaling
-     (`travel-buddy-standalone/src/components/ui/Avatar.tsx:147#allowFontScaling={false}`).
+     (`travel-buddy-standalone/src/components/ui/Avatar.tsx:141#allowFontScaling={false}`).
      That is Avatar's own app-wide choice.
    - The name beside each avatar scales. The monogram is read as a label's
      icon (§31.13.8 (c)).
