@@ -794,14 +794,14 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
               <View style={styles.chipsRow}>
                 <Pressable
                   style={styles.chip}
-                  onPress={() => router.push('/create' as any)}
+                  accessibilityRole="button" onPress={() => router.push('/events/create')}
                 >
                   <PlusCircle size={12} color={color.signal} />
                   <Text style={styles.chipText}>Create Event</Text>
                 </Pressable>
                 <Pressable
                   style={styles.chip}
-                  onPress={() => router.push('/(tabs)/ai' as any)}
+                  accessibilityRole="button" onPress={() => router.push('/create')}
                 >
                   <Sparkles size={12} color={color.signal} />
                   <Text style={styles.chipText}>Post in Pulse</Text>

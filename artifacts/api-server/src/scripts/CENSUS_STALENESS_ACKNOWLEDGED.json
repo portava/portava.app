@@ -885,16 +885,18 @@
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. DV-40 and section 21.2. The signed recommendation remains the source of the item ID. Rejecting the wrong viewer or kind changes feedback acceptance, leaving issuance and exposure counting untouched. The Search test still asserts partial and empty responses separately and now exercises retirement of stale suggestions.",
       "reviewedBlobs": {
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
-        "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "c06c7f75621b161d1997fc89d817dd4a87419059",
+        "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "50e3d959dc8cf7d8ab85b6b71a89b073cd995b59",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "6ef33655d9e1051382aa908a5b7670a88258f631",
-        "artifacts/api-server/package.json": "f3ac8ebe3b8db63df5446b8c3d19e8a703276bca"
+        "artifacts/api-server/package.json": "f3ac8ebe3b8db63df5446b8c3d19e8a703276bca",
+        "travel-buddy-standalone/app/search.tsx": "f84b06183ce980c493b8e20a0e80dec100a2ed55"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
       "review20261217CapacityCut": "The API test script registers the capacity-cut database tests. The event route, visibility and Discovery consumption stay unchanged.",
       "review20261217Mixed": "Only the API test command changes to register the rolled-back mixed Trail reader regression. No Discovery ranking, visibility, source or analytics behavior changes.",
       "review20261217Timer": "Only the API database test list changes to register the interrupted Safe Return suite. No Discovery data, ranking, serving, eligibility or exposure logic changes.",
-      "review20261217NotificationDispatch": "Registered the notification concurrency suite. No Discovery read, ranking, attribution or exposure decision changes."
+      "review20261217NotificationDispatch": "Registered the notification concurrency suite. No Discovery read, ranking, attribution or exposure decision changes.",
+      "review20261217Destination": "The two empty-search creation actions route directly to the existing event wizard and post composer. No change to search results, suggestion ordering, input policy or partial coverage. The mounted refusal suite now checks both destinations."
     },
     {
       "census": "census-telegraph.md",
@@ -2815,8 +2817,11 @@
         "travel-buddy-standalone/src/services/media/__tests__/storyForeground.component.test.ts": "48ae77edf68a630c0df33dfb37c14f11d3151650",
         "travel-buddy-standalone/src/services/media/postcardForeground.ts": "2f57da6381c761c6b2f1099ea9ee32ae8994e6a8",
         "travel-buddy-standalone/src/services/media/publicationCheckpoint.ts": "5d3e7ce2677f58852c3b0a0ba9ac6a064d99eea6",
-        "travel-buddy-standalone/src/services/media/storyForeground.ts": "cf08e0a742724d40e6f81aa192819f0b7fcbf72c"
-      }
+        "travel-buddy-standalone/src/services/media/storyForeground.ts": "cf08e0a742724d40e6f81aa192819f0b7fcbf72c",
+        "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "5d46c38b583d2d1e2dc509f2efa84c895596acc1",
+        "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "66e074ecab7ecb7848a263f6e583e50f6ed3a975"
+      },
+      "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place."
     },
     {
       "census": "census-sensing.md",
@@ -4428,11 +4433,13 @@
         "travel-buddy-standalone/src/components/stamps/StampDetailModal.tsx": "b51a8a7d9f8f1262bc93d16d0cff258c090bae32",
         "travel-buddy-standalone/app/messages/[id].tsx": "59af286a4ffdb7db1141461a3844631e62d5ca9f",
         "travel-buddy-standalone/src/platform/input-assistance/paste/itineraryTimes.ts": "fb380f0431edc5f9a79283e69f8982bf685ec329",
-        "artifacts/api-server/src/routes/safeReturn.ts": "6d6d6decbbb93233d85f5d0559a1fd38872fcddb"
+        "artifacts/api-server/src/routes/safeReturn.ts": "6d6d6decbbb93233d85f5d0559a1fd38872fcddb",
+        "travel-buddy-standalone/app/search.tsx": "f84b06183ce980c493b8e20a0e80dec100a2ed55"
       },
       "review20261216ChatSuggestions": "G320 still reports send results, regardless of AI availability. The picker uses authorized trip titles, and the composer supplies a confirmed message ID. No new free text collection. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217ClockAndWithdrawal": "The existing zone formatter map now bounds successful and unavailable zones together. Trip labels consume its parts without caching typed text, labels or instants. The message screen only forwards the status loading flag to the cancellation control. No change to suggestions, clipboard handling or user consent.",
-      "review20261217StartReceipt": "The reviewed timer start forwards server-checked source scope. No change to input helpers or permission prompts."
+      "review20261217StartReceipt": "The reviewed timer start forwards server-checked source scope. No change to input helpers or permission prompts.",
+      "review20261217Destination": "The two empty-search creation actions route directly to the existing event wizard and post composer. No change to search results, suggestion ordering, input policy or partial coverage. The mounted refusal suite now checks both destinations."
     },
     {
       "census": "census-trust.md",

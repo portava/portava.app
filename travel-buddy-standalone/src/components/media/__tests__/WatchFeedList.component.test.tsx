@@ -12,6 +12,7 @@
  */
 
 import React from 'react';
+import { router } from 'expo-router';
 import { screen, render, act, fireEvent } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
@@ -178,6 +179,20 @@ describe('WatchFeedList — active item flag', () => {
     jest.clearAllMocks();
     Object.keys(mockCapturedIsActive).forEach((k) => delete mockCapturedIsActive[k]);
     mockCapturedOnLike = null;
+  });
+
+  it.each([
+    ['Café & Park / 西', 'Paris', 'Café & Park / 西'],
+    ['   ', '  New York  ', 'New York'],
+    [null, null, ''],
+  ])('Find here carries the displayed place into Search (%s)', async (name, city, query) => {
+    const item = { ...makeItem('place'), place: city ? { id: 'venue', name, city } : null };
+    const view = await render(<WatchFeedList {...makeProps({items: [item]})} />);
+    await fireEvent(view.getByLabelText(/^(Play|Pause) video$/), 'accessibilityAction',
+      {nativeEvent: {actionName: 'showMenu'}});
+    await fireEvent.press(view.getByLabelText('Find here'));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith(query ? { pathname: '/search', params: { q: query } } : '/search');
   });
 
   it('item-0 receives isActive=true and item-1 receives isActive=false when activeIndex=0', async () => {

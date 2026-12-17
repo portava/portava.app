@@ -3233,7 +3233,7 @@ than fix a claim.
 
 Failing first, both: `SearchSuggestionsPanel.refusal.component.test.tsx:100#it('OUTAGE, first query: does not print "No quick matches yet" when the server did not look',`
 (5 cases, 2 red before the change, 3 controls green throughout) and
-`search.refusal.component.test.tsx:280#it('OUTAGE with no rows: a PARTIAL refusal does not claim that nothing matched',`
+`search.refusal.component.test.tsx:293#it('OUTAGE with no rows: a PARTIAL refusal does not claim that nothing matched',`
 (with a control asserting a genuinely empty result must STILL say nothing
 matched, so suppressing the sentence unconditionally does not pass).
 

@@ -228,8 +228,8 @@ const CellWrapper = React.memo(function CellWrapper({
   }, [item.caption]);
 
   const handleFindHere = useCallback(() => {
-    const query = item.place?.name ?? item.place?.city ?? '';
-    router.push((`/discover?q=${encodeURIComponent(query)}`) as any);
+    const query = item.place?.name?.trim() || item.place?.city?.trim();
+    router.push(query ? { pathname: '/search', params: { q: query } } : '/search');
   }, [item.place]);
 
   const handleRadialDismiss = useCallback(() => {

@@ -30,7 +30,8 @@
 
 import React from 'react';
 import { invalidateDiscoveryCaches } from '../../src/services/discoveryViewerScope.ts';
-import { act, render, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
 import { searchUnified } from '../../src/services/discovery.ts';
 import { fetchCompassRecommendations } from '../../src/services/compass';
@@ -222,6 +223,18 @@ const PAST_DEBOUNCE = { timeout: 3000 };
 
 describe('SearchScreen — a refusal is not an empty result set', () => {
   afterEach(() => { jest.clearAllMocks(); });
+
+  it.each([['Create Event', '/events/create'], ['Post in Pulse', '/create']])(
+    'empty search opens the right composer for %s', async (label, target) => {
+      mockSearchUnified.mockResolvedValue({ ok: true, data: { results: [], nextCursor: null, timeLabel: null } });
+      mockFetchCompass.mockResolvedValueOnce({ ok: true, data: { recommendations: [{ id: 'one', type: 'place', title: 'Coffee shop' }] } });
+      const view = await render(<SearchScreen />);
+      await view.findByText('Coffee shop', undefined, PAST_DEBOUNCE);
+      await fireEvent.press(view.getByText(label));
+      expect(router.push).toHaveBeenCalledTimes(1);
+      expect(router.push).toHaveBeenCalledWith(target);
+    },
+  );
 
   it('OUTAGE: does NOT fire the Compass "no results" fallback for a search that never ran', async () => {
     mockSearchUnified.mockResolvedValue({
