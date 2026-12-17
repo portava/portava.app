@@ -105,6 +105,9 @@ jest.mock('../../lib/location/locationPayload.ts', () => ({
 }));
 
 import { PostcardComposer } from '../PostcardComposer.tsx';
+import { getPostcardUploadQueue } from '../../services/media/postcardUploadQueue.ts';
+import { createPostcard } from '../../services/postcards.ts';
+import { emitObservedAuthEvent, observedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
 function asset(kind: 'video' | 'image', size: { width: number; height: number } = { width: 1080, height: 1920 }): ImagePickerNS.ImagePickerAsset {
   return {
@@ -255,5 +258,172 @@ describe('PostcardComposer — MD282 device video compression, through its seam'
     expect(postcards().getUploadUrl.mock.calls[0]![1]).toEqual(expect.objectContaining({ fileSizeBytes: 900_000 }));
     expect(postcards().uploadToSignedUrl.mock.calls[0]![1]).toBe('file:///clip.small.mp4');
     expect(mockCompleteUpload.mock.calls[0]![2]).toEqual(expect.objectContaining({ fileSizeBytes: 900_000, width: 720, height: 1280 }));
+  });
+});
+
+describe('Postcard publication while the composer and queue overlap', () => {
+  beforeEach(() => {
+    resolvePick = null;
+    mockCompleteUpload.mockClear();
+    jest.mocked(createPostcard).mockClear();
+  });
+
+  async function leaveQueued() {
+    const queue = await getPostcardUploadQueue();
+    const start = jest.spyOn(queue, 'resumePending').mockResolvedValueOnce(undefined);
+    const { view } = await pickAndPost('image', undefined, false);
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    start.mockRestore();
+    expect((await queue.list())[0]?.stage).toBe('queued');
+    await view.unmount();
+    return queue;
+  }
+
+  it('settles once when the same success arrives by subscription and snapshot', async () => {
+    const queue = await getPostcardUploadQueue();
+    const list = queue.list.bind(queue);
+    jest.spyOn(queue, 'list').mockImplementationOnce(async () => {
+      await queue.resumePending();
+      return list();
+    });
+    const { onSuccess } = await pickAndPost('image');
+    await act(async () => { await queue.resumePending(); });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(createPostcard).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a success received while reopening ahead of a stale queue snapshot', async () => {
+    const queue = await leaveQueued();
+    const list = queue.list.bind(queue);
+    jest.spyOn(queue, 'list').mockImplementationOnce(async () => {
+      const earlier = await list();
+      await queue.resumePending();
+      return earlier;
+    });
+    const onSuccess = jest.fn();
+    const view = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={onSuccess} />);
+    await waitFor(() => expect(mockCompleteUpload).toHaveBeenCalledTimes(1));
+    await act(async () => { await queue.resumePending(); });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(view.queryByText('Cancel')).toBeNull();
+    expect(view.queryByText('Post')).toBeNull();
+    expect(createPostcard).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the saved job intact through a read failure and retries only the status check', async () => {
+    const queue = await leaveQueued();
+    jest.spyOn(queue, 'list').mockRejectedValueOnce(new Error('Storage unavailable'));
+    const onSuccess = jest.fn();
+    const view = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={onSuccess} />);
+    await view.findByText(/Saved upload could not be read/);
+    expect(view.queryByText('Change')).toBeNull();
+    expect(view.queryByText('Discard draft')).toBeNull();
+    expect(createPostcard).not.toHaveBeenCalled();
+    await fireEvent.press(view.getByRole('button', { name: 'Check saved upload again' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(createPostcard).toHaveBeenCalledTimes(1);
+    expect((await queue.list()).map(job => job.stage)).toEqual(['done']);
+  });
+
+  it('clears an already acknowledged job on reopen without a second callback or upload', async () => {
+    const queue = await leaveQueued();
+    await queue.resumePending();
+    const onSuccess = jest.fn();
+    const view = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={onSuccess} />);
+    await view.findByText('Library');
+    expect(view.queryByText('Post')).toBeNull();
+    expect(view.queryByText('Checking saved upload…')).toBeNull();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(createPostcard).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a delayed status read after leaving without resuming the job', async () => {
+    const queue = await leaveQueued();
+    const list = queue.list.bind(queue);
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const read = jest.spyOn(queue, 'list').mockImplementationOnce(async () => { await waiting; return list(); });
+    const onSuccess = jest.fn();
+    const view = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={onSuccess} />);
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    expect(view.queryByText('Change')).toBeNull();
+    await view.unmount();
+    await act(async () => { release(); });
+    expect((await list())[0]?.stage).toBe('queued');
+    expect(createPostcard).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('lets only the fresh session resume a stored job after its own status read', async () => {
+    const queue = await leaveQueued();
+    const list = queue.list.bind(queue);
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const read = jest.spyOn(queue, 'list')
+      .mockImplementationOnce(async () => {
+        const jobs = await list();
+        emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('draft-owner', 'next-session'));
+        return jobs;
+      })
+      .mockImplementationOnce(async () => { await waiting; return list(); });
+    const onSuccess = jest.fn();
+    await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={onSuccess} />);
+    // The private surface remounts for the new login. Hold that read open
+    // to separate the retiring callback from account-scoped queue recovery.
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect((await list())[0]?.stage).toBe('queued');
+    expect(createPostcard).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(createPostcard).toHaveBeenCalledTimes(1);
+    expect((await list()).map(job => job.stage)).toEqual(['done']);
+  });
+
+  it('does not revive a cancelled preparation after a new tap on the same photo', async () => {
+    let finish!: () => void;
+    mockPrepare.mockImplementationOnce(a => new Promise<Prepared>(resolve => {
+      finish = () => resolve({ ok: true, resized: false, asset: a });
+    }));
+    const { view, onSuccess } = await pickAndPost('image', undefined, false);
+    await fireEvent.press(view.getByText('Cancel'));
+    await act(async () => { fireEvent.press(view.getByText('Post')); finish(); });
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    const queue = await getPostcardUploadQueue();
+    await act(async () => { await queue.resumePending(); });
+    expect(createPostcard).toHaveBeenCalledTimes(1);
+    expect((await queue.list()).map(job => job.stage)).toEqual(['done']);
+  });
+
+  it('does not reattach a departed screen when enqueue returns late', async () => {
+    const queue = await getPostcardUploadQueue();
+    const enqueue = queue.enqueue.bind(queue);
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    jest.spyOn(queue, 'enqueue').mockImplementationOnce(async (input, options) => {
+      const job = await enqueue(input, options);
+      await waiting;
+      return job;
+    });
+    const { view, onSuccess } = await pickAndPost('image', undefined, false);
+    await waitFor(() => expect(queue.enqueue).toHaveBeenCalledTimes(1));
+    await view.unmount();
+    await act(async () => { release(); });
+    await queue.resumePending();
+    expect(createPostcard).toHaveBeenCalledTimes(1);
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('accepts two publish taps in one render as one request', async () => {
+    const onSuccess = jest.fn();
+    const view = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={onSuccess} />);
+    await act(async () => { fireEvent.press(view.getByText('Library')); });
+    await act(async () => { resolvePick!([asset('image')]); });
+    const post = await view.findByRole('button', { name: 'Publish postcard' });
+    await act(async () => { fireEvent.press(post); fireEvent.press(post); });
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    await act(async () => { await (await getPostcardUploadQueue()).resumePending(); });
+    expect(createPostcard).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 });

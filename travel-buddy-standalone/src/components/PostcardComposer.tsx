@@ -1,4 +1,4 @@
-import { getPostcardUploadQueue } from '../services/media/postcardUploadQueue.ts';
+import { getPostcardUploadQueue, type PostcardUploadQueue, type QueueEvent } from '../services/media/postcardUploadQueue.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 import { composerDraftKey } from '../services/localComposerDraft.ts';
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
@@ -132,42 +132,35 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   const [showVis, setShowVis] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const abortedRef = useRef(false);
+  const uploadAttempt = useRef(0);
+  const screenActive = useRef(visible);
   // §37 background upload (uploadTransportFlag; ships OFF): the job id this
   // composer is watching, and its queue subscription. Closing the composer
   // unsubscribes — it does NOT cancel: the queue owns the upload.
   const queuedJobRef = useRef<string | null>(null);
   const queueUnsubRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => queueUnsubRef.current?.(), []);
+  useEffect(() => {
+    screenActive.current = visible;
+    return () => { screenActive.current = false; stopWatchingQueue(); };
+  }, [visible]);
   const { pickMedia } = useMediaPicker();
-  const recoveryChecked = useRef(false);
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
   const [recoveringUpload, setRecoveringUpload] = useState(true);
   useEffect(() => {
-    if (!visible) { recoveryChecked.current = false; return; }
-    if (!draft.ready || recoveryChecked.current) return;
-    recoveryChecked.current = true;
+    if (!visible) { setRecoveringUpload(true); setPhase('pick'); return; }
+    if (!draft.ready) return;
     const jobId = draft.value.uploadJobId;
     if (!jobId) { setRecoveringUpload(false); return; }
     let active = true;
-    void getPostcardUploadQueue().then(async queue => {
-      const job = (await queue.list()).find(value => value.id === jobId);
-      if (!active || !owner?.isCurrent()) return;
-      if (!job || ['failed','cancelled'].includes(job.stage)) { setRecoveringUpload(false); return; }
-      if (job.stage === 'done') { await draft.clear(initial, draft.value); setRecoveringUpload(false); return; }
-      publicationRequested.current = true; setPhase('uploading'); queuedJobRef.current = jobId; setRecoveringUpload(false);
-      queueUnsubRef.current = queue.subscribe(event => {
-        if (!active || !owner.isCurrent() || event.job.id !== jobId) return;
-        if (typeof event.progress === 'number') setProgress(event.progress);
-        if (event.job.stage === 'done') { void draft.clear(initial, draft.value); stopWatchingQueue(); resetUpload(); onSuccess(); }
-        else if (['failed','cancelled'].includes(event.job.stage)) { publicationRequested.current = false; stopWatchingQueue(); resetUpload(); }
-        else if (event.job.retryable) setError('Upload paused. Close and reopen to retry.');
-      });
-      await queue.resumePending();
-    }).catch(() => { if (active) { setError('Saved upload could not be read. Reopen this draft to retry.'); } });
+    setError(null);
+    publicationRequested.current = true;
+    void getPostcardUploadQueue().then(queue => {
+      if (active && owner?.isCurrent()) return watchUpload(queue, draft.value, jobId, true);
+    }).catch(() => { if (active && owner?.isCurrent()) pauseRecovery(); });
     return () => { active = false; stopWatchingQueue(); };
-    // Reconcile once per visible visit; editing the recovered draft must not restart its upload.
+    // Reconcile on opening or explicit retry. Draft edits never restart a job.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.ready, visible]);
+  }, [draft.ready, visible, recoveryAttempt]);
 
   const restoredPreview = useRef<string | null>(null);
   const assetRecoveryActive = useRef(true);
@@ -176,14 +169,14 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   const restored = useRef(false);
   useEffect(() => { if (!visible) { selectionVersion.current++; restored.current = false; releaseDraftPreview(restoredPreview.current); restoredPreview.current = null; } }, [visible]);
   useEffect(() => {
-    if (!visible || !draft.ready || restored.current) return; restored.current = true;
+    if (!visible || !draft.ready || recoveringUpload || phase !== 'pick' || restored.current) return; restored.current = true;
     const saved = draft.value.asset;
     if (saved && userId) void restoreDraftAsset(saved.recoveryUri ?? saved.uri, userId).then(uri => {
       if (!assetRecoveryActive.current || !owner?.isCurrent()) { releaseDraftPreview(uri); return; }
       restoredPreview.current = uri;
       draft.setValue(previous => previous.asset === saved ? { ...previous, asset: { ...saved, uri } } : previous);
     }).catch(() => setError('Saved media could not be restored. Your caption is kept; select the media again.'));
-  }, [draft.ready, draft.value.asset, draft.setValue, userId, owner, visible]);
+  }, [draft.ready, draft.value.asset, draft.setValue, userId, owner, visible, recoveringUpload, phase]);
 
   async function pickPostcardMedia() {
     const version = ++selectionVersion.current;
@@ -246,10 +239,11 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   function resetUpload() {
     setPhase('pick'); setProgress(0); setError(null);
     setMentionSuggestions([]); setMentionVisible(false); setMentionLoading(false);
-    // Do not reset cancellation while an async continuation may still run.
   }
   async function cancelUpload() {
-    publicationRequested.current = false; abortedRef.current = true;
+    // A later Post tap cannot revive a cancelled encoder or enqueue.
+    uploadAttempt.current++;
+    publicationRequested.current = false;
     const jobId = queuedJobRef.current;
     if (jobId) await cancelQueuedJob(jobId);
     resetUpload();
@@ -356,24 +350,31 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   }
 
   async function handlePost() {
-    if (!asset || !draft.ready || recoveringUpload || !owner?.isCurrent() || owner.ownerId !== userId || phase === 'uploading') return;
-    publicationRequested.current = true; setError(null); setPhase('uploading'); setProgress(0); abortedRef.current = false;
+    if (publicationRequested.current || !asset || !draft.ready || recoveringUpload || !owner?.isCurrent() || owner.ownerId !== userId || phase === 'uploading') return;
+    const attempt = ++uploadAttempt.current;
+    publicationRequested.current = true; setError(null); setPhase('uploading'); setProgress(0);
     try {
-      const upload = await withinServerEnvelope(asset);
-      if (!upload || abortedRef.current || !owner.isCurrent()) { publicationRequested.current = false; return; }
+      const upload = await withinServerEnvelope(asset, attempt);
+      if (attempt !== uploadAttempt.current || !owner.isCurrent()) return;
+      if (!upload) { publicationRequested.current = false; return; }
       // Encoders return cache files; queue recovery needs its own durable copy.
       const uploadUri = await preserveDraftAsset(upload.uri, owner);
-      if (abortedRef.current || !owner.isCurrent()) {
+      if (attempt !== uploadAttempt.current || !owner.isCurrent()) {
         if (uploadUri !== (asset.recoveryUri ?? asset.uri)) await discardDraftAsset(uploadUri, owner.ownerId);
         return;
       }
-      await postThroughQueue({ ...upload, uri: uploadUri });
+      await postThroughQueue({ ...upload, uri: uploadUri }, attempt);
+    } catch {
+      if (attempt !== uploadAttempt.current || !owner.isCurrent()) return;
+      publicationRequested.current = false;
+      record('upload_failed', 'storage');
+      setError('Could not save this upload on your device. Check available storage and try again.');
+      setPhase('pick');
     }
-    catch { publicationRequested.current = false; record('upload_failed', 'storage'); setError('Could not save this upload on your device. Check available storage and try again.'); setPhase('pick'); }
   }
 
   /** The picked asset, brought inside the server's envelope — or null (error already shown). */
-  async function withinServerEnvelope(picked: PickedAsset): Promise<PickedAsset | null> {
+  async function withinServerEnvelope(picked: PickedAsset, attempt: number): Promise<PickedAsset | null> {
     if (picked.isVideo) return (await compressVideoForUpload(picked)).video; // §37 MD282: the SAME asset unless a compressor module is in the binary AND its switch is on (both absent today)
     const prepared = await prepareImageForUpload(
       normalizePickedAsset({
@@ -387,6 +388,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
         type: 'image',
       }),
     );
+    if (attempt !== uploadAttempt.current || !owner?.isCurrent()) return null;
     if (!prepared.ok) {
       setError(prepared.message);
       setPhase('pick');
@@ -422,8 +424,9 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
    * persists it before the first request and resumes it after a closed screen,
    * a backgrounded app or a relaunch. This composer only WATCHES the job.
    */
-  async function postThroughQueue(upload: PickedAsset) {
+  async function postThroughQueue(upload: PickedAsset, attempt: number) {
     const queue = await getPostcardUploadQueue();
+    if (attempt !== uploadAttempt.current || !owner?.isCurrent()) return;
     const submitted = draft.value;
     const job = await queue.enqueue({
       draftKey: userId ? composerDraftKey(userId, `postcard:${tripId ?? ''}:${layover?.sessionId ?? ''}`) : undefined,
@@ -445,44 +448,100 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       location: { ...postcardLocationFields(place, layover), ...tripFields },
       addToPassport: true,
       stampOverlay: stampOverlay && !upload.isVideo ? completePayloadFromDraft(stampOverlay) : undefined,
-    }, { start: false, owner: owner ?? undefined });
+    }, { start: false, owner });
     if (!job) {
+      if (attempt !== uploadAttempt.current || !owner.isCurrent()) return;
+      publicationRequested.current = false;
       setError('Please sign in to continue');
       setPhase('pick');
       return;
     }
-    if (abortedRef.current || !owner?.isCurrent()) { await queue.cancel(job.id); return; }
+    if (attempt !== uploadAttempt.current || !owner.isCurrent()) { await queue.cancel(job.id); return; }
     draft.setValue(previous => ({ ...previous, uploadJobId: job.id }));
     if (!await draft.persist()) { await queue.cancel(job.id); throw new Error('Draft save failed'); }
-    queuedJobRef.current = job.id;
-    queueUnsubRef.current?.();
-    const receive = (e: import('../services/media/postcardUploadQueue.ts').QueueEvent) => {
-      if (e.job.id !== job.id || e.job.accountId !== owner?.ownerId || !owner.isCurrent()) return;
-      if (e.paused) { setError('Upload paused. Return to the app to try again.'); return; }
-      if (typeof e.progress === 'number') setProgress(e.progress);
-      if (e.job.stage === 'done') {
-        stopWatchingQueue();
-        const warning =
-          e.job.result?.stampOverlayApplied === false ? stampOverlayErrorMessage(e.job.result.stampOverlayError) : null;
-        void draft.clear(initial, { ...submitted, uploadJobId: job.id }).then(cleared => { if (cleared && owner) void discardDraftAsset(submitted.asset?.recoveryUri ?? submitted.asset?.uri, owner.ownerId); });
-        resetUpload();
-        onSuccess();
-        if (warning) Alert.alert('Posted without stamp', warning);
-      } else if (e.job.stage === 'failed' || e.job.stage === 'cancelled') {
-        publicationRequested.current = false; stopWatchingQueue();
-        setError(e.job.lastError ?? 'Upload failed');
-        setPhase('pick');
-      } else if (e.job.retryable) {
-        setError(e.job.lastError ?? 'Waiting for a connection — your upload will continue.');
-      }
-    };
-    queueUnsubRef.current = queue.subscribe(receive);
-    // A fast job may have finished between enqueue's durable acknowledgement and subscription.
-    const latest = (await queue.list()).find(row => row.id === job.id);
-    if (latest) receive({ job: latest });
-    void queue.resumePending().catch(() => { if (owner?.isCurrent()) setError('Upload paused. Reopen this draft to retry.'); });
+    if (attempt !== uploadAttempt.current || !owner.isCurrent()) { await queue.cancel(job.id); return; }
+    if (!screenActive.current) {
+      // The app owns this queued job. Only a visible visit can consume its result.
+      void queue.resumePending().catch(() => { /* The durable job retries on foreground. */ });
+      return;
+    }
+    await watchUpload(queue, { ...submitted, uploadJobId: job.id }, job.id, false);
   }
 
+  // Subscribe first so the read of the durable job cannot miss a foreground
+  // completion. Only this watcher may settle it, even if both paths report it.
+  async function watchUpload(queue: PostcardUploadQueue, submitted: PostcardDraft,
+    jobId: string, reopening: boolean) {
+    stopWatchingQueue();
+    queuedJobRef.current = jobId;
+    let eventSeen = false;
+    let settled = false;
+    const current = () => queueUnsubRef.current === unsubscribe && owner?.isCurrent();
+    const receive = (e: QueueEvent, snapshot = false) => {
+      if (!current() || settled || e.job.id !== jobId || e.job.accountId !== owner?.ownerId) return;
+      if (!snapshot) eventSeen = true;
+      if (e.job.stage === 'done' && !e.job.cancelRequested) {
+        settled = true;
+        setRecoveringUpload(true);
+        setPhase('pick');
+        const warning = e.job.result?.stampOverlayApplied === false ? stampOverlayErrorMessage(e.job.result.stampOverlayError) : null;
+        void draft.clear(initial, submitted).then(cleared => {
+          if (!current()) return;
+          if (!cleared) { pauseRecovery(); return; }
+          stopWatchingQueue();
+          publicationRequested.current = false;
+          setRecoveringUpload(false);
+          resetUpload();
+          if (owner) void discardDraftAsset(submitted.asset?.recoveryUri ?? submitted.asset?.uri, owner.ownerId);
+          // Reconcile an already finished job without replaying a previous visit's success.
+          if (!reopening || !snapshot) {
+            onSuccess();
+            if (warning) Alert.alert('Posted without stamp', warning);
+          }
+        });
+        return;
+      }
+      setRecoveringUpload(false);
+      if (e.job.stage === 'failed' || e.job.stage === 'cancelled') {
+        settled = true;
+        stopWatchingQueue();
+        publicationRequested.current = false;
+        resetUpload();
+        setError(e.job.lastError ?? 'Upload failed');
+        return;
+      }
+      publicationRequested.current = true;
+      setPhase('uploading');
+      if (typeof e.progress === 'number') setProgress(e.progress);
+      if (e.paused || e.job.retryable) setError(e.job.lastError ?? 'Upload paused. Reopen this draft to retry.');
+    };
+    const unsubscribe = queue.subscribe(receive);
+    queueUnsubRef.current = unsubscribe;
+    try {
+      const latest = (await queue.list()).find(row => row.id === jobId && row.accountId === owner?.ownerId);
+      if (!current() || settled) return;
+      if (!eventSeen) {
+        if (!latest) { pauseRecovery(); return; }
+        receive({ job: latest }, true);
+      }
+    } catch {
+      if (current() && !settled && !eventSeen) pauseRecovery();
+      if (!eventSeen) return;
+    }
+    if (!current() || settled) return;
+    void queue.resumePending().catch(() => {
+      if (current() && !settled) setError('Upload paused. Reopen this draft to retry.');
+    });
+  }
+
+  function pauseRecovery() {
+    stopWatchingQueue();
+    setPhase('pick');
+    setRecoveringUpload(true);
+    setError('Saved upload could not be read. Check it again before editing.');
+  }
+
+  const checkingJob = phase === 'pick' && recoveringUpload && !!draft.value.uploadJobId;
   const visLabel = VISIBILITIES.find((v) => v.key === visibility)?.label ?? 'Public';
   const cityLabel = place?.country ? `${place.name}, ${place.country}` : place?.name ?? 'Search for a city';
   const progressPct = Math.round(progress * 100);
@@ -505,7 +564,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
             <X size={22} color={color.ink} />
           </Pressable>
           <Text style={s.headerTitle}>New Postcard</Text>
-          {phase === 'pick' && asset ? (
+          {phase === 'pick' && !checkingJob && asset ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Publish postcard"
@@ -521,8 +580,23 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
         </View>
 
         {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-        {phase === 'pick' && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" onPress={() => void discardDraft()}><Text>Discard draft</Text></Pressable> : null}
-        {phase === 'pick' && (
+        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" onPress={() => void discardDraft()}><Text>Discard draft</Text></Pressable> : null}
+        {checkingJob && (
+          <View style={s.uploadingWrap}>
+            {error ? (
+              <>
+                <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>
+                <Pressable accessibilityRole="button" style={s.stampAddBtn} onPress={() => {
+                  setError(null);
+                  setRecoveryAttempt(attempt => attempt + 1);
+                }}>
+                  <Text style={s.stampAddText}>Check saved upload again</Text>
+                </Pressable>
+              </>
+            ) : <Text accessibilityLiveRegion="polite" style={s.uploadingTitle}>Checking saved upload…</Text>}
+          </View>
+        )}
+        {phase === 'pick' && !checkingJob && (
           <KeyboardSafeView
             offset={insets.top}
             scrollViewProps={{ style: { flex: 1 } }}
