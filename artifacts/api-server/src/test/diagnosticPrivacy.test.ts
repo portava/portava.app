@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 function capture() {
   const child = spawnSync(process.execPath, ["--import", "tsx/esm", "--input-type=module", "-e", `
     import pinoHttp from 'pino-http';
-    import { logger } from './src/lib/logger.ts';
+    import { logger, requestLogPath } from './src/lib/logger.ts';
     import { EventEmitter } from 'node:events';
     const secret = 'SYNTHETIC_ROW_CONTENT';
     const row = { code: '23514', message: 'violates check constraint "trip_notes_len"',
@@ -49,6 +49,21 @@ function capture() {
     const response = { status(){return this}, json(data){this.result=data;return this} };
     await lookup.route.stack[0].handle({query:{input:secret}, headers:{},ip:'192.0.2.1'},response);
     if (response.result?.places?.length !== 0 || !response.result?.reason) throw Error('missing provider refusal');
+
+    const subject = 'aaaaaaaa-1111-4111-8111-111111111111';
+    logger.info({path:requestLogPath('/api/admin/deletion-requests/' + subject + '/execute?reason=' + secret)}, 'manual deletion path');
+    const { _setTestServiceClient } = await import('./src/lib/supabase.ts');
+    const { processDueDeletions } = await import('./src/lib/accountDeletionScheduler.ts');
+    _setTestServiceClient({ from(table) {
+      if (!['feature_flags','user_deletion_requests'].includes(table)) throw new Error(secret);
+      return {
+        select(){return this}, eq(){return this}, lte(){return this}, order(){return this},
+        maybeSingle(){return {data:{enabled:true}}},
+        limit(){return {data:[{user_id:subject, status:'pending', scheduled_at:'2020-01-01T00:00:00Z'}]}},
+      };
+    } });
+    const run = await processDueDeletions();
+    if (run.failed !== 1 || run.executed !== 0) throw Error('missing simulated cleanup failure');
   `], {
     cwd: fileURLToPath(new URL("../..", import.meta.url)),
     env: { NODE_ENV: "production", PATH: process.env.PATH, GOOGLE_MAPS_API_KEY: "synthetic-key" }, encoding: "utf8",
@@ -104,4 +119,16 @@ test("autocomplete logs the upstream status without the provider echo or activat
   assert.equal(reports.length, 1);
   assert.equal(reports[0].httpStatus, 403);
   assert.equal(JSON.stringify(reports).toUpperCase().includes("SYNTHETIC_ROW_CONTENT"), false);
+});
+
+test("manual deletion log path keeps the action without the account or query", () => {
+  const row = entries.find(e => e.msg === "manual deletion path");
+  assert.equal(row?.path, "/api/admin/deletion-requests/:user/execute");
+});
+
+test("the scheduled worker logs failed step names without subject, error text or private content", () => {
+  const rows = entries.filter(e => e.job === "AccountDeletionScheduler");
+  const failed = rows.find(e => Array.isArray(e.failedSteps));
+  assert.deepEqual(failed?.failedSteps, ["erase_canonical_account_media"]);
+  assert.doesNotMatch(JSON.stringify(rows), /aaaaaaaa-1111-4111-8111-111111111111|SYNTHETIC_ROW_CONTENT|cleanup unconfirmed/);
 });

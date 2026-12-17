@@ -96,18 +96,18 @@ async function processDueDeletionsImpl(): Promise<{
       if (outcome.ok) {
         executed += 1;
         if (outcome.warnings.length > 0) {
-          logger.warn({ userId, warnings: outcome.warnings }, "processDueDeletions: completed with warnings");
+          logger.warn({ warningCount: outcome.warnings.length }, "processDueDeletions: completed with warnings");
         }
       } else {
         failed += 1;
         logger.error(
-          { userId, failedSteps: outcome.steps.filter((s) => !s.ok) },
+          { failedSteps: outcome.steps.filter((s) => !s.ok).map((s) => s.step) },
           "processDueDeletions: deletion did not complete; request left pending for retry",
         );
       }
     } catch (err) {
       failed += 1;
-      logger.error({ err, userId }, "processDueDeletions: threw");
+      logger.error({ err }, "processDueDeletions: threw");
     }
   }
 

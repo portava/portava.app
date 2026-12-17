@@ -754,6 +754,7 @@ describe("POST /internal/deletion-requests/execute-due", () => {
   let base: string;
   const SECRET = "test-internal-secret";
   let savedSecret: string | undefined;
+  const workerLogs: unknown[] = [];
 
   before(async () => {
     savedSecret = process.env.INTERNAL_API_SECRET;
@@ -762,7 +763,8 @@ describe("POST /internal/deletion-requests/execute-due", () => {
       const app = express();
       app.use(express.json());
       app.use((req: any, _res: any, next: any) => {
-        req.log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+        const record = (...args: unknown[]) => { workerLogs.push(args); };
+        req.log = { info: record, warn: record, error: record, debug: record };
         next();
       });
       app.use("/api", profileRouter);
@@ -846,6 +848,7 @@ describe("POST /internal/deletion-requests/execute-due", () => {
   });
 
   it("leaves a failed request pending and reports it in `failed`", async () => {
+    workerLogs.length = 0;
     const c = makeClient({
       rows: {
         feature_flags: [{ flag: "account_deletion_worker_enabled", enabled: true }],
@@ -862,6 +865,10 @@ describe("POST /internal/deletion-requests/execute-due", () => {
     assert.equal(body.failed.length, 1);
     assert.equal(body.failed[0].userId, USER_ID);
     assert.ok(body.failed[0].failedSteps.some((s: any) => s.step === "auth_delete_user"));
+    const logged = JSON.stringify(workerLogs);
+    assert.match(logged, /auth_delete_user/);
+    assert.equal(logged.includes(USER_ID), false);
+    assert.doesNotMatch(logged, /auth API down/);
     assert.equal(
       opFor(c, "user_deletion_requests", "update"),
       undefined,

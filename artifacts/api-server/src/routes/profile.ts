@@ -1520,7 +1520,7 @@ router.post("/me/reactivate", async (req, res) => {
 
   if (cancelErr) {
     req.log.error(
-      { err: cancelErr, userId: user.id },
+      { err: cancelErr },
       "reactivate: could not cancel the pending deletion request — the account may still be deleted on schedule",
     );
     sendError(
@@ -1621,7 +1621,7 @@ router.post("/me/deactivate", async (req, res) => {
 
   if (statusErr) {
     req.log.error(
-      { err: statusErr, userId: user.id },
+      { err: statusErr },
       "deactivate: profiles.account_status write failed — the account is NOT deactivated",
     );
     sendError(res, "db_error", "Could not deactivate your account. Please try again.");
@@ -1705,7 +1705,7 @@ router.post("/me/delete-request", async (req, res) => {
       .from("user_account_states")
       .upsert({ user_id: user.id, state: "deactivated", updated_at: now }, { onConflict: "user_id,state" });
     if (statesErr) {
-      req.log.warn({ err: statesErr, userId: user.id }, "delete-request: user_account_states write failed (non-fatal)");
+      req.log.warn({ err: statesErr }, "delete-request: user_account_states write failed (non-fatal)");
     }
   }
 
@@ -1724,7 +1724,7 @@ router.post("/me/delete-request", async (req, res) => {
 
   if (statusErr) {
     req.log.error(
-      { err: statusErr, userId: user.id },
+      { err: statusErr },
       "delete-request: profiles.account_status write failed — the account is NOT hidden during the hold",
     );
     sendError(res, "db_error", "Your deletion is scheduled but the account could not be hidden. Please try again.");
@@ -1971,19 +1971,19 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
       if (outcome.ok) {
         executed += 1;
         if (outcome.warnings.length > 0) {
-          req.log.warn({ userId, warnings: outcome.warnings }, "deletion worker: completed with warnings");
+          req.log.warn({ warningCount: outcome.warnings.length }, "deletion worker: completed with warnings");
         }
       } else {
         const failedSteps = outcome.steps.filter((s) => !s.ok).map((s) => ({ step: s.step, error: s.error }));
         failed.push({ userId, failedSteps });
         req.log.error(
-          { userId, failedSteps },
+          { failedSteps: failedSteps.map(s => s.step) },
           "deletion worker: deletion did not complete; request left pending for retry",
         );
       }
     } catch (err: any) {
       failed.push({ userId, failedSteps: [{ step: "execute", error: err?.message ?? String(err) }] });
-      req.log.error({ err, userId }, "deletion worker: executeAccountDeletion threw");
+      req.log.error({ err }, "deletion worker: executeAccountDeletion threw");
     }
   }
 
