@@ -87,8 +87,13 @@ export default function PassportScreen() {
   const [tripsLoaded, setTripsLoaded] = useState(false); const [tripsError, setTripsError] = useState(false);
   const [stampsViewOpen, setStampsViewOpen] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
-  const [sectionOrderOverride, setSectionOrderOverride] = useState<PassportSectionKey[] | null>(null);
-  const [hiddenSectionsOverride, setHiddenSectionsOverride] = useState<PassportSectionKey[] | null>(null);
+  const [layoutOverride, setLayoutOverride] = useState<{
+    source: typeof profile; order: PassportSectionKey[]; hidden: PassportSectionKey[];
+  } | null>(null);
+  useEffect(() => {
+    setReorderOpen(false);
+    setLayoutOverride(null);
+  }, [ownUserId]);
   const [tabReorderOpen, setTabReorderOpen] = useState(false);
   const [tabOrderOverride, setTabOrderOverride] = useState<PassportTabKey[] | null>(null);
   const insets = useSafeAreaInsets();
@@ -263,8 +268,10 @@ export default function PassportScreen() {
   // Hidden sections: derive the effective (visible) section order for the owner
   // by filtering out any sections the owner has toggled off. Position in the
   // ordering is preserved so sections reappear in the right place when un-hidden.
-  const _rawSectionOrder = sectionOrderOverride ?? resolveSectionOrder(profile.passportSectionOrder);
-  const _hiddenSet = resolveHiddenSections(hiddenSectionsOverride ?? profile.passportHiddenSections);
+  // Use the acknowledged edit only until the profile refresh replaces its source.
+  const layout = layoutOverride?.source === profile && profile.id === ownUserId ? layoutOverride : null;
+  const _rawSectionOrder = layout?.order ?? resolveSectionOrder(profile.passportSectionOrder);
+  const _hiddenSet = resolveHiddenSections(layout?.hidden ?? profile.passportHiddenSections);
   const effectiveSectionOrder = _hiddenSet.size > 0
     ? _rawSectionOrder.filter((k) => !_hiddenSet.has(k))
     : _rawSectionOrder;
@@ -347,13 +354,12 @@ export default function PassportScreen() {
         onSuccess={() => { setPostcardComposerOpen(false); reload(); }}
       />{layoverPostcardId ? <PostcardComposer key={layoverPostcardId} visible layover={{ sessionId: layoverPostcardId, city: null }} onClose={() => { setLayoverPostcardId(null); router.setParams?.({ layoverPostcard: undefined }); }} onSuccess={() => { setLayoverPostcardId(null); router.setParams?.({ layoverPostcard: undefined }); reload(); }} /> : null}{/* census-layover L275 / LP-2 — a postcard of the layover whose id the route carried; the server decides the place and refuses anyone else's or an unfinished layover */}
       <PassportSectionReorderSheet
-        visible={reorderOpen}
-        initialOrder={sectionOrderOverride ?? resolveSectionOrder(profile.passportSectionOrder)}
-        initialHidden={hiddenSectionsOverride ?? profile.passportHiddenSections}
+        visible={reorderOpen && profile.id === ownUserId}
+        initialOrder={_rawSectionOrder}
+        initialHidden={layout?.hidden ?? profile.passportHiddenSections}
         onClose={() => setReorderOpen(false)}
         onSaved={(order, hidden) => {
-          setSectionOrderOverride(order);
-          setHiddenSectionsOverride(hidden.length > 0 ? hidden : null);
+          setLayoutOverride({ source: profile, order, hidden });
           reload();
         }}
       />

@@ -341,6 +341,16 @@ describe('PassportContent — focus TTL guard: reload suppressed within TTL', ()
 
   });
 
+  it('refreshes a confirmed layout edit on return before the normal TTL expires', async () => {
+    await render(<PassportScreen />);
+    const { isProfileStaleSince } = require('../../hooks/usePassport.ts');
+    dateSpy.mockReturnValue(BASE_TIME + 1000);
+    isProfileStaleSince.mockReturnValueOnce(true);
+    await act(async () => { capturedFocusCallback(); });
+    expect(isProfileStaleSince).toHaveBeenCalledWith(BASE_TIME);
+    expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
   it('calls reload() exactly once when refocused after the TTL has expired', async () => {
     await render(<PassportScreen />);
     await act(async () => {});

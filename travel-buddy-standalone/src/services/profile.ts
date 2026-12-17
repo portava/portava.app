@@ -128,20 +128,40 @@ export interface UpdateProfileInput {
   onboardingComplete?: boolean;
 }
 
-export async function updateMyProfile(patch: UpdateProfileInput): Promise<ProfileResult<OwnProfile>> {
+// The section editors submit a complete layout. Missing keys cannot acknowledge
+// a reset: null is the wire value for the classic order or no hidden sections.
+function layoutMatches(data: OwnProfile, patch: UpdateProfileInput): boolean {
+  const order = data.passportSectionOrder;
+  const hidden = data.passportHiddenSections;
+  const requestedOrder = patch.passportSectionOrder;
+  const requestedHidden = patch.passportHiddenSections;
+  return (requestedOrder === undefined || (requestedOrder === null ? order === null
+    : Array.isArray(order) && order.length === requestedOrder.length && order.every((key, i) => key === requestedOrder[i])))
+    && (requestedHidden === undefined || (requestedHidden === null ? hidden === null
+      : Array.isArray(hidden) && hidden.length === requestedHidden.length && requestedHidden.every(key => hidden.includes(key))));
+}
+
+export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?: string): Promise<ProfileResult<OwnProfile>> {
   profileReadGeneration += 1;
   if (!_testAuthToken && (!isSupabaseConfigured || !apiBase())) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const layout = patch.passportSectionOrder !== undefined || patch.passportHiddenSections !== undefined;
+  const owner = layout ? captureMessagingOwnerRequest() : null;
+  if (layout && (!owner || owner.ownerId !== layoutOwnerId || !owner.isCurrent())) {
+    return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Reopen your passport to edit this layout.' };
+  }
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/profile`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(patch),
-    });
+    const token = owner ? null : await freshToken();
+    if (!owner && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    const res = owner
+      ? await fetchOwnedApi('/api/me/profile', { owner, method: 'PATCH', body: patch })
+      : await fetch(`${apiBase()}/api/me/profile`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(patch),
+      });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
@@ -158,6 +178,9 @@ export async function updateMyProfile(patch: UpdateProfileInput): Promise<Profil
         message: data.warning ?? `Some fields could not be saved: ${data.unsavedFields.join(', ')}`,
         unsavedFields: data.unsavedFields,
       };
+    }
+    if (owner && (!owner.isCurrent() || data.id !== owner.ownerId || !layoutMatches(data, patch))) {
+      return { ok: false, data: null, errorKind: 'unconfirmed', message: 'Could not confirm the saved layout. Please try again.' };
     }
     return { ok: true, data };
   } catch (e) {
