@@ -15,7 +15,7 @@ import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
 import { StampArtwork } from '../StampArtwork.tsx';
 import { StampShareCard } from '../StampShareCard.tsx';
 import { useStampShare } from '../../hooks/useStampShare.ts';
-import { updateStampVisibility, toggleDisplayOnPassport } from '../../services/stamps.ts';
+import { useStampSettings } from '../../hooks/useStampSettings.ts';
 import { stampToLegacy, makeStampShareLinks } from '../../services/stampShareUtils.ts';
 import type { NewStampVisibility } from '../../services/stamps.ts';
 import type { PassportStampNew } from '../../services/passportStamps.ts';
@@ -60,8 +60,7 @@ interface Props {
 }
 
 export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpdated, username }: Props) {
-  const [visUpdating, setVisUpdating] = useState(false);
-  const [displayUpdating, setDisplayUpdating] = useState(false);
+  const { pending, notice, locked, change, retry } = useStampSettings(visible ? stamp : null, isOwner, onStampUpdated);
   const { cardRef, share, sharing, onArtworkSettled } = useStampShare(stamp, username ?? null);
   const [copied, setCopied] = useState(false);
 
@@ -111,26 +110,6 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
   const legacy = stampToLegacy(stamp);
   const rarity = stamp.definition?.rarity ? normalizeRarity(stamp.definition.rarity) : null;
   const rarityColor = rarity ? RARITY_COLORS[rarity].ring : null;
-
-  async function handleVisChange(vis: NewStampVisibility) {
-    if (!stamp) return;
-    setVisUpdating(true);
-    const res = await updateStampVisibility(stamp.id, vis);
-    setVisUpdating(false);
-    if (res.ok) {
-      onStampUpdated?.({ ...stamp, visibility: vis });
-    }
-  }
-
-  async function handleDisplayToggle(val: boolean) {
-    if (!stamp) return;
-    setDisplayUpdating(true);
-    const res = await toggleDisplayOnPassport(stamp.id, val);
-    setDisplayUpdating(false);
-    if (res.ok) {
-      onStampUpdated?.({ ...stamp, displayOnPassport: val });
-    }
-  }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -264,12 +243,15 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                       style={[
                         styles.visBtn,
                         stamp.visibility === opt.value && styles.visBtnActive,
-                        visUpdating && styles.visBtnDisabled,
+                        locked && styles.visBtnDisabled,
                       ]}
-                      onPress={() => handleVisChange(opt.value)}
-                      disabled={visUpdating}
+                      accessibilityRole="button"
+                      accessibilityLabel={opt.label}
+                      accessibilityState={{ selected: stamp.visibility === opt.value, busy: !!pending }}
+                      onPress={() => change({ key: 'visibility', value: opt.value })}
+                      disabled={locked}
                     >
-                      {visUpdating && stamp.visibility === opt.value ? (
+                      {pending?.key === 'visibility' && pending.value === opt.value ? (
                         <ActivityIndicator size="small" color={color.signal} />
                       ) : (
                         <Text style={[styles.visBtnText, stamp.visibility === opt.value && styles.visBtnTextActive]}>
@@ -285,13 +267,14 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                     <Text style={styles.toggleLabel}>Show on Passport</Text>
                     <Text style={styles.toggleSub}>Display this stamp on your public profile</Text>
                   </View>
-                  {displayUpdating ? (
+                  {pending?.key === 'displayOnPassport' ? (
                     <ActivityIndicator size="small" color={color.signal} />
                   ) : (
                     <Switch
                       accessibilityLabel="Show on Passport"
                       value={stamp.displayOnPassport}
-                      onValueChange={handleDisplayToggle}
+                      disabled={locked}
+                      onValueChange={value => change({ key: 'displayOnPassport', value })}
                       trackColor={{ false: color.haze, true: color.signal }}
                       thumbColor="#fff"
                     />
@@ -301,7 +284,11 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             )}
 
             {/* Share / copy-link row (public stamps only) */}
-            {stamp.visibility === 'public' && !stamp.isRevoked && (
+            {notice && <Text accessibilityRole="alert" style={styles.toggleSub}>{notice}</Text>}
+            {retry && <Pressable accessibilityRole="button" style={styles.shareBtn} onPress={retry}>
+              <Text style={styles.shareBtnText}>Check settings again</Text>
+            </Pressable>}
+            {!locked && stamp.visibility === 'public' && !stamp.isRevoked && (
               <View style={styles.shareRow}>
                 <Pressable
                   style={[styles.shareBtn, sharing && styles.shareBtnDisabled, { flex: 1 }]}

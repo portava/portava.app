@@ -358,6 +358,19 @@ export async function updateStampVisibility(
     ? {ok:true,data:undefined} : {ok:false,message:'unconfirmed'};
 }
 
+export async function toggleDisplayOnPassport(
+  stampId: string,
+  displayOnPassport: boolean,
+  context: OwnedApiContext = {},
+): Promise<ApiResult<void>> {
+  const res = await apiPatch<{id:string; displayOnPassport:boolean}>(
+    `/stamps/${encodeURIComponent(stampId)}/display`, { displayOnPassport }, context,
+  );
+  if (!res.ok) return res;
+  return res.data?.id === stampId && res.data.displayOnPassport === displayOnPassport
+    ? {ok:true,data:undefined} : {ok:false,message:'unconfirmed'};
+}
+
 // ── Memories ───────────────────────────────────────────────────────────────
 
 export async function getMyPassportMemories(): Promise<ApiResult<PassportMemory[]>> {

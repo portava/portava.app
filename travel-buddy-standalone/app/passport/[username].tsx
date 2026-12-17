@@ -71,6 +71,11 @@ export default function PassportDeepLinkScreen() {
   return <PassportDocumentScreenInner key={JSON.stringify([scope, rawUsername])} />;
 }
 
+function returnFromPassport() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/(tabs)/' as any);
+}
+
 function PassportDocumentScreenInner() {
   const { username: rawUsername, via } = useLocalSearchParams<{ username: string; via?: string }>();
   const username = (rawUsername ?? '').replace(/^@/, '');
@@ -255,7 +260,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
@@ -272,7 +277,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>Not Found</Text>
@@ -282,7 +287,7 @@ function PassportDocumentScreenInner() {
           <Text style={vs.stateIcon}>🔍</Text>
           <Text style={vs.stateTitle}>No one here</Text>
           <Text style={vs.stateSub}>@{username} doesn't exist.</Text>
-          <Pressable style={vs.homeBtn} onPress={() => router.replace('/(tabs)/' as any)}>
+          <Pressable style={vs.homeBtn} accessibilityRole="button" onPress={() => router.replace('/(tabs)/' as any)}>
             <Text style={vs.homeBtnText}>Go home</Text>
           </Pressable>
         </View>
@@ -315,7 +320,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
@@ -349,7 +354,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
@@ -368,7 +373,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>Error</Text>
@@ -410,7 +415,7 @@ function PassportDocumentScreenInner() {
       {/* Nav header */}
       <View style={[vs.header, { paddingTop: insets.top + 6 }]}>
         <Pressable
-          onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}
+          onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back"
           style={vs.backBtn}
           hitSlop={8}
         >

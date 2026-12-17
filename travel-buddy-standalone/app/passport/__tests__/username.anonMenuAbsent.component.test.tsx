@@ -251,6 +251,26 @@ describe('Public passport screen — ⋯ button visibility for unauthenticated v
     await act(async () => {});
   });
 
+  it.each([true, false])('returns from a missing passport with prior history = %s and keeps Go home distinct', async warm => {
+    const { router } = jest.requireMock('expo-router');
+    router.canGoBack.mockReturnValue(warm);
+    mockUseSession.mockReturnValue({ isAuthed: false, userId: null });
+    mockUsePublicPassport.mockReturnValue({ ...BASE_PASSPORT_STATE, profile: null, notFound: true });
+    await render(<PassportDeepLinkScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    if (warm) {
+      expect(router.back).toHaveBeenCalledTimes(1);
+      expect(router.replace).not.toHaveBeenCalled();
+    } else {
+      expect(router.replace).toHaveBeenCalledWith('/(tabs)/');
+      expect(router.back).not.toHaveBeenCalled();
+    }
+    jest.clearAllMocks();
+    await fireEvent.press(screen.getByText('Go home'));
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/');
+    expect(router.back).not.toHaveBeenCalled();
+  });
+
   it('does NOT render the ⋯ button when the visitor is unauthenticated (isAuthed=false)', async () => {
     // Anonymous visitor: no session, no userId.
     mockUseSession.mockReturnValue({ isAuthed: false, userId: null });

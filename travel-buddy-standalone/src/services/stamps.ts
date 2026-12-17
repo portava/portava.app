@@ -18,7 +18,8 @@ export type {
 /** Visibility values used by the new /api/stamps/* endpoints (v2). */
 export type NewStampVisibility = 'public' | 'friends_only' | 'private';
 
-import { supabase } from '../lib/supabase.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import type { PassportStampNew, StampDefinition } from './passportStamps.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
@@ -48,26 +49,6 @@ async function apiGet<T>(path: string): Promise<ApiResult<T>> {
       const body = await res.json().catch(() => ({}));
       return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
     }
-    return { ok: true, data: await res.json() };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
-  }
-}
-
-async function apiPatch<T>(path: string, body: unknown): Promise<ApiResult<T>> {
-  const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
-  try {
-    const res = await fetch(`${apiBase()}/api${path}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      const b = await res.json().catch(() => ({}));
-      return { ok: false, message: (b as any)?.message ?? `API ${res.status}` };
-    }
-    if (res.status === 204) return { ok: true, data: {} as T };
     return { ok: true, data: await res.json() };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
@@ -176,21 +157,8 @@ export async function getMyProgress(): Promise<ApiResult<StampProgress>> {
   return { ok: true, data: { nextStamp: incomplete[0] ?? null } };
 }
 
-/** PATCH /stamps/:userStampId/visibility — update stamp visibility (owner only). */
-export async function updateStampVisibility(
-  userStampId: string,
-  visibility: NewStampVisibility,
-): Promise<ApiResult<void>> {
-  return apiPatch<void>(`/stamps/${userStampId}/visibility`, { visibility });
-}
-
-/** PATCH /stamps/:userStampId/display — toggle display_on_passport (owner only). */
-export async function toggleDisplayOnPassport(
-  userStampId: string,
-  display: boolean,
-): Promise<ApiResult<void>> {
-  return apiPatch<void>(`/stamps/${userStampId}/display`, { displayOnPassport: display });
-}
+// Both entry points use the same session and receipt checks as the Passport list.
+export { updateStampVisibility, toggleDisplayOnPassport } from './passportStamps.ts';
 
 /** GET /stamps/profile/:username — public stamps for a given username. */
 export async function getProfileStamps(
@@ -207,26 +175,29 @@ export async function getProfileStamps(
  */
 export async function getStampById(
   stampId: string,
+  context: OwnedApiContext = {},
 ): Promise<ApiResult<{ stamp: PassportStampNew; isOwner: boolean }>> {
-  const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  const owner = context.owner ?? captureMessagingOwnerRequest();
+  if (!owner?.isCurrent()) return { ok: false, message: 'Sign in to view this stamp.' };
+  const unavailable = { ok: false as const, message: 'Could not verify this stamp.' };
   try {
-    const res = await fetch(`${apiBase()}/api/stamps/${encodeURIComponent(stampId)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetchOwnedApi(`/api/stamps/${encodeURIComponent(stampId)}`, { ...context, owner });
     if (res.status === 404) return { ok: false, message: 'Stamp not found' };
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
-    }
-    const json = await res.json();
-    const stamp = mapStamp((json as any).stamp);
-    const { data: { user } } = await supabase.auth.getUser();
-    // formatStamp() in the API server converts user_id → userId (camelCase)
-    const isOwner = user?.id != null && (json as any).stamp?.userId === user.id;
+    if (!res.ok) return unavailable;
+    const raw = (await res.json())?.stamp;
+    // The list mapper has legacy public defaults. An individual stamp must
+    // establish the actual audience before owner controls or sharing can open.
+    if (!owner.isCurrent() || context.isCurrent?.() === false || raw?.id !== stampId ||
+        typeof raw.userId !== 'string' || !raw.userId.trim() ||
+        !['public','friends_only','private','circle_only','trip_crew'].includes(raw.visibility) ||
+        typeof raw.displayOnPassport !== 'boolean' || typeof raw.isRevoked !== 'boolean') return unavailable;
+    const isOwner = owner.ownerId === raw.userId;
+    if (!isOwner && (raw.isRevoked || !['friends_only','public'].includes(raw.visibility))) return unavailable;
+    const stamp = mapStamp(raw);
+    if (stamp.displayOnPassport !== raw.displayOnPassport || stamp.isRevoked !== raw.isRevoked) return unavailable;
     return { ok: true, data: { stamp, isOwner } };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+  } catch {
+    return unavailable;
   }
 }
 
