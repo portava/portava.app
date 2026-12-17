@@ -91,17 +91,6 @@ jest.mock('../../../src/hooks/useSocialVersion', () => ({
   useSocialVersion:  jest.fn(() => 0),
 }));
 
-// NOTE: intentionally exhaustive — Stamp / Chip are rendering primitives with
-// no logic under test; stubbing avoids deep SVG / Reanimated import chains.
-jest.mock('../../../src/components/ui', () => ({
-  Stamp: () => null,
-  Chip: ({ label }: { label: string }) => {
-    const RN = require('react-native');
-    const R  = require('react');
-    return R.createElement(RN.Text, null, label);
-  },
-}));
-
 // ── Test ──────────────────────────────────────────────────────────────────────
 
 import Onboarding from '../onboarding';
@@ -142,4 +131,28 @@ it('waits for session restoration and sends signed-out users to sign-in before r
   } finally {
     mockSession.mockReturnValue({ loading: false, userId: 'fixture' });
   }
+});
+
+it('announces the restored travel style and every selected interest after edits', async () => {
+  const profile = require('../../../src/services/profile').getMyProfile;
+  profile.mockResolvedValueOnce({ ok: true, data: {
+    username: 'sampletraveler', ageGateRequired: false, travelStyle: 'group', interests: ['beach'],
+  } });
+  await render(<Onboarding />);
+  await fireEvent.changeText(await screen.findByPlaceholderText('e.g. Drae Torres'), 'Sample Traveler');
+  const next = () => fireEvent.press(screen.getByText('Next →'));
+  await next();
+  await next();
+  const option = (name: string, selected: boolean) => screen.getByRole('button', { name, selected });
+  expect(option('group', true)).toBeTruthy();
+  await fireEvent.press(option('solo', false));
+  expect(option('group', false)).toBeTruthy();
+  expect(option('solo', true)).toBeTruthy();
+  await next();
+  expect(option('beach', true)).toBeTruthy();
+  await fireEvent.press(option('food', false));
+  expect(option('food', true)).toBeTruthy();
+  await fireEvent.press(option('beach', true));
+  expect(option('beach', false)).toBeTruthy();
+  expect(option('food', true)).toBeTruthy();
 });

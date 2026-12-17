@@ -82,6 +82,29 @@ async function openWithPlace() {
 describe('the location choices say what the server does', () => {
   beforeEach(() => mockCreate.mockClear());
 
+  it('exposes the current category, location and audience choices independently', async () => {
+    const view = await openWithPlace();
+    const option = (name: string, selected: boolean) => view.getByRole('button', { name, selected });
+    await waitFor(() => expect(option('Category, Tip', true)).toBeTruthy());
+    expect(option('Location, After I leave', true)).toBeTruthy();
+    expect(option('Visibility, Public', true)).toBeTruthy();
+    await fireEvent.press(option('Category, Safety', false));
+    await fireEvent.press(option('Location, Hidden', false));
+    await fireEvent.press(option('Visibility, Private', false));
+    expect(option('Category, Tip', false)).toBeTruthy();
+    expect(option('Location, After I leave', false)).toBeTruthy();
+    expect(option('Visibility, Public', false)).toBeTruthy();
+    for (const name of ['Category, Safety', 'Location, Hidden', 'Visibility, Private']) {
+      expect(option(name, true)).toBeTruthy();
+    }
+    await fireEvent.press(view.getByRole('button', { name: 'Remove location' }));
+    expect(view.queryByText('Share location')).toBeNull();
+    expect(option('Visibility, Private', true)).toBeTruthy();
+    expect(option('Category, Safety', true)).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Close post composer' })).toBeTruthy();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
   it('attaching a place defaults to after-exit, and says the whole post waits', async () => {
     const view = await openWithPlace();
     await waitFor(() =>

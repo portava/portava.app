@@ -867,11 +867,11 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 </Pressable>
               )}
               {isHost ? (
-                <Pressable style={styles.headerBtn} onPress={() => setShowDashboard(true)} hitSlop={8}>
+                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Open host dashboard" onPress={() => setShowDashboard(true)} hitSlop={8}>
                   <Settings size={20} color={color.ink} />
                 </Pressable>
               ) : event ? (
-                <Pressable style={styles.headerBtn} onPress={handleOverflow} hitSlop={8}>
+                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Event options" onPress={handleOverflow} hitSlop={8}>
                   <MoreVertical size={20} color={color.mute} />
                 </Pressable>
               ) : null}
@@ -1392,7 +1392,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 <ChevronDown size={14} color={color.ink} />
               </Pressable>
               {event.chatThreadId && event.chatEnabled && (
-                <Pressable style={styles.chatBtn} onPress={handleJoinChat}>
+                <Pressable style={styles.chatBtn} accessibilityRole="button" accessibilityLabel="Open event chat" onPress={handleJoinChat}>
                   <MessageSquare size={18} color={color.ink} />
                 </Pressable>
               )}

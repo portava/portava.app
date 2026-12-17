@@ -358,6 +358,17 @@ describe('Private menu actions', () => {
 });
 
 describe('Event access corrections', () => {
+  it('exposes host and attendee actions by name only when they are available', async () => {
+    mockGetEvent.mockResolvedValueOnce(payload({ isHost: true })).mockResolvedValueOnce(
+      payload({ myRsvp: 'going', chatThreadId: 't', chatEnabled: true }));
+    const view = await render(<EventDetailScreen />);
+    expect(await view.findByRole('button', {name: 'Open host dashboard'})).toBeTruthy();
+    expect(view.queryByRole('button', {name: 'Event options'})).toBeNull();
+    await fireEvent.press(view.getByText('marker:checkin'));
+    expect(view.queryByRole('button', {name: 'Open host dashboard'})).toBeNull();
+    expect(view.getByRole('button', {name: 'Event options'})).toBeTruthy();
+    expect(view.getByRole('button', {name: 'Open event chat'})).toBeTruthy();
+  });
   it.each([
     ['private', { ok: true, data: { isPrivate: true, id: 'event-tm' } }],
     ['unavailable', { ok: false, message: 'Refresh unavailable' }],

@@ -86,6 +86,23 @@ it('keeps gallery videos eligible for ordinary sharing without offering a record
  await waitFor(() => expect(createStory).toHaveBeenCalled());
  expect(issueRecordingStamp).not.toHaveBeenCalled();
 });
+it('lets a screen reader replace or remove an attachment independently without opening the picker on removal', async () => {
+  tagCameraResult();
+  await render(<UnifiedPostComposer onClose={jest.fn()} initialText="New clip" />);
+  const button = (name: string) => screen.getByRole('button', { name });
+  await fireEvent.press(button('Add photo or video'));
+  const replace = button('Replace attached video');
+  const remove = button('Remove video');
+  expect(replace).not.toContainElement(remove);
+  expect(screen.getByRole('checkbox')).toBeTruthy();
+  await fireEvent.press(remove);
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Remove video' })).toBeNull();
+  expect(button('Add photo or video')).toBeTruthy();
+  expect(uploadMedia).not.toHaveBeenCalled();
+  expect(mockPostCreate).not.toHaveBeenCalled();
+});
+
 it('retries only stamp issuance after the Media post has been published', async () => {
  tagCameraResult(); jest.mocked(issueRecordingStamp).mockRejectedValueOnce(new Error('offline'));
  const done = jest.fn();
@@ -94,6 +111,8 @@ it('retries only stamp issuance after the Media post has been published', async 
  await fireEvent.press(screen.getByRole('checkbox'));
  await fireEvent.press(screen.getAllByText('Post Update').slice(-1)[0]!);
  await screen.findByText(/Published. Recording stamp not confirmed/);
+ expect(screen.getByRole('button', { name: 'Remove video' })).toBeDisabled();
+ expect(screen.getByRole('button', { name: 'Replace attached video' })).toBeDisabled();
  expect(done).not.toHaveBeenCalled();
  await fireEvent.press(screen.getByText('Retry recording stamp'));
  await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
