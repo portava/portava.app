@@ -1696,7 +1696,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await db.exec(reviewedOptionsSql);
     const rollbackOptions=readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4340-trip-reviewed-options-rollback.sql'),'utf8');
     await db.exec(rollbackOptions);
-    const removed=await db.query("SELECT to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') AS reader");
+    const removed=await db.query<{reader:string|null}>("SELECT to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') AS reader");
     assert.equal(removed.rows[0]!.reader,null);
     await db.exec(reviewedOptionsSql);
     const bookingSql=migration('4342_trail_option_bookings');
@@ -1711,7 +1711,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     const earlier=(await definitions()).rows;
     await db.exec(titleSql);
     if (!serviceKind) {
-      const roles=await db.query(`SELECT role,has_function_privilege(role,
+      const roles=await db.query<{role:string;usable:boolean}>(`SELECT role,has_function_privilege(role,
         'public.trail_review_binding_matches(uuid,jsonb,jsonb)','EXECUTE') usable
         FROM unnest(ARRAY['anon','authenticated','service_role']) role ORDER BY role`);
       assert.deepEqual(roles.rows.map(row=>row.usable),[false,false,true]);
@@ -2807,8 +2807,9 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             await db.exec('RESET ROLE');
             await db.query("UPDATE places SET updated_at=updated_at+interval '1 second' WHERE id=$1",[origin]);
             await db.exec('SET ROLE service_role');
-            const stale=await db.query('SELECT trail_request_current(r,$2) current FROM trail_itinerary_requests r WHERE r.id=$1',[movingRequest,clock]);
-            assert.equal(Boolean(stale.rows[0]?.current),false);
+            const stale=await db.query<{current:boolean|null}>('SELECT trail_request_current(r,$2) current FROM trail_itinerary_requests r WHERE r.id=$1',[movingRequest,clock]);
+            assert.equal(stale.rows.length,1);
+            assert.ok(stale.rows[0]!.current === false || stale.rows[0]!.current === null);
           } finally {
             await db.exec('ROLLBACK TO SAVEPOINT moving_service');
           }
@@ -3161,7 +3162,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               const {paymentLedgerAdapter}=await import('../services/payments/bookingPayments/ledgerAdapter.js');
               const ledger=paymentLedgerAdapter({rpc:async(name:string,args:{p:unknown})=>{
                 assert.ok(['payment_account_ensure','payment_post_transaction'].includes(name));
-                const {rows}=await db.query(`SELECT public.${name}($1::jsonb) v`,[JSON.stringify(args.p)]);
+                const {rows}=await db.query<{v:unknown}>(`SELECT public.${name}($1::jsonb) v`,[JSON.stringify(args.p)]);
                 return {data:rows[0].v,error:null};
               }});
               for(let i=0;i<2;i++) {
@@ -3577,7 +3578,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               const historyRows=async()=>{
                 await db.exec('RESET ROLE');
                 try {
-                  return (await db.query(`SELECT
+                  return (await db.query<{decisions:unknown;receipts:unknown}>(`SELECT
                     (SELECT jsonb_agg(d ORDER BY person,revision) FROM trail_itinerary_decisions d WHERE version=$1) decisions,
                     (SELECT jsonb_agg(o ORDER BY stop) FROM trail_service_observations o WHERE version=$1) receipts`,
                     [currentApproval.version])).rows[0]!;

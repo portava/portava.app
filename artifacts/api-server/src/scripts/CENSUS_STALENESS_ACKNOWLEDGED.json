@@ -4800,7 +4800,7 @@
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76",
         "artifacts/api-server/src/routes/events.ts": "da2980e20532a92111e8192b3e79b854ad07a3e8",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "8a42f76a010e3dc3c6132fdc5e3c8811af6afc05",
-        "artifacts/api-server/src/test/eventFailedReads.test.ts": "ea6c745c8d588b57de1ffd987873eed15be6c670",
+        "artifacts/api-server/src/test/eventFailedReads.test.ts": "be2a88143d0c0b3a433b1f27fcf552b19ee42cb9",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "5956c3d69aab6a746b6e77efe1ec9b5261ec70bf",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "8d1067db61a6f3ac5b6b3ebb3523409b492c914a",
         "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "eb6e2e90e0dff43586259e6b6722a1f24954ac91",
@@ -4825,7 +4825,8 @@
       "review20261217CompassMemoryRecovery": "The existing Compass memory routes recheck circle teaching and validate an optional row revision for Edit and Forget. No other route or response shape changed.",
       "review20261217SafeReturnRecipient": "The existing live-share start compares a sender's optional reviewed recipient with the selected contact and the stored grant before notification. Reviewed requests acknowledge session, contact and recipient to the sender only. Recipient projections, timer and trip writes, authority checks and notification channels are unchanged. The concurrent-start experiment stays outside migrations.",
       "review20261217DeletionStatus": "Settings withholds account changes during deletion and after a conflicting response. The Privacy information link and its destination in TV-7c remain unchanged. No Trust reversal or retention rules change. AccountStatusGate replaces the reactivation button with status and sign-out controls after deletion starts. It refreshes on cancellation conflicts. This does not implement suspension appeals (TV-4b), alter review visibility or decide TRV2-10.",
-      "review20261217SeatComment": "The L4 explanation now points to applied migration 4357 by name. Only the comment changed. No admission, Trips or Trust behavior or test assertion changed."
+      "review20261217SeatComment": "The L4 explanation now points to applied migration 4357 by name. Only the comment changed. No admission, Trips or Trust behavior or test assertion changed.",
+      "review20261217EventReviewTypes": "Five test queries now identify the returned columns on both database fixtures. The stale Trail check also requires one actual row. The event read refusal paths and production owners are unchanged. All 216 fixture tests passed."
     },
     {
       "census": "census-wall.md",
