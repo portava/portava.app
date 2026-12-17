@@ -788,7 +788,10 @@ const s = StyleSheet.create({
   },
   saveFailure: {
     ...t.small,
-    color: color.signalStrong,
+    // ink, not signalStrong: a new-token use must be a pair the shared-sheet
+    // contrast guard measures (sharedSheetContrast.consumers.test.ts), and ink
+    // clears AA on the card; the words already say the save failed.
+    color: color.ink,
     fontSize: 10,
   },
 });
