@@ -22,7 +22,9 @@ python3 modules/portava-background-upload/tests/run-android-fixtures.py \
   --serial emulator-5580 --adb-server-port 5040
 ```
 
-Coverage: four JVM destination/file policy tests and five Android 36 instrumentation tests. A throttled 16 MiB synthetic TLS upload verifies bytes continue after Home, a foreground notification is posted and the server receives exact bytes. Other checks cover session replacement, notification cancellation receipts, redirect refusal, and bounded queued work. The test-only TLS certificate is injected into the core fixture; the production module always uses the system trust store. The Expo bridge is separately compiled against Expo 54 / Modules Core 3.0.30 / Android 36.
+The earlier fixture covered four JVM destination/file policy tests and five Android 36 instrumentation tests. A throttled 16 MiB synthetic TLS upload verifies bytes continue after Home, a foreground notification is posted and the server receives exact bytes. Other checks cover session replacement, notification cancellation receipts, redirect refusal, and bounded queued work. The test-only TLS certificate is injected into the core fixture; the production module always uses the system trust store. The previous bridge was compiled against Expo 54 / Modules Core 3.0.30 / Android 36.
+
+The sixth instrumentation test sends both a previous job’s notification action and a legacy untagged action after binding a new job. The original action must record cancellation only for its original job. The new transfer must finish. The current bridge still needs a compile and all six tests need an emulator run. The local process-restart replay models notification delivery and cannot certify Android behavior.
 
 The JS suites cover staging, exact missing-part recovery, queue persistence/cancellation, session replacement during binding/token refresh, cancellation before restart, work enqueued during an active transfer, endpoint trust and request deadlines. None of these checks certify an installed production build, physical Android OEM scheduling, iOS background behavior, or a production upload.
 
