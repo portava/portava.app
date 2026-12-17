@@ -470,10 +470,7 @@ function PostDraft({
     const submitted = draft.value;
     const publicationOperation = submitted.publicationOperation ?? newClientEventId();
     let operation: string | undefined = submitted.uploadOperation;
-    if (stamp.pending) {
-      if (await stamp.finish(stamp.pending)) { onSuccess?.(); onClose(); }
-      return;
-    }
+    if (stamp.pending) return;
     // Acquire the shared submit lock before any async work.
     // The `submitting` flag from usePostActions only flips true inside create(),
     // AFTER the upload phase — so without this lock a rapid double-tap could
@@ -631,6 +628,52 @@ function PostDraft({
     finally { discarding.current = false; }
   };
   const dismiss = createComposerDismissHandlers(leaveComposer);
+
+  // Publishing clears the submitted draft, including its type and attachment.
+  // Keep the receipt reachable even when the composer started empty.
+  if (stamp.pending) {
+    const receipt = stamp.pending;
+    const busy = submitting || inFlight;
+    const current = () => !closed.current && owner?.ownerId === userId && owner?.isCurrent()
+      && receipt.recording.session.owner.isCurrent();
+    const done = () => {
+      if (!current()) return;
+      closed.current = true;
+      onSuccess?.();
+      onClose();
+    };
+    const retry = async () => {
+      if (busy || !current() || !submitLock.current.acquire()) return;
+      setInFlight(true);
+      try {
+        if (await stamp.finish(receipt)) done();
+      } finally {
+        submitLock.current.release();
+        setInFlight(false);
+      }
+    };
+    return (
+      <View style={uc.page}>
+        <ScrollView contentContainerStyle={[uc.scroll, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.lg }]}>
+          <Text accessibilityRole="header" style={uc.headTitle}>Recording stamp</Text>
+          {busy ? (
+            <ActivityIndicator accessibilityLabel="Confirming recording stamp" color={color.signal} />
+          ) : (
+            <>
+              <Text accessibilityRole="alert" style={uc.fieldLabel}>{stamp.stampError}</Text>
+              <Pressable accessibilityRole="button" style={uc.submitBtn} onPress={retry}>
+                <Text style={uc.submitText}>Retry recording stamp</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={uc.locBtn} onPress={done}>
+                <Text style={uc.locBtnText}>Done</Text>
+              </Pressable>
+            </>
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
+
 
   return (
     <View style={uc.page}>
@@ -856,9 +899,6 @@ function PostDraft({
                   </View>
                   {media?.type === 'video' && stamp.recording?.uri === media.uri && <RecordingStampOption selected={stamp.enabled}
                     disabled={inFlight || !!stamp.pending} onChange={stamp.setEnabled} />}
-                  {stamp.stampError ? <><Text accessibilityRole="alert">{stamp.stampError}</Text>
-                    <Pressable accessibilityRole="button" onPress={() => void handleSubmit()}><Text>Retry recording stamp</Text></Pressable>
-                    <Pressable accessibilityRole="button" onPress={() => { onSuccess?.(); onClose(); }}><Text>Done</Text></Pressable></> : null}
                 </View>
 
                 {/* add to passport toggle — for types that make sense */}

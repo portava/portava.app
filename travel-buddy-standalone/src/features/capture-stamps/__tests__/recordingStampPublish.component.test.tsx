@@ -1,6 +1,6 @@
 import { keychain } from '../../../components/__tests__/postcardStorageFixture.ts';
 import React from 'react';
-import { render, fireEvent, screen, waitFor, cleanup } from '@testing-library/react-native';
+import { act, render, fireEvent, screen, waitFor, cleanup } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
@@ -103,23 +103,65 @@ it('lets a screen reader replace or remove an attachment independently without o
   expect(mockPostCreate).not.toHaveBeenCalled();
 });
 
-it('retries only stamp issuance after the Media post has been published', async () => {
+it.each(['Portava trip', ''])('retries only stamp issuance after the Media post has been published (prefill %j)', async initialText => {
  tagCameraResult(); jest.mocked(issueRecordingStamp).mockRejectedValueOnce(new Error('offline'));
  const done = jest.fn();
- await render(<UnifiedPostComposer onClose={done} initialText="Portava trip" />);
+ await render(<UnifiedPostComposer onClose={done} initialText={initialText} />);
+ if (!initialText) await fireEvent.press(screen.getByText('Post Update'));
  await fireEvent.press(screen.getByText('Camera · Library'));
  await fireEvent.press(screen.getByRole('checkbox'));
  await fireEvent.press(screen.getAllByText('Post Update').slice(-1)[0]!);
  await screen.findByText(/Published. Recording stamp not confirmed/);
- expect(screen.getByRole('button', { name: 'Remove video' })).toBeDisabled();
- expect(screen.getByRole('button', { name: 'Replace attached video' })).toBeDisabled();
+ expect(mockPostCreate).toHaveBeenCalledTimes(1);
+ expect(issueRecordingStamp).toHaveBeenCalledWith(expect.any(Object), 'post', 'post');
+ // This owner clears the submitted draft after the post receipt. Only the
+ // stamp can be retried. Recover it even when that clear resets the type.
+ expect(screen.queryByRole('button', { name: 'Remove video' })).toBeNull();
+ expect(screen.queryByRole('button', { name: 'Replace attached video' })).toBeNull();
+ expect(screen.queryByRole('button', { name: 'Add photo or video' })).toBeNull();
+ expect(screen.queryByText('Post Update')).toBeNull();
  expect(done).not.toHaveBeenCalled();
- await fireEvent.press(screen.getByText('Retry recording stamp'));
+ await fireEvent.press(screen.getByRole('button', { name: 'Retry recording stamp' }));
  await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
  expect(uploadMedia).toHaveBeenCalledTimes(1);
  expect(mockPostCreate).toHaveBeenCalledTimes(1);
  expect(issueRecordingStamp).toHaveBeenCalledTimes(2);
  expect(issueRecordingStamp).toHaveBeenLastCalledWith(expect.any(Object), 'post', 'post');
+ expect(done).toHaveBeenCalledTimes(1);
+});
+
+it.each(['done', 'unmount'])('closes a confirmed post once or ignores a later stamp result after %s', async mode => {
+  tagCameraResult();
+  const onClose = jest.fn();
+  const onSuccess = jest.fn();
+  jest.mocked(issueRecordingStamp).mockRejectedValueOnce(new Error('offline'));
+  const view = await render(<UnifiedPostComposer onClose={onClose} onSuccess={onSuccess} />);
+  await fireEvent.press(screen.getByText('Post Update'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Add photo or video' }));
+  await fireEvent.press(screen.getByRole('checkbox'));
+  await fireEvent.press(screen.getAllByText('Post Update').slice(-1)[0]!);
+  const retry = await screen.findByRole('button', {name: 'Retry recording stamp'});
+  if (mode === 'done') {
+    const done = screen.getByRole('button', {name: 'Done'});
+    await act(async () => { void fireEvent.press(done); void fireEvent.press(done); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(issueRecordingStamp).toHaveBeenCalledTimes(1);
+  } else {
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    jest.mocked(issueRecordingStamp).mockImplementationOnce(async () => { await pending; return stamp; });
+    await act(async () => { void fireEvent.press(retry); void fireEvent.press(retry); });
+    expect(issueRecordingStamp).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', {name: 'Retry recording stamp'})).toBeNull();
+    expect(screen.queryByRole('button', {name: 'Done'})).toBeNull();
+    await view.unmount();
+    await act(async () => { release(); await pending; });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  }
+  expect(uploadMedia).toHaveBeenCalledTimes(1);
+  expect(mockPostCreate).toHaveBeenCalledTimes(1);
 });
 
 it('checks a lost publication reply without re-uploading, reposting or issuing a stamp early', async () => {
