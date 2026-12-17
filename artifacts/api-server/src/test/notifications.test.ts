@@ -16,7 +16,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
-import { _setTestServiceClient } from "../lib/supabase.js";
+import { createClient } from "@supabase/supabase-js";
+import { getServiceClient, _setTestServiceClient } from "../lib/supabase.js";
 import notificationsRouter from "../routes/notifications.js";
 import { stripGPSCoordinates } from "../services/notifications/NotificationPrivacyGuard.js";
 import { NotificationPrivacyGuard } from "../services/notifications/NotificationPrivacyGuard.js";
@@ -615,6 +616,73 @@ describe("NotificationTemplateService", () => {
 // 12. API: GET /me/notifications — list unread Activity Center
 // ─────────────────────────────────────────────────────────────────────────────
 describe("GET /api/me/notifications", () => {
+  it("keeps the DB timestamp, id and filters when an earlier page is dismissed", async () => {
+    const previous = getServiceClient();
+    const queries: URLSearchParams[] = [];
+    const time = "2026-12-17T04:11:22.456987+00:00";
+    const item = { user_id: USER_ID, id: NOTIF_ID, created_at: time, category: "trips", priority: "normal" };
+    const database = createClient("https://fixture.invalid", "fixture-key", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: async (input, init) => {
+        const query = new URL(String(input)).searchParams;
+        queries.push(query);
+        // Page one has three matches. The boundary was dismissed before the second read.
+        const more = query.getAll("or").some(v => v.includes("created_at.lt."));
+        const head = init?.method === "HEAD";
+        const rows = more ? [{ ...item, id: DEVICE_ID }, { ...item, id: TRIP_ID }] : [item];
+        return new Response(head ? null : JSON.stringify(rows), {
+          status: 200,
+          headers: { "content-type": "application/json", "content-range": head ? "*/2" : more ? "0-1/2" : "0-0/3" },
+        });
+      } },
+    });
+    _setTestServiceClient(database);
+    try {
+      const url = "/api/me/notifications?category=trips&priority=normal&unread=true&since=2026-01-01";
+      const first = await req("GET", url + "&limit=1");
+      assert.equal(first.status, 200);
+      assert.equal(first.body.total, 3);
+      assert.equal(queries.length, 1);
+      assert.equal(typeof first.body.nextCursor, "string");
+      const path = url + "&limit=2&cursor=" + encodeURIComponent(first.body.nextCursor);
+      const next = await req("GET", path);
+      assert.equal(next.status, 200);
+      assert.deepEqual(next.body.notifications.map((n: {id:string}) => n.id), [DEVICE_ID, TRIP_ID]);
+      assert.equal(next.body.nextCursor, null);
+      assert.equal(next.body.total, 2);
+      const page = queries.find(q => q.getAll("or").some(v => v.includes("created_at.lt.")));
+      assert.ok(page);
+      assert.equal(page.get("order"), "created_at.desc,id.desc");
+      assert.ok(page.getAll("or").some(v => v.includes(`created_at.lt.${time},and(created_at.eq.${time},id.lt.${NOTIF_ID})`)));
+      for (const q of queries) {
+        assert.equal(q.get("user_id"), "eq." + USER_ID);
+        assert.equal(q.get("dismissed_at"), "is.null");
+        assert.equal(q.get("read_at"), "is.null");
+        assert.equal(q.get("category"), "eq.trips");
+        assert.equal(q.get("priority"), "eq.normal");
+        assert.ok(q.getAll("created_at").includes("gt.2026-01-01"));
+        assert.ok(q.getAll("or").some(v => v.includes("expires_at.is.null,expires_at.gt.")));
+      }
+      const count = queries.length;
+      for (const change of [path + "&offset=1", path.replace("trips", "plans"), path.replace("true", "false"),
+        path.replace("2026-", "2025-"), path.replace("normal", "high")]) {
+        assert.equal((await req("GET", change)).status, 400);
+      }
+      assert.equal((await req("GET", path, undefined, ADMIN_TOKEN)).status, 400);
+      assert.equal(queries.length, count);
+    } finally {
+      _setTestServiceClient(previous);
+    }
+  });
+
+  it("rejects malformed continuations and invalid page bounds before listing", async () => {
+    for (const query of ["cursor=", "cursor=bad", "cursor=a&cursor=b", "offset=-1", "limit=0", "limit=1.5", "limit=no"]) {
+      const r = await req("GET", "/api/me/notifications?" + query);
+      assert.equal(r.status, 400, query);
+      assert.equal(r.body.notifications, undefined);
+    }
+  });
+
   it("returns notifications for authenticated user", async () => {
     const r = await req("GET", "/api/me/notifications");
     assert.equal(r.status, 200);

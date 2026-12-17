@@ -1749,15 +1749,16 @@
         "travel-buddy-standalone/app/messages/[id].tsx": "f5dd5cb73fe62055f27d57ced5c7099def584933",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
-        "artifacts/api-server/src/routes/notifications.ts": "d6ec29663c33bd40d247d08904fb13d2e49aece6",
-        "artifacts/api-server/src/services/notifications/NotificationService.ts": "f897eb0273fd5c6e875c0e119706b0495ea91e75",
+        "artifacts/api-server/src/routes/notifications.ts": "b8deaf28d1a8a3370b86049abf462f8fd9e0884a",
+        "artifacts/api-server/src/services/notifications/NotificationService.ts": "b11bec64200549410459f014d3af1d7fd5be15a5",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
         "artifacts/api-server/src/routes/events.ts": "801d727cfbf8f075621d5e10ac08ec3696995ab5"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "Digests recheck expiry, current trip access and blocks while preserving the existing priority and event exclusions. Device removal clears the matching legacy profile before the registration. Single read and dismissal retries keep the first timestamp and emit only for a new receipt. Two-worker local verification leaves simultaneous producer deduplication and transport rollout open.",
-      "review20261217Events": "Manager decisions now recheck attendance authority and the queue rechecks standing. The existing post, chat, audience and message owners retain their contracts. The inventory still counts 61 messaging migrations."
+      "review20261217Events": "Manager decisions now recheck attendance authority and the queue rechecks standing. The existing post, chat, audience and message owners retain their contracts. The inventory still counts 61 messaging migrations.",
+      "review20261217InboxPaging": "The inbox continues by exact creation time and id under the current viewer, visibility and filter predicates. A cursor never authorizes delivery. Creation, causal producer deduplication, preference evaluation, receipts and the stream stay with their existing owners. The paired workers cover removal and unread transitions."
     },
     {
       "census": "census-compass.md",
@@ -5722,9 +5723,10 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "49c2bab767605d65d5fbd49edd4c773afaacfebb",
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
-        "artifacts/api-server/src/routes/notifications.ts": "d6ec29663c33bd40d247d08904fb13d2e49aece6"
+        "artifacts/api-server/src/routes/notifications.ts": "b8deaf28d1a8a3370b86049abf462f8fd9e0884a"
       },
-      "review20261217Notifications": "The notification route still records per-device iOS capabilities at registration. Removal now checks the caller, token and registration time. Legacy cleanup, paging and receipt retries do not change airport warning timing or priority."
+      "review20261217Notifications": "The notification route still records per-device iOS capabilities at registration. Removal now checks the caller, token and registration time. Legacy cleanup, paging and receipt retries do not change airport warning timing or priority.",
+      "review20261217InboxPaging": "Inbox continuation only changes the user notification list. The device capability registration and the airport warning clock, priority and escalation rules are unchanged."
     }
   ],
   "retired": [

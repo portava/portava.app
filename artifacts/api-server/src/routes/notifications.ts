@@ -28,6 +28,7 @@
  *   GET    /admin/push-retry-health                 — push_retry_queue snapshot (queued/failed counts + timestamps)
  */
 import { Router } from "express"; import { linkPushTokenToDevice } from "../lib/deviceRevocation.js"; import { recordPushDeviceCapabilities } from "../lib/pushDeviceCapability.js"; import { presentedDeviceId } from "../lib/preciseLocationDevice.js";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js"; import { watchAccountRestriction } from "../lib/accountStateGate.js"; // same line: cited by line
 import { getServiceClient } from "../lib/supabase.js";
@@ -81,25 +82,71 @@ function requireInternalSecret(req: any, res: any): boolean {
 // USER-FACING ROUTES
 // ═══════════════════════════════════════════════════════════════════════════════
 
+// Preserve PostgreSQL's fractional seconds. A JS Date would collapse distinct
+// notices onto the same millisecond and break (created_at, id) ordering.
+const inboxPosition = z.tuple([
+  z.literal(1), z.string(), z.string().datetime({ offset: true }),
+  z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i),
+]);
+
+function readInboxPosition(value: unknown, scope: string) {
+  if (typeof value !== 'string' || value.length > 256 || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  try {
+    const bytes = Buffer.from(value, 'base64url');
+    if (bytes.toString('base64url') !== value) return null;
+    const parsed = inboxPosition.safeParse(JSON.parse(bytes.toString('utf8')));
+    if (parsed.success && parsed.data[1] === scope) {
+      return { createdAt: parsed.data[2], id: parsed.data[3] };
+    }
+  } catch { /* A malformed continuation cannot start another walk. */ }
+  return null;
+}
+
 /** GET /me/notifications */
 router.get('/me/notifications', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { client, user } = auth;
 
   const sc = getServiceClient() ?? client;
   const svc = new NotificationService(sc);
+  const { category, priority, since, unread, cursor } = req.query;
+  const size = Number(req.query.limit ?? 20);
+  const offset = Number(req.query.offset ?? 0);
+  if ((category !== undefined && typeof category !== 'string') ||
+      (priority !== undefined && typeof priority !== 'string') ||
+      (since !== undefined && typeof since !== 'string') ||
+      (unread !== undefined && typeof unread !== 'string') ||
+      !Number.isSafeInteger(size) || size < 1 || !Number.isSafeInteger(offset) || offset < 0 ||
+      (cursor !== undefined && req.query.offset !== undefined)) {
+    sendError(res, 'invalid_payload', 'Invalid notification page');
+    return;
+  }
 
-  const limit    = Math.min(Number(req.query.limit  ?? 20), 100);
-  const offset   = Number(req.query.offset ?? 0);
-  const category = req.query.category as string | undefined;
-  const priority = req.query.priority as string | undefined;
-  const unreadOnly = req.query.unread === 'true';
-  const since    = req.query.since as string | undefined;
+  const limit = Math.min(size, 100);
+  const unreadOnly = unread === 'true';
+  // The fingerprint detects a changed inbox. Every read still uses the
+  // authenticated viewer and the current filters, never identity from a cursor.
+  const scope = createHash('sha256')
+    .update(JSON.stringify([user.id, category, priority, unreadOnly, since])).digest('base64url');
+  const before = readInboxPosition(cursor, scope);
+  if (cursor !== undefined && !before) {
+    sendError(res, 'invalid_payload', 'Invalid notification cursor');
+    return;
+  }
 
   try {
-    const result = await svc.list({ userId: user.id, category, priority, unreadOnly, limit, offset, since });
-    res.json(result);
+    const { notifications, total, hasMore } = await svc.list({
+      userId: user.id, category, priority, unreadOnly, limit, offset, since, before,
+    });
+    let nextCursor: string | null = null;
+    if (hasMore) {
+      const last = notifications.at(-1);
+      const position = inboxPosition.parse([1, scope, last?.createdAt, last?.id]);
+      nextCursor = Buffer.from(JSON.stringify(position)).toString('base64url');
+    }
+    res.json({ notifications, total, nextCursor });
   } catch (err: any) {
     sendError(res, 'db_error', err.message);
   }

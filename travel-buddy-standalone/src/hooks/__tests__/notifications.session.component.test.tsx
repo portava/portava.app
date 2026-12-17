@@ -131,6 +131,84 @@ it.each(['switch', 'session', 'logout', 'scope', 'audience', 'background'])('ret
     expect(result.current.inbox.notifications.map(r => r.id)).toEqual(['fresh']);
   }
 });
+it('advances with the server cursor through shrinking totals and stops on the final page', async () => {
+  reply = () => wire({notifications:[row('a')],total:3,nextCursor:'first_cut'});
+  const {result} = await renderHook(() => useNotifications({limit:1,category:'trips'}));
+  reply = () => wire({notifications:[row('b')],total:2,nextCursor:'second_cut'});
+  await act(async () => { await result.current.loadMore(); });
+  expect(requests.at(-1)).toContain('cursor=first_cut');
+  expect(requests.at(-1)).toContain('category=trips');
+  expect(requests.at(-1)).not.toContain('offset=');
+  reply = () => wire({notifications:[row('c')],total:9,nextCursor:null});
+  await act(async () => { await result.current.loadMore(); });
+  expect(requests.at(-1)).toContain('cursor=second_cut');
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['a','b','c']);
+  const n = requests.length;
+  await act(async () => { await result.current.loadMore(); });
+  expect(requests).toHaveLength(n);
+  await act(async () => { await result.current.reload(); });
+  expect(requests.at(-1)).not.toContain('cursor=');
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['c']);
+});
+it.each([undefined,'same_cursor',''])('retains the previous page for retry when continuation is invalid (%s)',async nextCursor => {
+  reply = () => wire({notifications:[row('initial')],total:2,nextCursor:'same_cursor'});
+  const {result} = await renderHook(() => useNotifications({limit:1}));
+  reply = () => wire({notifications:[row('unexpected')],total:2,nextCursor});
+  await act(async () => { await result.current.loadMore(); });
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['initial']);
+  expect(result.current.error).toBeTruthy();
+  reply = () => wire({notifications:[row('retried')],total:2,nextCursor:null});
+  await act(async () => { await result.current.loadMore(); });
+  expect(requests.at(-1)).toContain('cursor=same_cursor');
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['initial','retried']);
+  expect(result.current.error).toBeNull();
+});
+it('a refresh supersedes a held continuation and discards the old cursor', async () => {
+  reply = () => wire({notifications:[row('stale')],total:2,nextCursor:'old_cursor'});
+  const {result} = await renderHook(() => useNotifications({limit:1}));
+  const held = deferred<unknown>();
+  reply = () => held.promise;
+  await act(async () => { void result.current.loadMore(); });
+  expect(requests.at(-1)).toContain('cursor=old_cursor');
+  reply = () => wire({notifications:[row('fresh')],total:2,nextCursor:'new_cursor'});
+  await act(async () => { await result.current.reload(); });
+  await act(async () => { held.resolve(wire({notifications:[row('late')],total:2,nextCursor:null})); });
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['fresh']);
+  reply = () => wire({notifications:[row('final')],total:2,nextCursor:null});
+  await act(async () => { await result.current.loadMore(); });
+  expect(requests.at(-1)).toContain('cursor=new_cursor');
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['fresh','final']);
+});
+it.each(['switch','logout','session','scope','audience','background'])('discards a pending cursor walk on %s', async kind => {
+  reply = () => wire({notifications:[row('owned')], total:2, nextCursor:'viewer_page'});
+  const {result} = await renderHook(() => useNotifications({limit:1}));
+  const old = result.current;
+  const held = deferred<unknown>();
+  reply = () => held.promise;
+  await act(async () => { void old.loadMore(); });
+  expect(requests.at(-1)).toContain('cursor=viewer_page');
+  reply = () => wire({notifications:[], total:0, nextCursor:null});
+  await change(kind);
+  await act(async () => { held.resolve(wire({notifications:[row('stale')], total:2, nextCursor:null})); });
+  expect(result.current.notifications).toEqual([]);
+  await act(async () => { await old.loadMore(); });
+  expect(requests.filter(url=>url.includes('cursor=viewer_page'))).toHaveLength(1);
+});
+
+it('a successful background refresh clears a page error and retires its retry', async () => {
+  reply = () => wire({notifications:[row('first')],total:2,nextCursor:'old_cursor'});
+  const {result} = await renderHook(() => useNotifications({limit:1}));
+  reply = () => wire({},503);
+  await act(async () => { await result.current.loadMore(); });
+  expect(result.current.moreFailed).toBe(true);
+  expect(result.current.error).toBeTruthy();
+  reply = () => wire({notifications:[row('updated')],total:1,nextCursor:null});
+  await act(async () => { emitNotificationEvent(row('arrived')); });
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['updated']);
+  expect(result.current.error).toBeNull();
+  expect(result.current.moreFailed).toBe(false);
+});
+
 it('ignores a stale page on filter change and coalesces duplicate pagination', async () => {
   let category: 'trips' | 'plans' = 'trips';
   const {result, rerender} = await renderHook(() => useNotifications({category, limit: 1}));

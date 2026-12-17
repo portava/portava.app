@@ -49,23 +49,28 @@ function useVisibleRows(rows: AppNotification[]) {
 }
 
 const EMPTY: AppNotification[] = [];
-const INITIAL = { rows: EMPTY, total: 0, loading: true, loadingMore: false, error: null as string | null, pending: 0 };
+const INITIAL = { rows: EMPTY, total: 0, loading: true, loadingMore: false, loadFailure: null as 'page' | 'refresh' | null, error: null as string | null, pending: 0 };
 
 export function useNotifications(params: ListNotificationsParams = {}) {
   const limit = Math.max(1, Math.min(100, params.limit ?? 20));
   const scope = useNotificationScope(JSON.stringify(params));
   const [state, update] = useNotificationState(scope, INITIAL);
   const page = useMemo(() => ({
-    seq: 0, offset: 0, busy: false, pending: new Set<string>(), rows: EMPTY, total: 0,
+    seq: 0, offset: 0, nextCursor: undefined as string | null | undefined, busy: false, pending: new Set<string>(), rows: EMPTY, total: 0,
   }), [scope]);
 
   const load = useCallback(async (more = false, silent = false) => {
-    if (!scope.isCurrent() || (more && (page.busy || page.offset >= page.total))) return;
+    // undefined selects legacy offset paging. null is an explicit end, even
+    // when newer notices have changed the full count on a different device.
+    const done = page.nextCursor === undefined ? page.offset >= page.total : page.nextCursor === null;
+    if (!scope.isCurrent() || (more && (page.busy || done))) return;
     const seq = ++page.seq;
     const offset = more ? page.offset : 0;
     page.busy = true;
-    update(prev => ({ ...prev, loading: !more && !silent, loadingMore: more, error: silent ? prev.error : null }));
-    const res = await listNotifications({ ...params, limit, offset }).catch(() => null);
+    update(prev => ({ ...prev, loading: !more && !silent, loadingMore: more,
+      loadFailure: silent ? prev.loadFailure : null, error: silent ? prev.error : null }));
+    const cursor = more ? page.nextCursor ?? undefined : undefined;
+    const res = await listNotifications({ ...params, limit, offset, cursor }).catch(() => null);
     if (!scope.isCurrent() || seq !== page.seq) return;
     page.busy = false;
     if (res?.ok && res.data) {
@@ -74,13 +79,16 @@ export function useNotifications(params: ListNotificationsParams = {}) {
       page.rows = [...rows.values()];
       page.total = res.data.total;
       page.offset = offset + limit;
+      page.nextCursor = res.data.nextCursor;
     } else if (!more) {
       page.rows = EMPTY;
       page.total = page.offset = 0;
+      page.nextCursor = undefined;
     }
     const {rows, total} = page;
     update(prev => ({ ...prev, rows, total, loading: false, loadingMore: false,
-      error: res?.ok && res.data ? prev.error : 'Could not load notifications. Try again.' }));
+      // A fresh read resolves paging errors. It cannot confirm a lost mutation.
+      loadFailure: res?.ok && res.data ? null : more ? 'page' : 'refresh' }));
   }, [scope, page, limit]);
 
   const reload = useCallback(() => load(), [load]);
@@ -131,8 +139,10 @@ export function useNotifications(params: ListNotificationsParams = {}) {
 
   const notifications = useVisibleRows(state.rows);
   return { notifications, total: state.total, loading: scope.enabled && state.loading,
-    error: scope.enabled ? state.error : 'Notifications unavailable. Check your sign-in.',
-    loadingMore: state.loadingMore, pending: state.pending, scope, isCurrent,
+    error: !scope.enabled ? 'Notifications unavailable. Check your sign-in.' :
+      state.error ?? (state.loadFailure ? 'Could not load notifications. Try again.' : null),
+    loadingMore: state.loadingMore, moreFailed: state.loadFailure === 'page' && !state.error,
+    pending: state.pending, scope, isCurrent,
     unreadCount: notifications.filter(n => !n.readAt).length, reload, loadMore, markRead, markAllRead, dismiss };
 }
 

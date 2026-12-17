@@ -75,6 +75,7 @@ export interface ListNotificationsOptions {
   unreadOnly?: boolean;
   limit?: number;
   offset?: number;
+  before?: { createdAt: string; id: string } | null;
   since?: string;
 }
 
@@ -245,34 +246,46 @@ export class NotificationService {
     return { row: rowToDto(data), refusal: null };
   }
 
-  async list(opts: ListNotificationsOptions): Promise<{ notifications: NotificationRow[]; total: number }> {
-    const limit  = Math.min(opts.limit ?? 20, 100);
+  async list(opts: ListNotificationsOptions): Promise<{ notifications: NotificationRow[]; total: number; hasMore: boolean }> {
+    const limit = Math.min(opts.limit ?? 20, 100);
     const offset = opts.offset ?? 0;
-
-    let query = this.db
-      .from('notifications')
-      .select('*', { count: 'exact' })
-      .eq('user_id', opts.userId)
-      .is('dismissed_at', null)
-      .order('created_at', { ascending: false }).order('id', { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    if (opts.category) query = (query as any).eq('category', opts.category);
-    if (opts.priority) query = (query as any).eq('priority', opts.priority);
-    if (opts.unreadOnly) query = (query as any).is('read_at', null);
-    if (opts.since) query = (query as any).gt('created_at', opts.since);
-
-    // Exclude expired
     const now = new Date().toISOString();
-    query = (query as any).or(`expires_at.is.null,expires_at.gt.${now}`);
-
-    const { data, error, count } = await (query as any);
-    if (error) throw new Error(error.message);
-
-    return {
-      notifications: (data ?? []).map(rowToDto),
-      total: count ?? 0,
+    const before = opts.before;
+    const filtered = (head = false) => {
+      const counted = head || !before;
+      let query = this.db.from('notifications')
+        .select(head ? 'id' : '*', counted ? { count: 'exact', head } : {})
+        .eq('user_id', opts.userId)
+        .is('dismissed_at', null)
+        .or(`expires_at.is.null,expires_at.gt.${now}`);
+      if (opts.category) query = query.eq('category', opts.category);
+      if (opts.priority) query = query.eq('priority', opts.priority);
+      if (opts.unreadOnly) query = query.is('read_at', null);
+      if (opts.since) query = query.gt('created_at', opts.since);
+      return query;
     };
+    const rows = filtered().order('created_at', { ascending: false }).order('id', { ascending: false });
+    if (!before) {
+      // Existing offset callers and the first page keep their single read.
+      const { data, error, count } = await rows.range(offset, offset + limit - 1);
+      if (error) throw new Error(error.message);
+      const notifications = (data ?? []).map(rowToDto);
+      const total = count ?? 0;
+      return { notifications, total, hasMore: notifications.length > 0 && offset + notifications.length < total };
+    }
+
+    // A filtered cursor count would only describe the tail. Keep the full
+    // inbox total via a parallel HEAD and use one lookahead row for progress
+    // so independent count changes never truncate or extend the walk.
+    const { createdAt, id } = before;
+    const [tail, full] = await Promise.all([
+      rows.or(`created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${id})`).limit(limit + 1),
+      filtered(true),
+    ]);
+    if (tail.error) throw new Error(tail.error.message);
+    if (full.error || full.count == null) throw new Error('Notification count unavailable');
+    const data = tail.data ?? [];
+    return { notifications: data.slice(0, limit).map(rowToDto), total: full.count, hasMore: data.length > limit };
   }
 
   async getUnreadCount(userId: string): Promise<number> {

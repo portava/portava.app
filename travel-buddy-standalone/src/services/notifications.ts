@@ -129,20 +129,26 @@ async function inboxRequest<T>(path: string, options: { method?: string; body?: 
 }
 
 export async function listNotifications(
-  params: ListNotificationsParams = {},
-): Promise<{ ok: boolean; data: { notifications: AppNotification[]; total: number } | null; message?: string }> {
+  params: ListNotificationsParams & { cursor?: string } = {},
+): Promise<{ ok: boolean; data: { notifications: AppNotification[]; total: number; nextCursor?: string | null } | null; message?: string }> {
   const qs = new URLSearchParams();
   if (params.category) qs.set('category', params.category);
   if (params.priority) qs.set('priority', params.priority);
   if (params.unread)   qs.set('unread', 'true');
   if (params.limit)    qs.set('limit', String(params.limit));
-  if (params.offset)   qs.set('offset', String(params.offset));
+  if (params.cursor) qs.set('cursor', params.cursor);
+  else if (params.offset) qs.set('offset', String(params.offset));
   if (params.since)    qs.set('since', params.since);
   const q = qs.toString();
   const owner = captureMessagingOwnerRequest();
-  const data = await inboxRequest<{notifications: AppNotification[]; total: number}>(`/api/me/notifications${q ? `?${q}` : ''}`);
+  const data = await inboxRequest<{notifications: AppNotification[]; total: number; nextCursor?: string | null}>(`/api/me/notifications${q ? `?${q}` : ''}`);
   if (!owner?.isCurrent() || !Array.isArray(data?.notifications) || !Number.isSafeInteger(data.total) || data.total < 0
-      || data.notifications.some(item => item?.userId !== owner.ownerId)) {
+      || data.notifications.some(item => item?.userId !== owner.ownerId)
+      // Older servers omit nextCursor. Once a walk uses it, a missing or
+      // repeated continuation could silently append page one after failover.
+      || (params.cursor && (data.nextCursor === undefined || data.nextCursor === params.cursor))
+      || (data.nextCursor != null && (typeof data.nextCursor !== 'string'
+          || !/^[A-Za-z0-9_-]{1,256}$/.test(data.nextCursor) || !data.notifications.length))) {
     return { ok: false, data: null, message: 'Could not load notifications. Try again.' };
   }
   return { ok: true, data: { ...data, notifications: data.notifications.filter(item => visibleNotification(item, owner.ownerId)) } };

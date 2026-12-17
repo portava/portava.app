@@ -245,7 +245,7 @@ export default function ActivityCenter() {
   const lastMarkedReadAt = useRef<Record<string, number>>({});
 
   const activeTabDef = TABS.find((t) => t.key === activeTab) ?? TABS[0];
-  const { notifications, loading, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss, pending, error, isCurrent } =
+  const { notifications, loading, loadingMore, moreFailed, unreadCount, reload, loadMore, markRead, markAllRead, dismiss, pending, error, isCurrent } =
     useNotifications(activeTabDef.category ? { category: activeTabDef.category } : {});
   const { incoming: incomingRequests, outgoing: sentRequests = [], loading: reqLoading, reload: reloadRequests, error: reqError, isCurrent: requestsCurrent, scope } = useRequests();
 
@@ -275,7 +275,8 @@ export default function ActivityCenter() {
     return () => clearTimeout(timer);
   }, [activeTab, unreadCount, loading, error, pending, markAllRead, isCurrent, activeTabDef.category]));
 
-  const problem = activeTab === 'requests' ? reqError : error;
+  const retryPage = activeTab !== 'requests' && moreFailed && !loadingMore && !!error;
+  const problem = activeTab === 'requests' ? reqError : moreFailed ? null : error;
   const handleTabPress = useCallback((tabKey: string) => {
     setActiveTab(tabKey);
   }, []);
@@ -379,7 +380,7 @@ export default function ActivityCenter() {
               tintColor={color.signal}
             />
           }
-          onEndReached={loadMore}
+          onEndReached={moreFailed ? undefined : loadMore}
           onEndReachedThreshold={0.3}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
@@ -388,6 +389,14 @@ export default function ActivityCenter() {
               {loadingMore && (
                 <View style={styles.footer}>
                   <ActivityIndicator size="small" color={color.mute} />
+                </View>
+              )}
+              {retryPage && (
+                <View style={styles.footer}>
+                  <Text accessibilityRole="alert">{error}</Text>
+                  <Pressable accessibilityRole="button" hitSlop={8} onPress={loadMore}>
+                    <Text style={styles.markAllBtnText}>Retry loading more</Text>
+                  </Pressable>
                 </View>
               )}
               <NavBarFiller />
