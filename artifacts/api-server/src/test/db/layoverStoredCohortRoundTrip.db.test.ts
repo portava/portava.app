@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PRESSED_SKIP_REASON, openPressedLayoverDb, type PressedDb } from "./pressedLayoverDb.js";
-import { seedCohort, writeCohortDecisions, type StepOutcome } from "./layoverStoredCohortDb.js";
+import { openCohortDatabase, openLeasedCohortReader, seedCohort, writeCohortDecisions, type StepOutcome } from "./layoverStoredCohortDb.js";
 import { COHORT_SESSIONS, COHORT_WINDOW, ROUTE_WINDOW, resolvedSteps, sessionIdOf, travellerIdOf } from "../fixtures/layoverStoredCohortSpec.js";
 import {
   collectStoredCohort,
@@ -96,22 +96,29 @@ describe("stored Layover decisions — written, collected in another process, fr
     assert.ok(inside >= 1, "the fixture must put at least one page boundary inside a tied instant");
   });
 
+  it("the reusable database is closed to standalone writers and readers without the parent lease", async () => {
+    await assert.rejects(openCohortDatabase(db.databaseUrl!), /opens only/);
+    await assert.rejects(openLeasedCohortReader(db.databaseUrl!, 0), /Missing cohort lease owner/);
+    await assert.rejects(openLeasedCohortReader(db.databaseUrl!, 2147483647), /No active parent cohort lease/);
+  });
+
   it("a SEPARATE PROCESS reads the same rows back, freezes them, and the freeze verifies here", async () => {
+    const [{ owner }] = await db.query<{ owner: number }>("SELECT pg_backend_pid() AS owner");
     const out = path.join(tmp, "frozen.json");
     const script = path.join(tmp, "reader.mts"); // .mts: the temp dir has no package.json, and the reader uses top-level await
     writeFileSync(script, `
       import { writeFileSync } from "node:fs";
-      import { openCohortDatabase } from ${JSON.stringify(path.join(HERE, "layoverStoredCohortDb.ts"))};
+      import { openLeasedCohortReader } from ${JSON.stringify(path.join(HERE, "layoverStoredCohortDb.ts"))};
       import { collectStoredCohort, freezeCohort } from ${JSON.stringify(path.join(API_DIR, "src/services/layover/replay/layoverStoredCohort.ts"))};
       import { COHORT_WINDOW } from ${JSON.stringify(path.join(API_DIR, "src/test/fixtures/layoverStoredCohortSpec.ts"))};
-      const db = await openCohortDatabase(process.env.COHORT_DB_URL);
+      const db = await openLeasedCohortReader(process.env.COHORT_DB_URL, Number(process.env.COHORT_OWNER));
       const r = await collectStoredCohort(db.client, COHORT_WINDOW, { pageSize: 3, expectedRows: Number(process.env.EXPECTED_ROWS) });
       await db.close();
       if (!r.ok) { console.error(r.reason, r.detail); process.exit(3); }
       writeFileSync(${JSON.stringify(out)}, JSON.stringify(freezeCohort(r.rows, { origin: "synthetic-lab", label: "child", writerRevision: "parent", readerRevision: "child", collectedAt: new Date().toISOString(), scope: { ...COHORT_WINDOW, sessionCount: null }, pageSize: 3, pages: r.pages, rowCountAtStart: r.total, rowCountAtEnd: r.rows.length })));
       console.log("child pid", process.pid, "rows", r.rows.length, "pages", r.pages);
     `);
-    const child = spawnSync(process.execPath, ["--import", "tsx/esm", script], { cwd: API_DIR, encoding: "utf8", env: { ...process.env, COHORT_DB_URL: db.databaseUrl!, EXPECTED_ROWS: String(EXPECTED_ROWS) } });
+    const child = spawnSync(process.execPath, ["--import", "tsx/esm", script], { cwd: API_DIR, encoding: "utf8", env: { ...process.env, COHORT_DB_URL: db.databaseUrl!, COHORT_OWNER: String(owner), EXPECTED_ROWS: String(EXPECTED_ROWS) } });
     assert.equal(child.status, 0, `${child.stdout}\n${child.stderr}`);
     assert.match(child.stdout, /child pid \d+ rows \d+ pages \d+/);
     assert.notEqual(Number(/child pid (\d+)/.exec(child.stdout)![1]), process.pid);

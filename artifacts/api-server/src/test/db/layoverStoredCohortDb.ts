@@ -18,6 +18,7 @@
  * Imports no engine module, so a previous build's process can use it too.
  */
 import pg from "pg";
+import { assertReusableDatabaseIdentity, reusableDatabaseName } from "./pressedSnapshot.js";
 import { makeBridge, lit, type BridgeEngine, type Row } from "./postgrestSqlBridge.js";
 import { pressedPostgresServer, pressedPostgresConnection } from "./pressedPostgres.js";
 import { resolvedSteps, sessionIdOf, travellerIdOf, type CohortSession, type SessionFacts } from "../fixtures/layoverStoredCohortSpec.js";
@@ -72,9 +73,40 @@ export async function openCohortDatabase(url: string): Promise<CohortDb> {
   const parsed = pressedPostgresServer(url);
   const name = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
   if (!COHORT_DB_NAME.test(name)) throw new Error(`openCohortDatabase opens only layover_replay_* or pressed_work_* databases, not ${JSON.stringify(name)}`);
+  return connectCohort(url, name);
+}
+
+// The replay child reads the parent's fixture. The standalone writer above
+// still accepts only disposable cohort names and never a reusable database.
+export async function openLeasedCohortReader(url: string, parentPid: number): Promise<Pick<CohortDb, "client" | "close">> {
+  const name = reusableDatabaseName(pressedPostgresServer(url));
+  if (!Number.isSafeInteger(parentPid) || parentPid <= 0) throw new Error("Missing cohort lease owner");
+  const { client, close } = await connectCohort(url, name, parentPid);
+  return { client, close };
+}
+
+async function connectCohort(url: string, name: string, parentPid?: number): Promise<CohortDb> {
   const conn = new Client({ connectionString: url });
   await conn.connect();
-  await conn.query("SET TIME ZONE 'UTC'; SET search_path=public,extensions");
+  try {
+    if (parentPid !== undefined) {
+      await conn.query("SET default_transaction_read_only = on");
+      const identity = (await conn.query(`SELECT current_database() AS name, current_user AS role,
+        host(inet_server_addr()) AS host, system_identifier::text AS cluster,
+        current_setting('transaction_read_only') AS readonly,
+        EXISTS (SELECT FROM pg_locks
+          WHERE locktype='advisory' AND pid=$1 AND granted AND mode='ExclusiveLock'
+            AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+            AND objsubid=1 AND ((classid::bigint << 32) | objid::bigint)=hashtext('pressed-reusable-fixture')::bigint
+        ) AS leased FROM pg_control_system()`, [parentPid])).rows[0];
+      assertReusableDatabaseIdentity(identity, pressedPostgresServer(url));
+      if (!identity.leased || identity.readonly !== "on") throw new Error("No active parent cohort lease");
+    }
+    await conn.query("SET TIME ZONE 'UTC'; SET search_path=public,extensions");
+  } catch (error) {
+    await conn.end();
+    throw error;
+  }
   let tail: Promise<unknown> = Promise.resolve();
   const serial = <T>(work: () => Promise<T>): Promise<T> => { const next = tail.then(work, work); tail = next.catch(() => {}); return next; };
   const last = (r: any) => (Array.isArray(r) ? r[r.length - 1] : r);
