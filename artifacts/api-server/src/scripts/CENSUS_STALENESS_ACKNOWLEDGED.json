@@ -1777,7 +1777,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "617b77d999a28bf55f3bdf4adcb5ddb6275ae307",
+        "docs/architecture/telegraph-phase0-inventory.md": "32c16419408fb7c84bd33f2d1aacabd27594143d",
         "travel-buddy-standalone/app/messages/[id].tsx": "8a428e85666cda1357940a1848d3c68bd93a4eee",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
@@ -1817,7 +1817,8 @@
       "review20261217DrawerTest": "Test-only coverage of search result selection, a wrong-thread result and an obsolete search completing late. The fixture observes onOpenMessage without creating a new read or write surface.",
       "review20261217MountedHandoffs": "The mounted test opens both a drawer item and a search result using the real drawer with synthetic API replies and checks the grouped row requested. No change to runtime or membership.",
       "review20261217SafeReturnRecipient": "The existing live-share start compares a sender's optional reviewed recipient with the selected contact and the stored grant before notification. Reviewed requests acknowledge session, contact and recipient to the sender only. Recipient projections, timer and trip writes, authority checks and notification channels are unchanged. The concurrent-start experiment stays outside migrations.",
-      "review20261217DeletionClaims": "Migration 4365 coordinates the existing account, visibility and deletion records. The generated inventory denominator rises from 1040 to 1041. The same 61 files reference messaging tables."
+      "review20261217DeletionClaims": "Migration 4365 coordinates the existing account, visibility and deletion records. The generated inventory denominator rises from 1040 to 1041. The same 61 files reference messaging tables.",
+      "review20261217RecoveryReceipt": "Migration 4366 adds a deletion checkpoint to existing account records. The regenerated denominator changes from 1041 to 1042 migration files. The same 61 migrations touch messaging tables."
     },
     {
       "census": "census-compass.md",

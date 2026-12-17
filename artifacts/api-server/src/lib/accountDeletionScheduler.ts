@@ -21,7 +21,7 @@
  */
 import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
-import { reviewedRequest } from "../services/accountDeletion/deletionRequests.js";
+import { reconcileDeletionReceipts, reviewedRequest } from "../services/accountDeletion/deletionRequests.js";
 import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
 
 const logger = rootLogger.child({ job: "AccountDeletionScheduler" });
@@ -51,6 +51,7 @@ async function processDueDeletionsImpl(): Promise<{
   executed: number;
   failed: number;
   skipped: boolean;
+  reconciliation?: Awaited<ReturnType<typeof reconcileDeletionReceipts>>;
 }> {
   const db = getServiceClient();
   if (!db) {
@@ -62,6 +63,10 @@ async function processDueDeletionsImpl(): Promise<{
     return { considered: 0, executed: 0, failed: 0, skipped: true };
   }
 
+  const reconciliation = await reconcileDeletionReceipts(db);
+  if (reconciliation.unavailable || reconciliation.unresolved || reconciliation.needsReview) {
+    logger.warn(reconciliation, "processDueDeletions: outstanding receipt checks");
+  }
   const now = new Date().toISOString();
 
   const { data, error } = await db
@@ -74,11 +79,11 @@ async function processDueDeletionsImpl(): Promise<{
 
   if (error) {
     logger.warn({ err: error }, "processDueDeletions: query failed");
-    return { considered: 0, executed: 0, failed: 0, skipped: false };
+    return { considered: 0, executed: 0, failed: 0, skipped: false, reconciliation };
   }
 
   const due = (data ?? []) as any[];
-  if (due.length === 0) return { considered: 0, executed: 0, failed: 0, skipped: false };
+  if (due.length === 0) return { considered: 0, executed: 0, failed: 0, skipped: false, reconciliation };
 
   logger.info({ count: due.length }, "processDueDeletions: executing due deletion requests");
 
@@ -113,7 +118,7 @@ async function processDueDeletionsImpl(): Promise<{
     }
   }
 
-  return { considered: due.length, executed, failed, skipped: false };
+  return { considered: due.length, executed, failed, skipped: false, reconciliation };
 }
 
 let _interval: ReturnType<typeof setInterval> | null = null;

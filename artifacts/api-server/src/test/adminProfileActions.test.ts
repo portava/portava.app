@@ -101,6 +101,7 @@ function makeFakeClient(opts: {
   onAuthDelete?: () => void;
   effects?: string[];
   loseStart?: boolean;
+  checkpointFault?: "missing" | "lost" | "wrong-token";
   authReply?: "lost" | "absent" | "missing" | "wrong";
   completionReply?: "lost" | "wrong-count" | "failed";
   accountStates?: Record<string, unknown>[];
@@ -204,8 +205,15 @@ function makeFakeClient(opts: {
     // failure — so without this stub the execute endpoint would (correctly)
     // refuse to mark the request completed.
     rpc: async (fn: string, args: Record<string, unknown>) => {
-      if (fn !== "account_deletion_transition") return { data: null, error: null };
+      if (fn !== "account_deletion_transition" && fn !== "account_deletion_auth_checkpoint") return { data: null, error: null };
+      if (opts.checkpointFault === "missing" && fn === "account_deletion_auth_checkpoint") {
+        return { data: null, error: { code: "PGRST202" } };
+      }
       const reply = workerReply(deletionRequests[0],args);
+      if (reply.data.state === "prepared") {
+        if (opts.checkpointFault === "lost") throw new Error("Lost checkpoint reply");
+        if (opts.checkpointFault === "wrong-token") return { data: { ...reply.data, token: "other" }, error: null };
+      }
       if (opts.loseStart && reply.data.state === "executing") throw new Error("Lost start reply");
       return reply;
     },
@@ -583,6 +591,25 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     assert.equal(row.deletion_request_id, DELETION_REQ_ID);
     assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
   });
+
+  it("refuses erasure before begin if the recovery migration is missing", async () => {
+    const effects: string[] = [], row = { ...PENDING };
+    setClient([], [], { effects, checkpointFault: "missing", deletionRequests: [row] });
+    assert.equal((await req("POST", EXECUTE, REVIEW)).status, 409);
+    assert.equal(row.status, "pending");
+    assert.deepEqual(effects, []);
+  });
+
+  for (const checkpointFault of ["wrong-token", "lost"] as const) {
+    it(`withholds Auth on a ${checkpointFault} checkpoint acknowledgement`, async () => {
+      const effects: string[] = [], row = { ...PENDING };
+      setClient([], [], { effects, checkpointFault, deletionRequests: [row] });
+      assert.equal((await req("POST", EXECUTE, REVIEW)).status, 500);
+      assert.equal(row.status, "executing");
+      assert.equal((await req("POST", EXECUTE, REVIEW)).status, 404);
+      assert.ok(!effects.includes("auth"));
+    });
+  }
 
   it("never starts erasure on a lost begin acknowledgement", async () => {
     const effects: string[] = [], row = { ...PENDING };

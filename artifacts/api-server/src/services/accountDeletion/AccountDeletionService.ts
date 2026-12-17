@@ -131,7 +131,7 @@ import { presenceFusion } from "../../presence/fusion/store.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
 import { ownerFromPath } from "../../lib/mediaAccess.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
-import { claimDeletion, type DeletionReview } from "./deletionRequests.js";
+import * as requests from "./deletionRequests.js";
 import { assertAccountMediaEmpty, eraseAccountMedia } from "./accountMediaDeletion.js";
 
 const logger = rootLogger.child({ service: "AccountDeletionService" });
@@ -158,8 +158,8 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * to, or because the worker of the day had a bug. Bump the worker version when
  * the STEPS change; bump the policy version when the RULES do.
  */
-export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-10-16.1";
+export const DELETION_POLICY_VERSION = requests.DELETION_POLICY_VERSION;
+export const DELETION_WORKER_VERSION = requests.DELETION_WORKER_VERSION;
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -188,7 +188,7 @@ export interface DeletionOutcome {
 
 export interface ExecuteOptions {
   /** Exact request selected by the queue, scheduler or manual reviewer. */
-  review?: DeletionReview;
+  review?: requests.DeletionReview;
   /** Admin user id for the audit row, or null when executed by the scheduler. */
   actorId: string | null;
   reason?: string | null;
@@ -506,7 +506,7 @@ export async function executeAccountDeletion(
   const deletedCounts: Record<string, number> = {};
   let claim: string | null = null;
   if (opts.review) {
-    try { claim = await claimDeletion(sc, userId, opts.review, opts.actorId); }
+    try { claim = await requests.claimDeletion(sc, userId, opts.review, opts.actorId); }
     catch { /* Never infer a start permit from an unavailable or lost reply. */ }
     if (!claim) {
       steps.push({ step: "claim_deletion_request", ok: false, error: "Request changed, already claimed or unavailable" });
@@ -1526,6 +1526,22 @@ export async function executeAccountDeletion(
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
+  if (claim && opts.review) {
+    const review = opts.review;
+    const token = claim;
+    const ready = await step(steps, "checkpoint_before_auth", async () => {
+      const prepared = await requests.deletionCheckpoint(sc, "prepare", userId, review, token, deletedCounts, tombstonedCounts)
+        .catch(() => false);
+      if (!prepared) {
+        throw new Error("Deletion checkpoint unconfirmed");
+      }
+    });
+    if (!ready) {
+      warnings.push("Auth deletion withheld. Reconcile the original request.");
+      return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+    }
+  }
+
   // ── 5. Remove the auth user (this is what finally drops the email) ────────
   // profiles has no FK to auth.users, so the tombstone above survives this.
   const authOk = await step(steps, "auth_delete_user", async () => {
@@ -1537,8 +1553,7 @@ export async function executeAccountDeletion(
       if (!claim || typeof sc.auth.admin.getUserById !== "function") throw error;
       // A lost DELETE reply is not permission to delete again. Only a
       // definitive provider lookup for this account establishes absence.
-      const lookup = await sc.auth.admin.getUserById(userId);
-      if (lookup?.data?.user || lookup?.error?.status !== 404 || lookup.error.code !== "user_not_found") throw error;
+      if (!await requests.authAbsenceConfirmed(sc, userId)) throw error;
     }
   });
   invalidateUserAuthCache(userId); if (!authOk) { // the auth user is gone (or may be): this instance forgets its verified tokens (lib/hotPathCache.ts)
@@ -1577,7 +1592,7 @@ export async function executeAccountDeletion(
       await assertAccountMediaEmpty(sc, userId);
       const update = sc.from("user_deletion_requests").update({
         status: "completed",
-        ...(claim && { execution_token: null, execution_started_at: null, execution_lease_expires_at: null, executed_by: null }),
+        ...(claim && { auth_check_after: null, execution_token: null, execution_started_at: null, execution_lease_expires_at: null, executed_by: null }),
         executed_at: executedAt,
         completed_at: executedAt,
         // Owner ruling 3: on completion the receipt stops naming a person.
@@ -1597,17 +1612,10 @@ export async function executeAccountDeletion(
       }
       // Auth deletion can null the subject via FK before completion. Never
       // fall back to a newer request for the same user or accept zero writes.
-      const { deletionRequestId, requestedAt, scheduledAt } = opts.review;
-      const columns = "deletion_request_id, user_id, status, completed_at, execution_token, policy_version, worker_version, deleted_counts, tombstoned_counts";
-      const matchingCounts = (value: unknown, counts: Record<string, number>) =>
-        !!value && typeof value === "object" && !Array.isArray(value) &&
-        Object.keys(value).length === Object.keys(counts).length &&
-        Object.entries(counts).every(([key,count]) => (value as Record<string,unknown>)[key] === count);
-      const matches = (row: any) => row?.deletion_request_id === deletionRequestId &&
-        row.status === "completed" && row.user_id === null && row.execution_token === null &&
-        Date.parse(row.completed_at) === Date.parse(executedAt) &&
-        row.policy_version === DELETION_POLICY_VERSION && row.worker_version === DELETION_WORKER_VERSION &&
-        matchingCounts(row.deleted_counts, deletedCounts) && matchingCounts(row.tombstoned_counts, tombstonedCounts);
+      const review = opts.review;
+      const { deletionRequestId, requestedAt, scheduledAt } = review;
+      const columns = requests.receiptColumns;
+      const matches = (row: unknown) => requests.receiptMatches(row, review, deletedCounts, tombstonedCounts, executedAt);
       const exact = (query: any) => query.eq("deletion_request_id", deletionRequestId)
         .eq("requested_at", requestedAt).eq("scheduled_at", scheduledAt);
       try {

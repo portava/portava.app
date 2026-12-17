@@ -37,6 +37,8 @@ function makeClient(opts: {
   storageError?: string;
   /** RPC function name to fail, e.g. "erase_memory_for_user" (fatal step). */
   rpcError?: string;
+  /** Raw RPC payload, including incomplete replies, decoded by the owner. */
+  recoveryReply?: unknown;
 } = {}) {
   // A post by default. Since owner ruling 4 (2026-08-23) the worker SELECTS the
   // user's posts and decides per post — tombstone if others have contributed,
@@ -133,7 +135,12 @@ function makeClient(opts: {
      */
     rpc: async (fn: string, args: Record<string, unknown>) => {
       ops.push({ table: `rpc:${fn}`, op: "rpc", args } as never);
-      if (fn === "account_deletion_transition" && opts.rpcError !== fn) return workerReply(rows.user_deletion_requests[0],args);
+      if (fn === "account_deletion_auth_due") {
+        return { data: "recoveryReply" in opts ? opts.recoveryReply : { checks: [], needs_review: false }, error: null };
+      }
+      if ((fn === "account_deletion_transition" || fn === "account_deletion_auth_checkpoint") && opts.rpcError !== fn) {
+        return workerReply(rows.user_deletion_requests[0],args);
+      }
       const failing = opts.rpcError && opts.rpcError === fn;
       return failing ? { data: null, error: { message: opts.rpcError } } : { data: null, error: null };
     },
@@ -708,6 +715,18 @@ describe("accountDeletionScheduler — fails closed", () => {
     assert.equal(r.skipped, true);
   });
 
+  it("treats unavailable or oversized recovery results as unknown, never as completion", async () => {
+    for (const response of [null, { checks: Array(11).fill({}), needs_review: false }, { checks: [] }]) {
+      const c = makeClient({ recoveryReply: response, rows: {
+        feature_flags: [{ flag: "account_deletion_worker_enabled", enabled: true }],
+      } });
+      _setTestServiceClient(c as any);
+      const result = await processDueDeletions();
+      assert.deepEqual(result.reconciliation, { checked: 0, recovered: 0, unresolved: 0, needsReview: false, unavailable: true });
+      assert.deepEqual(c._authDeleted, []);
+    }
+  });
+
   it("executes due requests when enabled, filtering on pending + scheduled_at", async () => {
     const c = makeClient({
       rows: {
@@ -827,6 +846,22 @@ describe("POST /internal/deletion-requests/execute-due", () => {
     assert.equal(status, 503);
     assert.equal(body.skipped, true);
     assert.equal(opFor(c, "user_deletion_requests", "select"), undefined, "must not even query for due rows");
+    assert.deepEqual(c._authDeleted, []);
+  });
+
+  it("reports incomplete recovery on an empty pending queue without exposing candidates", async () => {
+    const c = makeClient({
+      rows: { feature_flags: [{ flag: "account_deletion_worker_enabled", enabled: true }], user_deletion_requests: [] },
+      recoveryReply: { checks: [{ user_id: USER_ID, execution_token: "private-test-field" }], needs_review: true },
+    });
+    _setTestServiceClient(c as any);
+    const { status, body } = await post({ "x-internal-secret": SECRET });
+    assert.equal(status, 200);
+    assert.equal(c._ops.filter(op => op.table === "rpc:account_deletion_auth_due").length, 1);
+    assert.equal(body.processed, 0);
+    assert.equal(body.executed, 0);
+    assert.deepEqual(body.reconciliation, { checked: 1, recovered: 0, unresolved: 1, needsReview: true, unavailable: false });
+    assert.doesNotMatch(JSON.stringify(body), /private-test-field|11111111-1111/);
     assert.deepEqual(c._authDeleted, []);
   });
 

@@ -57,7 +57,8 @@ function capture() {
     const { cycle, workerReply } = await import('./src/test/helpers/deletionTransitionFixture.ts');
     const pending = { ...cycle, user_id:subject, status:'pending', scheduled_at:'2020-01-01T00:00:00Z' };
     _setTestServiceClient({ rpc(name,args) {
-      if (name !== 'account_deletion_transition') throw new Error(secret);
+      if (name === 'account_deletion_auth_due') return {data:{checks:[],needs_review:false}};
+      if (name !== 'account_deletion_transition' && name !== 'account_deletion_auth_checkpoint') throw new Error(secret);
       return workerReply(pending,args);
     }, from(table) {
       if (!['feature_flags','user_deletion_requests'].includes(table)) throw new Error(secret);

@@ -6,6 +6,22 @@ import assert from "node:assert/strict";
 export const cycle = { deletion_request_id: "dddddddd-0000-4000-8000-000000000014", requested_at: "2019-12-02T00:00:00Z" };
 
 export function workerReply(row: Record<string, unknown>, args: Record<string, unknown>) {
+  if (args.p_action === "preflight" || args.p_action === "prepare") {
+    const preparing = args.p_action === "prepare";
+    if (row.status !== (preparing ? "executing" : "pending") || row.execution_token !== args.p_claim ||
+        row.user_id !== args.p_user || row.deletion_request_id !== args.p_request ||
+        row.requested_at !== args.p_requested || row.scheduled_at !== args.p_due) {
+      return { data: { state: "changed" }, error: null };
+    }
+    if (preparing) {
+      row.auth_check_after = "2026-12-17T14:30:00Z";
+      row.worker_version = args.p_worker;
+      row.policy_version = args.p_policy;
+      row.deleted_counts = args.p_deleted;
+      row.tombstoned_counts = args.p_tombstoned;
+    }
+    return { data: { state: preparing ? "prepared" : "ready", token: row.execution_token, request: row.deletion_request_id }, error: null };
+  }
   if (row.status !== "pending" || row.deletion_request_id !== args.p_request || row.user_id !== args.p_user ||
       row.scheduled_at !== args.p_due || row.requested_at !== args.p_requested) return { data: { state: "changed" }, error: null };
   if (args.p_action === "reserve" && !row.execution_token) {

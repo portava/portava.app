@@ -6,7 +6,7 @@ import { getServiceClient } from "../lib/supabase";
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { gateAgeFrom } from "../lib/gateAge.js";
-import { changeDeletionHold, reviewedRequest } from "../services/accountDeletion/deletionRequests.js";
+import { changeDeletionHold, reconcileDeletionReceipts, reviewedRequest } from "../services/accountDeletion/deletionRequests.js";
 import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
 import { retranslateForUser } from "../services/messageTranslation";
 import { shouldRetranslateOnLanguageChange } from "../lib/retranslateGate";
@@ -1747,6 +1747,7 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
 
   const now = new Date().toISOString();
   const BATCH_CAP = 20;
+  const reconciliation = await reconcileDeletionReceipts(sc);
 
   const { data: due, error: dueErr } = await sc
     .from("user_deletion_requests")
@@ -1804,6 +1805,7 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
   res.status(200).json({
     ok: true,
     processed: (due ?? []).length,
+    reconciliation,
     executed,
     failed,
     executedAt: now,
