@@ -288,9 +288,38 @@ const pos = (f: string) => ORDER.indexOf(f);
 const reasserting = (a: PostconditionAmendment) => a.reassertedBy ?? [...new Set(a.drops.map((d) => d.supersededBy!))];
 
 describe("B. every declaration in lib/postconditionAmendments.ts", () => {
-  it("anti-vacuity: the 37 blocks and 56 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925)", () => {
-    assert.equal(POSTCONDITION_AMENDMENTS.length, 37);
-    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 56);
+  it("anti-vacuity: the 38 blocks and 58 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 2401:160 and 2402:225 by 4324 and 4329)", () => {
+    assert.equal(POSTCONDITION_AMENDMENTS.length, 38);
+    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 58);
+  });
+
+  it("2401 keeps the original checks until their specific successors are recorded", () => {
+    const file = "2401_telegraph_messages_rls_latent_disclosure.sql";
+    const membership = "2402_telegraph_membership_rls_recursion.sql";
+    const live = "4324_telegraph_live_reference_visibility.sql";
+    const trip = "4329_trip_chat_departure.sql";
+    for (const version of [[], [membership], [live], [trip], [membership, live], [membership, trip], [live, trip], [membership, live, trip]]) {
+      const applied = new Set(version);
+      const plan = planPostconditionAmendments({ files: [file], applied, amendments: POSTCONDITION_AMENDMENTS, sqlOf });
+      assert.deepEqual(plan.refused, []);
+      const block = plan.blocks.find((b) => b.file === file && b.line === 127)!;
+      assert.ok(block.text.includes("messages_hide_blocked_sender must be RESTRICTIVE"));
+      assert.ok(block.text.includes("msg_select still compares a column to itself"));
+      assert.equal(block.text.includes("mtm.thread_id = messages.thread_id"), !applied.has(membership));
+      assert.equal(plan.reasserted.some((r) => r.file === membership), applied.has(membership));
+      const extra = Number(applied.has(live)) + Number(applied.has(trip));
+      assert.equal(block.text.includes("v_count <> 4"), extra === 0);
+      assert.equal(plan.blocks.filter((b) => b.file.endsWith(" (re-assertion)")).length, extra ? 1 : 0);
+      if (applied.has(membership)) {
+        const thread = plan.blocks.find((b) => b.file === membership && b.line === 186)!;
+        assert.equal(thread.text.includes("expected 2 / 4 / 1"), !extra);
+      }
+      const pin = plan.blocks.find((b) => b.file === file + " (re-assertion)")?.text ?? "";
+      assert.equal(pin.includes("messages_live_reference_service_read"), applied.has(live));
+      assert.equal(pin.includes("trip_chat_return_history"), applied.has(trip));
+      if (extra) assert.ok(pin.includes(`total <> ${4 + extra} OR matched <> ${4 + extra}`));
+      else assert.equal(pin, "");
+    }
   });
 
   it("anti-vacuity for the count-pin rule (V-714 F4): it binds the 16 superseded kernel count statements (3826 superseded 2786's engine count)", () => {

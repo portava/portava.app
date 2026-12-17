@@ -469,6 +469,9 @@ export interface PostconditionAmendment {
    * Run in the block's place, beside reassertedBy's postconditions.
    */
   reassert?: string;
+  /** For a pin changed in successive migrations, select its version from
+   * the applied ledger only. The declaration above describes the chain end. */
+  forApplied?: (applied: ReadonlySet<string>) => Pick<PostconditionAmendment, "drops" | "reassertedBy" | "reassert">;
   /** session-bound: the temp table or setting the dropped statements read. */
   sessionState?: string;
   /** Why the statement no longer holds at the chain end, naming the superseding migration and the measurement. */
@@ -590,15 +593,16 @@ export function planPostconditionAmendments(args: {
         blocks.push(asWritten);
         continue;
       }
-      const a = entries[0]!;
-      if (blockSha256(b.text) !== a.blockSha256) {
+      const entry = entries[0]!;
+      if (blockSha256(b.text) !== entry.blockSha256) {
         refused.push(
-          `${file}:${b.firstLine}: the amendment was written against different text (sha256 ${a.blockSha256}, ` +
+          `${file}:${b.firstLine}: the amendment was written against different text (sha256 ${entry.blockSha256}, ` +
             `the block is ${blockSha256(b.text)}); REFUSED, the block is re-run as written.`,
         );
         blocks.push(asWritten);
         continue;
       }
+      const a = entry.forApplied ? { ...entry, ...entry.forApplied(args.applied) } : entry;
       const live = a.kind === "session-bound" ? [...a.drops] : a.drops.filter((d) => d.supersededBy !== undefined && args.applied.has(d.supersededBy));
       if (a.kind === "superseded" && a.drops.some((d) => d.supersededBy === undefined)) {
         refused.push(`${file}:${b.firstLine}: a superseded drop names no superseding migration; REFUSED.`);
