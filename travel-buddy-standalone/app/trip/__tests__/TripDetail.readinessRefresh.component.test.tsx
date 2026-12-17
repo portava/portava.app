@@ -2,7 +2,7 @@
  * Trip Detail (app/trip/[id].tsx) — pull-to-refresh readiness propagation test.
  *
  * Confirms that when the ScrollView's RefreshControl fires onRefresh,
- * TripReadinessCard receives refresh=true and therefore calls
+ * TripReadinessCard receives a fresh pull request and calls
  * fetchTripReadiness(tripId, true).
  *
  * Strategy:
@@ -111,7 +111,7 @@ jest.mock('../../../src/hooks/useBackend', () => ({
       progress: 0,
       tripNotes: null,
     },
-    loading: false,
+    loading: mockTripState === 'loading',
     error: mockTripState === 'unavailable' ? 'offline' : null,
     reload: mockReloadTrip,
   }),
@@ -159,7 +159,7 @@ jest.mock('@/components/ScreenErrorBoundary', () => ({
 // ── Heavy sub-components — null stubs ─────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/TripPage', () => ({
-  TripHero:                  () => null,
+  TripHero: jest.fn(() => null),
   TodayNextUp:               () => null,
   SavedIdeas:                () => null,
   TripSavedPlacesSection:    () => null,
@@ -286,6 +286,68 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
     await waitFor(() => {
       expect(mockFetchTripReadiness).toHaveBeenCalledWith('trip-abc', true);
     });
+  });
+
+  it('keeps the forced result after the old timer boundary without a trailing cache read', async () => {
+    jest.useFakeTimers();
+    try {
+      await render(<TripDetail />);
+      mockFetchTripReadiness.mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+      await act(async () => { await getOnRefresh()!(); });
+      expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(250); });
+      expect(mockFetchTripReadiness.mock.calls).toEqual([['trip-abc', false], ['trip-abc', true]]);
+      expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('requests fresh readiness on consecutive pulls and discards the slower reply', async () => {
+    const view = await render(<TripDetail />);
+    let finish!: (value: object) => void;
+    mockFetchTripReadiness.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+    await act(async () => { await getOnRefresh()!(); });
+    await act(async () => { await getOnRefresh()!(); });
+    await act(async () => { finish({ state: 'off' }); });
+    expect(mockFetchTripReadiness.mock.calls).toEqual([['trip-abc', false], ['trip-abc', true], ['trip-abc', true]]);
+    expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
+
+    // A later, unrelated trip reload must not inherit a settled pull.
+    mockTripState = 'loading';
+    try { await view.rerender(<TripDetail />); } finally { mockTripState = 'ready'; }
+    await view.rerender(<TripDetail />);
+    expect(mockFetchTripReadiness.mock.calls.slice(3)).toEqual([['trip-abc', false]]);
+    expect(screen.queryByTestId('trip-readiness-unavailable')).toBeNull();
+  });
+
+  it('clears the old header during a trip reload and keeps a pull pending across a card remount', async () => {
+    const { TripHero } = jest.requireMock('../../../src/components/TripPage');
+    const header = () => TripHero.mock.lastCall[0].trip;
+    const summary = { score: 60, explanation: { headline: 'Previous assessment', byCategory: [] },
+      categories: {}, criticalItems: [], items: [] };
+    mockFetchTripReadiness.mockResolvedValueOnce({ state: 'ok', summary });
+    const view = await render(<TripDetail />);
+    expect(header().readinessHeadline).toBe(summary.explanation.headline);
+
+    // useTrip removes the detail and card while a saved trip is re-read.
+    mockTripState = 'loading';
+    try { await view.rerender(<TripDetail />); } finally { mockTripState = 'ready'; }
+    let finish!: (value: object) => void;
+    mockFetchTripReadiness.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await view.rerender(<TripDetail />);
+    expect(header().readinessHeadline).toBeNull();
+    await act(async () => { finish({ state: 'off' }); });
+
+    mockReloadTrip.mockImplementationOnce(async () => { mockTripState = 'loading'; });
+    try { await act(async () => { await getOnRefresh()!(); }); } finally { mockTripState = 'ready'; }
+    expect(screen.queryByTestId('trip-detail-scroll')).toBeNull();
+    mockFetchTripReadiness.mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+    await view.rerender(<TripDetail />);
+    expect(mockFetchTripReadiness.mock.calls).toEqual([['trip-abc', false], ['trip-abc', false], ['trip-abc', true]]);
+    expect(header().progress).toBeNull();
+    expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
   });
 
   it('also reloads trip data (reloadTrip) when RefreshControl fires onRefresh', async () => {
