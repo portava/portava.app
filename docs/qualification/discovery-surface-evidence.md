@@ -347,3 +347,39 @@ The [existing reader](../../artifacts/api-server/src/lib/discoveryCacheEligibili
 [Real HTTP and SQL rerun](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-write-races/rehearsal-renumber.log) passed 26 tests twice, including 45 schedules covering three writes, five withdrawals and three orders. The [wider local run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-write-races/wide-final.log) passed 1,399 tests. [Commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-write-races/COMMANDS.md) record the clone and rollback rehearsal. The local migration chain retains the documented exclusions 2970 and 3982. Numbers 4353 and 4354 belong to unmerged Trips and Payments proposals. The final rehearsal tested them together with 4355.
 
 Before release, compare the [read-only catalog](discovery-community-catalog.sql), migration receipts, trigger order, permissions and isolation on the intended target. Install the database contract before switching the API. For [rollback](../../db/rollback/2026-12-17-4355-discovery-community-writes-rollback.sql), drain writers, restore the compatible API while paused, run the rollback with the pause confirmed and verify history before resuming. The local rollback refused an unconfirmed pause and preserved hashes for places, bookmarks, rank events and receipts. No target migration ran.
+
+## Discovery credit on older records
+
+December 17, 2026 · `9b43e03b2` · [Local report and raw evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-legacy-evidence-dec17/README.md) · [Reproduction](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-legacy-evidence-dec17/COMMANDS.md)
+
+At `8f9208138`, the signed-in cold Discovery handler called `logImpression` with three arguments. The writer inserted scored features without an explicit serve point or recommendation token. Revision `489d26b8a` supplied the cold source. The old row shape remains possible. Rows with a canonical token but no source were also exercised as **synthetic, schema-permitted** inputs. No current producer of that shape was established. This investigation made no estimate of the number of such records in production.
+
+### Source matrix
+
+The [registry](../../artifacts/api-server/src/lib/discoveryServeLog.ts#L69) and [writer excerpts](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-legacy-evidence-dec17/writer-trace.log) identify the following paths at this revision. Each row describes an instrumented call site. Authentication, flags, refusals and write failures can leave a serve without a persisted exposure.
+
+| Source ID | Path | Existing exposure writer |
+| --- | --- | --- |
+| 1 | [Cache A in memory](../../artifacts/api-server/src/routes/discovery.ts#L1914) | Scored rows use `logImpression`, other results use `logDiscoveryServe` |
+| 2 | [Cache A fresh L2](../../artifacts/api-server/src/routes/discovery.ts#L1915) | Same branch with its own ID |
+| 3 | [Cache A stale L2](../../artifacts/api-server/src/routes/discovery.ts#L1916) | Same branch with its own ID |
+| 4 | [Cache B hit](../../artifacts/api-server/src/routes/discovery.ts#L2159) | Stored Compass order, current serve |
+| 5 | [Fresh Compass order](../../artifacts/api-server/src/routes/discovery.ts#L2253) | Current ranked slice |
+| 6 | [Cold legacy ranking](../../artifacts/api-server/src/routes/discovery.ts#L2321) | Scored results carry the explicit cold ID |
+| 7 | [Feed](../../artifacts/api-server/src/routes/discovery.ts#L2791) | Serve log with feed origin |
+| 8 | [Search](../../artifacts/api-server/src/routes/discoverySearch.ts#L258) | Serve log with search origin |
+| 9 | [Suggestions](../../artifacts/api-server/src/routes/discoverySearch.ts#L544) | Serve log with suggestion origin |
+| 10 | [Community](../../artifacts/api-server/src/routes/discovery.ts#L3199) | Community origin with additional audience checks |
+| 11 | [Gems](../../artifacts/api-server/src/routes/hiddenGems.ts#L568) and [related results](../../artifacts/api-server/src/routes/hiddenGems.ts#L752) | Both use the Gems ID |
+| 12 | [Map search](../../artifacts/api-server/src/routes/mapSearch.ts#L287) | Serve log with map origin |
+| 13 | [Output kinds](../../artifacts/api-server/src/routes/discoveryOutputKinds.ts#L95) | Serve log with the output kinds ID |
+
+The [scored writer](../../artifacts/api-server/src/lib/rankLog.ts#L124) and [serve writer](../../artifacts/api-server/src/lib/discoveryServeLog.ts#L410) supply the source. The compatibility retry can omit the token column while retaining the features. The [analytics writer](../../artifacts/api-server/src/services/ranking/DiscoveryRankingService.ts#L755) emits analytics rows excluded from exposure selection. Migration 3491 constrains `recommendations.serve_point`. The local [rank event constraints](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-legacy-evidence-dec17/fixture-init.log) permit a missing source inside features and a null recommendation ID. Migration 4297 binds viewport observations. Migration 4355 also guards community writes for source 10. A feed and community result sharing an item UUID remain independent.
+
+### Verified behavior
+
+The [outcome route](../../artifacts/api-server/src/routes/rankEvents.ts#L271) checks save and trip-add credit even when the source is absent. It binds the authenticated actor, exposure, item, surface, claimed token and supplied session. The original exposure must be visible at or after serving and by the action. Existing receipts survive retries, and a different token or session cannot move credit. An eligible analytics repair uses the stored session and action time. The [learning reader](../../artifacts/api-server/src/lib/discoveryCandidates/outcomeLearning.ts) uses the same time rule on stored outcomes, keeps the served denominator and leaves the scoring formula unchanged.
+
+In [28 frozen actions](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-legacy-evidence-dec17/cases.json) the API initially credited 16 invalid actions. After the fix all 20 refusals left state unchanged and all eight valid actions earned one positive each. [The reference replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-legacy-evidence-dec17/reference-final.log) matched all 20 comparable decisions. Eight requests lacked a usable canonical ID or claim. Their application refusals are local evidence only. [Ten historical replays](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-legacy-evidence-dec17/outcome-delta.log) retained every receipt and exposure. Eight unsupported positives and four unsupported analytics repairs were removed from the measured results. No stored records were rewritten.
+
+These tests exercise the existing learning reader directly. They do not establish deployed rank movement, live data quality, or parity of unrelated event types, expiry rules or receipt delivery lag. Ranking remains in shadow mode.
