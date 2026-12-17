@@ -6,6 +6,8 @@ See the [follow-up on the 62 Events schedules, signed simulator and notification
 
 ## Findings that affect the merge
 
+**Later local update** · [Trips reader at `bee745ba6`](roam/coordinator-recovery.md#december-17--read-mixed-bookings-with-the-installed-payment-enum) resolves the `unpaid` error. Registration now succeeds. The separate `paid` error still blocks the worker. Claude's [Payments handoff](claude-mixed-funding-handoff.md) includes the missing-detail case and both payment amounts. Keep the mixed replacement and funding gates open.
+
 | Priority | Reproduced result | Required follow-up |
 | --- | --- | --- |
 | High · Payments and Trips | The [current-schema replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-dec17-review/payment-db.log) records I7 and F8 as pending tests. Both assertions failed. Withdrawal was acknowledged while a capture was in flight. The processor simulator then captured 1,200 minor units. A successful process exit hides these two failures. | Integrate the **paired** withdrawal changes, verify installation and rollback with old workers drained, and make both assertions mandatory. The paired experiment passed 14/14 and the interruptions run with both proposals passed 17/17. These are separate local experiments. |
