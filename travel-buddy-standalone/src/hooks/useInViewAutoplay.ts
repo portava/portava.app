@@ -1,24 +1,28 @@
-/**
- * useInViewAutoplay — drives muted looping autoplay for a single grid video tile.
- *
- * When `isVisible` flips true the video starts playing; when false it pauses.
- * The caller is responsible for mounting the Video component with
- * `isMuted={true}` and `isLooping={true}`.
- */
+import { useCallback, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 
-import { useEffect } from 'react';
-import type { RefObject } from 'react';
-import type { Video } from 'expo-av';
+// Native state can still be null at startup while the focused view is visible.
+function isForeground() {
+  return AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
+}
 
-export function useInViewAutoplay(
-  ref: RefObject<InstanceType<typeof Video> | null>,
-  isVisible: boolean,
-): void {
+/** One subscription per grid. A mounted tab can be hidden by the viewer or
+ * another tab even while the app itself is active. */
+export function useInViewAutoplay(): boolean {
+  const [focused, setFocused] = useState(false);
+  const [foreground, setForeground] = useState(isForeground);
+
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+
   useEffect(() => {
-    if (isVisible) {
-      ref.current?.playAsync().catch(() => {});
-    } else {
-      ref.current?.pauseAsync().catch(() => {});
-    }
-  }, [isVisible, ref]);
+    const subscription = AppState.addEventListener('change', state => setForeground(state === 'active'));
+    setForeground(isForeground());
+    return () => subscription.remove();
+  }, []);
+
+  return focused && foreground;
 }

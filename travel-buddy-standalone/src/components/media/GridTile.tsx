@@ -15,7 +15,7 @@
  * Memoized so scroll recycling does not re-render unchanged cells.
  */
 
-import React, { memo, useRef, useState } from 'react';
+import React, { memo, useState } from 'react';
 import {
   View,
   Text,
@@ -27,12 +27,12 @@ import {
 import { Video } from 'expo-av';
 import { Video as VideoIcon, MapPin } from 'lucide-react-native';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
-import { useInViewAutoplay } from '../../hooks/useInViewAutoplay.ts';
 import type { MediaGridItem } from '../../types/media.ts';
 import { color, type as t, space, radius } from '../../theme/tokens.ts';
 import { useSmartVideoFit } from '../../hooks/useSmartVideoFit.ts';
 import { VerifiedLocationStamp } from './VerifiedLocationStamp.tsx';
 import { StampButton } from '../stamps/StampButton.tsx';
+
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 import { playbackUriState } from '../../services/playbackUri.ts';
@@ -80,7 +80,7 @@ export interface GridTileProps {
   cellWidth: number;
   cellHeight: number;
   onPress: (item: MediaGridItem, index: number) => void;
-  /** True when ≥50 % of the tile is within the visible scroll viewport. */
+  /** True when the active grid shows at least half this tile. */
   isVisible?: boolean;
 }
 
@@ -92,15 +92,12 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
   const { resolved, sources } = useHydratedMedia(isVideo && !isProcessing ? [item.videoUrl] : []);
   const playback = playbackUriState(item.videoUrl, resolved);
   const videoUri = isVideo && !isProcessing && playback.state === 'ready' ? playback.uri : null;
-  const hasVideoUrl = videoUri !== null;
+  const showVideo = isVisible && videoUri !== null;
 
   const posterUri = item.posterUrl ?? item.thumbnailUrl;
   const posterWidth = posterRequestWidth(item, cellWidth, cellHeight);
   const qualifiedViews = item.qualifiedViewCount > 0 ? item.qualifiedViewCount : item.viewCount; const [discWidth, setDiscWidth] = useState(DISC_IDLE_WIDTH); // census-media §40.14: the stamp disc's measured width
 
-  // Video ref for imperative play/pause control
-  const videoRef = useRef<InstanceType<typeof Video>>(null);
-  useInViewAutoplay(videoRef, hasVideoUrl ? isVisible : false);
   const { resizeMode, needsLetterbox, onReadyForDisplay } = useSmartVideoFit(cellWidth, cellHeight);
 
   return (
@@ -120,27 +117,25 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
         width={cellWidth}
         height={cellHeight}
         thumbnailWidth={posterWidth}
-        videoBackdrop={hasVideoUrl && needsLetterbox}
+        videoBackdrop={showVideo && needsLetterbox}
         resizeMode="cover" fallbackBg={color.mute}
         style={StyleSheet.absoluteFill}
       />
 
-      {/* ── Muted looping video (only for video items with a URL) ── */}
-      {hasVideoUrl ? (
-        <>
-          <Video
-            ref={videoRef}
-            source={hydratedMediaSource(videoUri, sources) ?? undefined}
-            style={StyleSheet.absoluteFill}
-            resizeMode={resizeMode}
-            shouldPlay={false}   // imperative control via useInViewAutoplay
-            isLooping
-            isMuted
-            useNativeControls={false}
-            onError={() => {}}   // silent — poster already visible
-            onReadyForDisplay={onReadyForDisplay}
-          />
-        </>
+      {/* Expo applies shouldPlay on load and unloads on unmount. The poster stays
+          in place during a slow load, a failed load or a quick scroll past. */}
+      {showVideo ? (
+        <Video
+          source={hydratedMediaSource(videoUri, sources) ?? undefined}
+          style={StyleSheet.absoluteFill}
+          resizeMode={resizeMode}
+          shouldPlay
+          isLooping
+          isMuted
+          useNativeControls={false}
+          onError={() => {}}
+          onReadyForDisplay={onReadyForDisplay}
+        />
       ) : null}
 
       {/* ── Processing overlay (owner's uploading items) ─────────── */}

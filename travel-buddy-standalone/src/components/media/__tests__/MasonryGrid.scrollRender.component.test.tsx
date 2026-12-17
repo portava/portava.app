@@ -12,7 +12,21 @@
  * Run with: pnpm --dir travel-buddy-standalone run test:component
  */
 import React from 'react';
+import { AppState } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+// NOTE: Control route focus independently of app foreground state.
+let mockFocus: () => void;
+let mockBlur: () => void;
+jest.mock('expo-router', () => ({
+  useFocusEffect: (focus: () => () => void) => {
+    require('react').useEffect(() => {
+      mockFocus = () => { mockBlur = focus(); };
+      mockFocus();
+      return () => mockBlur();
+    }, [focus]);
+  },
+}));
 
 // NOTE: intentional stubs — insets and layover clearance are covered by
 // MasonryGrid.layout; here they are fixed.
@@ -89,6 +103,35 @@ describe('MasonryGrid — scroll re-renders', () => {
     expect(totalRenders()).toBe(settled + IDS.length);
 
     await scrollTo(130);                                  // a/b now 112 of 240 pt in view
+    expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
+  });
+
+  it('retires players on blur or background and resumes only the current viewport', async () => {
+    const listen = jest.mocked(AppState.addEventListener);
+    const initial = listen.mock.calls.length;
+    const change = async (state: 'active' | 'background' | 'inactive') => {
+      await act(async () => {
+        for (const [name, callback] of listen.mock.calls.slice(initial)) {
+          if (name === 'change') (callback as (value: string) => void)(state);
+        }
+      });
+    };
+    await render(
+      <MasonryGrid items={IDS.map(item)} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />,
+    );
+    await layout(390, 600);
+    expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
+    await change('inactive');
+    expect(visibleIds()).toEqual([]);
+    await change('background');
+    await scrollTo(130);
+    expect(visibleIds()).toEqual([]);
+    await change('active');
+    expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
+    await act(async () => { mockBlur(); });
+    await change('active');
+    expect(visibleIds()).toEqual([]);
+    await act(async () => { mockFocus(); });
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
   });
 

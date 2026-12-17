@@ -14,6 +14,7 @@ import { screen, render, act } from '@testing-library/react-native';
 // ── expo-av — capture the source prop passed to Video ─────────────────────────
 // NOTE: native player spy — the source must be loadable and authorized.
 // Variable prefixed 'mock' so Jest hoisting can see it from the factory closure.
+let mockPlayer: { shouldPlay: boolean; isMuted: boolean; isLooping: boolean };
 let mockCapturedVideoSource: { uri: string } | null = null;
 let mockResolved: Record<string, string | null> = {};
 // NOTE: controlled async signing boundary; player admission runs for real.
@@ -22,18 +23,13 @@ jest.mock('expo-av', () => {
   const React = require('react');
   const { View } = require('react-native');
   const Video = React.forwardRef((props: any, _ref: any) => {
+    mockPlayer = props;
     mockCapturedVideoSource = props.source ?? null;
     return <View testID="expo-av-video" />;
   });
   Video.displayName = 'Video';
   return { Video, ResizeMode: { COVER: 'cover' } };
 });
-
-// ── useInViewAutoplay — stub ──────────────────────────────────────────────────
-// NOTE: intentional stub — autoplay lifecycle not under test.
-jest.mock('../../../hooks/useInViewAutoplay.ts', () => ({
-  useInViewAutoplay: () => {},
-}));
 
 // ── useSmartVideoFit — stub returning fixed values ────────────────────────────
 // NOTE: intentional stub — resize-mode calculation not under test.
@@ -121,15 +117,50 @@ describe('GridTile — authenticated video playback', () => {
 
   it('waits for a signed URL before mounting the player', async () => {
     const item = makeVideoItem();
-    const ui = await render(<GridTile item={item} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} />);
+    const ui = await render(<GridTile item={item} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} isVisible />);
     expect(screen.queryByTestId('expo-av-video')).toBeNull();
     mockResolved = { [RELAY_VIDEO_URL]: SIGNED_VIDEO_URL };
-    await ui.rerender(<GridTile item={item} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} />);
+    await ui.rerender(<GridTile item={item} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} isVisible />);
     expect(screen.getByTestId('expo-av-video')).toBeTruthy();
     expect(mockCapturedVideoSource!.uri).toBe(SIGNED_VIDEO_URL);
     mockResolved = { [RELAY_VIDEO_URL]: null };
-    await ui.rerender(<GridTile item={item} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} />);
+    await ui.rerender(<GridTile item={item} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} isVisible />);
     expect(screen.queryByTestId('expo-av-video')).toBeNull();
+  });
+
+  it('ignores a late grant off screen and a refused grant on re-entry', async () => {
+    const item = makeVideoItem();
+    const tile = (visible: boolean) => (
+      <GridTile item={item} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} isVisible={visible} />
+    );
+    const ui = await render(tile(true));
+    await ui.rerender(tile(false));
+    mockResolved = { [RELAY_VIDEO_URL]: SIGNED_VIDEO_URL };
+    await ui.rerender(tile(false));
+    expect(mockCapturedVideoSource).toBeNull();
+    mockResolved = { [RELAY_VIDEO_URL]: null };
+    await ui.rerender(tile(true));
+    expect(screen.queryByTestId('expo-av-video')).toBeNull();
+  });
+
+  it('starts muted on load only in view and releases the player on exit', async () => {
+    mockResolved = { [RELAY_VIDEO_URL]: SIGNED_VIDEO_URL };
+    const item = makeVideoItem();
+    const tile = (visible: boolean, value = item) => (
+      <GridTile item={value} index={0} cellWidth={120} cellHeight={160} onPress={() => {}} isVisible={visible} />
+    );
+    const ui = await render(tile(false));
+    expect(screen.queryByTestId('expo-av-video')).toBeNull();
+    await ui.rerender(tile(true));
+    expect(screen.getByTestId('expo-av-video')).toBeTruthy();
+    expect(mockCapturedVideoSource!.uri).toBe(SIGNED_VIDEO_URL);
+    expect(mockPlayer).toMatchObject({ shouldPlay: true, isMuted: true, isLooping: true });
+    await ui.rerender(tile(false));
+    expect(screen.queryByTestId('expo-av-video')).toBeNull();
+    await ui.rerender(tile(true, makeVideoItem({ processingStatus: 'processing' })));
+    expect(screen.queryByTestId('expo-av-video')).toBeNull();
+    await ui.rerender(tile(true));
+    expect(screen.getByTestId('expo-av-video')).toBeTruthy();
   });
 
   it('no Video component is rendered for an image tile (videoUrl is null)', async () => {
@@ -143,7 +174,7 @@ describe('GridTile — authenticated video playback', () => {
           cellWidth={120}
           cellHeight={160}
           onPress={() => {}}
-          isVisible={false}
+          isVisible
         />,
       );
     });
