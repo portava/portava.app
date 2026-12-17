@@ -1,5 +1,7 @@
 # Claude integration review for December 17, 2026
 
+See the [follow-up on the 62 Events schedules, signed simulator and notification repairs](claude-dec17-followup.md) for the later results. This report preserves the earlier run.
+
 **Hold the combined merge.** This review started at `f49b8bc8a`. The payment drafts are `c1bbf854b` and `9e2adbe20`. All proposal applications and database writes below ran in local copies. The shared checkout received two narrow changes, `9837b0da3` and `70dec9b4f`. No Claude branch was merged. Ranking remains in shadow, live rescue stays unconfigured and the RAB gates remain open.
 
 ## Findings that affect the merge
