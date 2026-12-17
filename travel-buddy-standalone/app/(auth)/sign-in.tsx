@@ -57,7 +57,7 @@ import { getAuthProviderAvailability, type AuthProviderAvailability } from '../.
 import { visibleSignInProviders } from '../../src/lib/signInProviders';
 import { buildCanSignInWithApple, testBuildBrowserSignInClosedLine, testBuildDiagnosticsLine } from '../../src/lib/buildCapabilities';
 import { PortavaLogoMark, PortavaWordmark } from '../../src/components/brand/PortavaLogo';
-import { postAuthDestination } from '../../src/lib/postAuthRedirect.ts';
+import { beginSignInRoute, routeSignedInViewer } from '../../src/lib/postAuthRedirect.ts';
 import {
   LOGIN_BACKGROUNDS,
   BG_DISPLAY_DURATION_MS,
@@ -192,7 +192,7 @@ const FEATURES = [
 
 export default function SignIn() {
   const insets   = useSafeAreaInsets();
-  const { isAuthed } = useSession();
+  const { isAuthed, userId } = useSession();
   const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
 
   const resetLink = modeParam === 'forgot-password';
@@ -246,10 +246,10 @@ export default function SignIn() {
       switchMode(resetLink ? 'forgot-password' : 'signin');
       if (resetLink) return;
     }
-    if (mode !== 'forgot-password' && isAuthed && !busy && !oauthBusy) {
-      router.replace(postAuthDestination() as any);
+    if (mode !== 'forgot-password' && isAuthed && userId && !busy && !oauthBusy) {
+      return routeSignedInViewer(userId, path => router.replace(path as any));
     }
-  }, [resetLink, mode, isAuthed, busy, oauthBusy, switchMode]);
+  }, [resetLink, mode, isAuthed, userId, busy, oauthBusy, switchMode]);
 
   // Ask whether sign-up is open each time the sign-up form is shown.
   useEffect(() => {
@@ -312,6 +312,15 @@ export default function SignIn() {
     resumeTimer.current = setTimeout(() => { isPaused.current = false; }, 5000);
   }, []);
 
+  async function needsOnboarding(): Promise<boolean> {
+    try {
+      const profile = await getMyProfile();
+      return !!(profile.ok && profile.data && (!profile.data.displayName || !profile.data.username));
+    } catch {
+      return false; // Preserve the existing fallback when the profile is unavailable.
+    }
+  }
+
   async function submit() {
     if (busy || oauthBusy) return;
     const form = formRevision.current;
@@ -321,6 +330,8 @@ export default function SignIn() {
     if (!email.trim() || !password) { setError('Enter your email and password.'); return; }
     if (mode === 'signup' && password.length < 6) { setError('Password must be at least 6 characters.'); return; }
     setBusy(true);
+    const finish = beginSignInRoute();
+    let route = null;
     try {
       const res = mode === 'signin'
         ? await signIn(email.trim(), password, rememberMe)
@@ -336,24 +347,13 @@ export default function SignIn() {
         setNotice({ text: 'Check your email to confirm your account, then sign in.', announce: true });
         return;
       }
-      if (mode === 'signup' && res.userId) {
-        router.replace('/(auth)/onboarding');
-        return;
+      if (res.userId) {
+        route = { userId: res.userId, onboarding: mode === 'signup' || await needsOnboarding() };
       }
-      try {
-        const profileRes = await getMyProfile();
-        if (profileRes.ok && profileRes.data &&
-            (!profileRes.data.displayName || !profileRes.data.username)) {
-          router.replace('/(auth)/onboarding');
-          return;
-        }
-      } catch {
-        // Non-fatal — if the profile check fails, proceed to tabs normally.
-      }
-      router.replace(postAuthDestination() as any);
     } catch {
       if (form === formRevision.current) setError('Could not finish signing in. Please try again.');
     } finally {
+      finish(route);
       setBusy(false);
     }
   }
@@ -396,11 +396,7 @@ export default function SignIn() {
 
   // ── OAuth handlers ──────────────────────────────────────────────────────────
 
-  /**
-   * Post-SSO routing helper — shared by Apple and Google handlers.
-   * Calls ensureProfile (non-fatal) then routes to onboarding or tabs.
-   */
-  async function _finishSSOSignIn(
+  async function finishSocialProfile(
     userId: string,
     email: string,
     displayName: string | undefined,
@@ -418,20 +414,7 @@ export default function SignIn() {
         "You're signed in, but we hit a snag setting up your profile. If some features seem unavailable, try signing out and back in.",
       );
     }
-    try {
-      const profileRes = await getMyProfile();
-      if (
-        profileRes.ok &&
-        profileRes.data &&
-        (!profileRes.data.displayName || !profileRes.data.username)
-      ) {
-        router.replace('/(auth)/onboarding');
-        return;
-      }
-    } catch {
-      // Non-fatal: if the check fails, proceed to tabs normally.
-    }
-    router.replace(postAuthDestination() as any);
+    return { userId, onboarding: await needsOnboarding() };
   }
 
   async function handleAppleSignIn() {
@@ -441,6 +424,8 @@ export default function SignIn() {
     setError(null);
     setNotice(null);
     setOauthBusy('apple');
+    const finish = beginSignInRoute();
+    let route = null;
     try {
       const result = await signInWithApple(rememberMe);
       if (result.cancelled) return;   // user dismissed — silent
@@ -448,10 +433,11 @@ export default function SignIn() {
         if (form === formRevision.current) setError(accountError(result.error, 'Apple sign-in failed. Please try again.'));
         return;
       }
-      await _finishSSOSignIn(result.userId, result.email ?? '', result.displayName);
+      route = await finishSocialProfile(result.userId, result.email ?? '', result.displayName);
     } catch {
       if (form === formRevision.current) setError('Apple sign-in failed. Please try again.');
     } finally {
+      finish(route);
       setOauthBusy(null);
     }
   }
@@ -463,6 +449,8 @@ export default function SignIn() {
     setError(null);
     setNotice(null);
     setOauthBusy('google');
+    const finish = beginSignInRoute();
+    let route = null;
     try {
       const result = await signInWithGoogle(rememberMe);
       if (result.cancelled) {
@@ -478,10 +466,11 @@ export default function SignIn() {
         if (form === formRevision.current) setError(accountError(result.error, 'Google sign-in failed. Please try again.'));
         return;
       }
-      await _finishSSOSignIn(result.userId, result.email ?? '', result.displayName);
+      route = await finishSocialProfile(result.userId, result.email ?? '', result.displayName);
     } catch {
       if (form === formRevision.current) setError('Google sign-in failed. Please try again.');
     } finally {
+      finish(route);
       setOauthBusy(null);
     }
   }

@@ -220,7 +220,7 @@ The rail supplies the refresh callback at
 
 The "Remember me" checkbox starts unchecked (`travel-buddy-standalone/app/(auth)/sign-in.tsx:218#const [rememberMe, setRememberMe]`).
 The screen passes that choice to the password, Google and Apple sign-in services
-and disables the checkbox during submission (`travel-buddy-standalone/app/(auth)/sign-in.tsx:735#checked: rememberMe`).
+and disables the checkbox during submission (`travel-buddy-standalone/app/(auth)/sign-in.tsx:724#checked: rememberMe`).
 The [existing client](../../travel-buddy-standalone/src/lib/supabase.ts#L27)
 keeps a temporary login and its refreshes in the app process. A remembered login
 uses the existing platform store. Server expiry and revocation still apply.

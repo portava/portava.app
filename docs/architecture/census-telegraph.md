@@ -14487,7 +14487,7 @@ doors, and a first link the URL parser cannot read ending the search); `telegrap
 `telegraphLinkPreviews.db`: 13 of its 14 cases 13/13 on the PGlite replica with 3825 applied (0/11 without it, measured
 before its FOR SHARE and owner-rights cases were added); the 14th, a two-session lock case (fix round 1), needs a second
 connection and runs only in CI's local-db job on real PostgreSQL
-(`artifacts/api-server/src/test/db/telegraphLinkPreviews.db.test.ts:145#it("an EDIT removes the preview in the edit's own transaction"`).
+(`artifacts/api-server/src/test/db/telegraphLinkPreviews.db.test.ts:148#it("an EDIT removes the preview in the edit's own transaction"`).
 43 TypeScript mutants, each alone, each killed (14 on the POST, 12 on the GET, 13 on the fetch core, link extraction and
 address policy, 4 on the image rule, plus `=== true` for the E2EE test at each door and an unreadable first link skipped,
 added in fix round 1; two first survived — a deleted message whose body was kept, and a `none` row carrying a

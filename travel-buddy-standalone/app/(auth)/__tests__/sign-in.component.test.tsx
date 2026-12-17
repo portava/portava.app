@@ -29,7 +29,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 // ── Session context ───────────────────────────────────────────────────────────
-const mockSignInSession = { isAuthed: false, loading: false, configured: true };
+const mockSignInSession = { userId: 'u1', isAuthed: false, loading: false, configured: true };
 // NOTE: intentionally exhaustive — the sign-in view only reads this session state;
 // spreading requireActual would import the real context's Supabase subscription.
 jest.mock('../../../src/context/SessionContext', () => ({
@@ -47,7 +47,8 @@ jest.mock('../../../src/lib/supabase', () => ({
 // NOTE: intentionally exhaustive — these are fire-and-forget stubs for the auth flow;
 // spreading requireActual would invoke real Supabase calls in the test environment.
 jest.mock('../../../src/services/auth', () => ({
-  signIn:                jest.fn().mockResolvedValue({ error: null }),
+  ensureProfile:         jest.fn().mockResolvedValue(undefined),
+  signIn:                jest.fn().mockResolvedValue({ error: null, userId: 'u1' }),
   signUp:                jest.fn().mockResolvedValue({ error: null, userId: 'u1' }),
   requestPasswordReset:  jest.fn().mockResolvedValue({ error: null }),
   lookupUsernameByEmail: jest.fn().mockResolvedValue({ handle: 'traveler', error: null }),
@@ -80,6 +81,7 @@ jest.mock('../../../src/lib/buildCapabilities', () => ({
 // The real signInWithGoogle opens a browser session; each test below says how it ended.
 jest.mock('../../../src/services/ssoAuth', () => ({
   ...jest.requireActual('../../../src/services/ssoAuth'),
+  signInWithApple: jest.fn(),
   signInWithGoogle: jest.fn().mockResolvedValue({ userId: null, error: null, cancelled: true }),
 }));
 
@@ -426,6 +428,121 @@ describe('Expired password link', () => {
     await render(<SignIn />);
     expect(router.replace).toHaveBeenCalledTimes(1);
     expect(router.replace).toHaveBeenCalledWith('/trips/test-invite');
+  });
+});
+
+describe('Sign-in destination ownership', () => {
+  const {router, useLocalSearchParams} = jest.requireMock('expo-router');
+  const {getMyProfile} = jest.requireMock('../../../src/services/profile');
+  const redirect = jest.requireActual('../../../src/lib/postAuthRedirect.ts');
+  const enter = async () => {
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'synthetic-input');
+  };
+  beforeEach(() => {
+    router.replace.mockClear();
+    useLocalSearchParams.mockReturnValue({});
+    redirect.setPostAuthRedirect('/trips/test-invite');
+  });
+  afterEach(() => {
+    mockSignInSession.isAuthed = false;
+    mockSignInSession.userId = 'u1';
+    useLocalSearchParams.mockReturnValue({});
+    router.replace.mockReset();
+    redirect.clearPostAuthRedirect();
+  });
+
+  const holdProfile = async (username: string) => {
+    let resolve!: () => void;
+    getMyProfile.mockImplementationOnce(() => new Promise(done => {
+      resolve = () => done({ ok: true, data: { displayName: 'Test', username } });
+    }));
+    const ui = await render(<SignIn />);
+    await enter();
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = fireEvent.press(screen.getByRole('button', { name: 'Sign In' })); });
+    const finish = async () => { await act(async () => { resolve(); await pending; }); };
+    return { ui, finish };
+  };
+
+  it.each([true, false])('uses exactly one destination when the session arrives before the profile, complete=%s', async complete => {
+    const { ui, finish } = await holdProfile(complete ? 'ready' : '');
+    mockSignInSession.isAuthed = true;
+    await ui.rerender(<SignIn />);
+    expect(router.replace).not.toHaveBeenCalled();
+    await finish();
+    expect(router.replace.mock.calls).toEqual([[complete ? '/trips/test-invite' : '/(auth)/onboarding']]);
+  });
+
+  it('waits for publication and keeps the invite even if the destination immediately clears the pending path', async () => {
+    const ui = await render(<SignIn />);
+    await enter();
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign In' }));
+    expect(router.replace).not.toHaveBeenCalled();
+    router.replace.mockImplementationOnce(() => redirect.clearPostAuthRedirect());
+    mockSignInSession.isAuthed = true;
+    await ui.rerender(<SignIn />);
+    expect(router.replace.mock.calls).toEqual([['/trips/test-invite']]);
+  });
+
+  it.each(['Apple', 'Google'])('routes %s only after the account is published', async provider => {
+    const signIn = provider === 'Apple' ? ssoAuth.signInWithApple : ssoAuth.signInWithGoogle;
+    (signIn as jest.Mock).mockResolvedValueOnce({ userId: 'u1', email: 'test@example.invalid' });
+    (authProviders.getAuthProviderAvailability as jest.Mock).mockResolvedValueOnce({ apple: true, google: true });
+    (buildCapabilities.buildCanSignInWithApple as jest.Mock).mockReturnValueOnce(true);
+    const ui = await render(<SignIn />);
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Remember me' }));
+    await fireEvent.press(await screen.findByLabelText(`Continue with ${provider}`));
+    expect(signIn).toHaveBeenCalledWith(true);
+    expect(router.replace).not.toHaveBeenCalled();
+    mockSignInSession.isAuthed = true;
+    await ui.rerender(<SignIn />);
+    expect(router.replace.mock.calls).toEqual([['/trips/test-invite']]);
+  });
+
+  it('keeps a new account on onboarding and leaves its trip invite pending', async () => {
+    const ui = await render(<SignIn />);
+    await fireEvent.press(screen.getByLabelText('Create your Passport'));
+    await enter();
+    await fireEvent.press(screen.getByText('Create Account'));
+    expect(router.replace).not.toHaveBeenCalled();
+    mockSignInSession.isAuthed = true;
+    await ui.rerender(<SignIn />);
+    expect(router.replace.mock.calls).toEqual([['/(auth)/onboarding']]);
+    expect(redirect.getPostAuthRedirect()).toBe('/trips/test-invite');
+  });
+
+  it('keeps onboarding as the only destination after the account gate remounts the screen', async () => {
+    const { ui, finish } = await holdProfile('');
+    await ui.unmount();
+    mockSignInSession.isAuthed = true;
+    await render(<SignIn />);
+    expect(router.replace).not.toHaveBeenCalled();
+    await finish();
+    expect(router.replace.mock.calls).toEqual([['/(auth)/onboarding']]);
+    expect(redirect.getPostAuthRedirect()).toBe('/trips/test-invite');
+  });
+
+  it('does not redirect from a signed-out profile response after a different viewer arrives', async () => {
+    const { ui, finish } = await holdProfile('');
+    redirect.clearPostAuthRedirect();
+    mockSignInSession.isAuthed = true;
+    mockSignInSession.userId = 'u2';
+    await ui.rerender(<SignIn />);
+    await finish();
+    expect(router.replace.mock.calls).toEqual([['/(tabs)']]);
+  });
+
+  it('a warm password reset supersedes an unfinished profile lookup', async () => {
+    const { ui, finish } = await holdProfile('ready');
+    mockSignInSession.isAuthed = true;
+    useLocalSearchParams.mockReturnValue({ mode: 'forgot-password' });
+    await ui.rerender(<SignIn />);
+    await finish();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Send reset email' })).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Back to sign in'));
+    expect(router.replace.mock.calls).toEqual([['/trips/test-invite']]);
   });
 });
 
