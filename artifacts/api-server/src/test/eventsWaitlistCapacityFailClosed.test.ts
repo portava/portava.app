@@ -179,6 +179,26 @@ describe("census-trust §30.6–§30.9: waitlist seating, ban delete, capacity a
   const accept = () => req("t-w1", "POST", `/events/${EVENT}/waitlist/accept`, {});
   const heldOffer = { waitlist: [offerRow(W1, 1, FUTURE)] };
 
+  it("guest leave does not claim a failed delete or run seat promotion", async () => {
+    const w = world({ ...heldOffer, failWritesOn: t => t === "event_waitlist" ? ERR : null });
+    const result = await req("t-w1", "DELETE", `/events/${EVENT}/waitlist`);
+    assert.equal(result.status, 503, result.text);
+    assert.equal(JSON.parse(result.text).error, "degraded_unavailable");
+    assert.deepEqual(w.writes.map(x => [x.table, x.kind]), [["event_waitlist", "delete"]]);
+    assert.ok(!result.text.includes(ERR.message));
+  });
+
+  it("guest leave keeps the successful receipt and scopes deletion to the caller and event", async () => {
+    const w = world({ waitlist: [offerRow(W1, 1, FUTURE), offerRow(W2, 2, null)] });
+    const result = await req("t-w1", "DELETE", `/events/${EVENT}/waitlist`);
+    assert.equal(result.status, 200, result.text);
+    assert.deepEqual(JSON.parse(result.text), { ok: true });
+    const deletes = w.writes.filter(x => x.table === "event_waitlist" && x.kind === "delete");
+    assert.equal(deletes.length, 1);
+    assert.ok(deletes[0]!.filters.some(f => f.includes("event_id") && f.includes(EVENT)));
+    assert.ok(deletes[0]!.filters.some(f => f.includes("user_id") && f.includes(W1)));
+  });
+
   // ── §30.6 POST /events/:id/waitlist/accept re-runs the eligibility gate ──────
   it("WA0 CONTROL/H: healthy accept, eligible adult → 200 body byte-identical to the pre-fix tree, RSVP written", async () => {
     const w = world(heldOffer); const r = await accept();

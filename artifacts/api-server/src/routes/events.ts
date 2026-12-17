@@ -3645,7 +3645,12 @@ router.delete("/events/:id/waitlist", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id);
+  const { error: removalError } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id);
+  if (removalError) {
+    req.log?.warn({ code: removalError.code, eventId: id }, "waitlist leave: deletion unconfirmed");
+    sendError(res, "degraded_unavailable", "We could not confirm that you left the waitlist. Check the event again.");
+    return;
+  }
   // Recompute waitlist_count so UI stays accurate
   const { data: wlRemaining, error: wlRemainingErr } = await sc.from("event_waitlist").select("user_id").eq("event_id", id); if (wlRemainingErr) req.log?.warn({ err: wlRemainingErr, eventId: id }, "waitlist leave: recount unreadable — waitlist_count left as it was");
   if (!wlRemainingErr) await sc

@@ -1755,7 +1755,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "b8deaf28d1a8a3370b86049abf462f8fd9e0884a",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "b11bec64200549410459f014d3af1d7fd5be15a5",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
-        "artifacts/api-server/src/routes/events.ts": "801d727cfbf8f075621d5e10ac08ec3696995ab5"
+        "artifacts/api-server/src/routes/events.ts": "4f7d192fb3ab7b13f06ff9bfdc6e46ca6ab13bf0"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -1763,7 +1763,8 @@
       "review20261217Events": "Manager decisions now recheck attendance authority and the queue rechecks standing. The existing post, chat, audience and message owners retain their contracts. The inventory still counts 61 messaging migrations.",
       "review20261217InboxPaging": "The inbox continues by exact creation time and id under the current viewer, visibility and filter predicates. A cursor never authorizes delivery. Creation, causal producer deduplication, preference evaluation, receipts and the stream stay with their existing owners. The paired workers cover removal and unread transitions.",
       "review20261217CapacityCut": "Re-derived the migration inventory. 4359 changes event waitlist deadlines when the event capacity falls. No messaging table, dispatch, social rule or message type changed.",
-      "review20261217Mixed": "Migration 4353 corrects a scalar comparison in the mixed Trips reader. Regeneration changes the denominator from 1,034 to 1,035 migrations. The same 61 touch messaging tables."
+      "review20261217Mixed": "Migration 4353 corrects a scalar comparison in the mixed Trips reader. Regeneration changes the denominator from 1,034 to 1,035 migrations. The same 61 touch messaging tables.",
+      "review20261217OfferRefresh": "Guest waitlist deletion now reports an unconfirmed write before recount or promotion. No change to event chat, thread membership or messaging."
     },
     {
       "census": "census-compass.md",
@@ -3804,8 +3805,8 @@
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6",
         "travel-buddy-standalone/app/messages/[id].tsx": "f5dd5cb73fe62055f27d57ced5c7099def584933",
         "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
-        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "ef7f4ac14ecc404b5ae8f105f6708c83c37f71d2",
-        "artifacts/api-server/src/test/db/eventCapacityCutOffers.db.test.ts": "8bcfd8b93c317320314abdd4291565623107d1f7",
+        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "b6076d6d11114de729da61f2129d6bd361e50d72",
+        "artifacts/api-server/src/test/db/eventCapacityCutOffers.db.test.ts": "1df6385d31ec0a5e80c8ddb42de7487b9391ed5a",
         "artifacts/api-server/src/test/db/trailMixedNative.db.test.ts": "148ccf04d8ae1f474a24cc3a5d072f4d8adc15e4",
         "artifacts/api-server/src/test/db/safeReturnTimerRecovery.db.test.ts": "654bda4b8e6922c7a47c2b0c47f5936c6e757a16"
       },
@@ -3814,7 +3815,8 @@
       "review20261217Events": "The Events seat-lock database tests cover admission, attendance and manager rights. No trip item, source attribution, participant, booking or calendar rule changed.",
       "review20261217CapacityCut": "The new database suite exercises event capacity edits and pending offers only. It neither creates a trip nor changes trip membership, plan items, eligibility or calendar rules.",
       "review20261217Mixed": "A rolled-back database test exercises the existing mixed Trail reader with real enum labels, service cancellation and receipt retention. It changes no Trips membership, stop, approval or calendar rules. The separate mixed recovery qualification stays open for Payments.",
-      "review20261217Timer": "Local Safe Return recovery checks exercise pending and active timers, a plan-only trip member leaving and returning, and a private plan becoming crew-visible again. The route reuses the crew and plan checks without changing Trips ownership, activity visibility, membership or calendar rules."
+      "review20261217Timer": "Local Safe Return recovery checks exercise pending and active timers, a plan-only trip member leaving and returning, and a private plan becoming crew-visible again. The route reuses the crew and plan checks without changing Trips ownership, activity visibility, membership or calendar rules.",
+      "review20261217OfferRefresh": "Local seat-lock and capacity tests distinguish queued guests after a reduction from historical live surplus offers. No change to Trips membership, calendar, booking or route ownership. An RSVP closure preserves the previously issued offer and its deadline without moving any participant."
     },
     {
       "census": "census-map.md",
@@ -4657,17 +4659,19 @@
         "travel-buddy-standalone/app/settings/index.tsx": "d2b570d867acfaa62bbb97091d00de04bef7f998",
         "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76",
-        "artifacts/api-server/src/routes/events.ts": "801d727cfbf8f075621d5e10ac08ec3696995ab5",
-        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "ef7f4ac14ecc404b5ae8f105f6708c83c37f71d2",
+        "artifacts/api-server/src/routes/events.ts": "4f7d192fb3ab7b13f06ff9bfdc6e46ca6ab13bf0",
+        "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "b6076d6d11114de729da61f2129d6bd361e50d72",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "ea6c745c8d588b57de1ffd987873eed15be6c670",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "e1d523d68cb88ab52b5266d62bc8e48fe6fc608d",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "8d1067db61a6f3ac5b6b3ebb3523409b492c914a",
         "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "eb6e2e90e0dff43586259e6b6722a1f24954ac91",
-        "travel-buddy-standalone/src/services/moderation.ts": "743bc3c16176c4b580dad5c0eb52f524a23afc05"
+        "travel-buddy-standalone/src/services/moderation.ts": "743bc3c16176c4b580dad5c0eb52f524a23afc05",
+        "artifacts/api-server/src/test/eventsWaitlistSeatLockRace.test.ts": "e62e65b1418288dd944230f1ca02c56c3115ba94"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
       "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC.",
-      "review20261217ReportReceipts": "967896dfc. Rechecked TV-3b through TV-3d. The moderation service keeps the existing categories, endpoint, server-resolved subject owner and Block action. The current draft and account must still be active at dispatch. The client now requires the report ID returned for either a new report or a duplicate before confirming. No reviewer outcome is disclosed. Existing grades stay unchanged."
+      "review20261217ReportReceipts": "967896dfc. Rechecked TV-3b through TV-3d. The moderation service keeps the existing categories, endpoint, server-resolved subject owner and Block action. The current draft and account must still be active at dispatch. The client now requires the report ID returned for either a new report or a duplicate before confirming. No reviewer outcome is disclosed. Existing grades stay unchanged.",
+      "review20261217OfferRefresh": "Unconfirmed waitlist removal stops before recount and promotion. The seat lock test identifies the historical fixture. No change to trust gates, no-show, attendance or review policy. New local tests check that 4356 rejects an existing offer at seat commit after closure, the route reports conflict and the prior queue position and expiry survive for reopening."
     },
     {
       "census": "census-wall.md",

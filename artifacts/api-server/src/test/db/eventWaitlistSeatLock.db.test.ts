@@ -141,7 +141,7 @@ describe("events waitlist — 3906: the offer and the accept are decided under t
   it("L4 — the accept race on 3906: B's accept WAITS on A's lock, then counts A's seat and answers no_seat", async () => {
     const { a1, w1, w2 } = users as Record<string, string>;
     const ev = scene(2, [a1!], [[w1!, 1, true], [w2!, 2, true]]);
-    // Two live offers for one free seat (a capacity cut, or offers made before 4337). 4337 is on in both sessions.
+    // Historical surplus (A19) seeded before both accepts. No new capacity update runs 4359 here.
     const a = session(`SELECT public.accept_waitlist_seat('${ev}', '${w1}');\nSELECT /* wl3906-L4a */ pg_sleep(1.5);`);
     // If A's accept is refused, its session ends before the sleep: report the refusal, not only the timeout.
     await until(sleeping("wl3906-L4a"), "session A seated W1 and is holding its transaction").catch(async (e: Error) => { throw new Error(`${e.message}; session A: ${(await a).stderr.trim()}`); });
@@ -252,5 +252,26 @@ describe("events waitlist — 3906: the offer and the accept are decided under t
     exec(`UPDATE public.events SET rsvp_closed=false WHERE id='${ev}'`);
     assert.equal((await seat(two)).status, 0);
     assert.deepEqual(going(ev), [one, two].sort());
+  });
+
+  it("L9 — closing RSVPs blocks an existing offer at acceptance while preserving its original deadline for reopening", async () => {
+    const prior = users.a1!, holder = users.w1!;
+    const ev = scene(2, [prior], [[holder, 1, true]]);
+    const entry = () => exec(`SELECT position,offer_expires_at FROM public.event_waitlist WHERE event_id='${ev}' AND user_id='${holder}'`);
+    const original = entry();
+    assert.equal(original.length, 1);
+    const accept = () => session(`SELECT public.accept_waitlist_seat('${ev}', '${holder}');`);
+    exec(`UPDATE public.events SET rsvp_closed=true WHERE id='${ev}'`);
+    const refused = await accept();
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /RSVPs closed/);
+    assert.deepEqual(going(ev), [prior]);
+    assert.deepEqual(entry(), original);
+    exec(`UPDATE public.events SET rsvp_closed=false WHERE id='${ev}'`);
+    const accepted = await accept();
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.equal(accepted.stdout.trim(), "seated");
+    assert.deepEqual(going(ev), [prior, holder].sort());
+    assert.deepEqual(entry(), []);
   });
 });

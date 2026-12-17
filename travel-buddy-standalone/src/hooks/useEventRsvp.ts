@@ -56,14 +56,31 @@
  * impression. When absent the row still lands with (user_id, item_id), which
  * supports the time-window heuristic attribution described in signal-audit
  * §3a option 3 — less precise, but not nothing.
+ *
+ * A WAITLIST OFFER CAN GO AWAY WHILE IT IS ON SCREEN
+ * --------------------------------------------------
+ * A host lowering capacity withdraws the surplus live offers (4359), and an
+ * offer lapses or is filled. So every Accept answer ends in a fresh read
+ * (`onRefresh`) while the screen is open:
+ *   seat receipt     → 'join' once, "You're in!", read.
+ *   refusal (4xx)    → the server's own words, read. Nothing here calls it a
+ *                      capacity change; the server's message is the evidence.
+ *   uncertain        → no alert, no outcome, never resent. `seatUnconfirmed`
+ *                      holds the seat actions until a read that starts after
+ *                      the answer replaces the event on screen.
+ * After the screen is gone (navigation, or an account change, which remounts
+ * it) a late answer shows nothing and reads nothing; a seat receipt still
+ * records its one 'join'. A Leave confirmation acts only for the account and
+ * the screen that opened it.
  */
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useLayoutEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import {
   rsvpEvent, leaveEvent, joinWaitlist, leaveWaitlist,
   acceptWaitlistOffer, requestToJoinEvent, joinEventChat,
   type EventDetail, type EventRsvpStatus,
 } from '../services/events.ts';
+import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fireRankOutcome } from './useRankOutcome.ts';
 
 interface UseEventRsvpReturn {
@@ -85,6 +102,8 @@ interface UseEventRsvpOptions {
    * records and remains attributable heuristically.
    */
   sessionId?: string | null;
+  /** Hold admission controls until a fresh read confirms the viewer's current status. */
+  onUnconfirmed?: () => Promise<void>;
 }
 
 export function useEventRsvp(
@@ -95,6 +114,15 @@ export function useEventRsvp(
 ): UseEventRsvpReturn {
   const [busy, setBusy] = useState(false);
   const sessionId = options.sessionId ?? null;
+
+  const reconcile = options.onUnconfirmed ?? onRefresh;
+  const alive = useRef(true);
+  const shown = useRef(event);
+  useLayoutEffect(() => {
+    alive.current = true;
+    shown.current = event;
+    return () => { alive.current = false; };
+  }, [event]);
 
   const submitting = useRef(false);
   const requestSeat = useCallback(async (id: string, status?: EventRsvpStatus) => {
@@ -114,12 +142,15 @@ export function useEventRsvp(
     const res = await requestSeat(event.id, status);
     if (!res) return;
     if (!res.ok) {
+      if (!alive.current) return;
+      if (res.uncertain) { await reconcile(); return; }
       Alert.alert('RSVP failed', res.message ?? 'Could not update RSVP');
       return;
     }
 
     const data = res.data;
     if (data?.status === 'waitlisted') {
+      if (!alive.current) return;
       Alert.alert('Added to waitlist', data.message ?? 'You are now on the waitlist.');
       await onRefresh();
       return;
@@ -127,6 +158,7 @@ export function useEventRsvp(
     if (status === 'going' && event.myRsvp !== 'going') {
       fireRankOutcome(event.id, 'events', 'rsvp', sessionId);
     }
+    if (!alive.current) return;
     if (onEventChange) {
       onEventChange((e) => e.id !== event.id || e.myRsvp === status ? e : ({
         ...e,
@@ -140,71 +172,89 @@ export function useEventRsvp(
       }));
     }
     await onRefresh();
-  }, [event, onRefresh, onEventChange, sessionId, requestSeat]);
+  }, [event, onRefresh, onEventChange, sessionId, requestSeat, reconcile]);
 
-  const handleLeave = useCallback(async () => {
-    if (!event) return;
-    Alert.alert('Leave event?', 'Your RSVP will be removed.', [
-      { text: 'Cancel', style: 'cancel' },
+  const confirmLeave = useCallback(async (waitlist: boolean) => {
+    if (!event || submitting.current) return;
+    const owner = captureMessagingOwnerRequest();
+    let answered = false;
+    const subject = waitlist ? 'waitlist' : 'event';
+    Alert.alert(`Leave ${subject}?`, waitlist ? 'Your position in the queue will be removed.' : 'Your RSVP will be removed.', [
+      { text: 'Cancel', style: 'cancel', onPress: () => { answered = true; } },
       {
         text: 'Leave', style: 'destructive',
         onPress: async () => {
+          if (answered || submitting.current || !alive.current || shown.current !== event || !owner?.isCurrent()) return;
+          answered = true;
+          submitting.current = true;
           setBusy(true);
-          const res = await leaveEvent(event.id);
-          setBusy(false);
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Could not leave event');
-          else await onRefresh();
+          try {
+            const leave = waitlist ? leaveWaitlist : leaveEvent;
+            const res = await leave(event.id, { owner, isCurrent: () => alive.current && shown.current === event });
+            if (!alive.current || !owner.isCurrent()) return;
+            if (!res.ok) { await reconcile(); return; }
+            await onRefresh();
+          } finally {
+            submitting.current = false;
+            if (alive.current) setBusy(false);
+          }
         },
       },
     ]);
-  }, [event, onRefresh]);
+  }, [event, onRefresh, reconcile]);
+
+  const handleLeave = useCallback(() => confirmLeave(false), [confirmLeave]);
+  const handleLeaveWaitlist = useCallback(() => confirmLeave(true), [confirmLeave]);
 
   const handleJoinWaitlist = useCallback(async () => {
-    if (!event) return;
+    if (!event || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
-    const res = await joinWaitlist(event.id);
-    setBusy(false);
-    if (!res.ok) {
-      Alert.alert('Error', res.message ?? 'Could not join waitlist');
-      return;
+    try {
+      const res = await joinWaitlist(event.id);
+      if (!alive.current) return;
+      if (res.uncertain) { await reconcile(); return; }
+      if (!res.ok) { Alert.alert('Error', res.message ?? 'Could not join waitlist'); return; }
+      Alert.alert('Added to waitlist', `You are #${res.data?.position} in the queue.`);
+      await onRefresh();
+    } finally {
+      submitting.current = false;
+      if (alive.current) setBusy(false);
     }
-    Alert.alert('Added to waitlist', `You are #${res.data?.position ?? '?'} in the queue.`);
-    await onRefresh();
-  }, [event, onRefresh]);
-
-  const handleLeaveWaitlist = useCallback(async () => {
-    if (!event) return;
-    Alert.alert('Leave waitlist?', 'Your position in the queue will be removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Leave', style: 'destructive',
-        onPress: async () => {
-          setBusy(true);
-          const res = await leaveWaitlist(event.id);
-          setBusy(false);
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Could not leave waitlist');
-          else await onRefresh();
-        },
-      },
-    ]);
-  }, [event, onRefresh]);
+  }, [event, onRefresh, reconcile]);
 
   const handleAcceptOffer = useCallback(async () => {
     if (!event) return;
-    const res = await requestSeat(event.id);
-    if (!res) return;
-    if (!res.ok) {
-      Alert.alert('Error', res.message ?? 'Could not accept offer');
+    // A suspended app can deliver the tap before its countdown callback.
+    if (event.myWaitlistOfferExpiresAt && Date.parse(event.myWaitlistOfferExpiresAt) <= Date.now()) {
+      await onRefresh();
       return;
     }
-
-    // Accepting a waitlist offer converts a queue position into a confirmed
-    // attendance — the strongest rung this hook can observe.
-    fireRankOutcome(event.id, 'events', 'join', sessionId);
-
-    Alert.alert("You're in!", 'Your RSVP has been confirmed.');
+    const res = await requestSeat(event.id);
+    if (!res) return;
+    if (res.ok) {
+      // Accepting a waitlist offer converts a queue position into a confirmed
+      // attendance — the strongest rung this hook can observe. The receipt is
+      // this account's and this event's, so it counts even if the screen has
+      // since been left.
+      fireRankOutcome(event.id, 'events', 'join', sessionId);
+      if (!alive.current) return;
+      Alert.alert("You're in!", 'Your RSVP has been confirmed.');
+      await onRefresh();
+      return;
+    }
+    if (!alive.current) return;
+    if (res.uncertain) {
+      // The seat may have been taken. Never resend: hold the actions and read.
+      await reconcile();
+      return;
+    }
+    // A definite refusal: the offer was withdrawn, filled, lapsed or closed.
+    // The server's message is the only evidence of which; show it as sent,
+    // then replace the stale offer on screen with a fresh read.
+    Alert.alert('Error', res.message ?? 'Could not accept offer');
     await onRefresh();
-  }, [event, onRefresh, sessionId, requestSeat]);
+  }, [event, onRefresh, sessionId, requestSeat, reconcile]);
 
   const handleRequestJoin = useCallback(async (message?: string): Promise<boolean> => {
     if (!event) return false;

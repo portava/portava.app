@@ -199,4 +199,35 @@ describe("events capacity — a cut withdraws the live offers it leaves without 
     cut(ev, 1);
     assert.deepEqual(liveOffers(ev), [users.w1]);
   });
+
+  it("C10 — the later guest tries first after a fresh cut (A18) and with historical surplus (A19)", async () => {
+    // Preserve the frozen A17 wait2-first observation separately. Today the
+    // same capacity has two possible histories. A real UPDATE withdraws the
+    // back offer. A historical surplus still has both original live offers.
+    const goingGuest = users.a1!, first = users.w1!, later = users.w2!;
+    for (const reduced of [true, false]) {
+      const id = scene(reduced ? 3 : 2, [goingGuest], [[first, 1, true], [later, 2, true]]);
+      const attempt = async (guest: string) => {
+        const result = await session(`SELECT public.accept_waitlist_seat('${id}', '${guest}');`);
+        assert.equal(result.status, 0, result.stderr);
+        return result.stdout.trim();
+      };
+      const deadline = (guest: string) => scalar(`SELECT offer_expires_at::text FROM public.event_waitlist
+        WHERE event_id='${id}' AND user_id='${guest}'`);
+      const original = deadline(first);
+      assert.ok(original);
+      if (reduced) cut(id, 2);
+      assert.deepEqual(liveOffers(id), reduced ? [first] : [first, later]);
+      assert.deepEqual(queued(id), [first, later]);
+      assert.equal(deadline(first), original);
+      assert.equal(await attempt(later), reduced ? "no_offer" : "seated");
+      assert.equal(await attempt(first), reduced ? "seated" : "no_seat");
+      assert.deepEqual(going(id), [goingGuest, reduced ? first : later].sort());
+      assert.deepEqual(queued(id), [reduced ? later : first]);
+      // This is the RPC boundary. The HTTP handler separately withdraws
+      // a refused historical offer after the no_seat result.
+      assert.deepEqual(liveOffers(id), reduced ? [] : [first]);
+      if (!reduced) assert.equal(deadline(first), original);
+    }
+  });
 });

@@ -438,6 +438,18 @@ describe("B4.4 — PRESENT, a failed locked call is a failure: never a fall-back
     assert.ok(!d.statements.some((s) => /^UPDATE public\."event_waitlist" AS t0 SET "offer_expires_at" = '\d/.test(s)));
   });
 
+  it("a closure at locked acceptance (P4356) is a definite refusal and preserves the queue entry", async () => {
+    const d = current = await world({ present: true, queue: [[W1, 1, LIVE]] });
+    d.fault.rpc = (f, a) => isLocked("accept_waitlist_seat")(f, a)
+      ? { data: null, error: { code: "P4356", message: "RSVPs closed" } } : undefined;
+    const r = await call("POST", `/events/${EV}/waitlist/accept`, "w1");
+    assert.equal(r.status, 409, r.raw);
+    assert.equal(r.body.message, "RSVPs closed before the seat was confirmed.");
+    assert.deepEqual(await goingIds(d), [A1]);
+    assert.deepEqual(await queue(d), [[W1, 1, "offer"]]);
+    assert.ok(!d.statements.some((s) => /^INSERT INTO public\."event_rsvps"/.test(s)));
+  });
+
   it("the locked accept fails (57014): 503, nothing written, the offer stands", async () => {
     const d = current = await world({ present: true, queue: [[W1, 1, LIVE]] });
     d.fault.rpc = (f, a) => (isLocked("accept_waitlist_seat")(f, a) ? { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } } : undefined);

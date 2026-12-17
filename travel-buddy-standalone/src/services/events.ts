@@ -168,8 +168,10 @@ async function apiCall<T>(
         ...context, method: options.method, headers: options.headers as Record<string, string> | undefined,
       });
       const json = await response.json();
-      if (!response.ok || (options.method && options.method !== 'GET' && json?.ok !== true))
-        return { ok: false, message: 'Could not confirm the event update.' };
+      if (!response.ok || (options.method && options.method !== 'GET' && json?.ok !== true)) {
+        const message = !options.method && typeof json?.message === 'string' ? json.message : 'Could not confirm the event update.';
+        return { ok: false, message };
+      }
       return { ok: true, data: json as T };
     } catch {
       return { ok: false, message: 'Could not confirm this event request. Please try again.' };
@@ -286,9 +288,24 @@ export async function listMyEvents(
 
 // ── Get event detail ──────────────────────────────────────────────────────────
 
-export async function getEvent(eventId: string, menuResponse?: string): Promise<ApiResult<EventDetail>> {
-  const r = await apiCall<EventDetail>(`/api/events/${eventId}`, menuResponse ? { headers: { "x-event-menu-response": menuResponse } } : undefined);
-  return r.ok ? { ok: true, data: normalizeEventDetail(r.data!) } : r;
+// A successful HTTP response can still mix snapshots from either side of
+// promotion. A missing RSVP is different from the explicit null for no RSVP.
+function validAdmissionRead(event: EventDetail): boolean {
+  const { myRsvp, myWaitlistPosition: position, myWaitlistOfferExpiresAt: expires } = event;
+  if (myRsvp !== null && !['going', 'maybe', 'interested', 'cant_go'].includes(myRsvp)) return false;
+  if (position === null) return expires === null;
+  return myRsvp !== 'going' && Number.isSafeInteger(position) && position > 0 &&
+    (expires === null || typeof expires === 'string' && Number.isFinite(Date.parse(expires)));
+}
+
+export async function getEvent(eventId: string, menuResponse?: string, context?: OwnedApiContext): Promise<ApiResult<EventDetail>> {
+  const r = await apiCall<EventDetail>(`/api/events/${eventId}`, menuResponse ? { headers: { "x-event-menu-response": menuResponse } } : undefined, context);
+  if (!r.ok || !r.data) return r;
+  const detail = r.data as EventDetail & { locked?: boolean; isPrivate?: boolean };
+  if (context && !detail.locked && !detail.isPrivate && !validAdmissionRead(detail)) {
+    return { ok: false, message: 'Could not verify your attendance. Check the event again.' };
+  }
+  return { ok: true, data: normalizeEventDetail(detail) };
 }
 
 // ── Update event ──────────────────────────────────────────────────────────────
@@ -342,20 +359,32 @@ export async function cancelEvent(eventId: string): Promise<ApiResult<{ ok: bool
 type EventSeat = { status: EventRsvpStatus; eventId: string };
 type QueueReceipt = { status: 'waitlisted'; message: string };
 
+/**
+ * `uncertain`: the POST may have changed the seat, but no answer says so —
+ * a lost or unreadable response, a 5xx (the API's own "We could not confirm
+ * your place just now" is a 503), or a 2xx that is not this event's receipt.
+ * Absent on a definite refusal (a 4xx with the server's reason) and on
+ * success. A caller must read the event before offering the action again.
+ */
+export interface AdmissionResult<T> extends ApiResult<T> { uncertain?: true }
+
 // A 202 is a place in the queue. Only a 200 naming this event and
 // the requested status proves a seat change. Never resend an uncertain POST.
 async function submitAdmission(
   eventId: string, requested: EventRsvpStatus, offer: boolean,
-): Promise<ApiResult<EventSeat | QueueReceipt>> {
-  const uncertain = { ok: false, message: 'Could not confirm your RSVP. Refresh the event before trying again.' };
-  if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return uncertain;
+): Promise<AdmissionResult<EventSeat | QueueReceipt>> {
+  const uncertain = { ok: false, uncertain: true, message: 'Could not confirm your RSVP. Refresh the event before trying again.' } as const;
+  if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return { ok: false, message: uncertain.message }; // nothing was sent
   try {
     const path = offer ? 'waitlist/accept' : 'rsvp';
     const reply = await fetchOwnedApi(`/api/events/${eventId}/${path}`, {
       method: 'POST', body: offer ? undefined : { status: requested },
     });
     const data = await reply.json();
-    if (!reply.ok) return typeof data?.message === 'string' ? { ok: false, message: data.message } : uncertain;
+    if (!reply.ok) {
+      if (typeof data?.message !== 'string') return uncertain;
+      return reply.status >= 500 ? { ok: false, uncertain: true, message: data.message } : { ok: false, message: data.message };
+    }
     if (reply.status === 200 && data?.eventId === eventId && data.status === requested) {
       return { ok: true, data: { status: requested, eventId } };
     }
@@ -370,22 +399,36 @@ async function submitAdmission(
 export async function rsvpEvent(
   eventId: string,
   status: EventRsvpStatus,
-): Promise<ApiResult<EventSeat | QueueReceipt>> {
+): Promise<AdmissionResult<EventSeat | QueueReceipt>> {
   return submitAdmission(eventId, status, false);
 }
 
-export async function leaveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/rsvp`, { method: 'DELETE' });
+// With a context the DELETE is sent only for the captured owner (and only while
+// it is current); without one, as before, for whoever is signed in at send time.
+export async function leaveEvent(eventId: string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/rsvp`, { method: 'DELETE' }, context);
 }
 
 // ── Waitlist ──────────────────────────────────────────────────────────────────
 
-export async function joinWaitlist(eventId: string): Promise<ApiResult<{ position: number }>> {
-  return apiCall<{ position: number }>(`/api/events/${eventId}/waitlist`, { method: 'POST' });
+export async function joinWaitlist(eventId: string): Promise<AdmissionResult<{ position: number }>> {
+  if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return { ok: false, message: 'Invalid event' };
+  try {
+    const reply = await fetchOwnedApi(`/api/events/${eventId}/waitlist`, { method: 'POST' });
+    const data = await reply.json();
+    if (reply.ok && (reply.status === 200 || reply.status === 201) && Number.isSafeInteger(data?.position)
+        && data.position > 0 && (data.eventId === undefined || data.eventId === eventId)) {
+      return { ok: true, data: { position: data.position } };
+    }
+    if (reply.status >= 400 && reply.status < 500 && typeof data?.message === 'string') {
+      return { ok: false, message: data.message };
+    }
+  } catch { /* The queue entry may already exist. Reconcile by reading it. */ }
+  return { ok: false, uncertain: true, message: 'Could not confirm your place on the waitlist.' };
 }
 
-export async function leaveWaitlist(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/waitlist`, { method: 'DELETE' });
+export async function leaveWaitlist(eventId: string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/waitlist`, { method: 'DELETE' }, context);
 }
 
 export interface WaitlistEntry {
@@ -527,10 +570,10 @@ export async function postEventUpdate(
 
 export async function acceptWaitlistOffer(
   eventId: string,
-): Promise<ApiResult<EventSeat>> {
+): Promise<AdmissionResult<EventSeat>> {
   const result = await submitAdmission(eventId, 'going', true);
   if (result.data?.status === 'going') return { ok: true, data: result.data };
-  return { ok: false, message: result.message };
+  return result.uncertain ? { ok: false, uncertain: true, message: result.message } : { ok: false, message: result.message };
 }
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
