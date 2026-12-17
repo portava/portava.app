@@ -26,7 +26,7 @@ The first two columns reuse Claude’s frozen traces. The third ran the same byt
 
 ## Remaining work
 
-- Follow the [device and staging checklist](/Users/areyouok/build/rumazi-claude-handoffs/20261217T154339Z-claude-grid-passport-images/DEVICE-FOLLOWUP.md) for private image and poster transforms, scrolling, real bytes, memory, playback and share capture. The original 34-player peak remained. The combined trace still bound 177 images off screen and repeated 89 downloads. Private image disk caching remains disabled.
+- Follow the [device and staging checklist](/Users/areyouok/build/rumazi-claude-handoffs/20261217T154339Z-claude-grid-passport-images/DEVICE-FOLLOWUP.md) for private image and poster transforms, scrolling, real bytes, memory, playback and share capture. The [player follow-up](#grid-video-previews) reduced simultaneous players in the model. Clip authorization is still batched at page load. The combined trace still bound 177 images off screen and repeated 89 downloads. Private image disk caching remains disabled.
 - The collection chip still uses the stamp definition art. A catalog thumbnail can depict different art. Avoid substituting it unless equivalence is established. The nested stamp grid mounts all loaded cards. The [chip probe](/Users/areyouok/build/rumazi-claude-handoffs/20261217T154339Z-claude-grid-passport-images/followups/PassportStampCollection.chipRendition.followup.component.test.tsx) remains open.
 - The private media transport, reader permissions, underlying API and migration contracts, live rescue, ranking and RAB gates remain unchanged.
 
@@ -45,3 +45,19 @@ The integrated run passed 78 component tests across 19 suites, including opening
 The [original backdrop probe](/Users/areyouok/build/rumazi-claude-handoffs/20261217T154339Z-claude-grid-passport-images/followups/GridTile.letterboxBackdrop.followup.component.test.tsx) identified a raw private reference reaching the native image. The web path also passed the reference directly to an image. Resolving it in the caller can lose the private cache classification. The [existing image owner](../../travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx) now draws the blurred fill with the original reference, viewer and retry scope. Grid changes the presentation of its sized poster in place. Watch and the shared player show one layer at a time. Missing or refused backdrops stay dark and expose no controls.
 
 [Local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/video-poster-delivery-dec17/README.md) covers upgrade `fc4b40ce0` and integrated `0dfade2f8`. Watch rechecks saved links and preloads only distinct public HTTPS posters from the next two items. In the four synthetic private/public pairs the upgrade used to dispatch two native preloads per pair. Each now dispatches one public preload to the image library used for display. The integration retains its authenticated relay. Tests cover credential refresh and refusal, changing accounts, late replies and the actual cache expiry margins of each checkout. The integrated run passed 212 component checks, 60 Node checks and one web rendering check. Real device scroll costs and transfer sizes remain open.
+
+## Grid video previews
+
+F3 had two costs. The existing viewer-scoped signer handles clip authorization in page batches. The player itself also mounted for every loaded video. The [Grid](../../travel-buddy-standalone/src/components/media/MasonryGrid.tsx) now combines the existing half-visible test with a single [route and app state listener](../../travel-buddy-standalone/src/hooks/useInViewAutoplay.ts). The [tile](../../travel-buddy-standalone/src/components/media/GridTile.tsx) leaves its sized poster in place and gives Expo the muted looping playback setting at load. Leaving view, switching tabs or backgrounding removes the player. The combined app still requires an authorized source.
+
+[Reproduction and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-player-visibility-dec17/README.md) compare three local revisions with identical fixtures and a native player double.
+
+| Combined checkout | Peak players | Mounts | Grid renders | React commits |
+| --- | ---: | ---: | ---: | ---: |
+| `d38346870` baseline | 34 | 64 | 260 | 495 |
+| `3d1b5bd0c` visible players | 4 | 73 | 263 | 495 |
+| `8d9ca895c` short visits stay on the poster | 3 | 25 | 263 | 536 |
+
+The first fix increased total mounts during fast scrolling. I used Watch’s 150 ms minimum viewing time for videos entering view. Clips already eligible on their initial render incur no delay. Exit remains immediate. The timer adds React commits. Actual frame times, decoder use and memory need release-device testing.
+
+All 120 items, 584 visibility observations, nine page reads, 18 signing requests for 185 references, image events and viewer navigation matched. No stale poster frames appeared. The original harness counted tile renders at the autoplay hook. It now runs once per grid render, so those counts cannot be compared. Imperative play commands are also obsolete. The combined tests passed 117 checks and a focused 27 after the timing change. The selections overlap.
