@@ -236,12 +236,13 @@ describe("DELETE /me/devices/:id — signing out stops pushes to that device", (
   afterEach(() => { _setTestClient(null, false); _setTestServiceClient(null as any); });
 
   /** Records every builder call so the profile write's FILTERS can be asserted, not just its payload. */
-  function recording(legacyToken: string | null, failWritesOn?: (table: string) => typeof DB_DOWN | null) {
+  function recording(legacyToken: string | null, failWritesOn?: (table: string) => typeof DB_DOWN | null, buddyProfiles?: Array<Record<string, unknown>>) {
     const calls: Array<{ table: string; ops: Array<[string, unknown[]]> }> = [];
     const inner = makeFailClosedClient({
       rows: {
         profiles: [{ id: ALICE, role: "user", expo_push_token: legacyToken }],
         notification_devices: [{ id: "dev-phone", user_id: ALICE, push_token: PHONE, platform: "expo", last_used_at: "2026-01-01T00:00:00Z" }],
+        ...(buddyProfiles ? { rent_buddy_profiles: buddyProfiles } : {}),
       },
       users: { [TOK]: ALICE }, failWritesOn,
     });
@@ -265,12 +266,23 @@ describe("DELETE /me/devices/:id — signing out stops pushes to that device", (
     _setTestClient(client as any, true);
     _setTestServiceClient(client as any);
     const profileWrites = () => calls.filter((c) => c.table === "profiles" && c.ops.some(([op]) => op === "update"));
-    return { profileWrites, deletes: () => calls.filter(c => c.table === "notification_devices" && c.ops.some(([op]) => op === "delete")) };
+    const buddyWrites = () => calls.filter((c) => c.table === "rent_buddy_profiles" && c.ops.some(([op]) => op === "update"));
+    return { calls, profileWrites, buddyWrites, deletes: () => calls.filter(c => c.table === "notification_devices" && c.ops.some(([op]) => op === "delete")) };
   }
 
   async function del(id: string) {
     const res = await fetch(`${base}/api/me/devices/${id}`, { method: "DELETE", headers: { authorization: `Bearer ${TOK}` } });
     return { status: res.status, body: await res.json().catch(() => null) };
+  }
+
+  /** The filters and payload of one recorded write, for comparing exact scope. */
+  function scope(entry: { ops: Array<[string, unknown[]]> }) {
+    return {
+      set: entry.ops.find(([op]) => op === "update")?.[1][0] as Record<string, unknown> | undefined,
+      eq: Object.fromEntries(entry.ops.filter(([op]) => op === "eq").map(([, a]) => a) as [string, unknown][]),
+      neq: Object.fromEntries(entry.ops.filter(([op]) => op === "neq").map(([, a]) => a) as [string, unknown][]),
+      in: Object.fromEntries(entry.ops.filter(([op]) => op === "in").map(([, a]) => a) as [string, unknown][]),
+    };
   }
 
   it("clears the legacy profile copy of exactly the removed token, scoped to the caller", async () => {
@@ -306,10 +318,62 @@ describe("DELETE /me/devices/:id — signing out stops pushes to that device", (
   });
 
   it("positive control: deleting a device that is not the caller's touches no profile", async () => {
-    const rec = recording(OTHER);
+    const rec = recording(OTHER, undefined, [{ id: "rbp-alice", user_id: ALICE, expo_push_token: OTHER }]);
     const r = await del("dev-not-mine");
     assert.equal(r.status, 200);
     assert.deepEqual(rec.profileWrites(), []);
+    assert.deepEqual(rec.buddyWrites(), [], "no Buddy profile write either");
+  });
+
+  // RAB-06 (RAB-TOKEN-1, MSG-NOTIF-WK-F3). POST /me/devices also copies an Expo
+  // address onto the caller's Buddy profile, and the RAB request sender
+  // (notifyEligibleBuddies, via rab_radar_claim) reads that copy FIRST. Removal
+  // cleared only the ordinary profile copy, so Buddy request pushes kept going
+  // to the removed phone. The stateful proof (both copies present, the stale
+  // Buddy copy left behind, the recorder) is the PostgreSQL lab run; these
+  // cases pin the route's writes and their scope.
+  it("RAB-06: a Buddy's registration writes both copies, and removal clears the Buddy copy of exactly that address", async () => {
+    const rec = recording(null, undefined, [{ id: "rbp-alice", user_id: ALICE, expo_push_token: null }]);
+    const reg = await fetch(`${base}/api/me/devices`, {
+      method: "POST", headers: { authorization: `Bearer ${TOK}`, "content-type": "application/json" },
+      body: JSON.stringify({ pushToken: PHONE, platform: "expo" }),
+    });
+    assert.equal(reg.status, 201);
+    const own = (entries: Array<{ ops: Array<[string, unknown[]]> }>) => entries.map(scope).filter((s) => s.set?.expo_push_token === PHONE);
+    assert.deepEqual(own(rec.profileWrites()), [{ set: { expo_push_token: PHONE }, eq: { id: ALICE }, neq: {}, in: {} }], "registration writes the profile copy");
+    assert.deepEqual(own(rec.buddyWrites()), [{ set: { expo_push_token: PHONE }, eq: { user_id: ALICE }, neq: {}, in: {} }], "registration writes the Buddy copy");
+
+    const before = rec.calls.length;
+    assert.equal((await del("dev-phone")).status, 200);
+    const removal = rec.calls.slice(before);
+    const clears = removal.filter((c) => c.table === "rent_buddy_profiles" && c.ops.some(([op]) => op === "update"));
+    assert.equal(clears.length, 1, "removal must clear the Buddy copy (stale Buddy copy left behind otherwise)");
+    assert.deepEqual(scope(clears[0]), { set: { expo_push_token: null }, eq: { user_id: ALICE }, neq: {}, in: { expo_push_token: [PHONE] } },
+      "only the caller's Buddy profile, only the removed address: another owner, a newer address and other devices are not matched");
+    const order = removal.map((c) => c.table);
+    assert.ok(order.indexOf("rent_buddy_profiles") < order.lastIndexOf("notification_devices"), "the Buddy copy is cleared before the device row goes, so a retry can still find the address");
+  });
+
+  it("RAB-06: keeps the device retryable while the Buddy copy cannot be cleared, and the retry converges", async () => {
+    let unavailable = true;
+    const rec = recording(PHONE, (table) => (table === "rent_buddy_profiles" && unavailable ? DB_DOWN : null),
+      [{ id: "rbp-alice", user_id: ALICE, expo_push_token: PHONE }]);
+    assert.equal((await del("dev-phone")).status, 503, "a failed or unacknowledged Buddy clear is not reported as removed");
+    assert.equal(rec.deletes().length, 0, "the device row stays, so the retry still knows the address");
+    unavailable = false;
+    assert.equal((await del("dev-phone")).status, 200);
+    assert.equal(rec.buddyWrites().length, 2);
+    assert.equal(rec.deletes().length, 1);
+    const filters = rec.deletes()[0].ops.filter(([op]) => op === "eq").map(([, args]) => args);
+    assert.deepEqual(Object.fromEntries(filters as [string, unknown][]), {
+      id: "dev-phone", user_id: ALICE, push_token: PHONE, last_used_at: "2026-01-01T00:00:00Z",
+    }, "the existing conditional delete is unchanged");
+  });
+
+  it("RAB-06 control: a user without a Buddy profile can still remove the device", async () => {
+    const rec = recording(PHONE);
+    assert.equal((await del("dev-phone")).status, 200);
+    assert.equal(rec.deletes().length, 1);
   });
 });
 
