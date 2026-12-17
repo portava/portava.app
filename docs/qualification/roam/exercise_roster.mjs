@@ -5,7 +5,7 @@ import { once } from "node:events";
 // Reuse the named party, real dispatch route, coordinator and admission owner.
 export async function exerciseRoster({
   sql,log,call,trip,booker,attendee,manager,propose,publish,owner,approve,compass,
-  action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,
+  action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,withdrawalUp,withdrawalDown,
 }) {
   const member = `where trip_id='${trip}' and user_id='${attendee}'`;
   const change = patch => sql(`update trip_members set ${patch} ${member}`);
@@ -24,7 +24,7 @@ export async function exerciseRoster({
     from roam_trip_links l where id='${pending.id}'`));
   assert.deepEqual(visible(),{scope:true,panel:true,watch:true,feed:true});
   change(retain);
-  if (!rosterInstalled) install(rosterUp);
+  if (!rosterInstalled) { install(rosterUp); install(withdrawalUp); }
   const restricted = visible();
   await pending.link("attendee",{action:"read"},404);
   await pending.submit(404);
@@ -39,7 +39,7 @@ export async function exerciseRoster({
     consents:1,resumed:"fenced",requests:0});
   assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
     from unnest(array['anon','authenticated','service_role']) r,
-    unnest(array['roam_revoke_member()','roam_forget_member_consent(uuid,uuid)']) f`),"t");
+    unnest(array['roam_revoke_member()','roam_forget_member_consent(uuid,uuid)','roam_fence_delegation(uuid)']) f`),"t");
   const consent = () => pending.link("attendee",{action:"consent",checkpoint:1});
   await pending.submit(409);
   await consent();
@@ -58,10 +58,12 @@ export async function exerciseRoster({
   assert.match(failed.stderr,/Pause the Roam owner/);
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
+    install(withdrawalDown);
     if (rosterInstalled) install(draftDown);
     install(rosterDown);
     install(rosterUp);
     if (rosterInstalled) install(draftUp);
+    install(withdrawalUp);
   } finally {
     sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
   }

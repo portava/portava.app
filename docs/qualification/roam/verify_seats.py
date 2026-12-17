@@ -25,7 +25,7 @@ parser.add_argument("--output", required=True, type=Path, help="Directory for th
 parser.add_argument("--rehearse-rollout", action="store_true", help="Exercise populated migrations, concurrent discovery opens and flag rollback")
 parser.add_argument("--replacements-only", action="store_true", help="Run just the mounted Trips replacement case in a clean clone")
 parser.add_argument("--upgrade-replacements", action="store_true",
-                    help="Prepare pending work on 4323 and apply 4330–4334, 4343 and 4346 only inside the disposable copy")
+                    help="Prepare pending work on 4323 and apply 4330–4334, 4343, 4346, 4353 and 4363 only inside the disposable copy")
 args = parser.parse_args()
 if args.upgrade_replacements and not (args.replacements_only and args.migrated_template):
     parser.error("The pending upgrade requires --replacements-only and an integrated --migrated-template")

@@ -563,8 +563,35 @@ describe("v2 migration checks on the service client", () => {
       assert.equal((await rpc("roam_coordinate",{op:"fence"})).status,200);
     }
   });
+  it("requires the withdrawal revision for new dispatches and permits stopping or reconciling older work", async () => {
+    for (const mismatch of [false, true]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4363_")
+            ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      const rpc = (name: string, op?: string) =>
+        guarded(url + "rpc/" + name, { method: "POST", body: JSON.stringify({ op }) });
+      for (const op of ["reserve", "execute", "proposal", "delegate", "unknown"])
+        assert.equal((await rpc("roam_coordinate", op)).status, 503, op);
+      for (const op of ["consent", "submit"])
+        assert.equal((await rpc("roam_trip_action", op)).status, 503, op);
+      for (const name of ["roam_core_enqueue", "roam_core_claim", "trail_enqueue_mixed", "trail_mixed_register",
+        "trail_mixed_claim", "trail_mixed_effect_permit", "roam_replace_trip_draft"])
+        assert.equal((await rpc(name, "revoke")).status, 503, name);
+      assert.deepEqual(sent, []);
+      for (const op of ["fence", "undelegate", "reconcile"])
+        assert.equal((await rpc("roam_coordinate", op)).status, 200, op);
+      for (const op of ["read", "revoke"])
+        assert.equal((await rpc("roam_trip_action", op)).status, 200, op);
+      assert.equal((await rpc("roam_core_finish_outcome")).status, 200);
+    }
+  });
   it("requires current draft, dispatch, consent and roster contracts to change travelers", async () => {
-    for (const prefix of ["4309_", "4323_", "4330_", "4333_", "4334_", "4343_", "4346_"]) {
+    for (const prefix of ["4309_", "4323_", "4330_", "4333_", "4334_", "4343_", "4346_", "4363_"]) {
       for (const mismatch of [false, true]) {
         const sent: string[] = [];
         const guarded = withV2SchemaCapability(base, async input => {

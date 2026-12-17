@@ -740,7 +740,18 @@ async function exerciseSeats() {
     }
   }
   sql(`update roam_trip_coordinators set expires_at='${originalExpiry}' where trip='${trip}'`);
-  const grantScope = await coordinate("booker", { action: "proposal" });
+  let grantScope = await coordinate("booker", { action: "proposal" });
+  const renew = async () => {
+    const previous = grantScope.scope;
+    await coordinate("booker", {action:"delegate",checkpoint:1,scope:previous},409);
+    await call("booker","/trips/roam/"+link+"/dispatch",{checkpoint:1,scope:previous},409);
+    grantScope = await coordinate("booker", {action:"proposal"});
+    assert.notEqual(grantScope.scope,previous);
+    assert.equal(grantScope.principal,f.users.manager);
+  };
+  // Even the first dispatch may still be in transit when the booker withdraws.
+  await coordinate("booker",{action:"undelegate"});
+  await renew();
   assert.equal(grantScope.principal, f.users.manager);
   await coordinate(
     "booker",
@@ -759,6 +770,7 @@ async function exerciseSeats() {
   await coordinate("outsider", { action: "reserve", ...canceled }, 403);
   await coordinate("manager", { action: "reserve", ...canceled });
   await coordinate("booker", { action: "undelegate" });
+  await renew();
   await coordinate("booker", {
     action: "delegate",
     checkpoint: 1,
@@ -787,6 +799,7 @@ async function exerciseSeats() {
     assert.equal((await owner.command(link,"fence",terms)).state,"fenced");
     assert.equal(sql(`select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`),"0");
     await coordinate("booker",{action:"undelegate"});
+    await renew();
     await coordinate("booker",{action:"delegate",checkpoint:1,scope:grantScope.scope});
   }
   log("Late grants and duplicate cancellation after Core closure issue zero admission receipts", {cases:2});
@@ -794,6 +807,35 @@ async function exerciseSeats() {
     once(child,"message").then(([message])=>message),
     once(child,"exit").then(()=>{throw Error("Worker exited before reporting its outcome");}),
   ]);
+  // No successor takes over. The same worker resumes after the attendee
+  // has already reapproved. It must not infer a new dispatch from that.
+  for (const action of ["reserve", "execute"]) {
+    const attempt = await enqueue();
+    const suspended = startCoordinator("pause_before_" + action);
+    const stopped = once(suspended,"exit");
+    try {
+      assert.equal((await receive(suspended)).ready,true);
+      await linkAct("attendee","revoke");
+      const withdrawn = await coordinate("booker",{action:"proposal"});
+      await linkAct("attendee","revoke");
+      await linkAct("attendee","consent");
+      assert.equal((await coordinate("booker",{action:"proposal"})).scope,withdrawn.scope);
+      const resumed = receive(suspended);
+      suspended.send({continue:true});
+      const outcome = action === "reserve" ? "needs_review" : "fenced";
+      assert.equal((await resumed).state,outcome);
+      assert.equal((await stopped)[0],0);
+      assert.equal(sql(`select state from roam_core_jobs where operation='${attempt.operation}'`),outcome);
+      assert.equal(sql(`select state from roam_coord_operations where operation='${attempt.operation}'`),"fenced");
+      assert.equal(sql(`select count(*) from roam_admission_receipts where action_key='${link}'`),"0");
+      assert.equal(sql(`select count(*) from roam_parties where request_id='${link}'`),"0");
+      await renew();
+      log("Consent restored before the original worker resumed", {action,outcome,receipts:0});
+    } finally {
+      if (suspended.exitCode === null && !suspended.signalCode) suspended.kill();
+      await stopped;
+    }
+  }
   // A late process may still have a live connection when its lease is reassigned.
   // Restore consent only after the successor has closed the original operation.
   for (const action of ["reserve", "execute"]) {
@@ -831,23 +873,31 @@ async function exerciseSeats() {
       await stopped;
     }
     await coordinate("booker", { action: "undelegate" });
+    await renew();
   }
   const queued = await enqueue();
   assert.deepEqual(await enqueue(), queued);
-  const op = {
+  const revoked = {
     operation: queued.operation,
     review: (await owner.review(link)).review,
   };
-  assert.notEqual(op.review, reviewDigest);
+  assert.notEqual(revoked.review, reviewDigest);
+  assert.equal((await owner.command(link,"reserve",revoked)).state,"reserved");
+  await linkAct("attendee","revoke");
+  await coordinate("manager",{action:"execute",...revoked},403);
+  await linkAct("attendee","consent");
+  await renew();
+  const renewed = await enqueue();
+  assert.notEqual(renewed.operation,queued.operation);
+  const op = { operation:renewed.operation,review:(await owner.review(link)).review };
+  await coordinate("manager",{action:"execute",...revoked},409);
+  assert.equal((await receive(startCoordinator("recover"))).state,"fenced");
   const fenced = { operation: randomUUID(), review: op.review };
   assert.equal((await owner.command(link, "fence", fenced)).state, "fenced");
   assert.equal((await owner.command(link, "reserve", fenced)).state, "fenced");
   await coordinate("manager", { action: "execute", ...fenced }, 409);
   assert.equal((await owner.command(link, "reserve", op)).state, "reserved");
   assert.equal((await owner.command(link, "reconcile", op)).active, false);
-  await linkAct("attendee", "revoke");
-  await coordinate("manager", { action: "execute", ...op }, 409);
-  await linkAct("attendee", "consent");
   function startCoordinator(mode) {
     return spawn(
       process.execPath,
@@ -883,6 +933,10 @@ async function exerciseSeats() {
     where j.operation='${op.operation}' and j.state='queued' and n.state='reserved'`);
   const original = pendingState();
   assert.ok(original);
+  const withdrawalDown = "../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql";
+  const refused = migrate(withdrawalDown);
+  assert.notEqual(refused.status,0);
+  assert.match(refused.stderr,/Pause the Roam owner/);
   const rejected = migrate(down);
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stderr, /Pause the Roam owner before rollback/);
@@ -890,6 +944,8 @@ async function exerciseSeats() {
   try {
     sql(sharedFlag+"false where flag='shared_moments_enabled'");
     const integrated=sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
+    const withdrawal=migrate(withdrawalDown);
+    assert.equal(withdrawal.status,0,withdrawal.stderr);
     const rosterDown=migrate("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
     assert.equal(rosterDown.status,0,rosterDown.stderr);
     if (integrated) {
@@ -924,6 +980,8 @@ async function exerciseSeats() {
     }
     const rosterUp=migrate("src/migrations/4343_roam_trip_access.sql");
     assert.equal(rosterUp.status,0,rosterUp.stderr);
+    const withdrawalUp=migrate("src/migrations/4363_roam_dispatch_withdrawal.sql");
+    assert.equal(withdrawalUp.status,0,withdrawalUp.stderr);
     assert.equal(pendingState(), reclaimed);
     log("Two workers preserved the pending reservation during flag and schema rollback", {
       workers:2, newReceipts:0, refusedWhileEnabled:true, migration:4323, ownershipAndGrantsPreserved:true,

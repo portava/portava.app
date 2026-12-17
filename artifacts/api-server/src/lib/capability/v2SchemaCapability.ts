@@ -116,6 +116,10 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
         }
         if (path === "rpc/roam_trip_action" && (action === "read" || action === "revoke")) {
           files.delete("4330_roam_trip_replacement_consent.sql");
+          files.delete("4363_roam_dispatch_withdrawal.sql");
+        }
+        if (path === "rpc/roam_coordinate" && (action === "undelegate" || action === "fence" || action === "reconcile")) {
+          files.delete("4363_roam_dispatch_withdrawal.sql");
         }
         if (path === "rpc/roam_coordinate" && (action === "undelegate" || action === "fence")) {
           files.delete("4330_roam_trip_replacement_consent.sql");

@@ -134,4 +134,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4351_roam_filing_status.sql", "975338381401ee04cf9ebdf406a7e2a0630d70fdc08ac3a471058840ae69a087", ["roam_recovery_action()"]],
   ["4352_telegraph_direct_conversations.sql", "ff97d5676ac3c91833d056f858b31838aa0c61fd4c4966463451e1bda7acf821", ["complete_stranded_message_request()", "message_request_is_stranded()", "stranded_message_requests()", "telegraph_request_introduction()"]],
   ["4353_trail_mixed_native_payment_status_text.sql", "e96c104441130642d4e10275ceea154a620d081f2648048d058e591cdcde3e4a", ["roam_coordinate()", "roam_trip_action()", "trail_departure_facts()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()", "trail_mixed_status()"]],
+  ["4363_roam_dispatch_withdrawal.sql", "fbfc944a9a55b8fd1c33288d23c8d61716565a4c5f8f8c1f08450acc450d32a6", ["roam_coordinate()", "roam_core_claim()", "roam_core_enqueue()", "roam_trip_action()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()"]],
 ];

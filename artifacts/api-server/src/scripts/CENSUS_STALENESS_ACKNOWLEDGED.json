@@ -1752,7 +1752,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "2e4c9f02587f28c396c9b767cf0cc518389a979b",
+        "docs/architecture/telegraph-phase0-inventory.md": "ec33202595957c558238ea4fe9e8792f1c9e9079",
         "travel-buddy-standalone/app/messages/[id].tsx": "59af286a4ffdb7db1141461a3844631e62d5ca9f",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
@@ -1776,7 +1776,8 @@
       "review20261217OfferRefresh": "Guest waitlist deletion now reports an unconfirmed write before recount or promotion. No change to event chat, thread membership or messaging.",
       "review20261217ClockAndWithdrawal": "The outgoing request banner keeps Cancel disabled through the owning status reread, drops stale prompts on refresh and preserves the request and owner guards. Tests include delayed and superseded reads and changed requests. The mutation and recipient response contract are unchanged.",
       "review20261217StartReceipt": "The two new Safe Return migrations raise the file total to 1037. The same 61 reference messaging. Reviewed starts bind current sources and contacts and the route citation follows the unchanged recipient check. No Telegraph write, delivery or audience rule changed.",
-      "review20261217NotificationDispatch": "4362 rechecks rolling and causal decisions at insert and queues explicit internal sends. Existing channel delivery and message writes remain with the router. The inventory includes the dispatch caller and one more migration, with the same 61 messaging migrations. No new persistent ephemeral alerts or new messaging permission."
+      "review20261217NotificationDispatch": "4362 rechecks rolling and causal decisions at insert and queues explicit internal sends. Existing channel delivery and message writes remain with the router. The inventory includes the dispatch caller and one more migration, with the same 61 messaging migrations. No new persistent ephemeral alerts or new messaging permission.",
+      "review20261217RoamWithdrawal": "4363 invalidates a pending Roam coordination review on withdrawal. The inventory now counts 1039 migrations. The same 61 touch messaging tables. No Telegraph permission, message, notification or delivery behavior changed."
     },
     {
       "census": "census-compass.md",

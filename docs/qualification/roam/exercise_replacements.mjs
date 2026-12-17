@@ -88,6 +88,8 @@ export async function exerciseReplacements({
   const mixedUp = "src/migrations/4332_trail_mixed_admission.sql";
   const claimUp = "src/migrations/4333_trail_dispatch_claim.sql", ownerUp = "src/migrations/4334_trail_dispatch_owner.sql";
   const claimDown = "../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql", ownerDown = "../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql";
+  const readerDown = "scripts/rollback/4353_trail_mixed_native_payment_status_text.sql";
+  const readerUp = "src/migrations/4353_trail_mixed_native_payment_status_text.sql";
   const mixedDown = "../../db/rollback/2026-12-16-4332-trail-mixed-admission-rollback.sql";
   const integrated = sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
   function install(file) {
@@ -155,6 +157,8 @@ export async function exerciseReplacements({
   const up = "src/migrations/4330_roam_trip_replacement_consent.sql";
   const rosterDown = "../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql";
   const rosterUp = "src/migrations/4343_roam_trip_access.sql";
+  const withdrawalDown = "../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql";
+  const withdrawalUp = "src/migrations/4363_roam_dispatch_withdrawal.sql";
   const rosterInstalled = !f.upgradeReplacements;
   const draftDown = "../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql";
   const draftUp = "src/migrations/4346_roam_draft_party.sql";
@@ -167,11 +171,18 @@ export async function exerciseReplacements({
   }
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
-    // Remove the newest dependent guard first on templates already upgraded
-    // through 4348. The mixed dispatch exercise restores it after roster drills.
+    // 4353 patches the reader installed by 4332. Keep the owner paused while
+    // its legacy enum comparison is present and put back the tested reader.
+    if (integrated && !f.upgradeReplacements) {
+      const wrongOrder = migrate(mixedDown);
+      assert.notEqual(wrongOrder.status,0);
+      assert.match(wrongOrder.stderr,/Could not restore trail_mixed_native/);
+      install(readerDown);
+    }
+    // The mixed dispatch exercise restores 4348 after roster drills.
     if (integrated && sql("select to_regprocedure('public.trail_host_admission_current(public.roam_parties)') is not null")==="t")
       install("../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql");
-    if (rosterInstalled) { install(draftDown); install(rosterDown); }
+    if (rosterInstalled) { install(withdrawalDown); install(draftDown); install(rosterDown); }
     if (integrated) {
       const wrongOrder=migrate(receiptDown);
       assert.notEqual(wrongOrder.status,0);
@@ -192,12 +203,13 @@ export async function exerciseReplacements({
       install(mixedUp);
       install(claimUp);
       install(ownerUp);
+      install(readerUp);
       assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
         from unnest(array['anon','authenticated','service_role']) r,
         unnest(array['trail_dispatch_current(uuid,uuid,uuid,uuid,text)',
           'trail_dispatch_digest(trail_mixed_recoveries,text,jsonb,jsonb)']) f`),"t");
     }
-    if (rosterInstalled) { install(rosterUp); install(draftUp); }
+    if (rosterInstalled) { install(rosterUp); install(draftUp); install(withdrawalUp); }
     assert.equal(pendingState(),snapshot);
     log("Paused receipt rollback preserved earlier admissions and a pending review",{integrated});
   } finally {
@@ -310,7 +322,7 @@ export async function exerciseReplacements({
   log("Ending a checked-in party kept its receipt and retired a competing review", {checkedIn:true,newRequests:0});
   const {exerciseRoster}=await import("./exercise_roster.mjs");
   await exerciseRoster({sql,log,call,trip,booker,attendee,manager,propose,publish,owner,approve,compass,
-    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown});
+    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,withdrawalUp,withdrawalDown});
   const {exerciseDraftParty}=await import("./exercise_draft_party.mjs");
   if (f.upgradeReplacements) {
     install(draftUp);
