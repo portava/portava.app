@@ -42,8 +42,10 @@ jest.mock('../../services/stamps', () => ({
 
 // NOTE: intentionally exhaustive — BlockedIdsContext pulls Supabase realtime;
 // only the hook return value is needed here.
+const mockBlocked = new Set<string>();
+const mockBlockers = new Set<string>();
 jest.mock('../../context/BlockedIdsContext', () => ({
-  useBlockedIds: () => ({ blockedIds: new Set(), blockerIds: new Set() }),
+  useBlockedIds: () => ({ blockedIds: mockBlocked, blockerIds: mockBlockers }),
 }));
 
 // ── Heavy sub-component stubs (null renders, no native side-effects) ──────────
@@ -78,7 +80,10 @@ jest.mock('../stamps/UniversalStampArtwork', () => ({
 }));
 // NOTE: intentionally exhaustive — imports native Modal/share modules.
 jest.mock('../stamps/StampDetailModal', () => ({
-  StampDetailModal: () => null,
+  StampDetailModal: ({ stamp, visible }: { stamp: { id: string; city: string } | null; visible: boolean }) => {
+    const { Text } = require('react-native');
+    return visible && stamp ? <Text testID="detail">{stamp.id + ' ' + stamp.city}</Text> : null;
+  },
 }));
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -107,6 +112,78 @@ function renderOwnerTab(loadMoreRef: React.MutableRefObject<(() => void) | null>
     <StampsTab stamps={[]} isOwner viewingUserId="user-test-1" loadMoreRef={loadMoreRef} />,
   );
 }
+
+describe('StampsTab — current collection and detail', () => {
+  const profile = (name: string) => <StampsTab viewingUserId={name} viewingUsername={name} />;
+  const open = () => fireEvent.press(screen.getByLabelText('Most recent stamp: Stamp a'));
+  beforeEach(() => {
+    mockGetUserStampsByUsername.mockReset();
+    mockBlocked.clear();
+    mockBlockers.clear();
+  });
+
+  it.each(['blocked', 'blocker'])('discards the old collection and detail across a %s change', async direction => {
+    const ids = direction === 'blocked' ? mockBlocked : mockBlockers;
+    let resolve!: (result: unknown) => void;
+    mockGetUserStampsByUsername.mockResolvedValueOnce({ ok: true, data: PAGE_1 })
+      .mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await render(profile('traveler'));
+    await open();
+    expect(screen.getByTestId('detail').props.children).toBe('a Lisbon');
+    ids.add('traveler');
+    await screen.rerender(profile('traveler'));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(screen.queryByTestId('grid-count')).toBeNull();
+    ids.clear();
+    await screen.rerender(profile('traveler'));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(screen.queryByLabelText('Most recent stamp: Stamp a')).toBeNull();
+    await act(async () => resolve({ ok: true, data: PAGE_2 }));
+    expect(screen.getByLabelText('Most recent stamp: Stamp c')).toBeTruthy();
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(mockGetUserStampsByUsername.mock.calls).toEqual([['traveler'], ['traveler']]);
+  });
+
+  it('ignores an earlier response even after returning to the same profile', async () => {
+    let resolve!: (result: unknown) => void;
+    mockGetUserStampsByUsername.mockReturnValueOnce(new Promise(done => { resolve = done; }))
+      .mockResolvedValueOnce({ ok: true, data: PAGE_1 })
+      .mockResolvedValueOnce({ ok: true, data: PAGE_2 });
+    await render(profile('first'));
+    await screen.rerender(profile('second'));
+    await open();
+    await screen.rerender(profile('first'));
+    await act(async () => resolve({ ok: true, data: PAGE_1 }));
+    expect(screen.getByLabelText('Most recent stamp: Stamp c')).toBeTruthy();
+    expect(screen.queryByTestId('detail')).toBeNull();
+  });
+
+  it.each([{ visibility: 'private' }, { isRevoked: true }])('closes a public detail immediately on %j', async change => {
+    const page = (data: typeof PAGE_1) => <StampsTab viewingUsername="traveler" data={data as any} />;
+    await render(page(PAGE_1));
+    await open();
+    expect(screen.getByTestId('detail')).toBeTruthy();
+    await screen.rerender(page([{ ...PAGE_1[0], ...change }, PAGE_1[1]]));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(screen.getByText('1 stamp')).toBeTruthy();
+    await screen.rerender(page(PAGE_1));
+    expect(screen.queryByTestId('detail')).toBeNull();
+  });
+
+  it('tracks owner edits and closes a removed detail without reopening when the stamp returns', async () => {
+    const page = (data: typeof PAGE_1) => <StampsTab isOwner data={data as any} />;
+    await render(page(PAGE_1));
+    await open();
+    await screen.rerender(page([{ ...PAGE_1[0], city: 'Porto', visibility: 'private' }]));
+    expect(screen.getByTestId('detail').props.children).toBe('a Porto');
+    await screen.rerender(page(PAGE_2));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    await screen.rerender(page(PAGE_1));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    await open();
+    expect(screen.getByTestId('detail').props.children).toBe('a Lisbon');
+  });
+});
 
 describe('StampsTab — pagination (owner mode, as wired by passport.tsx)', () => {
   beforeEach(() => {
