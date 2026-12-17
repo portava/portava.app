@@ -69,8 +69,13 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     const decide = () => worker.call("rpc", "rab_review_segment_correction", { p_admin: finance, p_booking: maya.booking, p_payment: payment!.id, p_delivered: [], p_tax_credit: 160, p_tax_reference: "credit-1", p_reference: "partial", p_due: 2400 });
     const due = await decide();
     assert.deepEqual([due.state, due.refundDueMinor], ["refund_due", 1760], "16.00 of service and its 1.60 tax");
-    // The route's next step. Support asks twice; the processor is asked once.
-    for (const n of [1, 2]) assert.equal((await back(maya, 1760, `segment/${maya.booking}`)).httpStatus, 202, `request ${n}`);
+    // The route's next step (settleReviewedSegment): the review asks under its own key. Asked twice; the processor is
+    // asked once. The review's key is not for anyone else: a plain support request under it is refused, nothing sent.
+    const reviewed = () => maya.refund(worker, { trigger: "support_decision", amountMinor: 1760, requestKey: `segment/${maya.booking}`, actorUserId: w.id.ben, actorIsAdmin: true, reviewed: true });
+    const plain = await back(maya, 1760, `segment/${maya.booking}`);
+    assert.deepEqual([plain.httpStatus, plain.body.error, plain.body.changed, w.operations.filter((o) => o.method === "refundPayment").length], [409, "refund_terms_changed", ["review"], 0]);
+    for (const n of [1, 2]) assert.equal((await reviewed()).httpStatus, 202, `request ${n}`);
+    assert.equal(w.operations.filter((o) => o.method === "refundPayment").length, 1);
     const before = await receipt(w.id.ana);
     assert.deepEqual([before.currentCardNetMinor, before.state], [4400, "refund_pending"], "pending until the processor confirms");
     await w.deliver(worker);
