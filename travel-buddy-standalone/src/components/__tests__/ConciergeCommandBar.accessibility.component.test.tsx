@@ -42,3 +42,18 @@ it('names Send during a request and separates confirmation from cancellation', a
   expect(declineCommandAction).toHaveBeenCalledWith('c1');
   expect(confirmCommandAction).not.toHaveBeenCalled();
 });
+
+it('sends the brief prompt with scoped meetup fields and preserves an unsent draft', async () => {
+  const ref = React.createRef<import('../ConciergeCommandBar.tsx').ConciergeCommandBarHandle>();
+  jest.mocked(sendConciergeCommand).mockClear().mockResolvedValueOnce({ok: false, error: 'offline'});
+  const view = await render(<ConciergeCommandBar ref={ref} tripId="trip-1" destination="Rome" />);
+  const context = { meetupId: 'm1', meetupTime: '2026-12-17T18:00:00Z', meetupLocation: 'station' };
+  const input = view.getByPlaceholderText('Plan tonight, find food, fill free time…');
+  await fireEvent.changeText(input, 'Keep my draft');
+  expect(ref.current?.ask('Dinner 50%?', context)).toBe(false);
+  expect(sendConciergeCommand).not.toHaveBeenCalled();
+  await fireEvent.changeText(input, '');
+  await act(async () => { expect(ref.current?.ask('Dinner 50%?', context)).toBe(true); });
+  expect(sendConciergeCommand).toHaveBeenCalledWith('Dinner 50%?', {tripId: 'trip-1', destination: 'Rome', ...context});
+  expect(confirmCommandAction).not.toHaveBeenCalled();
+});

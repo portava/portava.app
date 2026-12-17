@@ -22,6 +22,11 @@ jest.mock('expo-router', () => {
   return { router: { back: jest.fn(), push: jest.fn() }, useFocusEffect: (cb: () => void) => R.useEffect(cb, [cb]) };
 });
 
+// These isolated service spies use one synthetic login. The recovery suite exercises the real observer.
+jest.mock('../../src/services/messagingOwnerRequest', () => ({
+  ...jest.requireActual('../../src/services/messagingOwnerRequest'),
+  captureMessagingOwnerRequest: () => ({ ownerId: 'synthetic-user', isCurrent: () => true }),
+}));
 const mockFetch = jest.fn();
 const mockTeach = jest.fn();
 const mockUpdate = jest.fn();
@@ -71,6 +76,14 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('Compass Remembers screen — named memory controls', () => {
+  it('the Back button has a full touch target independent of the heading', async () => {
+    await open();
+    const back = screen.getByRole('button', { name: 'Go back' });
+    expect(back).toHaveStyle({ width: 48, height: 48 });
+    await fireEvent.press(back);
+    expect(jest.requireMock('expo-router').router.back).toHaveBeenCalledTimes(1);
+  });
+
   it('Forget asks first, Cancel forgets nothing, and only the confirmed choice forgets that memory', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockForget.mockResolvedValue({ ok: true });
@@ -82,12 +95,15 @@ describe('Compass Remembers screen — named memory controls', () => {
     expect(mockForget).not.toHaveBeenCalled();
     const buttons = alert.mock.calls[0]![2] as AlertButton[];
     expect(buttons.map((b) => b.text)).toEqual(['Cancel', 'Forget']);
-    expect(buttons[0]!.onPress).toBeUndefined();
+    await act(async () => { await buttons[0]!.onPress!(); await buttons[1]!.onPress!(); });
+    expect(mockForget).not.toHaveBeenCalled();
     expect(screen.getByText(MEM.content)).toBeTruthy();
 
-    await act(async () => { await buttons[1]!.onPress!(); });
+    await fireEvent.press(screen.getByRole('button', { name: 'Forget memory 1 of 1' }));
+    const fresh = alert.mock.calls[1]![2] as AlertButton[];
+    await act(async () => { await fresh[1]!.onPress!(); });
     expect(mockForget).toHaveBeenCalledTimes(1);
-    expect(mockForget).toHaveBeenCalledWith('synthetic-mem-1');
+    expect(mockForget).toHaveBeenCalledWith('synthetic-mem-1', expect.objectContaining({ reviewedAt: MEM.updatedAt }));
     expect(screen.queryByText(MEM.content)).toBeNull();
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(mockTeach).not.toHaveBeenCalled();
@@ -101,7 +117,7 @@ describe('Compass Remembers screen — named memory controls', () => {
     await fireEvent.changeText(screen.getByLabelText('Memory text'), 'Synthetic: refused edit');
     await fireEvent.press(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not update', expect.any(String)));
-    expect(mockUpdate).toHaveBeenCalledWith('synthetic-mem-1', { content: 'Synthetic: refused edit' });
+    expect(mockUpdate).toHaveBeenCalledWith('synthetic-mem-1', { content: 'Synthetic: refused edit' }, expect.objectContaining({ reviewedAt: MEM.updatedAt }));
     expect(screen.getByText(MEM.content)).toBeTruthy();
     expect(mockForget).not.toHaveBeenCalled();
   });
@@ -119,14 +135,14 @@ describe('Compass Remembers screen — named memory controls', () => {
     await fireEvent.changeText(screen.getByTestId('teach-input'), 'Synthetic: crew likes walking tours');
     await fireEvent.press(screen.getByRole('button', { name: 'Remember' }));
     await waitFor(() => expect(screen.getByTestId('teach-confirmation')).toBeTruthy());
-    expect(mockTeach).toHaveBeenCalledWith('Synthetic: crew likes walking tours', { circleOwnerId: 'synthetic-owner-hanoi' });
+    expect(mockTeach).toHaveBeenCalledWith('Synthetic: crew likes walking tours', { circleOwnerId: 'synthetic-owner-hanoi' }, expect.objectContaining({ isCurrent: expect.any(Function) }));
     expect(screen.getByText('Remembered for Hanoi Walkers')).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('radio', { name: 'Remember for just me' }));
     await fireEvent.changeText(screen.getByTestId('teach-input'), 'Synthetic: I avoid red-eye flights');
     await fireEvent.press(screen.getByRole('button', { name: 'Remember' }));
     await waitFor(() => expect(screen.getByText('Remembered for you')).toBeTruthy());
-    expect(mockTeach).toHaveBeenLastCalledWith('Synthetic: I avoid red-eye flights', {});
+    expect(mockTeach).toHaveBeenLastCalledWith('Synthetic: I avoid red-eye flights', {}, expect.objectContaining({ isCurrent: expect.any(Function) }));
     expect(mockTeach).toHaveBeenCalledTimes(2);
     expect(mockForget).not.toHaveBeenCalled();
     expect(mockUpdate).not.toHaveBeenCalled();

@@ -593,7 +593,30 @@ function TripDetailScreen() {
 
         {/* ── Daily Brief (accepted members only; graceful fallback for others) ── */}
         {live && trip.id ? (
-          <DailyBriefCard tripId={trip.id} date={todayDate} onGapDays={handleGapDays} />
+          <DailyBriefCard tripId={trip.id} date={todayDate} onGapDays={handleGapDays}
+            onQuickAction={({ kind, params }) => {
+              if (kind === 'view_plan' || kind === 'add_to_plan') {
+                if (planY == null) return false;
+                scrollToPlan();
+              } else if (kind === 'ask_telegraph') {
+                if (!commandBarRef.current) return false;
+                if (!params?.prompt?.trim()) {
+                  handleGapDayChipPress();
+                } else {
+                  pageScrollRef.current?.scrollTo({ y: commandBarY.current, animated: true });
+                  const { meetupId, meetupTime, meetupLocation } = params;
+                  return commandBarRef.current.ask(params.prompt, meetupId ? { meetupId, meetupTime, meetupLocation } : undefined);
+                }
+              } else if (kind === 'create_meetup') {
+                setMeetupDate(todayDate);
+              } else if (kind === 'open_poll' && sectionY.current.poll != null) {
+                pageScrollRef.current?.scrollTo({ y: sectionY.current.poll, animated: true });
+              } else {
+                return false;
+              }
+              return true;
+            }}
+          />
         ) : null}
 
         {/* ── §11 Today ────────────────────────────────────────────────────
@@ -657,7 +680,7 @@ function TripDetailScreen() {
             feasibility, risk register, recommendation — reaching a screen for
             the first time. INSUFFICIENT_BASIS renders as itself; the card's
             whole discipline is not letting it look like approval. */}
-        {live && trip.id ? <React.Fragment key={`decisions-${decisionsKey}`}><TripDecisionsCard tripId={trip.id} /></React.Fragment> : null}{live && trip.id ? <TripDecisionComposer tripId={trip.id} onAdded={() => setDecisionsKey((k) => k + 1)} /> : null}{live && trip.id ? <TripBallotsCard tripId={trip.id} isOwner={realTrip.ownerId === userId} /> : null}
+        {live && trip.id ? <React.Fragment key={`decisions-${decisionsKey}`}><TripDecisionsCard tripId={trip.id} /></React.Fragment> : null}{live && trip.id ? <TripDecisionComposer tripId={trip.id} onAdded={() => setDecisionsKey((k) => k + 1)} /> : null}{live && trip.id ? <View onLayout={e => { sectionY.current.poll = e.nativeEvent.layout.y; }}><TripBallotsCard tripId={trip.id} isOwner={realTrip.ownerId === userId} /></View> : null}
 
         {/* ── §5.1 stage spine ─────────────────────────────────────────────
             Stages, legs and plan attendance reaching a screen for the first

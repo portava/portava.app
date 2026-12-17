@@ -249,6 +249,14 @@ describe('titles are the projector-supplied title, not a raw DTO field', () => {
 // ── 3. Detail routes come from the projection ─────────────────────────────────
 
 describe('detail routes', () => {
+  it('opens the country on the selected Passport card', async () => {
+    const {router} = require('expo-router');
+    router.push.mockClear();
+    const view = await renderCard({type:'stamps',id:'stamp:New Zealand',lat:-41,lng:174,
+      payload:{country:'New Zealand', stampCount:2, cities:['Wellington']}});
+    await fireEvent.press(view.getByLabelText(/card. Double-tap to view details/));
+    expect(router.push).toHaveBeenCalledWith('/passport/country/New%20Zealand');
+  });
   it('a buddy CTA uses the LISTING id, never the namespaced object id', async () => {
     const { router } = require('expo-router');
     router.push.mockClear();

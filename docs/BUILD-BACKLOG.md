@@ -198,7 +198,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   tracks instead of from the `ftyp` brand.
 - [telegraph] `artifacts/api-server/src/domain/telegraph/projections/projectionRegistry.ts:143#id: "PRJ-06"`
   — PRJ-06's note says the content drawer is "dead-coded behind a literal
-  false". It is NOT, at HEAD: `travel-buddy-standalone/app/messages/[id].tsx:1919`
+  false". It is NOT, at HEAD: `travel-buddy-standalone/app/messages/[id].tsx:1945`
   mounts `onPress={() => setShowContentDrawer(true)}` on the header, and `GET
   /threads/:id/drawer` serves it. The registry's `status: "absent"` and
   census-telegraph T294's evidence are both stale on that clause.

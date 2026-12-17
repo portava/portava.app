@@ -1,10 +1,10 @@
 import pino from "pino";
 
-// These path segments carry access links. Strip query and fragment data
+// Hide access links and account deletion subjects. Strip query and fragment data
 // and preserve only the action name on recognized bearer-link routes.
 // Operate on the diagnostic string only, never on the URL used for routing.
 export function requestLogPath(url: string | undefined): string | undefined {
-  const path = url?.split(/[?#]/, 1)[0];
+  const path = url?.split(/[?#]/, 1)[0].replace(/(\/admin\/deletion-requests\/+)[^/]+/i, "$1:user");
   if (!path) return path;
   const link = /\/(invite|invite-link|share-link|event-passport)\/+/i.exec(path);
   if (!link) return path;

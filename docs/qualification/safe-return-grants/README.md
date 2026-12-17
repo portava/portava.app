@@ -1,0 +1,44 @@
+# Safe Return location sharing under concurrent changes
+
+Local review on December 17, 2026 · [Evidence and exact commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-grants-dec17/README.md) · [All schedules](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-grants-dec17/checks.csv)
+
+## Two different starts
+
+[Starting a check-in timer](../safe-return-start-receipts.md) uses migrations 4360 and 4361. A location share has a separate identity. This fixture executes the existing 4360 trigger and publisher and installs 4361 without invoking its Trips path. The timer's `session_started` receipt stays independent of the grant's `live_share_started` event.
+
+The [existing mobile picker](../../../travel-buddy-standalone/src/components/safeReturn/ActiveSafeReturnCard.tsx) now binds a contact row to the person selected. An explicit null represents a contact without an app account. The [existing API](../../../artifacts/api-server/src/routes/safeReturn.ts) compares the selection to the server's contact before inserting. It returns a conflict when the person changed. The [client](../../../travel-buddy-standalone/src/services/safeReturn.ts) confirms the session, contact and person on the returned share. A missing or mismatched receipt causes a list refresh without another start. Install the API before relying on this client behavior. Old callers without the review field retain the earlier contract.
+
+**Open at commit time.** The application still performs the session read, contact read, grant insert and event write separately. A change after the last read remains possible. The SQL here is a local proposal only. It is outside the migration chain and no application caller invokes it.
+
+## What the replay exercises
+
+Run from the repository root with PostgreSQL 17 installed locally and the [original proposal](/Users/areyouok/build/rumazi-safe-return-lab/work/proposal/one-open-grant-per-contact.up.sql) available. Each invocation starts a different cluster with its own private Unix socket and no TCP listener, then stops it and removes its temporary directory. The expected current and proposed runs return nonzero and name the failed conditions. The revised experiment must pass.
+
+```sh
+lab=/Users/areyouok/build/rumazi-safe-return-lab
+sh docs/qualification/safe-return-grants/run.sh current "$lab"
+sh docs/qualification/safe-return-grants/run.sh proposed "$lab"
+sh docs/qualification/safe-return-grants/run.sh reviewed "$lab"
+```
+
+[Replay](replay.mjs) uses independent transactions. The first writer holds its result uncommitted while a third connection checks the second writer's blocking PID or observes its independent completion. The [transport fixture](adapter.mjs) hands PostgreSQL rows to the actual share, stop, expiry and recipient-view services. It substitutes only local storage transport and synthetic display values. The current case enters the writer **after** route review. This isolates what happens between review and commit. No phone, provider, real user, or notification service participates.
+
+| Variant | Observed in each of three runs |
+| --- | --- |
+| Current writer | 15/30 conditions passed. Concurrent requests created two readable grants. A stale insert could still land after session closure or withdrawal, even though the existing recipient reader withheld the area. |
+| Original four-argument proposal | 23/32 passed. The unique index and locks serialized creation. A retry replaced the original, the function could target a reassigned recipient and the function itself recorded no events. Application notice delivery is outside the experiment. |
+| [Reviewed fixture](reviewed.up.sql) | 41/41 passed. Lost acknowledgements retained identity. Mismatched terms, stale stops, consent changes and retries after expiry could not silently issue a new grant. Suppressed event writes rolled back the replacement. |
+
+The variants share the same 30 schedules. The proposed versions add catalog and role checks. Nine further checks cover the revised experiment. These are conditions on a candidate contract, including behaviors that still need a product decision. They are not a release percentage.
+
+### Permissions, migration and recovery
+
+The fixture uses 0167, local roles and synthetic grants. It inspects effective execute privileges, unchanged table policies, role reads and denials, exact identities, and receipt order. Under these fixture grants, 0167 permits sender and named recipient to read stored share rows, including stopped rows. A stored row alone does not authorize the approximate area. The app's current recipient projection separately checks active status, expiry, session, relationship and permission. The deployment target's actual grants and direct read paths still require verification.
+
+The fixture requires the existing Safe Return tables, both feature flags and service permissions for locking, reading and writing. It takes a write lock for duplicate cleanup and retains the newest active row by start time then descending ID. Detached contacts are excluded from uniqueness. Existing duplicates are stopped with an event. The [rollback](reviewed.down.sql) removes only the experimental function and indexes. It preserves receipts, history and closed grants. Interrupted installation, interrupted rollback, a populated rollback and reapplication were exercised. Do not apply this script to a shared database.
+
+## Remaining integration decisions
+
+- Decide what a **new** request for the same open contact should do. Replaying the **same** request should return the original still-valid receipt, with no extension, replacement or duplicate notice. In the fixture a new request reports an open grant without modifying it. An explicit replacement must identify the exact grant reviewed. This exercises both paths without enabling a policy.
+- Before rollout, confirm service privileges, feature flag ownership, whether existing duplicates may be retired, and the retention period for grant receipts. A session-scoped request ID in the existing event metadata supplies the fixture's retry record. Its retention must cover the retry window. A delayed stop must always name a grant ID.
+- After approval, stage the selected migration and rollback, coordinate the worker and caller rollout, and bind both current and legacy clients. Never fall through to the earlier insert on an ambiguous response. Preserve original receipts, suppress repeat notice delivery on replay, verify actual notices and device recovery, and test rollback with pending writes. Check the existing RAB caller with its owner before requiring a new field there.

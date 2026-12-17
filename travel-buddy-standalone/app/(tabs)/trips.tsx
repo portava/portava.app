@@ -28,7 +28,8 @@ import { useMyTrips, usePendingTripInvites } from '../../src/hooks/useBackend';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
 import { color, space, radius, type as t, shadow, avatar, icon } from '../../src/theme/tokens';
 import { acceptTripInvite, declineTripInvite, type TripInvite } from '../../src/services/trips';
-import { addEventToTrip } from '../../src/services/events';
+import { addEventToTrip, getEvent } from '../../src/services/events';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { classifyInviteAcceptError } from '../../src/lib/inviteCardGoneHandler';
 import { formatTripDateRange } from '../../src/lib/tripDateFormat';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
@@ -254,34 +255,68 @@ function TripsScreen() {
 
   // "Add event to trip" mode — entered when the event detail screen pushes
   // /trips?addEventId=…; the user picks a trip and we attach the event to it.
-  const { addEventId, addEventTitle, menuResponse } = useLocalSearchParams<{
-    addEventId?: string; addEventTitle?: string; menuResponse?: string;
+  const { addEventId, menuResponse } = useLocalSearchParams<{
+    addEventId?: string; menuResponse?: string;
   }>();
-  const [addTarget, setAddTarget] = useState<{ id: string; title: string; response?: string } | null>(null);
+  type Selection = { id: string; response?: string };
+  const [addTarget, setAddTarget] = useState<Selection | null>(null);
+  const [preview, setPreview] = useState<{ target: Selection; title: string | null } | null>(null);
   const [addBusy, setAddBusy] = useState(false);
   React.useEffect(() => {
-    if (typeof addEventId === 'string' && addEventId.length > 0) {
-      setAddTarget({
-        id: addEventId,
-        title: typeof addEventTitle === 'string' ? addEventTitle : '',
-        response: typeof menuResponse === 'string' ? menuResponse : undefined,
+    if (addEventId == null) return;
+    // Consume once so returning to this tab cannot revive a cancelled selection.
+    router.setParams({ addEventId: undefined, addEventTitle: undefined, menuResponse: undefined });
+    if (live && typeof addEventId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(addEventId)) {
+      setActiveTab('trips');
+      setAddTarget({ id: addEventId, response: typeof menuResponse === 'string' ? menuResponse : undefined });
+    } else {
+      setAddTarget(null);
+    }
+  }, [addEventId, menuResponse, live]);
+
+  // Do not copy event names into the URL or trust a title supplied by a link.
+  const revision = React.useRef(0);
+  usePrivateFocusEffect(useCallback(() => {
+    const current = ++revision.current;
+    const isCurrent = () => current === revision.current;
+    if (addTarget && live) {
+      void getEvent(addTarget.id, addTarget.response, { isCurrent }).catch(() => null).then(result => {
+        if (!isCurrent()) return;
+        const event = result?.ok ? result.data : null;
+        const allowed = event?.id === addTarget.id && !('locked' in event && event.locked) &&
+          !('isPrivate' in event && event.isPrivate) && typeof event.title === 'string';
+        setPreview({ target: addTarget, title: allowed ? event.title.trim() || 'Event' : null });
       });
     }
-  }, [addEventId, addEventTitle, menuResponse]);
+    return () => {
+      revision.current++;
+      setPreview(null);
+    };
+  }, [addTarget, live]));
+  const eventTitle = preview?.target === addTarget ? preview.title : undefined;
 
   const addingEvent = React.useRef(false);
+  const mounted = React.useRef(false);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const handlePickTripForEvent = useCallback(async (tripId: string) => {
-    if (!addTarget || addingEvent.current) return;
+    if (!addTarget || !eventTitle || addingEvent.current) return;
+    const current = revision.current;
     addingEvent.current = true;
     setAddBusy(true);
     try {
       const res = await addEventToTrip(addTarget.id, tripId, addTarget.response);
+      if (current !== revision.current) return;
       if (res.ok && res.data?.tripId === tripId && res.data.planItemId) {
-        const title = addTarget.title || 'Event';
+        const title = eventTitle;
         const message = res.data.alreadyAdded
           ? `“${title}” is already on this trip’s plan.`
           : `“${title}” was added to this trip’s plan.`;
-        const viewPlan = () => router.push(`/plan/${encodeURIComponent(tripId)}`);
+        const viewPlan = () => {
+          if (mounted.current) router.push(`/plan/${encodeURIComponent(tripId)}`);
+        };
         setAddTarget(null);
         // react-native-web's Alert.alert is a no-op — without this branch the
         // add silently succeeds with zero visible feedback (looks "broken")
@@ -308,7 +343,7 @@ function TripsScreen() {
       addingEvent.current = false;
       setAddBusy(false);
     }
-  }, [addTarget]);
+  }, [addTarget, eventTitle]);
   const insets = useSafeAreaInsets();
   const bottomInset = useLayoverAwareBottomInset();
   const navScrollHandler = useNavBarScrollHandler();
@@ -415,9 +450,12 @@ function TripsScreen() {
                   <Briefcase size={16} color={color.signal} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.addBannerTitle} numberOfLines={1}>
-                      Add {addTarget.title ? `“${addTarget.title}”` : 'this event'} to a trip
+                      {eventTitle === undefined ? 'Checking event…' : eventTitle === null ? 'Event unavailable' : `Add “${eventTitle}” to a trip`}
                     </Text>
-                    <Text style={styles.addBannerSub}>Tap one of your trips below to add it.</Text>
+                    {eventTitle ? <Text style={styles.addBannerSub}>Tap one of your trips below to add it.</Text> : null}
+                    {eventTitle === null && <Pressable accessibilityRole="button" onPress={() => setAddTarget({ ...addTarget })}>
+                      <Text style={styles.addBannerSub}>Try again</Text>
+                    </Pressable>}
                   </View>
                   {addBusy
                     ? <ActivityIndicator size="small" color={color.signal} />
@@ -429,7 +467,7 @@ function TripsScreen() {
                 </View>
               )}
               {live ? (
-                <LiveTrips
+                addTarget && !eventTitle ? null : <LiveTrips
                   trips={displayTrips}
                   loading={loading && displayTrips.length === 0}
                   error={error}
@@ -723,9 +761,10 @@ const styles = StyleSheet.create({
 });
 
 export default function Trips() {
+  const scope = usePrivateSurfaceKey();
   return (
     <ScreenErrorBoundary>
-      <TripsScreen />
+      <TripsScreen key={scope} />
     </ScreenErrorBoundary>
   );
 }

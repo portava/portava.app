@@ -13,7 +13,7 @@
  * stays unbound and queries throw "render not called".
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import JourneysScreen from '../JourneysScreen.tsx';
 import { getPassportJourneys } from '../../../services/passportProjection.ts';
 import { router } from 'expo-router';
@@ -36,6 +36,7 @@ jest.mock('../../../context/SessionContext', () => ({
 // NOTE: expo-router requires Expo native navigation modules unavailable in the
 // jest-expo env — exhaustive stub of the two members this screen touches.
 jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
 }));
 
@@ -223,4 +224,31 @@ describe('JourneysScreen', () => {
     fireEvent.press(btn);
     expect(router.push).toHaveBeenCalledWith('/map?entityTypes=stamps&mode=passport&entry=passport');
   });
+});
+
+it('opens a stamp-linked journey only from the current visible projection', async () => {
+  const projection = makeProjection();
+  const selected = {...makeFeatured(), tripId: 'trip-2', featured: false, title: 'A second trip'};
+  projection.years[0]!.countries[0]!.cities[0]!.journeys.push(selected);
+  projection.totalJourneys++;
+  mockGetJourneys.mockResolvedValue({ok: true, data: { journeys: projection, restricted: false }});
+  const view = await render(<JourneysScreen targetUserId="mai" focusTripId="trip-2" />);
+  expect(await view.findByLabelText('Selected journey: A second trip')).toBeTruthy();
+  await view.rerender(<JourneysScreen targetUserId="mai" focusTripId="private-trip" />);
+  expect(view.queryByLabelText(/Selected journey:/)).toBeNull();
+  expect(view.getByText('This journey is unavailable.')).toBeTruthy();
+  expect(view.queryByText('private-trip')).toBeNull();
+  await view.rerender(<JourneysScreen targetUserId="mai" focusTripId="trip-2" restrictedOverride />);
+  expect(view.queryByText('A second trip')).toBeNull();
+});
+
+it('does not restore an earlier traveler when their delayed journey reply arrives', async () => {
+  let answer!: (value: unknown) => void;
+  mockGetJourneys.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  const view = await render(<JourneysScreen targetUserId="alice" focusTripId="trip-vn" />);
+  mockGetJourneys.mockResolvedValue({ok:true, data:{journeys:null,restricted:true}});
+  await view.rerender(<JourneysScreen targetUserId="bob" focusTripId="trip-vn" />);
+  await view.findByText('Journeys are not available');
+  await act(async () => { answer({ok:true,data:{journeys:makeProjection(),restricted:false}}); });
+  expect(view.getByText('Journeys are not available')).toBeTruthy();
 });

@@ -18,7 +18,9 @@ import {after, before, describe, it} from 'node:test';
 import express from 'express';
 import {createClient} from '@supabase/supabase-js';
 import {pressedPostgresServer} from './pressedPostgres.ts';
-import {exec, rows, scalar, seedUser, LOCAL_DB_URL} from './localDb.ts';
+import {legacyActor, legacyCases, actionTime, historicalActor, historicalKeys} from './discoveryLegacyCases.ts';
+import {loadLearnedShifts} from '../../lib/discoveryCandidates/outcomeLearning.ts';
+import {exec, rows, scalar, seedUser, jsonLiteral, LOCAL_DB_URL} from './localDb.ts';
 import {_setTestClient} from '../../lib/http.ts';
 import {getServiceClient, _setTestServiceClient} from '../../lib/supabase.ts';
 import {DiscoveryServePoint, logDiscoveryServe, invalidateServeLogFlagCache} from '../../lib/discoveryServeLog.ts';
@@ -116,7 +118,7 @@ describe('Discovery audience lab — persistence across a change of access', () 
     pg = spawn(binary!, [], {env: {PATH: process.env.PATH, PGRST_DB_URI: target.toString(), PGRST_DB_ANON_ROLE: 'anon',
       PGRST_SERVER_HOST: '127.0.0.1', PGRST_SERVER_PORT: String(address.port), PGRST_JWT_SECRET: secret}, stdio: 'ignore'});
     for (const n of ['A', 'B', 'C', 'O']) people[n] = seedUser('lab_' + n.toLowerCase());
-    const ids = new Set(Object.values(people));
+    const ids = new Set([...Object.values(people), legacyActor, historicalActor]);
     const tracked: typeof fetch = async (url, init) => {
       const u = new URL(String(url).replace('/rest/v1/', '/'));
       assert.equal(u.hostname, '127.0.0.1', 'gateway must be loopback');
@@ -505,6 +507,128 @@ describe('Discovery audience lab — persistence across a change of access', () 
       clearTimeout(timeout);
       beforeWrite = undefined;
     }
+  });
+
+  it('legacy Discovery credit requires the exact visible exposure before save or trip add', async t => {
+    // The app clock equals the concrete EvidenceStore transcript. PostgreSQL
+    // receives the same prior visibility timestamps without fabricating a UI event.
+    t.mock.timers.enable({apis:['Date'], now:actionTime * 1000});
+    const actor = legacyActor;
+    exec(`INSERT INTO auth.users(id,email) VALUES ('${actor}', 'legacy_evidence@local.test');
+          INSERT INTO profiles(id,handle,name) VALUES ('${actor}','legacy_evidence','Synthetic legacy viewer')`, {single:true});
+    const failures: string[] = [];
+    for (const input of legacyCases) {
+      const {item, action, name, selected, other, request, expected} = input;
+      const insert = (r: typeof selected | typeof other) => exec(`
+        INSERT INTO rank_events(id,user_id,item_id,surface,item_kind,position,features,session_id,recommendation_id,
+                                outcome,served_at,first_visible_at)
+        VALUES('${r.id}','${actor}','${item}','discovery','place',0,${jsonLiteral(r.features)},'${r.session}',
+               ${r.token ? `'${r.token}'` : 'NULL'},'impression',to_timestamp(${r.served}),
+               ${r.visible === null ? 'NULL' : `to_timestamp(${r.visible})`})`);
+      // Meet the actual minimum for the learned-shift reader. These rows
+      // remain impressions, with no action by this actor.
+      exec(`INSERT INTO rank_events(user_id,item_id,surface,item_kind,position,features,session_id,outcome,served_at)
+            SELECT '${people['C']}','${item}','discovery','place',0,'{"servePoint":7}',gen_random_uuid(),
+                   'impression',to_timestamp(${actionTime}-100-g) FROM generate_series(1,19) g`);
+      insert(selected);
+      if (input.includeOther) insert(other);
+      const snapshot = async () => {
+        await idle();
+        const state = rows<{id:string;outcome:string;seen:number|null;session:string;token:string|null}>(`
+          SELECT id,outcome,extract(epoch from first_visible_at) AS seen,session_id AS session,recommendation_id AS token
+          FROM rank_events WHERE user_id='${actor}' AND item_id='${item}' ORDER BY id`);
+        const receipts = rows<{rank_event_id:string}>(`SELECT rank_event_id FROM rank_event_outcome_receipts
+          WHERE user_id='${actor}' AND item_id='${item}'`);
+        const learned = await loadLearnedShifts(getServiceClient(), [item], actionTime*1000);
+        const shift = learned.shifts.get(item);
+        assert.ok(shift, name + ' reader was not exercised: ' + JSON.stringify(learned.report));
+        return {state, receipts, shift};
+      };
+      const initial = await snapshot();
+      assert.equal(initial.shift.positive, 0);
+      const send = () => call(actor, 'POST', '/api/rank-events/outcome', request);
+      const first = await send();
+      const after = await snapshot();
+      if (input.kind === 'delayed') {
+        exec(`UPDATE rank_events SET first_visible_at=to_timestamp(${actionTime+1}) WHERE id='${selected.id}'`);
+      }
+      let replay = null;
+      if (expected) {
+        if (!input.includeOther) insert(other);
+        // Discard the first response, retry once another serve exists, then
+        // change only the session and verify that the old key cannot move.
+        const again = await send();
+        const retained = await snapshot();
+        const changed = await call(actor, 'POST', '/api/rank-events/outcome', {...request,session_id:other.session});
+        const retargeted = await call(actor, 'POST', '/api/rank-events/outcome', {...request,recommendation_id:other.token});
+        const final = await snapshot();
+        replay = {again, retained, changed, retargeted, final};
+        if (again.status !== 200 || !(again.body as {duplicate?: boolean}).duplicate
+            || retained.shift.positive !== 1 || retained.receipts.length !== 1
+            || retained.state.find(r => r.id === other.id)?.outcome !== 'impression'
+            || changed.status !== 409 || retargeted.status !== 409 || JSON.stringify(retained) !== JSON.stringify(final)) failures.push(name+' replay');
+      }
+      const stored = after.state.find(r => r.id === selected.id);
+      note('legacy-'+name, {input, initial, first, after, replay});
+      if (expected) {
+        if (first.status !== 200 || stored?.outcome !== action || after.shift.positive !== 1
+            || after.receipts.length !== 1 || after.receipts[0]?.rank_event_id !== selected.id
+            || after.state.filter(r => r.outcome === 'analytics').length !== Number(action === 'save')) failures.push(name);
+      } else if (![404,409].includes(first.status) || JSON.stringify(initial) !== JSON.stringify(after)) failures.push(name);
+    }
+    assert.deepEqual(failures, []);
+  });
+
+  it('retains pre-fix receipts without creating visibility or positive credit retroactively', async t => {
+    t.mock.timers.enable({apis:['Date'], now:actionTime * 1000});
+    const actor = historicalActor;
+    exec(`INSERT INTO auth.users(id,email) VALUES ('${actor}','past_evidence@local.test');
+          INSERT INTO profiles(id,handle,name) VALUES ('${actor}','past_evidence','Synthetic historical viewer')`, {single:true});
+    const failures: string[] = [];
+    for (const action of ['save','trip_add']) {
+      for (const format of ['bare','unseen','before-serve','after-action','visible']) {
+        const {item,rank,event,session,token} = historicalKeys(action, format);
+        const seen = format === 'before-serve' ? actionTime-31 : format === 'after-action' ? actionTime-2
+          : format === 'visible' ? actionTime-20 : null;
+        // Recreate an old action and let the existing 3420 trigger issue its actual receipt.
+        exec(`INSERT INTO rank_events(user_id,item_id,surface,item_kind,position,features,session_id,outcome,served_at)
+              SELECT '${people['C']}','${item}','discovery','place',0,'{}',gen_random_uuid(),'impression',
+                     to_timestamp(${actionTime}-100-g) FROM generate_series(1,19) g;
+              INSERT INTO rank_events(id,user_id,item_id,surface,item_kind,position,features,session_id,recommendation_id,
+                                      outcome,served_at,first_visible_at)
+              VALUES('${rank}','${actor}','${item}','discovery','place',0,'{}','${session}',
+                     ${token ? `'${token}'` : 'NULL'},'impression',to_timestamp(${actionTime-30}),
+                     ${seen === null ? 'NULL' : `to_timestamp(${seen})`});
+              UPDATE rank_events SET outcome='${action}', outcome_at=to_timestamp(${actionTime-10}),
+                     outcome_client_event_id='${event}' WHERE id='${rank}'`, {single:true});
+        const snapshot = async () => {
+          await idle();
+          const receipt = rows(`SELECT * FROM rank_event_outcome_receipts WHERE user_id='${actor}' AND client_event_id='${event}'`);
+          const exposure = rows(`SELECT * FROM rank_events WHERE id='${rank}'`);
+          const analytics = rows(`SELECT session_id, recommendation_id, extract(epoch from served_at) AS at FROM rank_events
+              WHERE user_id='${actor}' AND item_id='${item}' AND outcome='analytics'`);
+          const learned = await loadLearnedShifts(getServiceClient(), [item], actionTime*1000);
+          return {receipt,exposure,analytics,shift:learned.shifts.get(item)};
+        };
+        const first = await snapshot();
+        const request = {surface:'discovery',item_id:item,outcome:action,session_id:session,
+          ...(token ? {recommendation_id:token} : {}),client_event_id:event};
+        const retry = await call(actor, 'POST', '/api/rank-events/outcome', request);
+        const again = await snapshot();
+        const qualified = format === 'visible';
+        if (qualified && action === 'save') assert.deepEqual(again.analytics,
+          [{session_id:session,recommendation_id:token,at:actionTime-10}]);
+        note('historical-'+action+'-'+format,{first,retry,again});
+        if (first.receipt.length !== 1 || first.exposure.length !== 1 || first.analytics.length
+            || retry.status !== 200 || !(retry.body as {duplicate?: boolean}).duplicate
+            || JSON.stringify(first.receipt) !== JSON.stringify(again.receipt)
+            || JSON.stringify(first.exposure) !== JSON.stringify(again.exposure)
+            || first.shift?.positive !== Number(qualified) || again.shift?.positive !== Number(qualified)
+            || again.shift?.served !== 20 || again.analytics.length !== Number(qualified && action === 'save'))
+          failures.push(action+'-'+format);
+      }
+    }
+    assert.deepEqual(failures, []);
   });
 
   it('a counter failure rolls back the user bookmark and the identical retry can succeed', async () => {

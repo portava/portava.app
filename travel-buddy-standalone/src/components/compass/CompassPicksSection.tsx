@@ -22,7 +22,7 @@ import {
 } from 'react-native';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx';
-import { compassDestinationId, useCompassCards } from '../../hooks/compass/useCompassCards.ts';
+import { compassDestinationId, compassPlaceRoute, useCompassCards } from '../../hooks/compass/useCompassCards.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { CachedImage } from '../CachedImage.tsx';
 import { Sparkles, CheckCircle, Navigation, Settings2, MapPin, Calendar, User, Map, Users } from 'lucide-react-native';
@@ -65,7 +65,7 @@ function destinationOf(item: CompassFeedItem): Destination {
   if (type === 'hidden_gem') {
     return { path: `/gems/${encodeURIComponent(compassDestinationId(item))}`, hint: 'Opens the hidden gem', action: 'View' };
   }
-  if (type === 'place') return { path: '/(tabs)/discovery', hint: 'Opens Discovery', action: 'Open Discovery' };
+  if (type === 'place') return { path: compassPlaceRoute(item), hint: 'Opens place details', action: 'View place' };
   if (type === 'traveler' || type === 'user') {
     const handle = (item.data?.username as string | undefined) ?? (item.data?.handle as string | undefined);
     // No handle (a private profile not yet followed) keeps the old route: the

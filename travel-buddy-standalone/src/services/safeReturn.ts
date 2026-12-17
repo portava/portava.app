@@ -218,7 +218,7 @@ export async function cancelSession(sessionId: string, context?: OwnedApiContext
 
 export async function startLiveShare(
   sessionId: string,
-  opts: { recipientContactId: string; durationMinutes?: number },
+  opts: { recipientContactId: string; reviewedRecipientUserId?: string | null; durationMinutes?: number },
   context?: OwnedApiContext,
 ): Promise<{ ok: boolean; share?: { id: string; expiresAt: string | null }; error?: string; recipientNotified?: boolean; recipientNoticeReason?: string }> {
   if (context) {
@@ -227,7 +227,11 @@ export async function startLiveShare(
         ...context, method:'POST', body:opts,
       });
       const data = await result.json();
-      if (result.ok && data?.ok === true && data.share?.status === 'active' &&
+      if (result.status === 409 && data?.error === 'conflict') return {ok:false,error:'recipient_changed'};
+      const matchesReview = opts.reviewedRecipientUserId === undefined ||
+        (data?.share?.sessionId === sessionId && data.share.recipientContactId === opts.recipientContactId &&
+         data.share.recipientUserId === opts.reviewedRecipientUserId);
+      if (matchesReview && result.ok && data?.ok === true && data.share?.status === 'active' &&
           typeof data.share.id === 'string' && data.share.id.trim() &&
           (data.share.expiresAt === null || typeof data.share.expiresAt === 'string' &&
           Number.isFinite(Date.parse(data.share.expiresAt)))) return data;
@@ -260,6 +264,7 @@ export async function getSessionContacts(sessionId: string, context?: OwnedApiCo
   );
   if (!Array.isArray(data?.contacts) || !data.contacts.every(c =>
     typeof c?.id === 'string' && !!c.id.trim() && typeof c.canReceiveLiveLocation === 'boolean' &&
+    (c.contactUserId === null || (typeof c.contactUserId === 'string' && !!c.contactUserId.trim())) &&
     (c.contactName == null || typeof c.contactName === 'string'))) return null;
   return data.contacts;
 }

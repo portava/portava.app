@@ -104,13 +104,13 @@ export async function isCircleMember(
   circleOwnerId: string,
 ): Promise<boolean> {
   if (userId === circleOwnerId) return true;
-  const { data } = await sc
+  const { data, error } = await sc
     .from("circle_memberships")
     .select("other_id")
     .eq("user_id", circleOwnerId)
     .eq("other_id", userId)
     .limit(1);
-  return ((data as any[]) ?? []).length > 0;
+  return !error && Array.isArray(data) && data.some(row => row.other_id === userId);
 }
 
 // ── Contradiction resolution ─────────────────────────────────────────────────
@@ -216,8 +216,9 @@ export async function listMemories(
     .select("id, user_id, scope, circle_owner_id, trip_id, conversation_id, category, content, source, confidence, created_at, updated_at")
     .eq("user_id", userId);
   if (scope) q = q.eq("scope", scope);
-  const { data } = await q.order("updated_at", { ascending: false }).limit(200);
-  return ((data as any[]) ?? []).map(rowToMemory);
+  const { data, error } = await q.order("updated_at", { ascending: false }).limit(200);
+  if (error || !Array.isArray(data)) throw new Error("Could not read Compass memories");
+  return data.map(rowToMemory);
 }
 
 export interface CreateMemoryInput {
@@ -241,6 +242,7 @@ export async function createMemory(
   sc: SupabaseClient,
   userId: string,
   input: CreateMemoryInput,
+  confirmAudience?: () => Promise<void>,
 ): Promise<CompassMemory | null> {
   const content = scrubMemoryText(input.content);
   if (!content) return null;
@@ -258,7 +260,10 @@ export async function createMemory(
   const dup = existing.find(
     (m) => m.content === content && (m.circleOwnerId ?? null) === (input.circleOwnerId ?? null),
   );
-  if (dup) return dup;
+  if (dup) {
+    if (confirmAudience) await confirmAudience();
+    return dup;
+  }
 
   // Contradiction pass: a newer preference supersedes older same-category
   // memories it semantically conflicts with (delete, or decay confidence when
@@ -268,7 +273,12 @@ export async function createMemory(
     (m) => m.category === category && (m.circleOwnerId ?? null) === (input.circleOwnerId ?? null),
   );
   const contradicted = await findContradictedMemories(content, category, candidates);
-  await supersedeContradictedMemories(sc, userId, contradicted, newConfidence);
+  // Interpreting and comparing statements can outlive circle membership.
+  // Recheck before affecting any existing preference, including duplicates.
+  if (contradicted.length) {
+    if (confirmAudience) await confirmAudience();
+    await supersedeContradictedMemories(sc, userId, contradicted, newConfidence);
+  }
 
   // Long-term cap: evict the oldest rows beyond the cap.
   if (input.scope === "long_term" && existing.length >= LONG_TERM_MEMORY_CAP) {
@@ -278,6 +288,7 @@ export async function createMemory(
     }
   }
 
+  if (confirmAudience) await confirmAudience();
   const { data, error } = await sc
     .from("compass_memories")
     .insert({
@@ -304,8 +315,11 @@ export async function updateMemory(
   userId: string,
   memoryId: string,
   patch: { content?: string; category?: string },
+  reviewedAt?: string,
 ): Promise<CompassMemory | null> {
-  const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  // Two accepted edits in the same millisecond must still advance the revision.
+  const updatedAt = reviewedAt ? Math.max(Date.now(), Date.parse(reviewedAt) + 1) : Date.now();
+  const updates: Record<string, unknown> = { updated_at: new Date(updatedAt).toISOString() };
   if (patch.content !== undefined) {
     const content = scrubMemoryText(patch.content);
     if (!content) return null;
@@ -316,11 +330,9 @@ export async function updateMemory(
       ? patch.category
       : "general";
   }
-  const { data, error } = await sc
-    .from("compass_memories")
-    .update(updates)
-    .eq("id", memoryId)
-    .eq("user_id", userId)
+  let query = sc.from("compass_memories").update(updates).eq("id", memoryId).eq("user_id", userId);
+  if (reviewedAt) query = query.eq("updated_at", reviewedAt);
+  const { data, error } = await query
     .select("id, user_id, scope, circle_owner_id, trip_id, conversation_id, category, content, source, confidence, created_at, updated_at")
     .maybeSingle();
   // Distinguish a real DB error from "not found" (audit MEM·M7). Without this,
@@ -335,19 +347,19 @@ export async function forgetMemory(
   sc: SupabaseClient,
   userId: string,
   memoryId: string,
+  reviewedAt?: string,
 ): Promise<boolean> {
-  const { data, error } = await sc
-    .from("compass_memories")
-    .delete()
-    .eq("id", memoryId)
-    .eq("user_id", userId)
-    .select("id");
+  let query = sc.from("compass_memories").delete().eq("id", memoryId).eq("user_id", userId);
+  if (reviewedAt) query = query.eq("updated_at", reviewedAt);
+  const { data, error } = await query.select("id");
   // A failed delete must not be reported as "nothing to delete" (audit MEM·M7).
   if (error) throw new Error(`compass_memories delete failed — ${error.message}`);
   return ((data as any[]) ?? []).length > 0;
 }
 
 // ── Teach My Compass ──────────────────────────────────────────────────────────
+
+export class MemoryAudienceChanged extends Error {}
 
 /**
  * Turn an explicit user statement into a structured preference.
@@ -386,6 +398,10 @@ export async function teachMemory(
     if (typeof parsed?.category === "string") category = parsed.category;
   } catch { /* deterministic fallback: keep raw statement */ }
 
+  const circle = opts.circleOwnerId;
+  const confirmAudience = circle ? async () => {
+    if (!await isCircleMember(sc, userId, circle)) throw new MemoryAudienceChanged();
+  } : undefined;
   return createMemory(sc, userId, {
     scope,
     category,
@@ -393,7 +409,7 @@ export async function teachMemory(
     source: "taught",
     circleOwnerId: opts.circleOwnerId ?? null,
     confidence: 1,
-  });
+  }, confirmAudience);
 }
 
 // ── Prompt injection (bounded) ────────────────────────────────────────────────

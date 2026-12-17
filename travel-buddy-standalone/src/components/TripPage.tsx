@@ -1,3 +1,4 @@
+import { compassPlaceRoute } from '../hooks/compass/useCompassCards.ts';
 import React, { useState, useEffect, useCallback, useRef, Component, type ErrorInfo, type ReactNode } from 'react';
 import { View, Text, Image, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
@@ -738,8 +739,7 @@ function briefItemRoute(item: CompassRecommendation): string {
     return `/gems/${rawId}`;
   }
   if (item.type === 'place') {
-    // No standalone place detail route exists — navigate to Discovery tab
-    return '/(tabs)/discovery';
+    return compassPlaceRoute(item);
   }
   return '/(tabs)/discovery';
 }

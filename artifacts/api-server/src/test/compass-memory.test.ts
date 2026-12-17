@@ -199,14 +199,104 @@ async function api(
   path: string,
   body?: Record<string, unknown>,
   token = "test-token",
+  headers: Record<string, string> = {},
 ): Promise<{ status: number; body: any }> {
   const r = await fetch(`http://127.0.0.1:${port}/api${path}`, {
     method,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...headers },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   return { status: r.status, body: await r.json() };
 }
+
+describe("Memory control receipts", () => {
+  const path = "/compass/me/memories";
+  const reviewedAt = "2026-12-01T10:00:00.123456+00:00";
+  const ifMatch = { "If-Match": `"${reviewedAt}"` };
+  function fixture() {
+    const row = { id: randomUUID(), user_id: ALICE, scope: "long_term", updated_at: reviewedAt,
+      content: "Synthetic original", source: "taught", category: "general" };
+    const client = makeClient({ compass_memories: [row, { ...row, id: randomUUID(), user_id: BOB }] });
+    _setTestClient(client, true as any);
+    return { url: path + "/" + row.id, client, row };
+  }
+  it("distinguishes an unreadable list from an empty list and stops an unverified dedupe", async () => {
+    const { client } = fixture();
+    const original = client.from;
+    client.from = (table: string) => {
+      const q = original(table);
+      if (table === "compass_memories") q.limit = () => Promise.resolve({ data: [], error: { message: "offline" } });
+      return q;
+    };
+    const result = await api("GET", path);
+    assert.ok(result.status >= 500);
+    assert.equal(result.body.memories, undefined);
+    _setTestOpenAI(makeOpenAIMock({ content: "Synthetic new" }));
+    assert.ok((await api("POST", path + "/teach", { statement: "Synthetic new" })).status >= 500);
+    assert.equal(client._db.compass_memories.length, 2);
+  });
+  for (const action of ["PATCH", "DELETE"]) {
+    const patch = action === "PATCH" ? { content: "Synthetic update" } : undefined;
+    it(`${action} compares the reviewed row revision in the write itself`, async () => {
+      const { url, client, row } = fixture();
+      const original = client.from;
+      client.from = (table: string) => {
+        const q = original(table);
+        for (const operation of ["update", "delete"]) {
+          const mutate = q[operation];
+          q[operation] = (...args: unknown[]) => {
+            row.updated_at = "2026-12-01T10:00:00.123457+00:00";
+            row.content = "Synthetic newer";
+            return mutate(...args);
+          };
+        }
+        return q;
+      };
+      const response = await api(action, url, patch, "test-token", ifMatch);
+      assert.equal(response.status, 409);
+      assert.equal(client._db.compass_memories.length, 2);
+      assert.equal(row.content, "Synthetic newer");
+      assert.equal(client._db.compass_memories[1].content, "Synthetic original");
+    });
+    it(`${action} refuses malformed revisions and accepts the current row only for its owner`, async () => {
+      const { url, client } = fixture();
+      assert.equal((await api(action, url, patch, "test-token", { "If-Match": "*" })).status, 400);
+      assert.ok((await api(action, url, patch, "bob-token", ifMatch)).status >= 400);
+      const result = await api(action, url, patch, "test-token", ifMatch);
+      assert.equal(result.status, 200);
+      if (action === "DELETE") assert.equal(result.body.forgotten, true);
+      else assert.equal(result.body.memory.content, patch!.content);
+      assert.equal(client._db.compass_memories.at(-1).user_id, BOB);
+    });
+  }
+  it("a membership read with an error cannot authorize teaching even if it carries a stale row", async () => {
+    const client = makeClient();
+    const original = client.from;
+    client.from = (table: string) => {
+      const q = original(table);
+      if (table === "circle_memberships") {
+        q.limit = () => Promise.resolve({ data: [{ other_id: ALICE }], error: { message: "unavailable" } });
+      }
+      return q;
+    };
+    _setTestClient(client, true as any);
+    _setTestOpenAI(makeOpenAIMock({ content: "Synthetic" }));
+    const response = await api("POST", path + "/teach", { statement: "Synthetic", circleOwnerId: CIRCLE_A_OWNER });
+    assert.equal(response.status, 403);
+    assert.equal(client._db.compass_memories.length, 0);
+  });
+  it("membership lost while interpreting a teaching prevents a circle write", async () => {
+    const client = makeClient({ circle_memberships: [{ user_id: CIRCLE_A_OWNER, other_id: ALICE }] });
+    _setTestClient(client, true as any);
+    _setTestOpenAI(makeOpenAIMock(() => {
+      client._db.circle_memberships.length = 0;
+      return { category: "food", content: "Synthetic preference" };
+    }));
+    const response = await api("POST", path + "/teach", { statement: "Synthetic", circleOwnerId: CIRCLE_A_OWNER });
+    assert.equal(response.status, 403);
+    assert.equal(client._db.compass_memories.length, 0);
+  });
+});
 
 // ── A. Persistence across sessions ───────────────────────────────────────────
 

@@ -282,6 +282,13 @@ describe('CompassHome — bestMoveTap navigation paths', () => {
     return render(<CompassHome onAsk={jest.fn()} />);
   }
 
+  it('opens a place using only the served key and keeps the label out of the link', async () => {
+    const id = '11111111-2222-4333-8444-555555555555';
+    await renderCompassHome({id:'place:'+id,type:'place',title:'Local park'});
+    await fireEvent.press(await screen.findByText('Local park'));
+    expect(mockPush).toHaveBeenCalledWith('/(tabs)/discovery?compassPlaceId='+id);
+  });
+
   it('3. bestMoveTap (type=event) → router.push /event/:id (not /events/)', async () => {
     await renderCompassHome({ id: 'evt-xyz', type: 'event', title: 'Art Show' });
 

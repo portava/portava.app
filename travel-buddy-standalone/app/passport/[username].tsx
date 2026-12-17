@@ -7,7 +7,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Modal, Platform,
 } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import { Redirect, useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MoreVertical } from 'lucide-react-native';
 import { getPublicShowcase, type ShowcaseStamp } from '../../src/services/stampShowcase';
@@ -61,7 +61,10 @@ import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 
 export default function PassportDeepLinkScreen() {
   const scope = usePrivateSurfaceKey();
-  const { username: rawUsername } = useLocalSearchParams<{ username: string }>();
+  const { username: rawUsername, stamp } = useLocalSearchParams<{ username: string; stamp?: string }>();
+  if (typeof stamp === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(stamp)) {
+    return <Redirect href={{pathname: '/stamp/[stampId]', params: {stampId: stamp}}} />;
+  }
   // BETA: /passport/<uuid> links (e.g. traveler map cards falling back to the
   // raw id for handle-less accounts) resolve to the canonical
   // /passport/<handle> URL before the document screen fetches anything.
@@ -566,7 +569,7 @@ function PassportDocumentScreenInner() {
 
         {/* ── Document-style tab bar — order from owner's saved preference ── */}
         {(() => {
-          const tabOrder = resolveTabOrder(profile.passportTabOrder);
+          const tabOrder = resolveTabOrder(profile.passportTabOrder).filter(key => key !== 'destinations');
           return (
             <>
               <PassportDivider />

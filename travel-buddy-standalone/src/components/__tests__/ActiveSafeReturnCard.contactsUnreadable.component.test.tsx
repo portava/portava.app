@@ -163,7 +163,7 @@ describe('ActiveSafeReturnCard — unreadable session contacts', () => {
     await tapShare();
 
     await waitFor(() =>
-      expect(mockStartLiveShare).toHaveBeenCalledWith('sess-1', { recipientContactId: 'c1' }, expect.objectContaining({ owner:expect.objectContaining({ownerId:'owner'}), isCurrent:expect.any(Function) })),
+      expect(mockStartLiveShare).toHaveBeenCalledWith('sess-1', { recipientContactId: 'c1', reviewedRecipientUserId: 'u1' }, expect.objectContaining({ owner:expect.objectContaining({ownerId:'owner'}), isCurrent:expect.any(Function) })),
     );
   });
 });

@@ -11,20 +11,27 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator, ScrollView, StyleSheet, AppState,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction } from '../services/intelligence.ts';
 import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx';
 
+interface BriefAction {
+  id: string;
+  kind: string;
+  params?: { prompt?: string; meetupId?: string; meetupTime?: string; meetupLocation?: string };
+}
+
 interface DailyBriefCardProps {
+  onQuickAction?: (action: BriefAction) => boolean;
   tripId: string;
   date?: string;
   compact?: boolean;
   onGapDays?: (days: string[], destination: string) => void;
 }
 
-export function DailyBriefCard({ tripId, date, compact = false, onGapDays }: DailyBriefCardProps) {
+export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQuickAction }: DailyBriefCardProps) {
   const [brief, setBrief] = useState<any>(null);
   const [access, setAccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,6 +39,32 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays }: Dai
   const [expanded, setExpanded] = useState(!compact);
 
   const [refreshing, setRefreshing] = useState(false); const [note, setNote] = useState<string | null>(null); // TM-live COMP-F14: what the last dismiss / action / refresh did NOT do
+
+  const pending = useRef<symbol | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  useFocusEffect(useCallback(() => () => {
+    pending.current = null;
+    setPendingId(null);
+  }, [tripId, date]));
+
+  async function startAction(action: BriefAction) {
+    if (pending.current) return;
+    const request = Symbol();
+    pending.current = request;
+    setPendingId(action.id);
+    setNote(null);
+    const result = await executeBriefAction(tripId, action.kind);
+    if (pending.current !== request) return;
+    pending.current = null;
+    setPendingId(null);
+    if (!result.ok || result.data?.tripId !== tripId || result.data?.actionId !== action.kind) {
+      setNote(result.status === 403 ? 'Only accepted trip members can do that.' : `Couldn't start "${chipLabelForAction(action)}" — try again.`);
+    } else if (onQuickAction) {
+      if (!onQuickAction(action)) setNote('That action isn’t available right now. Check the trip and try again.');
+    } else {
+      handleQuickAction(action, tripId);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -88,6 +121,10 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays }: Dai
     const sub = AppState.addEventListener('change', (nextState) => {
       const prev = appStateRef.current;
       appStateRef.current = nextState;
+      if (nextState === 'background') {
+        pending.current = null;
+        setPendingId(null);
+      }
       if ((prev === 'background' || prev === 'inactive') && nextState === 'active') {
         backgroundRefetch();
       }
@@ -300,8 +337,12 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays }: Dai
               <Pressable
                 key={action.id}
                 style={s.actionBtn}
-                onPress={() => void runQuickAction(action, tripId, setNote)} testID={`daily-brief-action-${action.kind}`}
+                accessibilityRole="button"
+                disabled={pendingId !== null}
+                accessibilityState={{ disabled: pendingId !== null, busy: pendingId === action.id }}
+                onPress={() => void startAction(action)} testID={`daily-brief-action-${action.kind}`}
               >
+                {pendingId === action.id && <ActivityIndicator size="small" color={color.signal} />}
                 <Text style={s.actionText}>{chipLabelForAction(action)}</Text>
               </Pressable>
             ))}
@@ -695,14 +736,4 @@ async function dismissSuggestion(
   if (!r.ok) { setNote(`Couldn't dismiss "${sug.title ?? 'that'}" — try again.`); return; }
   setNote(null);
   setBrief((b: any) => (b ? { ...b, suggestions: (b.suggestions ?? []).filter((x: any) => x.id !== sug.id) } : b));
-}
-
-async function runQuickAction(action: any, tripId: string, setNote: (n: string | null) => void): Promise<void> {
-  const r = await executeBriefAction(tripId, String(action.kind ?? ''));
-  if (!r.ok) {
-    setNote(r.status === 403 ? 'Only accepted trip members can do that.' : `Couldn't start "${chipLabelForAction(action)}" — try again.`);
-    return;
-  }
-  setNote(null);
-  handleQuickAction(action, tripId);
 }

@@ -43,7 +43,7 @@ job (`services/stories/storyRetention.ts`) work in production. The scan now reco
 | U14 | lib/rentBuddyFeeSchedule.ts:309 | GET /api/rent-a-buddy/me/earnings/summary | Was 500 for every active buddy. **Now 503, with the reason stated (this change)** | 3601_rent_buddy_commission_basis_points → **held** H1 | **no** (held) |
 | U15 | lib/sensingConsentGrants.ts:107 | GET /api/v1/sensing/consent | 503 on every call | 3703_sensing_consent_grants → main 227 | **yes** |
 | U16 | lib/sensingConsentGrants.ts:188 | PUT /api/v1/sensing/consent/:scope `{granted:false}` | Withdrawal always fails with 503 | 3703 → main 227 | **yes** |
-| U17 | routes/compass.ts:3024 | POST /api/compass/me/passport/remembers/correct | 500 that exposes the PostgREST message. The correction is lost | 2213 → main 015 | **yes** |
+| U17 | routes/compass.ts:3043 | POST /api/compass/me/passport/remembers/correct | 500 that exposes the PostgREST message. The correction is lost | 2213 → main 015 | **yes** |
 | U18 | routes/discovery.ts:3301 | POST /api/discovery/community | Every hidden-gem submission fails: 500 `insert_failed` | 2121_source_registry → main 001 | **yes** |
 | U19 | routes/intelObservability.ts:100 | GET /api/v1/internal/intel/observability (admin) | 500, and the whole dashboard is lost | 2277_intel_outcomes_attribution → main 024 | **yes** |
 | U20 | routes/intelReadModels.ts:240 | GET /api/v1/experiences/:id/typical-patterns | 500 | 2279_intel_historical_patterns → main 026 | **yes** |

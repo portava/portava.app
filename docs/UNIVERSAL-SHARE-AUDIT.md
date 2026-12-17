@@ -38,7 +38,7 @@
 | 7 | `src/components/media/WatchItemOverlay.tsx:198` | Watch overlay | media | inline | platform-split; iOS `url: posterUrl`, Android appends URL to message; `recordMediaShare` | UniversalShareSheet |
 | 8 | `src/components/media/WatchFeedList.tsx:198` | Watch feed row | media | inline `handleShareTelegraph` | despite the name, calls native `Share.share` with caption only — **no URL, no Telegraph** | UniversalShareSheet |
 | 9 | `src/components/map/MapEntityActionRow.tsx:225` | Map entity action row | place / person / event | inline | `travelbuddy.app` + `entity.detailRoute` (untyped `as any`) | UniversalShareSheet |
-| 10 | `app/messages/[id].tsx:800` | AI recommendation card in chat | compass_recommendation | TelegraphRecommendationCard | title + reason text only, **no link, no entity id** | UniversalShareSheet |
+| 10 | `app/messages/[id].tsx:799` | AI recommendation card in chat | compass_recommendation | TelegraphRecommendationCard | title + reason text only, **no link, no entity id** | UniversalShareSheet |
 | 11 | `src/hooks/usePassportShare.ts:74` | Passport share (image) | profile/passport | usePassportShare | captured JPEG via RN Share `url` | UniversalShareSheet image branch |
 | 12 | `src/hooks/usePassportShare.ts:84` | Passport share (Android fallback) | profile/passport | usePassportShare | message + title | ″ |
 | 13 | `src/hooks/usePassportShare.ts:96` | Passport share (text fallback) | profile/passport | usePassportShare | message + title | ″ |
@@ -62,7 +62,7 @@
 | 20 | `app/stamp/[stampId].tsx:83` | Stamp detail | stamp | copies `makeStampShareLinks().webUrl` | ″ |
 | 21 | `src/components/stamps/StampDetailModal.tsx:74` | Stamp modal | stamp | copies `makeStampShareLinks().webUrl` | ″ |
 
-> `app/messages/[id].tsx:176` and `src/components/GroupChatScreen.tsx:208` also call `Clipboard.setStringAsync`, but they copy **message text**, not a URL. Not share triggers — excluded.
+> `app/messages/[id].tsx:175` and `src/components/GroupChatScreen.tsx:208` also call `Clipboard.setStringAsync`, but they copy **message text**, not a URL. Not share triggers — excluded.
 
 ### In-app send (Telegraph)
 
@@ -79,11 +79,11 @@
 | 25 | `src/components/TripInviteSheet.tsx` (487 ln) | Trip detail → invite | trip | circle list in 3 sections → `POST /api/trips/:id/invite`; server write, no share | keep separate — membership, not sharing |
 | 26 | `src/components/TripInviteLinksSheet.tsx` (450 ln) | Trip detail → manage links | trip | lists/revokes invite links | keep separate |
 | 27 | `src/components/tripCrew/LiveShareSheet.tsx` | Crew map | live_location | starts temporary location share | keep separate — safety, not content |
-| 28 | `src/components/safeReturn/ActiveSafeReturnCard.tsx:261,341` | Safe Return card | live_location | lucide `Share2`, **deliberately not** PortavaShareIcon (documented in-file) | leave alone |
+| 28 | `src/components/safeReturn/ActiveSafeReturnCard.tsx:267,347` | Safe Return card | live_location | lucide `Share2`, **deliberately not** PortavaShareIcon (documented in-file) | leave alone |
 
 ### Icon-only entry points that route into the above
 
-`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:677,699`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:531`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
+`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:679,701`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:531`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
 
 Two non-share uses: `PostOwnerMenu.tsx:255` (a *sharing-permission toggle*, not a share action) and `app/gems/share-icon-preview.tsx` (dev-only preview route).
 
@@ -136,7 +136,7 @@ interface Props {
 ```
 
 - **Entity types:** one — `trip`. Operates on circle members, not shareable content.
-- **Call sites:** 1 — `app/trip/[id].tsx:756`.
+- **Call sites:** 1 — `app/trip/[id].tsx:779`.
 - **On send:** `POST /api/trips/:tripId/invite` (real server write) + toast. No native share, no clipboard, no Telegraph message. Sheet stays open for repeat invites.
 
 ### `TagPreviewSheet.tsx` — 453 lines
@@ -279,7 +279,7 @@ const subtype    = typeof req.body?.subtype === 'string' ? req.body.subtype : nu
 | event | `app/event/[id].tsx` | ✅ |
 | place | `app/place/[id].tsx` (+ `/day`, `/moments` sub-routes) | ✅ |
 | memory | `app/memory/[id].tsx` | ✅ |
-| compass_recommendation | — | ⚠️ **ZERO ROUTE.** Only `app/compass-settings`, `app/compass-memories`, `app/compass-preferences` exist. The share at `app/messages/[id].tsx:800` therefore cannot include a link — and doesn't. |
+| compass_recommendation | — | ⚠️ **ZERO ROUTE.** Only `app/compass-settings`, `app/compass-memories`, `app/compass-preferences` exist. The share at `app/messages/[id].tsx:799` therefore cannot include a link — and doesn't. |
 | buddy_profile | `app/(rent-a-buddy)/buddy/[id].tsx` | ✅ |
 | stamp | `app/stamp/[stampId].tsx` (+ list `app/stamps.tsx`, deep link `travelbuddy://stamps/{id}`) | ✅ |
 

@@ -65,7 +65,7 @@ beforeEach(() => {
   read=()=>page();
   stop=id=>{rows=rows.filter(s=>s.id!==id);return ack(id);};
   contacts=()=>response({contacts:[{id:'friend',contactUserId:'f',contactName:'Trusted friend',canReceiveLiveLocation:true}]});
-  start=()=>{rows=[row()];return response({ok:true,share:{...row(),status:'active'},recipientNotified:true},201);};
+  start=()=>{rows=[row()];return response({ok:true,share:{...row(),status:'active',sessionId:'timer-a',recipientContactId:'friend',recipientUserId:'f'},recipientNotified:true},201);};
   global.fetch=jest.fn(async (url,init:RequestInit={})=>{
     const target=new URL(String(url),'https://sender.test');
     const path=target.pathname+target.search;
@@ -205,7 +205,9 @@ test.each([false,true])('a submitted share is recovered without a second send (l
   await fireEvent.press(screen.getByText('Share Location'));
   await screen.findByText('with Trusted friend');
   expect(requests.filter(p=>p.endsWith('/start'))).toHaveLength(1);
-  if(lost) expect(jest.mocked(Alert.alert).mock.calls.map(c=>c[0])).not.toContain('Sharing started');
+  const titles=jest.mocked(Alert.alert).mock.calls.map(c=>c[0]);
+  if(lost) expect(titles).not.toContain('Sharing started');
+  else expect(titles).toContain('Sharing started');
   await confirm();
   expect(writeIds).toEqual(['a']);
 });
@@ -282,4 +284,55 @@ test('a late page cannot undo an acknowledged stop on the previous page',async()
   await screen.findByText('with Other');
   expect(screen.queryByText('with Trusted friend')).toBeNull();
   expect(writeIds).toEqual(['a']);
+});
+
+test('the selected person travels with the chosen contact row',async()=>{
+  rows=[];
+  contacts=()=>response({contacts:['Ana','Ben'].map(name=>({
+    id:'contact-'+name,contactName:name,contactUserId:'user-'+name,canReceiveLiveLocation:true,
+  }))});
+  start=()=>response({ok:true,share:{...row(),status:'active',sessionId:'timer-a',recipientContactId:'contact-Ben',
+    recipientUserId:'user-Ben'},recipientNotified:true},201);
+  await render(card());
+  await fireEvent.press(screen.getByText('Share Location'));
+  const choose=jest.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b=>b.text==='Ben')?.onPress;
+  expect(choose).toBeDefined();
+  await act(async()=>{await choose?.();});
+  const sent=jest.mocked(global.fetch).mock.calls.find(([path])=>String(path).endsWith('/live-share/start'));
+  expect(JSON.parse(String(sent?.[1]?.body))).toEqual({recipientContactId:'contact-Ben',reviewedRecipientUserId:'user-Ben'});
+  expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe('Sharing started');
+});
+
+test.each([
+  {sessionId:'timer-b'}, {recipientContactId:'someone-else'}, {recipientUserId:'another'},
+  {recipientUserId:null}, {recipientUserId:undefined},
+])('a mismatched or incomplete start receipt %j is reconciled without resending',async patch=>{
+  rows=[];
+  start=()=>{
+    rows=[row()];
+    return response({ok:true,share:{...row(),status:'active',sessionId:'timer-a',recipientContactId:'friend',
+      recipientUserId:'f',...patch},recipientNotified:true},201);
+  };
+  await render(card());
+  await fireEvent.press(screen.getByText('Share Location'));
+  expect(await screen.findByText('with Trusted friend')).toBeTruthy();
+  expect(jest.mocked(Alert.alert).mock.calls.map(c=>c[0])).toEqual(['Sharing unconfirmed']);
+  expect(requests.filter(p=>p.endsWith('/start'))).toHaveLength(1);
+});
+
+test('missing recipient information does not become an unreviewed start',async()=>{
+  contacts=()=>response({contacts:[{id:'friend',contactName:'Trusted friend',canReceiveLiveLocation:true}]});
+  await render(card());
+  await fireEvent.press(screen.getByText('Share Location'));
+  expect(requests.filter(p=>p.endsWith('/start'))).toEqual([]);
+  expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe('Error');
+});
+
+test('a reassigned contact requires fresh selection without automatic resubmission',async()=>{
+  rows=[];
+  start=()=>response({error:'conflict'},409);
+  await render(card());
+  await fireEvent.press(screen.getByText('Share Location'));
+  expect(jest.mocked(Alert.alert).mock.calls.map(c=>c[0])).toEqual(['Contact changed']);
+  expect(requests.filter(p=>p.endsWith('/start'))).toHaveLength(1);
 });

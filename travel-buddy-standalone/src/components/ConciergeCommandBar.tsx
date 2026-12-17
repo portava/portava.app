@@ -30,6 +30,7 @@ const PROMPT_CHIPS = [
 
 export interface ConciergeCommandBarHandle {
   focus: () => void;
+  ask: (prompt: string, meetup?: { meetupId: string; meetupTime?: string; meetupLocation?: string }) => boolean;
 }
 
 interface ConciergeCommandBarProps {
@@ -79,6 +80,11 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
 
   useImperativeHandle(ref, () => ({
     focus: () => { inputRef.current?.focus(); },
+    ask: (prompt, meetup) => {
+      if (!prompt.trim() || loading || confirming || confirmAction || text.trim()) return false;
+      void submit(prompt, meetup);
+      return true;
+    },
   }));
 
   // Pre-fill + auto-submit when navigated here with ?telegraphPrompt=...

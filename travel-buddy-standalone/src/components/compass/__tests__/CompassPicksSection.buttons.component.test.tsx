@@ -189,6 +189,14 @@ describe('CompassPicksSection — a button that opens says where', () => {
 });
 
 describe('CompassPicksSection — a place pick saves', () => {
+  it('opens the reviewed place from the card without changing its saved state', async () => {
+    page([PLACE]);
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(screen.getByText(PLACE.title));
+    expect(push).toHaveBeenCalledWith('/(tabs)/discovery?compassPlaceId='+PLACE_ID);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   const places = Array.from({ length: 10 }, (_, index) => {
     const id = `11111111-2222-4333-8444-55555555555${index}`;
     return {

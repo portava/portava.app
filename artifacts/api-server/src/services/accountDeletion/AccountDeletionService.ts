@@ -1251,7 +1251,7 @@ async function executeAccountDeletionSteps(
       sensingReach = reach;
       logger.info(
         {
-          userId,
+          // Only aggregate reach belongs in operational logs.
           via: reach.via,
           identities: reach.identities,
           observations: reach.observations,
@@ -1329,7 +1329,7 @@ async function executeAccountDeletionSteps(
   if (eraseStep?.ok && reachForRecompute && reachForRecompute.affected.length > 0) {
     const recomputeOk = await step(steps, "recompute_intel_snapshots_after_erase", async () => {
       const r = await recomputeSnapshotsAfterErasure(sc, reachForRecompute.affected, reachForRecompute.observationIds, new Date());
-      logger.info({ userId, ...r, affected: reachForRecompute.affected.length, provenance: reachForRecompute.provenance }, "executeAccountDeletion: derived intel state recomputed after erase_intel_for_actor");
+      logger.info({ ...r, affected: reachForRecompute.affected.length, provenance: reachForRecompute.provenance }, "executeAccountDeletion: derived intel state recomputed after erase_intel_for_actor");
       if (r.retractionFailures > 0) throw new Error(`${r.retractionFailures} retraction(s) could not be written`);
       return r.retracted;
     });
@@ -1342,7 +1342,7 @@ async function executeAccountDeletionSteps(
   if (eraseStep?.ok && reachForRecompute && reachForRecompute.affectedMemories.length > 0) {
     const lineageOk = await step(steps, "prune_memory_lineage_after_erase", async () => {
       const m = await pruneMemoryLineageAfterErasure(sc, reachForRecompute.affectedMemories, reachForRecompute.observationIds, new Date());
-      logger.info({ userId, ...m }, "executeAccountDeletion: memory lineage pruned after erase_intel_for_actor");
+      logger.info({ ...m }, "executeAccountDeletion: memory lineage pruned after erase_intel_for_actor");
       if (m.failures > 0) throw new Error(`${m.failures} memory lineage update(s) failed or still name withdrawn evidence`);
       return m.refsRemoved;
     });
@@ -1384,7 +1384,7 @@ async function executeAccountDeletionSteps(
   // copy ages out on its own TTL, and every fused read re-derives from the
   // rows this run deletes. Logged, so the run still says what it dropped.
   logger.info(
-    { userId, revokedPresenceEstimates: presenceFusion.revokeSubject(userId) },
+    { revokedPresenceEstimates: presenceFusion.revokeSubject(userId) },
     "executeAccountDeletion: process-local presence estimates revoked",
   );
 
@@ -1546,7 +1546,7 @@ async function executeAccountDeletionSteps(
   }); invalidateUserAuthCache(userId); // account_status is now (or may be) "deleted": this instance forgets the account (lib/hotPathCache.ts)
 
   if (!profileOk) {
-    logger.error({ userId, steps }, "executeAccountDeletion: profile anonymisation failed — aborting");
+    logger.error({ failedSteps: steps.filter(s => !s.ok).map(s => s.step) }, "executeAccountDeletion: profile anonymisation failed — aborting");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -1614,7 +1614,7 @@ async function executeAccountDeletionSteps(
 
   const ok = profileOk && markedOk;
   logger.info(
-    { userId, ok, warnings, failedSteps: steps.filter((s) => !s.ok).map((s) => s.step) },
+    { ok, warningCount: warnings.length, failedSteps: steps.filter((s) => !s.ok).map((s) => s.step) },
     "executeAccountDeletion: finished",
   );
 

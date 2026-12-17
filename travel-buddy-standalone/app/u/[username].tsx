@@ -4,7 +4,7 @@ import {
   Alert, Modal, TextInput, Platform, Animated, RefreshControl,
 } from 'react-native';
 import PassportDocumentScreen from '../passport/[username]';
-import { useLocalSearchParams, useFocusEffect, router } from 'expo-router';
+import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Users, UserCheck, UserPlus, UserMinus, Clock,
@@ -543,7 +543,10 @@ const buddyCardStyles = StyleSheet.create({
  * document tab bar. Native in-app profile viewing keeps the full social screen.
  */
 export default function PublicPassportScreen() {
-  const { username } = useLocalSearchParams<{ username: string }>();
+  const { username, stamp } = useLocalSearchParams<{ username: string; stamp?: string }>();
+  if (typeof stamp === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(stamp)) {
+    return <Redirect href={{pathname: '/stamp/[stampId]', params: {stampId: stamp}}} />;
+  }
   // BETA: some producers still link /u/<uuid> (saved profile collections,
   // discovery rows for handle-less accounts, older push payloads). Resolve the
   // id to the canonical handle and replace the route before rendering either

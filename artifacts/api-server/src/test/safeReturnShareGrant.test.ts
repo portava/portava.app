@@ -377,6 +377,40 @@ describe("starting a share", () => {
   beforeEach(() => { store.rows("safe_return_live_shares").length = 0; });
   const shares = () => store.rows("safe_return_live_shares");
 
+  const reviewed = (recipient: string | null) => app.request("POST",
+    `/me/safe-return/sessions/${SESSION}/live-share/start`, SHARER,
+    { recipientContactId: CONTACT, reviewedRecipientUserId: recipient });
+
+  for (const [expected, actual] of [[RECIPIENT, OTHER_CONTACT_USER], [RECIPIENT, null], [null, OTHER_CONTACT_USER]] as const) {
+    it(`a contact changed after selection (${expected} -> ${actual}) cannot start sharing`, async () => {
+      theContact().contact_user_id = expected;
+      const picked = await app.request("GET", `/me/safe-return/sessions/${SESSION}/contacts`, SHARER);
+      const choice = picked.body.contacts.find((c: {id: string}) => c.id === CONTACT);
+      assert.equal(choice.contactUserId, expected);
+      theContact().contact_user_id = actual;
+      const result = await reviewed(choice.contactUserId);
+      assert.equal(result.status, 409, result.text);
+      assertWithheld(result);
+      assertNothingPrivate(result.text);
+      assert.equal(shares().length, 0);
+      assert.equal(events("live_share_started").length, 0);
+      assert.equal(store.rows("notifications").length, 0);
+    });
+  }
+
+  for (const recipient of [RECIPIENT, null]) {
+    it(`a reviewed start acknowledges the exact session, contact and recipient (${recipient})`, async () => {
+      theContact().contact_user_id = recipient;
+      const result = await reviewed(recipient);
+      assert.equal(result.status, 201, result.text);
+      const { id, sessionId, recipientContactId, recipientUserId } = result.body.share;
+      assert.deepEqual([id, sessionId, recipientContactId, recipientUserId], [shares()[0]!.id, SESSION, CONTACT, recipient]);
+      assert.equal(result.body.recipientNotified, recipient !== null);
+      assert.equal(events("live_share_started").length, 1);
+      assertNothingPrivate(result.text);
+    });
+  }
+
   for (const status of ["pending", "active", "missed"]) {
     it(`CONTROL: a session that is ${status} can start one, and the recipient can open it`, async () => {
       theSession().status = status;

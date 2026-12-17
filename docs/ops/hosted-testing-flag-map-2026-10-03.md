@@ -3490,7 +3490,7 @@ gate that nothing can currently turn on through the admin surface.
 
 | flag | read at | state |
 |---|---|---|
-| `COMPASS_TELEGRAPH` | `routes/compass.ts:4740` — `await isEnabled(sc, "COMPASS_TELEGRAPH").catch(() => false)` | row absent in prod. `2300_phantom_feature_flag_rows.sql:135,152` concerns this name; prod has no row, so Telegraph's Compass leg is off. |
+| `COMPASS_TELEGRAPH` | `routes/compass.ts:4759` — `await isEnabled(sc, "COMPASS_TELEGRAPH").catch(() => false)` | row absent in prod. `2300_phantom_feature_flag_rows.sql:135,152` concerns this name; prod has no row, so Telegraph's Compass leg is off. |
 | `COMPASS_LAUNCH_CONTROL_ENABLED` | `compass/CompassSafetyFilter.ts:131` — `if (preloadedFlags["COMPASS_LAUNCH_CONTROL_ENABLED"] && item.country)` | row absent ⇒ no launch containment applied |
 | `COMPASS_COUNTRY_LAUNCH_REQUIRED` | `compass/CompassEligibilityEngine.ts:75` | row absent |
 | `COMPASS_CITY_LAUNCH_REQUIRED` | `compass/CompassEligibilityEngine.ts:84` | row absent |
@@ -5109,7 +5109,7 @@ All eight are **`true` in production** and all are fail-closed capability flags.
 | `stamp_system_v2_enabled` | `true` | direct read | `routes/stamps.ts:61`, `services/passport/StampAwardEngine.ts:166` | READ + the award engine. The v2 master. |
 | `stamp_criteria_engine_enabled` | `true` | `isFlagEnabled` via `CRITERIA_FLAG` (`lib/stamps/criteria/index.ts:23`) | criteria evaluation | background evaluation |
 | `stamp_unified_view_enabled` | `true` | `isFlagEnabled` via `UNIFIED_FLAG` (`services/passport/UnifiedStampService.ts:30`) | the unified stamp projection | READ |
-| `stamp_showcase_enabled` | `true` | `isFlagEnabled` via `FLAG` (`routes/stampShowcase.ts:27`); mobile `StampsTab.tsx:391,495`, `app/passport/[username].tsx:527`, `portavaRoutes.ts:612` | READ + WRITE + UI | the showcase shelf |
+| `stamp_showcase_enabled` | `true` | `isFlagEnabled` via `FLAG` (`routes/stampShowcase.ts:27`); mobile `StampsTab.tsx:391,495`, `app/passport/[username].tsx:530`, `portavaRoutes.ts:612` | READ + WRITE + UI | the showcase shelf |
 | `stamp_admire_enabled` | `true` | `isFlagEnabled` via `FLAG` (`routes/stampAdmire.ts:27`); mobile `app/stamp/[stampId].tsx:159` | WRITE + UI | admiring a stamp |
 | `stamp_premium_rendering_enabled` | `true` | direct read | `lib/stamps/generationWorker.ts:727` | background job (artwork generation path) |
 | `stamp_auto_approve_artwork` | `true` | direct read | `lib/stamps/generationWorker.ts:615` | background job |

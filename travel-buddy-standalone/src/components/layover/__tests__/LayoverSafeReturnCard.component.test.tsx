@@ -78,10 +78,10 @@ test('a server-offered Safe Return opens the existing consent setup with the cer
   });
   const overview=overviewFixture(); overview.safeReturnProduct={available:true,reason:null,certifiedDeadline:HARD_RETURN,session:null};
   await render(<CardUnderTest overview={overview} nowMs={CERTIFIED_MS} canAbort />);
-  fireEvent.press(screen.getByTestId('layover-product-setup'));
+  await fireEvent.press(screen.getByTestId('layover-product-setup'));
   await waitFor(() => expect(screen.getByTestId('layover-certified-timer')).toBeTruthy());
   expect(screen.queryByText('30 minutes')).toBeNull();
-  await act(async () => {fireEvent.press(screen.getByText('Start Safe Return'));});
+  await fireEvent.press(screen.getByText('Start Safe Return'));
   await waitFor(() => expect(fetchSpy.mock.calls.some(([url,options]) => String(url).endsWith('/me/safe-return/sessions') && options?.method==='POST')).toBe(true));
   const request=fetchSpy.mock.calls.find(([url,options]) => String(url).endsWith('/me/safe-return/sessions') && options?.method==='POST')!;
   const body:unknown=JSON.parse(String(request[1].body));

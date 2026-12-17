@@ -119,7 +119,7 @@ touch no messaging table.
 | `src/routes/airport.ts` | 64 | message_threads |
 | `src/routes/blocks.ts` | 5 | message_requests |
 | `src/routes/circle.ts` | 24 | message_threads, messages |
-| `src/routes/compass.ts` | 45 | message_thread_members, message_threads |
+| `src/routes/compass.ts` | 46 | message_thread_members, message_threads |
 | `src/routes/events.ts` | 95 | message_thread_members, message_threads, messages |
 | `src/routes/follows.ts` | 12 | message_thread_members |
 | `src/routes/groupChat.ts` | 6 | message_thread_members, message_threads, messages |

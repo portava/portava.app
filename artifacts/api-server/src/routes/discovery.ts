@@ -982,6 +982,7 @@ async function queryDbPlaces(
   centerLat: number | null,
   centerLng: number | null,
   blockedIds: Set<string> | null,
+  exactId?: string,
 ): Promise<DiscoveryPlace[] | null> {
   if (_testDbOverride) return _testDbOverride(destination, category, centerLat, centerLng);
 
@@ -992,14 +993,13 @@ async function queryDbPlaces(
   const cityBase = sanitizeCityFilter(destination.split(",")[0]?.trim() ?? destination);
 
   try {
-    const { data, error } = await sc
+    const query = sc
       .from("discovery_places")
       // submitted_by is read for the block filter below and for nothing else. It
       // is deliberately NOT mapped onto DiscoveryPlace: toPublic is the identity
       // function, so any field placed on that object is serialised straight to
       // the client, and a submitter's user id is not the client's business.
       .select("id, city, name, place_type, category, primary_category, secondary_categories, neighborhood, blurb, image_url, header_image_source, image_source_type, image_accuracy_status, rating, saved_count, lat, lng, tag, verified, created_at, source, submitted_by")
-      .or(`city.ilike.${cityBase},city.ilike.${cityBase}%`)
       .eq("status", "active")
       // Exclude seeded demo/QA fixtures — they never carry real OSM enrichment
       // (outdoor_seating, wheelchair, wikidata, image tags etc.) and would mislead
@@ -1011,13 +1011,12 @@ async function queryDbPlaces(
       // NULL-safe: use OR so rows with no source value are included (legacy community
       // submissions pre-date the source column and must not be accidentally excluded).
       // SQL NOT IN silently drops NULLs, so we must name the NULL case explicitly.
-      .or("source.is.null,source.not.in.(seed_script,demo,qa_fixture)")
-      .order("saved_count", { ascending: false })
-      // Fetch WIDER than the final cap: the category filter runs in TS below
-      // (it needs primary_category + secondary_categories + mapDbCategory), so a
-      // pre-filter limit of 60 could drop a tab's matches for cities near that
-      // size. Cap to 60 AFTER filtering (discovery_places is small, so 200 is cheap).
-      .limit(200);
+      .or("source.is.null,source.not.in.(seed_script,demo,qa_fixture)");
+    // The category filter below runs after retrieval. Keep up to 200 city
+    // candidates for the final 60 results. An exact selection needs one row.
+    const { data, error } = await (exactId
+      ? query.eq("id", exactId).limit(1)
+      : query.or(`city.ilike.${cityBase},city.ilike.${cityBase}%`).order("saved_count", { ascending: false }).limit(200));
 
     // This comment used to end "The refusal stands; it now says so" — and it said
     // so only to the SERVER LOG. The direction it defends is still right: the
@@ -1074,6 +1073,7 @@ async function queryDbPlaces(
           ?? mapDbCategory((row.category ?? "") as string, (row.place_type ?? "") as string);
         return {
           id: `db/${row.id as string}`,
+          ...(exactId && typeof row.city === 'string' ? {city:row.city} : {}),
           name: row.name as string,
           // Use canonical category so the frontend always gets a valid tab value
           category: effectiveCategory,
@@ -4675,3 +4675,14 @@ export function servedPipelineStageFeatures(
 let _pipelineStageRecorderProbe: ((stages: PdeStages) => void) | null = null;
 /** Test seam (#783 verifier): see each stage report the summary is built from, or make it throw; pass null to restore. */
 export function _setPipelineStageRecorderProbeForTest(probe: ((stages: PdeStages) => void) | null): void { _pipelineStageRecorderProbe = probe; }
+
+/** A Compass place key identifies a community row. A city search or a
+ * canonical place with a coincidentally matching UUID cannot stand in for it. */
+export async function readCompassPlace(userId: string, id: string, excluded: Set<string>) {
+  const rows = await queryDbPlaces("", "for_you", null, null, excluded, id);
+  if (!rows) return undefined;
+  const visible = await dismissGatedPlaces(userId, rows, []);
+  if (visible.failedSources.length) return undefined;
+  const row = visible.places.find(place => place.id === "db/" + id);
+  return row ? toPublic(row) : null;
+}

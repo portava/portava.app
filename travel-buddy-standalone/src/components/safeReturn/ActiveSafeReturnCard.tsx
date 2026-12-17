@@ -227,13 +227,19 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
       if (!isCurrent() || sending.current) return;
       sending.current = true;
       setShareLoading(true);
-      const result = await startLiveShare(session.id, { recipientContactId: contact.id }, context);
+      const result = await startLiveShare(session.id, {
+        recipientContactId: contact.id, reviewedRecipientUserId: contact.contactUserId,
+      }, context);
       if (!isCurrent()) return;
       ++attempt.current;
       sending.current = false;
       setShareLoading(false);
       // A dropped acknowledgement can still leave a valid grant to withdraw.
       setShareRevision(value => value + 1);
+      if (result.error === 'recipient_changed') {
+        Alert.alert('Contact changed', 'Choose Share Location again to review your current contacts.');
+        return;
+      }
       if (!result.ok) {
         Alert.alert('Sharing unconfirmed', 'Check your location shares before trying again. Sharing may already be active.');
         return;

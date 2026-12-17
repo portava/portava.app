@@ -127,7 +127,7 @@ import { readTripAttention, applyAttentionSuppression, attentionOnTheWire, type 
 import { buildUiBlocks, type CompassUiBlock } from "../compass/CompassUiBlocks.js";
 import {
   listMemories,
-  teachMemory,
+  teachMemory, MemoryAudienceChanged,
   updateMemory,
   forgetMemory,
   isCircleMember,
@@ -525,7 +525,7 @@ async function feedPrivacy(sc: SupabaseClient, userId: string) {
       : createHash("sha256").update(JSON.stringify([
         settings, ignored.data, temporary, outgoing, incoming, muted, tags.data, audience.location.data,
       ])).digest("hex");
-    return { settings, audience, revision, suppressed: new Set(temporary) };
+    return { settings, audience, revision, ignored: new Set(ignored.data), suppressed: new Set(temporary) };
   } catch {
     return null;
   }
@@ -2874,10 +2874,23 @@ router.post("/compass/me/memories/teach", async (req, res) => {
     if (!memory) { sendError(res, "invalid_payload", "Nothing to remember from that statement"); return; }
     res.status(201).json({ memory });
   } catch (err) {
+    if (err instanceof MemoryAudienceChanged) {
+      sendError(res, "forbidden", "Circle membership could not be confirmed");
+      return;
+    }
     req.log.error({ err, userId: auth.user.id }, "compass/me/memories/teach failed");
     sendError(res, "db_error", "Could not save that memory", { exposeDetail: true });
   }
 });
+
+// New clients quote the exact database timestamp, including fractional digits.
+// Legacy clients omit the header. An invalid supplied condition must never be ignored.
+function memoryRevision(header: string | undefined): string | undefined | null {
+  if (header === undefined) return undefined;
+  const stamp = /^"([^"]+)"$/.exec(header)?.[1];
+  return stamp && z.string().datetime({ offset: true }).safeParse(stamp).success && Number.isFinite(Date.parse(stamp))
+    ? stamp : null;
+}
 
 const patchMemorySchema = z.object({
   content:  z.string().min(1).max(600).optional(),
@@ -2897,8 +2910,11 @@ router.patch("/compass/me/memories/:memoryId", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
   }
+  const reviewedAt = memoryRevision(req.get("If-Match"));
+  if (reviewedAt === null) { sendError(res, "invalid_payload", "Invalid memory revision"); return; }
   try {
-    const memory = await updateMemory(sc, auth.user.id, req.params.memoryId, parsed.data);
+    const memory = await updateMemory(sc, auth.user.id, req.params.memoryId, parsed.data, reviewedAt);
+    if (!memory && reviewedAt) { sendError(res, "conflict", "Review the current memory before trying again"); return; }
     if (!memory) { sendError(res, "not_found", "Memory not found"); return; }
     res.json({ memory });
   } catch (err) {
@@ -2913,8 +2929,11 @@ router.delete("/compass/me/memories/:memoryId", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
+  const reviewedAt = memoryRevision(req.get("If-Match"));
+  if (reviewedAt === null) { sendError(res, "invalid_payload", "Invalid memory revision"); return; }
   try {
-    const removed = await forgetMemory(sc, auth.user.id, req.params.memoryId);
+    const removed = await forgetMemory(sc, auth.user.id, req.params.memoryId, reviewedAt);
+    if (!removed && reviewedAt) { sendError(res, "conflict", "Review the current memory before trying again"); return; }
     if (!removed) { sendError(res, "not_found", "Memory not found"); return; }
     res.json({ forgotten: true });
   } catch (err) {
@@ -5287,6 +5306,42 @@ router.get("/compass/people/:userId/passport", async (req, res) => {
   } catch (err) {
     req.log.warn({ err, userId }, "compass person card projection failed");
     sendError(res, "db_error", "Could not load person card");
+  }
+});
+
+// The client opens one served community place. The feed snapshot is not a
+// permission grant, and a place name or description never needs to enter a URL.
+router.get("/compass/places/:id", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
+  if (!auth) return;
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured"); return; }
+  const parsed = z.string().uuid().safeParse(req.params.id);
+  if (!parsed.success) { sendError(res, "invalid_payload"); return; }
+  const id = parsed.data.toLowerCase();
+  const userId = auth.user.id;
+  try {
+    if (!await isCompassEnabled(sc) || !await isEnabled(sc, "COMPASS_FEED_ENABLED")) {
+      sendError(res, "feature_disabled"); return;
+    }
+    const privacy = await feedPrivacy(sc, userId);
+    if (!privacy || typeof privacy === "string") {
+      sendError(res, "degraded_unavailable"); return;
+    }
+    if ([id, "place:" + id, "db/" + id].some(key => privacy.ignored.has(key) || privacy.suppressed.has(key))) {
+      sendError(res, "not_found"); return;
+    }
+    const {blocks, mutes} = privacy.audience;
+    const excluded = new Set([...blocks.outgoing, ...blocks.incoming, ...mutes.ids]);
+    const { readCompassPlace } = await import("./discovery.js");
+    const place = await readCompassPlace(userId, id, excluded);
+    if (place === undefined) { sendError(res, "degraded_unavailable"); return; }
+    if (!place) { sendError(res, "not_found"); return; }
+    if (!await stillAuthorized(sc, userId, privacy.revision, res)) return;
+    res.json({place});
+  } catch {
+    sendError(res, "degraded_unavailable");
   }
 });
 

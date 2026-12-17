@@ -61,8 +61,7 @@ import { DiscoveryCardMessage } from '../../src/components/DiscoveryCardMessage'
 import { PostCardMessage } from '../../src/components/PostCardMessage';
 import { ThreadSafetySheet } from '../../src/components/ThreadSafetySheet';
 import { SharedContextRail, shouldCollapseOnScroll } from '../../src/features/telegraph/index.ts';
-import { ConversationContext, currentSharedObjectLink } from '../../src/features/telegraph/sharedContext/ConversationContext.tsx';
-import type { SharedContextItem } from '../../src/features/telegraph/sharedContext/types.ts';
+import { ConversationContext, useOpenSharedObject } from '../../src/features/telegraph/sharedContext/ConversationContext.tsx';
 import { PortavaObjectMessage } from '../../src/features/telegraph/sharing/PortavaObjectMessage.tsx'; import { OriginalAlongside } from '../../src/features/telegraph/translation/OriginalAlongside.tsx';
 import { TypedMessageRenderer, rendersTypedKind } from '../../src/features/telegraph/kinds/TypedMessageRenderer.tsx';
 import { rendersKnownMessageType, safeUnknownBody } from '../../src/features/telegraph/kinds/unsupportedPayload.ts';
@@ -1586,6 +1585,37 @@ function ThreadContent({ params, userId, sessionRevision }: {
   }, [messages, layeredIds]);
 
   // Scroll-to-bottom FAB — shown when the user has scrolled away from newest
+  // Search indexes messages, while this list also includes day separators
+  // and omits rows owned by a different layer. Re-find the ID on a retry.
+  const currentRows = useRef(listItems);
+  currentRows.current = listItems;
+  const requestedJump = useRef<{ messageId: string; retried: boolean } | null>(null);
+  useFocusEffect(useCallback(() => () => { requestedJump.current = null; }, []));
+  const unavailable = () => {
+    requestedJump.current = null;
+    Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
+  };
+  function jumpToDrawerMessage(messageId: string) {
+    const index = currentRows.current.findIndex(row => row._t === 'msg' && row.data.threadId === id &&
+      row.data.id === messageId && !row.data.deleted);
+    if (index < 0 || !listRef.current) return unavailable();
+    listRef.current.scrollToIndex({index, animated:true, viewPosition:0.5});
+  }
+  function openDrawerMessage(messageId: string) {
+    setShowContentDrawer(false);
+    requestedJump.current = {messageId, retried:false};
+    jumpToDrawerMessage(messageId);
+  }
+  function retryDrawerJump({index, averageItemLength}: {index:number; averageItemLength:number}) {
+    const jump = requestedJump.current;
+    if (!jump) return;
+    if (jump.retried || !averageItemLength) return unavailable();
+    jump.retried = true;
+    listRef.current?.scrollToOffset({offset:index * averageItemLength, animated:false});
+    requestAnimationFrame(() => {
+      if (requestedJump.current === jump && activeRoute.current) jumpToDrawerMessage(jump.messageId);
+    });
+  }
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1813,11 +1843,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   }, []);
 
   const [showConversationContext, setShowConversationContext] = useState(false);
-  const openSharedContextItem = useCallback(async (item: SharedContextItem) => {
-    if (!id) return;
-    try { const link = await currentSharedObjectLink(id, item); if (link) router.push(link as never); }
-    catch (error) { Alert.alert('Shared item', error instanceof Error ? error.message : 'This item could not be opened. Try again.'); }
-  }, [id]);
+  const openSharedContextItem = useOpenSharedObject(id);
   const handlePlanMeetupButton = useCallback(() => {
     setMeetupSheetCtx({
       tripId: threadType === 'trip' ? contextId : undefined,
@@ -2140,6 +2166,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         initialNumToRender={18}
         maxToRenderPerBatch={12}
         ref={listRef}
+        onScrollToIndexFailed={retryDrawerJump}
         data={listItems}
         keyExtractor={(item) => item._t === 'day' ? item.key : item.data.id}
         keyboardShouldPersistTaps="handled"
@@ -2483,6 +2510,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
       />
 
       <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)} /><ContentDrawerSheet
+        key={showContentDrawer ? 'open' : 'closed'}
+        onOpenMessage={openDrawerMessage}
         visible={showContentDrawer}
         threadId={id ?? ''}
         onClose={() => setShowContentDrawer(false)} onAsk={() => { setShowContentDrawer(false); setShowAsk(true); }}

@@ -42,12 +42,24 @@ import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { TripWishlistPicker, type AddToTripPayload } from './discovery/TripWishlistPicker.tsx';
 import { toggleSave } from '../services/discoveryBookmarks.ts'; import { saveDiscoveryCardViaTelegraph } from '../services/discoveryCardSave.ts';
+import { useOpenSharedObject } from '../features/telegraph/sharedContext/ConversationContext.tsx';
 import { useShareRevocation, revokedLabel } from '../features/telegraph/sharing/useShareRevocation.ts';
 import { legacySourceTypeToObjectType, normalizeLegacySourceId, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
 import { legacyCardMode, offeredCardActions, objectKindLabel, REFERENCE_COPY } from '../features/telegraph/sharing/legacyCardView.ts';
 import { postCoordinationKind } from '../features/telegraph/coordination/coordinationApi.ts';
 
 type Href = Parameters<typeof router.push>[0];
+
+function ReferenceOpen({ threadId, target, children, style }: {
+  threadId: string;
+  target: import('../features/telegraph/sharing/shareApi.ts').ShareRef;
+  children: React.ReactNode;
+  style: React.ComponentProps<typeof Pressable>['style'];
+}) {
+  const open = useOpenSharedObject(threadId);
+  return <Pressable style={style} testID="discovery-card-view" accessibilityRole="button"
+    onPress={() => void open(target)}>{children}</Pressable>;
+}
 
 export interface DiscoveryCardPayload {
   sourceId: string;
@@ -99,11 +111,12 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
   const [pickerVisible, setPickerVisible] = useState(false);
   const { palette, styles: card } = useTelegraphTheme(makeCardStyles);
   const mappedType = legacySourceTypeToObjectType(payload?.sourceType);
+  const rawId = mappedType ? normalizeLegacySourceId(payload?.sourceId) : null;
   const revocation = useShareRevocation(
     threadId,
-    mappedType && normalizeLegacySourceId(payload?.sourceId) ? { objectType: mappedType, objectId: normalizeLegacySourceId(payload?.sourceId)!, messageId } : null, // F1: the feed's `db/<uuid>` is the place it names
+    mappedType && rawId ? { objectType: mappedType, objectId: rawId, messageId } : null, // F1: the feed's `db/<uuid>` is the place it names
   serverCard);
-  const mode = legacyCardMode(revocation, Boolean(threadId && mappedType && normalizeLegacySourceId(payload?.sourceId)));
+  const mode = legacyCardMode(revocation, Boolean(threadId && mappedType && rawId));
 
   if (revocation.state === 'unavailable') {
     return (
@@ -144,14 +157,14 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <Text style={[card.caption, mine && card.captionMine]} numberOfLines={2}>"{payload.caption}"</Text>
         ) : null}
         <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>{REFERENCE_COPY}</Text>
-        <Pressable
-          style={[card.actionBtn, mine && card.actionBtnMine]}
-          testID="discovery-card-view"
-          onPress={() => router.push(`/(tabs)/discovery?placeId=${encodeURIComponent(payload.sourceId)}` as Href)}
-        >
-          <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
-          <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>
-        </Pressable>
+        {threadId && mappedType && rawId && (!serverCard || (serverCard.state === 'unavailable' &&
+          serverCard.reason === 'unknown' && serverCard.objectType === mappedType && serverCard.objectId === rawId)) &&
+          <ReferenceOpen key={JSON.stringify([threadId, mappedType, rawId, messageId])}
+            threadId={threadId} target={{objectType:mappedType, objectId:rawId, messageId}}
+            style={[card.actionBtn, mine && card.actionBtnMine]}>
+            <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
+            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>
+          </ReferenceOpen>}
       </View>
     );
   }
@@ -308,13 +321,15 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <Pressable
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-view"
-            onPress={() => router.push(
-              projection
-                ? (projection.deepLink as Href)
-                : payload.sourceId
-                  ? (`/(tabs)/discovery?placeId=${encodeURIComponent(payload.sourceId)}` as Href)
-                  : ('/(tabs)/discovery' as Href)
-            )}
+            accessibilityRole="button"
+            onPress={() => {
+              if (projection) router.push(projection.deepLink as Href);
+              else if (!threadId && rawId && (mappedType === 'PLACE' || mappedType === 'HIDDEN_GEM')) {
+                router.push((mappedType === 'PLACE' ? '/place/' + rawId : '/gems/' + rawId) as Href);
+              } else {
+                Alert.alert('Shared item unavailable', 'This card has no current destination.');
+              }
+            }}
           >
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
             <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>

@@ -32,14 +32,21 @@ import { act, render, screen } from '@testing-library/react-native';
 import DiscoveryHub from '../discovery.tsx';
 
 /** Every (destination, lat, lng) triple the tab has been rendered with. */
+const mockOpenPlan = jest.fn();
+let mockCity: unknown;
+let mockCompassPlace: string | undefined;
+jest.mock('../../../src/services/ownedApiRequest.ts', () => ({
+  ...jest.requireActual('../../../src/services/ownedApiRequest.ts'),
+  fetchOwnedApi: jest.fn(),
+}));
 const tabProps: Array<{ destination?: string; lat?: number | null; lng?: number | null }> = [];
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn(), dismiss: jest.fn() },
+  router: { setParams: jest.fn(), push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn(), dismiss: jest.fn() },
   useRouter:            () => ({ push: jest.fn(), back: jest.fn() }),
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => ({city: mockCity, compassPlaceId: mockCompassPlace}),
   usePathname:          () => '/',
   useSegments:          () => [],
   useFocusEffect: (cb: () => (() => void) | void) => {
@@ -47,7 +54,7 @@ jest.mock('expo-router', () => ({
     React.useEffect(() => {
       const cleanup = cb();
       return typeof cleanup === 'function' ? cleanup : undefined;
-    }, []);
+    }, [cb]);
   },
   useNavigation: () => ({
     navigate: jest.fn(), goBack: jest.fn(), setOptions: jest.fn(),
@@ -168,7 +175,7 @@ jest.mock('../../../src/context/LocationContext', () => ({
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/PlanPickerController', () => ({
-  usePlanPicker: () => ({ open: jest.fn() }),
+  usePlanPicker: () => ({ open: mockOpenPlan }),
 }));
 
 // ── Heavy sub-components ──────────────────────────────────────────────────────
@@ -182,7 +189,13 @@ jest.mock('../../../src/components/discovery/DiscoveryCategoryTab', () => ({
   DiscoveryCategoryTab: Null, FilterStrip: Null, SORT_LABELS: {},
 }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/discovery/PlaceDetailSheet', () => ({ PlaceDetailSheet: Null }));
+jest.mock('../../../src/components/discovery/PlaceDetailSheet', () => ({
+  ...jest.requireActual('../../../src/components/discovery/PlaceDetailSheet'),
+  PlaceDetailSheet: ({place, visible, city, rankSurface, onAddToPlan}: any) => {
+    const Text = require('react-native').Text;
+    return visible ? <Text testID="detail" onPress={() => onAddToPlan(place)}>{JSON.stringify({place,city,rankSurface})}</Text> : null;
+  },
+}));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/compass/CompassBuddyRow', () => ({ CompassBuddyRow: Null }));
 // NOTE: intentional stub — not under test here.
@@ -250,6 +263,8 @@ async function renderHub() {
 beforeEach(() => {
   jest.clearAllMocks();
   tabProps.length = 0;
+  mockCompassPlace = undefined;
+  mockCity = undefined;
   mockRecents = [];
   mockLocationState = { place: { city: null, country: null }, coords: null };
 });
@@ -376,5 +391,94 @@ describe('DiscoveryHub — the fallback is the last known city', () => {
 
     expect(shownCity()).toBe('(empty)');
     expect(lastTriple().destination).toBe('');
+  });
+});
+
+describe('Trip destination link', () => {
+  it('opens only the requested city without borrowing GPS coordinates and handles another trip on the mounted tab', async () => {
+    mockCity = '  Kyoto  ';
+    mockLocationState = { place: { city: 'Manila', country: null }, coords: {lat: 14, lng: 121} };
+    const view = await renderHub();
+    expect(shownCity()).toBe('Kyoto');
+    expect(tabProps.every(p => p.destination === 'Kyoto' && p.lat === null && p.lng === null)).toBe(true);
+    expect(require('expo-router').router.setParams).toHaveBeenCalledWith({city: undefined});
+    mockCity = undefined;
+    mockLocationState = { place: { city: 'Osaka', country: null }, coords: {lat: 35, lng: 135} };
+    await view.rerender(<DiscoveryHub />);
+    expect(lastTriple()).toEqual({destination: 'Kyoto', lat: null, lng: null});
+    mockCity = 'Lyon';
+    await view.rerender(<DiscoveryHub />);
+    expect(lastTriple()).toEqual({destination: 'Lyon', lat: null, lng: null});
+  });
+
+  it('discards a delayed geocode from the previous trip', async () => {
+    const original = global.fetch;
+    const key = process.env.EXPO_PUBLIC_MAPTILER_KEY;
+    process.env.EXPO_PUBLIC_MAPTILER_KEY = 'fake';
+    const requests = new Map<string, (center: number[]) => void>();
+    global.fetch = jest.fn((url: any) => new Promise(resolve => {
+      const city = String(url).match(/geocoding\/(\w+)/)?.[1];
+      if (city) requests.set(city, center => resolve({ json: async () => ({features:[{center}]}) } as Response));
+    })) as any;
+    try {
+      mockCity = 'Kyoto';
+      const view = await renderHub();
+      mockCity = 'Lyon';
+      await view.rerender(<DiscoveryHub />);
+      expect(requests.has('Kyoto')).toBe(true);
+      expect(requests.has('Lyon')).toBe(true);
+      await act(async () => { requests.get('Kyoto')!([135,35]); });
+      expect(lastTriple()).toEqual({destination:'Lyon', lat:null, lng:null});
+      await act(async () => { requests.get('Lyon')!([4.8,45.7]); });
+      expect(lastTriple()).toEqual({destination:'Lyon', lat:45.7, lng:4.8});
+    } finally {
+      global.fetch = original;
+      if (key === undefined) delete process.env.EXPO_PUBLIC_MAPTILER_KEY;
+      else process.env.EXPO_PUBLIC_MAPTILER_KEY = key;
+    }
+  });
+
+  it('ignores ambiguous input and keeps the actual location', async () => {
+    mockCity = ['Kyoto','Rome'];
+    mockLocationState = { place: { city: 'Manila', country: null }, coords: {lat:14,lng:121} };
+    await renderHub();
+    expect(lastTriple()).toEqual({destination:'Manila', lat:14, lng:121});
+  });
+});
+
+describe('Compass place opened inside Discovery', () => {
+  const id = '11111111-2222-4333-8444-555555555555';
+  const second = '22222222-2222-4333-8444-555555555555';
+  const read = require('../../../src/services/ownedApiRequest.ts').fetchOwnedApi as jest.Mock;
+  const reply = (key: string, name: string) => ({ok:true, json:async () => ({
+    place:{id:'db/'+key, name, city:'Porto', category:'parks', description:'Walk by river', lat:41.1, lng:-8.6},
+  })});
+
+  it('loads the selected place by ID and ignores the earlier response after switching', async () => {
+    let finish!: () => void;
+    mockCompassPlace = id;
+    read.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(reply(id,'Old place')); }));
+    const view = await renderHub();
+    expect(read).toHaveBeenCalledWith('/api/compass/places/'+id, expect.objectContaining({isCurrent:expect.any(Function)}));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    read.mockResolvedValueOnce(reply(second,'New park'));
+    mockCompassPlace = second;
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => { finish(); });
+    const detail = screen.getByTestId('detail').props.children;
+    expect(JSON.parse(detail)).toMatchObject({place:{id:'db/'+second,name:'New park',lat:41.1},city:'Porto'});
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(detail).rankSurface).toBeNull();
+    await act(async () => screen.getByTestId('detail').props.onPress());
+    expect(mockOpenPlan).toHaveBeenCalledWith(expect.objectContaining({id:'db/'+second, rankSurface:null}));
+    expect(screen.queryByTestId('detail')).toBeNull();
+  });
+
+  it('withholds a different source and never synthesizes a place from a failed read', async () => {
+    mockCompassPlace = id;
+    read.mockResolvedValueOnce(reply(second, 'Wrong place'));
+    await renderHub();
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(screen.getByText(/Place unavailable/)).toBeTruthy();
   });
 });

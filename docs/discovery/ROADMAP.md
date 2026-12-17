@@ -446,7 +446,7 @@ This is the defect D5=B exists to fix, and it is a statement about control flow:
 
 ### 4. `rank_events` is mutable state with a client-input surface
 
-Outcomes arrive from clients and UPDATE existing rows (`routes/rankEvents.ts:290#outcome_at`).
+Outcomes arrive from clients and UPDATE existing rows (`routes/rankEvents.ts:292#outcome_at`).
 One contaminated row corrupting the comparison funnel is disqualifying — which
 is why D7=A put shadow data in its own append-only table.
 
@@ -658,7 +658,7 @@ no state at all, so they were invisible there too. It now carries state.
 
 | Landed | Where | Sequence step |
 |---|---|---|
-| **impression-path exposure denominator** (#365) | `content_distribution_stats.eligible_impressions` is incremented where the impression is written (`lib/rankLog.ts:154#recordImpressionDistributionStats`, `:248`; `lib/discoveryServeLog.ts:466#recordImpressionDistributionStats`), and the outcome route no longer touches it (`routes/rankEvents.ts:350#content_distribution_stats`). The denominator was previously a count of **conversions** | Fixes the `03_Trending` defect the architecture status list carried as open |
+| **impression-path exposure denominator** (#365) | `content_distribution_stats.eligible_impressions` is incremented where the impression is written (`lib/rankLog.ts:154#recordImpressionDistributionStats`, `:248`; `lib/discoveryServeLog.ts:466#recordImpressionDistributionStats`), and the outcome route no longer touches it (`routes/rankEvents.ts:352#content_distribution_stats`). The denominator was previously a count of **conversions** | Fixes the `03_Trending` defect the architecture status list carried as open |
 | **discovery-surface outcome reporting** (#365) | An outcome now upgrades any row on a strictly **lower funnel rung** rather than only `outcome='impression'` (`routes/rankEvents.ts:181#upgradableOutcomesFor`, `:171`), so a tap→save chain lands as `save` instead of 404ing | Step 2 (Event Truth) is still the answer; this stops one class of loss on the way there |
 | **pde-aware serve-point report** (#366) | Ranked-ness is read from the row — `features.rankedInRequest` (`lib/discoveryServePointReport.ts:171`) — not from a static serve-point set, so a pde-ranked cache-A serve counts as ranked | Instrument for step 1 / Phase E step 3 |
 | **capped `local_momentum`** (#366) | `lib/discoveryLocalMomentum.ts:184#velocity` computes a 48h-vs-baseline place velocity; `portavaRank.ts:152` caps its contribution at `LOCAL_MOMENTUM_MAX_CONTRIBUTION = 0.15`, clamped at `:337-338` | **Step 7** — *"capped `local_momentum` as modifiers only"*, built to the words |

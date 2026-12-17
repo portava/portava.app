@@ -496,7 +496,7 @@ handler or helper, belonging to no guard at all:
 | `postcards.ts:802` | **`DELETE /postcards/:id/media/:mediaId` — the only true media delete in the codebase, storage included** |
 | `compassOutcomes.ts:78` | `GET /compass/value-delivered` |
 | `rentABuddySpec.ts:779` … `:1970` (18 sites) | per-route re-checks *in addition to* `requireAdminCtx` |
-| `compass.ts:3462`, `stamps.ts:805`, `reviews.ts:666`, `visuals.ts:61` | assorted |
+| `compass.ts:3481`, `stamps.ts:805`, `reviews.ts:666`, `visuals.ts:61` | assorted |
 
 `checkAdminGuard.ts` documents that it deliberately does not detect these
 ("Inline role comparisons that are not a declared guard function"). That is a
