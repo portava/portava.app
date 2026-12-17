@@ -60,7 +60,7 @@ function safeJson(raw: unknown): any {
 export async function readCompassAudience(db: SupabaseClient, userId: string) {
   const [blocks, mutes, location, preferences] = await Promise.all([
     readBlockDirections(db, userId), readMuteExclusions(db, userId),
-    db.from("user_location_state").select("city, country").eq("user_id", userId).maybeSingle(),
+    db.from("user_location_state").select("city, country, source, permission_status, manual_city, manual_country").eq("user_id", userId).maybeSingle(),
     db.from("compass_user_preferences").select("category_weights, ignored_item_ids, muted_hashtags").eq("user_id", userId).maybeSingle(),
   ]);
   if (!blocks.ok) return "block_list_unavailable" as const;

@@ -319,7 +319,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           fetchCompassRecommendations({
             surface: 'search',
             q: trimmed,
-            city: intent.locationHint ?? userCoords?.city,
+            city: intent.locationHint ?? undefined, // Compass decides whether it may use the device city.
             limit: 6,
           }).then((cr) => {
             if (trimmed !== activeQueryRef.current) return;

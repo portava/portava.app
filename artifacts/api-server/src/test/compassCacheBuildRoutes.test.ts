@@ -121,7 +121,11 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
           if (op === "eq") predicates.push(row => row[column] !== value);
           return builder;
         };
-        if (["like", "ilike", "order", "limit", "range", "or"].includes(property)) return () => builder;
+        if (property === "ilike") return (column: string, pattern: string) => {
+          query.filters[column] = pattern;
+          return builder;
+        };
+        if (["like", "order", "limit", "range", "or"].includes(property)) return () => builder;
         if (property === "delete") return () => { operation = "delete"; return builder; };
         if (property === "insert" || property === "upsert" || property === "update") return (value: Row | Row[]) => {
           operation = property;
@@ -653,3 +657,189 @@ describe("Compass place openings", () => {
     assert.doesNotMatch(JSON.stringify(await result), /River park|Shaded/);
   });
 });
+
+function seedPassport(barrier = readBarrier(() => false)) {
+  const userId = randomUUID();
+  const fake = fakeDatabase(userId, barrier);
+  _setTestClient(fake.db, true);
+  const city = "Lisbon", author = randomUUID(), placeId = randomUUID();
+  // Match the interest and use a recent five-star place so Search clears
+  // the real compass_picks threshold without a scoring override.
+  fake.tables.profiles![0]!.travel_styles = ["garden"];
+  fake.tables.user_location_state = [{user_id:userId,city}];
+  fake.tables.discovery_places = [{
+    id: placeId, name: "Botanical Park", status: "active", category:"garden",
+    submitted_by: author, city, rating: 5, created_at: new Date(Date.now() - 60000).toISOString(),
+  }];
+  const settings = {user_id:userId, use_location:true, use_chosen_city:true, use_trip_data:true, use_saved_items:true,
+    use_history:true, show_buddy_recommendations:true, show_people_recommendations:true, allow_smart_notifications:true,
+    updated_at:"2026-12-15T00:00:00Z"};
+  fake.tables.compass_settings=[settings];
+  return {fake,userId,author,settings,id:"place:"+placeId};
+}
+function assertScoredButNotServed(tables: Record<string, Row[]>) {
+  // A score is diagnostic. Only a returned recommendation may have a serve.
+  assert.deepEqual(tables.rank_events?.map(r => [r.outcome, r.event_type]),
+    [["analytics", "ranking_item_scored"]]);
+}
+function passportIds(page: Row): string[] {
+  assert.equal(page.surface, "passport");
+  assert.ok(Array.isArray(page.recommendations));
+  return page.recommendations.map(r=>r.id);
+}
+it("Passport recommendations honor a temporary dismissal while the profile is cached", async () => {
+  const {userId,fake,id}=seedPassport();
+  const headers: Row = {};
+  assert.deepEqual(passportIds(await invoke("recommendations",200,undefined,headers)),[id]);
+  assert.equal(headers["Cache-Control"],"private, no-store");
+  await settleWrites();
+  assert.deepEqual(fake.tables.rank_events?.filter(r=>r.outcome==="impression").map(r=>r.item_id), [id]);
+  const context={user_id:userId,signals:{session_suppressed_ids:[id]},expires_at:new Date(Date.now()+60000).toISOString()};
+  fake.tables.compass_recent_context=[context];
+  assert.deepEqual(passportIds(await invoke("recommendations")),[]);
+  context.expires_at=new Date(Date.now()-1000).toISOString();
+  assert.deepEqual(passportIds(await invoke("recommendations")),[id]);
+  assert.deepEqual(fake.unexpectedMethods, []);
+});
+it("Passport recommendations ignore local location when both city settings are off", async () => {
+  const {settings}=seedPassport();
+  settings.use_chosen_city = settings.use_location = false;
+  assert.deepEqual(passportIds(await invoke("recommendations")),[]);
+});
+it("Passport recommendations reject a page if its audience changes during hydration", {timeout:5000}, async () => {
+  const barrier=readBarrier(q=>q.table==="discovery_places");
+  const {fake,userId,id}=seedPassport(barrier);
+  const pending=invoke("recommendations");
+  try {
+    await Promise.race([barrier.entered,pending.then(()=>{throw new Error("read never paused")})]);
+    fake.tables.compass_user_preferences=[{user_id:userId,ignored_item_ids:[id]}];
+  } finally {barrier.release();}
+  const result=await pending;
+  assert.deepEqual(passportIds(result),[]);
+  await settleWrites();
+  assertScoredButNotServed(fake.tables);
+});
+
+for (const decision of ["hide","block","mute","reverse block"] as const) {
+  it(`Passport recommendations apply a remote ${decision} even with a warm profile`, async () => {
+    const {userId,fake,id,author}=seedPassport();
+    assert.deepEqual(passportIds(await invoke("recommendations")),[id]);
+    if (decision==="hide") fake.tables.compass_user_preferences=[{user_id:userId,ignored_item_ids:[id]}];
+    if (decision==="block") fake.tables.blocks=[{blocker_id:userId,blocked_id:author}];
+    if (decision==="reverse block") fake.tables.blocks=[{blocker_id:author,blocked_id:userId}];
+    if (decision==="mute") fake.tables.user_mutes=[{muter_id:userId,muted_id:author}];
+    assert.deepEqual(passportIds(await invoke("recommendations")),[]);
+    assert.deepEqual(fake.unexpectedMethods, []);
+  });
+}
+for (const field of ["compass_recent_context","compass_settings","compass_user_preferences"]) {
+  it(`Passport recommendations refuse unreadable ${field} before hydration`, async () => {
+    const {fake}=seedPassport();
+    fake.faults.add(field);
+    const response=await invoke("recommendations",503);
+    assert.equal(response.recommendations,undefined);
+    assert.equal(fake.reads.some(q=>q.table==="discovery_places"),false);
+  });
+}
+it("Passport recommendations recheck selected sources before logging a serve", {timeout:5000}, async () => {
+  const barrier=readBarrier(q=>q.table==="discovery_places");
+  const {fake}=seedPassport(barrier);
+  const pending=invoke("recommendations",503);
+  try {
+    await Promise.race([barrier.entered,pending.then(()=>{throw new Error("read never paused")})]);
+    fake.tables.discovery_places![0]!.status="removed";
+  } finally {barrier.release();}
+  assert.equal((await pending).recommendations,undefined);
+  await settleWrites();
+  assertScoredButNotServed(fake.tables);
+});
+for (const name of ["map","search","trip"] as const) {
+  it(`Compass shared suggestions apply temporary dismissals on ${name}`, async () => {
+    const {fake,userId,id}=seedPassport();
+    const ids=async () => {
+      const page=await invoke("recommendations",200,undefined,{}, {}, name);
+      assert.equal(page.surface,name);
+      assert.ok(Array.isArray(page.recommendations));
+      return page.recommendations.map(item=>item.id);
+    };
+    assert.ok((await ids()).includes(id));
+    fake.tables.compass_recent_context=[{user_id:userId,signals:{session_suppressed_ids:[id]},expires_at:new Date(Date.now()+60000).toISOString()}];
+    assert.ok(!(await ids()).includes(id));
+  });
+}
+
+it("Passport recommendations discard late city data after a remote settings edit", {timeout:5000}, async () => {
+  const barrier = readBarrier(q=>q.table==="discovery_places");
+  const { fake, settings } = seedPassport(barrier);
+  const pending = invoke("recommendations");
+  try {
+    await Promise.race([barrier.entered, pending.then(()=>{ throw new Error("read never paused"); })]);
+    settings.use_location = settings.use_chosen_city = false;
+  } finally { barrier.release(); }
+  assert.deepEqual(passportIds(await pending), []);
+  await settleWrites();
+  assertScoredButNotServed(fake.tables);
+});
+
+it("Passport recommendations batch only the chosen places and keep the requested limit", async () => {
+  const { fake } = seedPassport();
+  const place = fake.tables.discovery_places![0]!;
+  fake.tables.discovery_places = Array.from({length: 20}, (_, i) => ({...place,id:randomUUID(),name:"Park "+i}));
+  const selected = passportIds(await invoke("recommendations"));
+  assert.equal(new Set(selected).size, 8);
+  assert.equal(selected.length, 8);
+  assert.equal(fake.reads.filter(r=>r.table==="discovery_places").length, 2, "hydration and one source check");
+  assert.deepEqual(fake.unexpectedMethods, []);
+});
+
+for (const [source, permission, gps, chosen, manual, expected] of [
+  ["gps_fresh", "granted", false, true, null, null],
+  ["gps_cached", "denied", true, true, null, null],
+  ["gps_fresh", "granted", true, false, null, "Lisbon"],
+  ["manual_city", "denied", false, true, "Porto", "Porto"],
+  ["manual_city", "granted", true, false, "Porto", null],
+  ["manual_city", "granted", true, true, null, null],
+  [null, null, false, true, null, null],
+  [null, null, true, true, null, "Lisbon"],
+] as const) {
+  it(`Compass city choice ${source} permission=${permission} gps=${gps} chosen=${chosen} manual=${manual}`, async () => {
+    const {fake,userId,settings,id} = seedPassport();
+    // Warm the unfiltered profile before the owner changes preferences.
+    assert.equal((await getCompassProfile(fake.db, userId)).currentCity, "Lisbon");
+    Object.assign(fake.tables.user_location_state![0]!, {
+      source, permission_status: permission, manual_city: manual, manual_country: manual ? "PT" : null,
+    });
+    settings.use_location = gps;
+    settings.use_chosen_city = chosen;
+    const context = await invoke("me/context");
+    assert.equal((context.profile as Row).currentCity, expected);
+    if (expected) fake.tables.discovery_places![0]!.city = expected;
+    const page = await invoke("recommendations");
+    assert.deepEqual(passportIds(page), expected ? [id] : []);
+    const placeReads = fake.reads.filter(q=>q.table==="discovery_places" && "city" in q.filters);
+    assert.deepEqual(placeReads.map(q=>q.filters.city), expected ? [expected] : []);
+    const locationReads = fake.reads.filter(q=>q.table==="user_location_state");
+    assert.ok(locationReads.every(q=>!/(^|,\s*)(lat|lng|latitude|longitude)\b/.test(q.columns)));
+    assert.deepEqual(fake.unexpectedMethods, []);
+  });
+}
+
+for (const surface of ["feed", "section", "frontload"] as const) {
+  it(`Compass city choice retires a cached GPS pick on ${surface} without disabling chosen cities`, async () => {
+    const { fake, settings } = seedPassport();
+    Object.assign(fake.tables.user_location_state![0]!, { source: "gps_cached", permission_status: "granted" });
+    const read = async () => {
+      const page = await invoke(surface);
+      await settleWrites();
+      return JSON.stringify(page);
+    };
+    assert.match(await read(), /Botanical Park/);
+    settings.use_location = false;
+    assert.doesNotMatch(await read(), /Botanical Park/);
+    clearL1Cache();
+    assert.doesNotMatch(await read(), /Botanical Park/);
+    Object.assign(fake.tables.user_location_state![0]!, { source: "manual_city", manual_city: "Lisbon" });
+    assert.match(await read(), /Botanical Park/);
+    assert.deepEqual(fake.unexpectedMethods, []);
+  });
+}

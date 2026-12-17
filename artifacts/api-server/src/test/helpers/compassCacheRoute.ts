@@ -4,7 +4,7 @@ import compassRouter from "../../routes/compass.js";
 
 export type Row = Record<string, unknown>;
 export type Surface = "feed" | "section" | "frontload";
-export async function invoke(surface: Surface | 'settings' | 'context' | 'me/active-reward' | 'me/context' | 'preload-manifest' | 'places/:id', expected: number | "safety" = 200, maxTier?: string, headers: Row = {}, settings: Row = {use_history:false}, only?: string): Promise<Row> {
+export async function invoke(surface: Surface | 'recommendations' | 'settings' | 'context' | 'me/active-reward' | 'me/context' | 'preload-manifest' | 'places/:id', expected: number | "safety" = 200, maxTier?: string, headers: Row = {}, settings: Row = {use_history:false}, only?: string): Promise<Row> {
   const method = surface === 'context' ? 'delete' : surface === 'settings' ? 'patch' : 'get';
   const path = surface === "section" ? "/compass/feed/section/:section" : `/compass/${surface}`;
   const stack = (compassRouter as unknown as {
@@ -20,7 +20,7 @@ export async function invoke(surface: Surface | 'settings' | 'context' | 'me/act
     path,
     headers: { authorization: "Bearer cache-build-route-token" },
     params: surface === "places/:id" ? { id: only } : { section: "for_you" },
-    query: { tzOffsetMinutes: "0", network: "wifi", battery: "normal", maxTier, only },
+    query: surface === "recommendations" ? { surface: only ?? "passport", limit: "8" } : { tzOffsetMinutes: "0", network: "wifi", battery: "normal", maxTier, only },
     log: { info() {}, warn() {}, error: (...args: unknown[]) => errors.push(args) },
   } as unknown as Request;
   let statusCode = 200;
@@ -36,7 +36,7 @@ export async function invoke(surface: Surface | 'settings' | 'context' | 'me/act
   assert.equal(statusCode, expected === "safety" ? 200 : expected);
   assert.deepEqual(errors, [], "the normal build must finish without entering a fallback catch");
   assert.ok(body);
-  if (method !== "get" || surface === "places/:id" || expected !== 200 || surface === "me/context" || surface === "me/active-reward" || surface === "preload-manifest") return body;
+  if (surface === "recommendations" || method !== "get" || surface === "places/:id" || expected !== 200 || surface === "me/context" || surface === "me/active-reward" || surface === "preload-manifest") return body;
   if (surface === "frontload") {
     assert.equal(body.maxTier, maxTier === "0" ? 0 : 3);
     for (const tier of ["tier0", "tier1", "tier2", "tier3"]) assert.ok(Array.isArray(body[tier]));
