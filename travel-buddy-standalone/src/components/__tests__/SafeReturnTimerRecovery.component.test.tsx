@@ -1,0 +1,355 @@
+/**
+ * Safe Return — a timer interrupted between creation and start.
+ *
+ * Real SafeReturnSetupSheet / ActiveSafeReturnCard / service / owner observer.
+ * `fetch` is an in-memory fixture of the Safe Return API that keeps one record
+ * per traveler with the server's rules (one open timer; start is pending →
+ * active and replays its receipt; cancel closes pending or active). Replies can be lost AFTER the record
+ * changed. The same scenarios run against the real API, PostgreSQL and worker
+ * restarts in SafeReturnTimerRecovery.lab.component.test.tsx.
+ */
+import React from 'react';
+import { Alert } from 'react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { SafeReturnSetupSheet } from '../safeReturn/SafeReturnSetupSheet.tsx';
+import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+
+jest.mock('react-native', () => {
+  const actual = jest.requireActual('react-native');
+  const R = require('react');
+  const MockModal = ({ children, visible = true }: { children: unknown; visible?: boolean }) =>
+    (visible ? R.createElement(actual.View, null, children) : null);
+  return new Proxy(actual, { get: (target: object, prop: string, receiver: unknown) => prop === 'Modal' ? MockModal : Reflect.get(target, prop, receiver) });
+});
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => mockToken }));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, left: 0, bottom: 0, right: 0 }),
+}));
+jest.mock('expo-router', () => ({
+  useFocusEffect: (fn: () => void) => require('react').useEffect(fn, [fn]),
+  ...jest.requireActual('expo-router'),
+  useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+}));
+
+let mockToken = '';
+type Row = { id: string; user: string; status: string; timerStartAt: string | null; timerEndAt: string | null; events: string[] };
+let rows: Row[] = [];
+let seq = 0;
+let offline = false;
+const lose: string[] = [];
+const held: Array<{ suffix: string; release?: () => void; arrived?: () => void }> = [];
+const requests: Array<{ method: string; path: string }> = [];
+const originalFetch = global.fetch;
+const originalURL = process.env.EXPO_PUBLIC_API_BASE_URL;
+
+const reply = (status: number, body: unknown) => ({ ok: status < 300, status, url: '', redirected: false, json: async () => body });
+const publicRow = (r: Row) => ({ id: r.id, status: r.status, escalationLevel: 0, timerStartAt: r.timerStartAt, timerEndAt: r.timerEndAt,
+  trustedCircleEnabled: false, liveShareEnabled: false, notifyHostEnabled: false, notifyTripCrewEnabled: false, planItemId: null, tripId: null,
+  triggerReason: null, emergencyNote: null, closedAt: ['cancelled', 'safe'].includes(r.status) ? new Date().toISOString() : null,
+  createdAt: '2026-12-17T00:00:00.000Z', updatedAt: '2026-12-17T00:01:00.000Z' });
+const ownerOf = (init: RequestInit) => {
+  const auth = String((init.headers as Record<string, string>)?.Authorization ?? '');
+  return JSON.parse(atob(auth.replace('Bearer ', '').split('.')[1]!)).sub as string;
+};
+const open = (user: string) => rows.find(r => r.user === user && ['pending', 'active', 'missed'].includes(r.status)) ?? null;
+function newTimer(user: string, minutes = 30, endOffsetMs?: number): Row {
+  const row: Row = { id: `timer-${++seq}`, user, status: 'pending', timerStartAt: null,
+    timerEndAt: new Date(Date.now() + (endOffsetMs ?? minutes * 60_000)).toISOString(), events: ['session_created'] };
+  rows.push(row);
+  return row;
+}
+
+function serve(method: string, path: string, user: string): [number, unknown] {
+  const id = path.split('/')[5] ?? '';
+  const row = rows.find(r => r.id === id && r.user === user);
+  if (method === 'GET' && path.endsWith('/sessions/active')) { const r = open(user); return [200, { session: r && publicRow(r) }]; }
+  if (method === 'GET' && path.endsWith('/contacts') && path.includes('/sessions/')) return row ? [200, { ok: true, contacts: [] }] : [404, {}];
+  if (method === 'GET' && path.endsWith('/trusted-contacts')) return [200, { contacts: [] }];
+  if (method === 'GET' && path.endsWith('/emergency-contacts')) return [200, { contacts: [] }];
+  if (method === 'POST' && path.endsWith('/safe-return/sessions')) {
+    if (rows.some(r => r.user === user && ['pending', 'active'].includes(r.status))) return [409, { error: 'conflict' }];
+    return [201, { ok: true, session: publicRow(newTimer(user)) }];
+  }
+  if (method === 'POST' && path.endsWith('/start')) {
+    if (row?.status === 'active') return [200, { ok: true, session: publicRow(row), replayed: true }];
+    if (row?.status !== 'pending') return [404, { error: 'not_found' }];
+    Object.assign(row, { status: 'active', timerStartAt: new Date().toISOString() }); row.events.push('session_started');
+    return [200, { ok: true, session: publicRow(row) }];
+  }
+  if (method === 'POST' && path.endsWith('/cancel')) {
+    if (!row || !['pending', 'active'].includes(row.status)) return [404, { error: 'not_found' }];
+    row.status = 'cancelled'; row.events.push('session_cancelled');
+    return [200, { ok: true, session: publicRow(row) }];
+  }
+  throw new Error(`unexpected ${method} ${path}`);
+}
+
+function signIn(id: string) {
+  mockToken = observedOwnerAccessToken(id, 'session-' + id);
+  setDiscoveryViewerFromSession(id);
+  seedObservedOwnerSession(id, 'session-' + id);
+}
+beforeEach(() => {
+  rows = []; seq = 0; offline = false; lose.length = held.length = requests.length = 0;
+  signIn('traveler');
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://safe.test';
+  global.fetch = jest.fn(async (url: RequestInfo | URL, init: RequestInit = {}) => {
+    const u = new URL(String(url), 'https://safe.test'); // the legacy apiFetch reads its base URL at module load
+    const method = (init.method ?? 'GET').toUpperCase();
+    requests.push({ method, path: u.pathname });
+    if (offline) throw new TypeError('Network request failed');
+    const [status, body] = serve(method, u.pathname, ownerOf(init));
+    const lost = lose.findIndex(s => method === 'POST' && u.pathname.endsWith(s));
+    if (lost >= 0) { lose.splice(lost, 1); throw new TypeError('Network request failed'); }
+    const hold = held.find(h => !h.release && method === 'POST' && u.pathname.endsWith(h.suffix));
+    if (hold) { hold.arrived?.(); await new Promise<void>(resolve => { hold.release = resolve; }); }
+    return { ...reply(status, body), url: u.href };
+  }) as unknown as typeof fetch;
+});
+afterEach(async () => {
+  await cleanup(); jest.restoreAllMocks(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null);
+  global.fetch = originalFetch;
+  if (originalURL === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = originalURL;
+});
+
+const sheet = (onStarted = jest.fn(), onClose = jest.fn()) => <SafeReturnSetupSheet visible onClose={onClose} onStarted={onStarted} />;
+async function reviewReady() {
+  await screen.findByText('Monitoring has not started');
+  await waitFor(() => expect(screen.getByLabelText('Start monitoring').props.accessibilityState?.disabled).toBe(false));
+}
+const pressAlert = async (title: string, button: string) => {
+  const call = (Alert.alert as jest.Mock).mock.calls.find(c => c[0] === title)!;
+  await act(async () => { (call[2] as Array<{ text: string; onPress?: () => void }>).find(b => b.text === button)!.onPress!(); });
+};
+const posts = (suffix: string) => requests.filter(r => r.method === 'POST' && r.path.endsWith(suffix)).length;
+
+test('reopening with a pending timer shows that monitoring has not started and starts the SAME timer only on request', async () => {
+  const timer = newTimer('traveler');
+  const onStarted = jest.fn();
+  await render(sheet(onStarted));
+  await reviewReady();
+  expect(onStarted).not.toHaveBeenCalled();
+  expect(posts('/start')).toBe(0);
+  await fireEvent.press(screen.getByLabelText('Start monitoring'));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith(timer.id));
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ status: 'active', timerEndAt: timer.timerEndAt, events: ['session_created', 'session_started'] });
+  expect(posts('/safe-return/sessions')).toBe(0);
+});
+
+test('a lost creation reply is settled by reading: the pending timer is shown, never created twice', async () => {
+  lose.push('/safe-return/sessions');
+  const onStarted = jest.fn();
+  await render(sheet(onStarted));
+  await fireEvent.press(await screen.findByText('Start Safe Return'));
+  await reviewReady();
+  expect(onStarted).not.toHaveBeenCalled();
+  expect(rows.map(r => r.status)).toEqual(['pending']);
+  expect(posts('/safe-return/sessions')).toBe(1);
+  expect(posts('/start')).toBe(0);
+});
+
+test('a lost start reply recovers the existing receipt without a second start', async () => {
+  lose.push('/start');
+  const onStarted = jest.fn(), onClose = jest.fn();
+  await render(sheet(onStarted, onClose));
+  await fireEvent.press(await screen.findByText('Start Safe Return'));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith(rows[0]!.id));
+  expect(onClose).toHaveBeenCalled();
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(posts('/start')).toBe(1);
+  expect(rows[0]!.events).toEqual(['session_created', 'session_started']);
+});
+
+test('a failed existing-timer read is visibly unresolved and can be checked again', async () => {
+  newTimer('traveler');
+  offline = true;
+  await render(sheet());
+  await screen.findByText(/couldn.t check whether you already have a Safe Return timer/);
+  offline = false;
+  await fireEvent.press(screen.getByLabelText('Check again'));
+  await reviewReady();
+});
+
+test('a pending timer past its end can be cancelled but not started', async () => {
+  const timer = newTimer('traveler', 0, -1000);
+  const onStarted = jest.fn();
+  await render(sheet(onStarted));
+  await screen.findByText(/end time passed before monitoring started/);
+  expect(screen.queryByLabelText('Start monitoring')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Cancel this timer'));
+  await pressAlert('Cancel this timer?', 'Cancel timer');
+  await screen.findByText('Start Safe Return');
+  expect(timer).toMatchObject({ status: 'cancelled', events: ['session_created', 'session_cancelled'] });
+  expect(onStarted).not.toHaveBeenCalled();
+});
+
+test('an end that passes while the review is open is never started', async () => {
+  const timer = newTimer('traveler', 0, 3000);
+  const onStarted = jest.fn();
+  await render(sheet(onStarted));
+  await reviewReady();
+  await act(async () => { await new Promise(r => setTimeout(r, Math.max(0, Date.parse(timer.timerEndAt!) - Date.now()) + 200)); });
+  await fireEvent.press(screen.getByLabelText('Start monitoring'));
+  await screen.findByText(/end time passed before monitoring started/);
+  expect(screen.queryByLabelText('Start monitoring')).toBeNull();
+  expect(onStarted).not.toHaveBeenCalled();
+  expect(posts('/start')).toBe(0);
+  expect(timer).toMatchObject({ status: 'pending', timerStartAt: null, events: ['session_created'] });
+});
+
+test('the timer card shows a pending timer as not monitoring and starts it on request', async () => {
+  const timer = newTimer('traveler');
+  const onUpdated = jest.fn();
+  await render(<ActiveSafeReturnCard session={publicRow(timer) as never} onSessionUpdated={onUpdated} />);
+  await reviewReady();
+  expect(screen.queryByText('+15 min')).toBeNull();
+  expect(screen.queryByText("I'm Safe")).toBeNull();
+  expect(screen.queryByText(/remaining/)).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Start monitoring'));
+  await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ id: timer.id, status: 'active', timerEndAt: timer.timerEndAt })));
+});
+
+test('a cancel reply that arrives after an account switch does not end the next account\'s timer view', async () => {
+  const timer = newTimer('traveler');
+  Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+  const onEnded = jest.fn();
+  await render(<ActiveSafeReturnCard session={publicRow(timer) as never} onSessionEnded={onEnded} />);
+  await fireEvent.press(await screen.findByText('Cancel Safe Return'));
+  let arrived!: () => void;
+  const reached = new Promise<void>(resolve => { arrived = resolve; });
+  held.push({ suffix: '/cancel', arrived });
+  await pressAlert('Cancel Safe Return?', 'Cancel session');
+  await reached;
+  await act(async () => { signIn('next-traveler'); });
+  await act(async () => { held[0]!.release!(); });
+  await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+  expect(timer.status).toBe('cancelled');
+  expect(onEnded).not.toHaveBeenCalled();
+});
+
+test('a review of a replaced timer cannot start the newer one', async () => {
+  const first = newTimer('traveler');
+  const onStarted = jest.fn();
+  await render(sheet(onStarted));
+  await reviewReady();
+  first.status = 'cancelled';
+  const second = newTimer('traveler', 60);
+  await fireEvent.press(screen.getByLabelText('Start monitoring'));
+  await screen.findByText(/changed since you reviewed it/);
+  expect(onStarted).not.toHaveBeenCalled();
+  expect(second).toMatchObject({ status: 'pending', events: ['session_created'] });
+  expect(posts('/start')).toBe(0);
+});
+
+test('an end reached during the final contact read prevents the start request', async () => {
+  const timer = newTimer('traveler', 0, 6000);
+  const onStarted = jest.fn();
+  await render(sheet(onStarted));
+  await reviewReady();
+  const transport = global.fetch;
+  const clock = jest.spyOn(Date, 'now');
+  global.fetch = async (url, init) => {
+    const result = await transport(url, init);
+    if (String(url).endsWith('/contacts')) clock.mockReturnValue(Date.parse(timer.timerEndAt!));
+    return result;
+  };
+  await fireEvent.press(screen.getByLabelText('Start monitoring'));
+  await screen.findByText(/end time passed before monitoring started/);
+  expect(posts('/start')).toBe(0);
+  expect(onStarted).not.toHaveBeenCalled();
+  expect(timer.status).toBe('pending');
+});
+
+test('a missing session field leaves the existing timer check unresolved', async () => {
+  newTimer('traveler');
+  const transport = global.fetch;
+  global.fetch = async (url, init) => String(url).endsWith('/sessions/active')
+    ? { ...reply(200, {}), url: String(url) } as unknown as Response : transport(url, init);
+  await render(sheet());
+  await screen.findByText(/couldn.t check whether you already have a Safe Return timer/);
+  global.fetch = transport;
+  await fireEvent.press(screen.getByLabelText('Check again'));
+  await reviewReady();
+});
+
+test('a pending cancellation cannot cancel a timer started elsewhere during the prompt', async () => {
+  const timer = newTimer('traveler');
+  const onStarted = jest.fn();
+  await render(sheet(onStarted));
+  await reviewReady();
+  await fireEvent.press(screen.getByLabelText('Cancel this timer'));
+  Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+  const transport = global.fetch;
+  global.fetch = async (url, init) => {
+    if (String(url).endsWith('/cancel') && JSON.parse(String(init?.body ?? '{}')).reviewedStatus === 'pending') {
+      return { ...reply(409, {}), url: String(url) } as unknown as Response;
+    }
+    return transport(url, init);
+  };
+  await pressAlert('Cancel this timer?', 'Cancel timer');
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith(timer.id));
+  expect(timer.status).toBe('active');
+  expect(posts('/start')).toBe(0);
+});
+
+test('an old linked card cannot offer actions on a different pending timer', async () => {
+  const first = newTimer('traveler');
+  first.status = 'cancelled';
+  newTimer('traveler');
+  const end = jest.fn();
+  await render(<ActiveSafeReturnCard session={{ ...publicRow(first), status: 'pending' } as never} onSessionEnded={end} />);
+  await waitFor(() => expect(end).toHaveBeenCalled());
+  expect(screen.queryByLabelText('Start monitoring')?.props.accessibilityState.disabled).not.toBe(false);
+  expect(posts('/start')).toBe(0);
+});
+
+test('host alerts are disclosed even with trusted circle alerts off, and changed settings require another review', async () => {
+  const timer = newTimer('traveler');
+  const transport = global.fetch;
+  let notifyHostEnabled = true;
+  global.fetch = async (url, init) => String(url).endsWith('/sessions/active')
+    ? { ...reply(200, { session: { ...publicRow(timer), tripId: 'trip', notifyHostEnabled } }), url: String(url) } as unknown as Response
+    : transport(url, init);
+  await render(sheet());
+  await reviewReady();
+  expect(screen.getByText(/trip host is notified/)).toBeTruthy();
+  expect(screen.queryByText(/No one else is alerted/)).toBeNull();
+  notifyHostEnabled = false;
+  await fireEvent.press(screen.getByLabelText('Start monitoring'));
+  await screen.findByText(/changed since you reviewed it/);
+  expect(screen.getByText(/No one else is alerted/)).toBeTruthy();
+  expect(posts('/start')).toBe(0);
+});
+
+test('resume sends only the reviewed contact identifiers and permission bits, and blocks incomplete setup', async () => {
+  newTimer('traveler');
+  const transport = global.fetch;
+  const requestsSent: unknown[] = [];
+  global.fetch = async (url, init) => {
+    const contact = { id: 'c1', contactUserId: 'second', contactName: 'Synthetic contact', canReceiveLiveLocation: false };
+    if (String(url).endsWith('/contacts')) {
+      return { ...reply(200, { contacts: [contact] }), url: String(url) } as unknown as Response;
+    }
+    if (String(url).endsWith('/start')) {
+      requestsSent.push(JSON.parse(String(init?.body ?? '{}')));
+      return { ...reply(409, { error: 'setup_review_required' }), url: String(url) } as unknown as Response;
+    }
+    return transport(url, init);
+  };
+  const onStarted = jest.fn();
+  await render(sheet(onStarted));
+  await reviewReady();
+  await fireEvent.press(screen.getByLabelText('Start monitoring'));
+  await screen.findByText(/saved setup could not be verified/);
+  expect(requestsSent).toEqual([{ reviewedSetup: expect.objectContaining({
+    contacts: [{ id: 'c1', canReceiveLiveLocation: false }],
+  }) }]);
+  expect(JSON.stringify(requestsSent)).not.toContain('Synthetic contact');
+  expect(screen.getByLabelText('Start monitoring').props.accessibilityState.disabled).toBe(true);
+  expect(onStarted).not.toHaveBeenCalled();
+});

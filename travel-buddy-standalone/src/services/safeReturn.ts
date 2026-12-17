@@ -155,15 +155,18 @@ export async function createSession(opts: {
   return result.ok && result.session?.status !== 'pending' ? {ok:false, error:'unconfirmed'} : result;
 }
 
-export async function startSession(sessionId: string, context: OwnedApiContext = {}): Promise<SetupResult> {
-  const result = await setupRequest(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/start`, context);
+export async function startSession(sessionId: string, context: OwnedApiContext = {}, review?: PendingTimerReview): Promise<SetupResult> {
+  const body = review ? { reviewedSetup: setupFields(review) } : undefined;
+  const result = await setupRequest(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/start`, context, body);
+  if (!result.ok) return result;
   return result.ok && result.session?.id === sessionId && result.session.status === 'active'
     ? result : {ok:false, error:'unconfirmed'};
 }
 
 export async function getActiveSession(context?: OwnedApiContext): Promise<{ session: SafeReturnSession | null; featureEnabled?: boolean; unavailable?: true }> { // unavailable: the read FAILED (503 degraded_unavailable, network) — callers keep what they last knew
   const data = await apiRead<{ session?: SafeReturnSession | null; featureEnabled?: boolean }>('/api/me/safe-return/sessions/active', context); // was apiFetch, which handed a 503 body back as `{ session: null }`:
-  return data ? { session: data.session ?? null, featureEnabled: data.featureEnabled } : { session: null, unavailable: true }; // "you have no Safe Return running" while a timer was running
+  if (!data || (data.session !== null && !openTimer(data.session))) return { session: null, unavailable: true };
+  return { session: data.session, featureEnabled: data.featureEnabled };
 }
 
 type TimerReview = OwnedApiContext & {
@@ -196,8 +199,21 @@ export async function confirmSafe(sessionId: string, review?: TimerReview) {
   return changeTimer(sessionId, 'confirm', undefined, review);
 }
 
-export async function cancelSession(sessionId: string): Promise<{ ok: boolean; error?: string }> {
-  return apiFetch(`/api/me/safe-return/sessions/${sessionId}/cancel`, { method: 'POST' });
+export async function cancelSession(sessionId: string, context?: OwnedApiContext, reviewedStatus?: 'pending'): Promise<{ ok: boolean; error?: string; session?: SafeReturnSession }> {
+  if (!context) return apiFetch(`/api/me/safe-return/sessions/${sessionId}/cancel`, { method: 'POST' });
+  // Bound to the account that asked: a reply that arrives after a sign-out or
+  // account switch is discarded (fetchOwnedApi throws), never applied to the
+  // new account's timer. Only the server's receipt for THIS timer counts.
+  try {
+    const response = await fetchOwnedApi(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/cancel`, { ...context, method: 'POST', body: reviewedStatus ? { reviewedStatus } : undefined });
+    const data = await response.json();
+    if (response.ok && data?.ok === true && data.session?.id === sessionId && data.session.status === 'cancelled') {
+      return { ok: true, session: data.session };
+    }
+    return { ok: false, error: response.status === 404 ? 'not_open' : 'unconfirmed' };
+  } catch {
+    return { ok: false, error: 'unconfirmed' };
+  }
 }
 
 export async function startLiveShare(
@@ -246,6 +262,112 @@ export async function getSessionContacts(sessionId: string, context?: OwnedApiCo
     typeof c?.id === 'string' && !!c.id.trim() && typeof c.canReceiveLiveLocation === 'boolean' &&
     (c.contactName == null || typeof c.contactName === 'string'))) return null;
   return data.contacts;
+}
+
+// ── Interrupted setup recovery ────────────────────────────────────────────────
+//
+// Creating and starting a timer are two requests with two receipts. If the app
+// closes or a reply is lost between them, the timer exists but is PENDING:
+// nothing is monitored and nobody is alerted. On reopening, the authoritative
+// record decides what the traveler sees. A pending timer is never started,
+// extended, replaced or re-sent without an explicit, freshly reviewed action.
+
+/** What the server's record says about the traveler's open timer. */
+export type TimerRecoveryRead =
+  | { kind: 'none' }
+  /** active or missed: the existing receipt. */
+  | { kind: 'running'; session: SafeReturnSession }
+  /** Monitoring has not started. `contacts: null` = the review is incomplete. */
+  | { kind: 'pending'; session: SafeReturnSession; contacts: SessionContact[] | null }
+  /** Could not find out (offline, failed read, account changed). Never "none". */
+  | { kind: 'unresolved' };
+
+type OwnerBoundContext = OwnedApiContext & { owner: MessagingOwnerRequest };
+
+const stillCurrent = (context: OwnerBoundContext) => context.owner.isCurrent() && context.isCurrent?.() !== false;
+
+function openTimer(value: unknown): value is SafeReturnSession {
+  const row = value as Partial<SafeReturnSession> | null;
+  return typeof row?.id === 'string' && !!row.id.trim() && ['pending', 'active', 'missed'].includes(row.status ?? '')
+    && (row.timerEndAt === null || typeof row.timerEndAt === 'string' && Number.isFinite(Date.parse(row.timerEndAt)));
+}
+
+export async function readTimerRecovery(context: OwnerBoundContext): Promise<TimerRecoveryRead> {
+  const read = await getActiveSession(context);
+  if (!stillCurrent(context) || read.unavailable) return { kind: 'unresolved' };
+  if (!read.session) return { kind: 'none' };
+  if (!openTimer(read.session)) return { kind: 'unresolved' };
+  if (read.session.status !== 'pending') return { kind: 'running', session: read.session };
+  const row = read.session;
+  if (![row.trustedCircleEnabled, row.liveShareEnabled, row.notifyHostEnabled, row.notifyTripCrewEnabled]
+      .every(value => typeof value === 'boolean') || !Number.isInteger(row.escalationLevel) ||
+      ![row.planItemId, row.tripId].every(id => id === null || typeof id === 'string' && !!id.trim()) ||
+      !Number.isFinite(Date.parse(row.updatedAt))) return { kind: 'unresolved' };
+  const contacts = await getSessionContacts(read.session.id, context);
+  if (!stillCurrent(context)) return { kind: 'unresolved' };
+  return { kind: 'pending', session: read.session, contacts };
+}
+
+/** Everything the traveler reviews before starting: end time, source, permissions and contacts. */
+export interface PendingTimerReview { session: SafeReturnSession; contacts: SessionContact[] }
+
+// No contact names, addresses or emergency text go back over the wire.
+function setupFields({ session, contacts }: PendingTimerReview) {
+  const { updatedAt, timerEndAt, tripId, planItemId, escalationLevel, trustedCircleEnabled,
+    liveShareEnabled, notifyHostEnabled, notifyTripCrewEnabled } = session;
+  return { updatedAt, timerEndAt, tripId, planItemId, escalationLevel, trustedCircleEnabled,
+    liveShareEnabled, notifyHostEnabled, notifyTripCrewEnabled,
+    contacts: contacts.map(({ id, canReceiveLiveLocation }) => ({ id, canReceiveLiveLocation }))
+      .sort((a, b) => a.id.localeCompare(b.id)) };
+}
+
+function reviewKey(review: PendingTimerReview): string {
+  const recipients = review.contacts.map(c => [c.id, c.contactUserId, c.contactName])
+    .sort((a, b) => a[0]!.localeCompare(b[0]!));
+  return JSON.stringify([review.session.id, setupFields(review), recipients]);
+}
+
+/** The reviewed deadline is kept; the airport rules may only tighten it. */
+function keepsReviewedDeadline(saved: SafeReturnSession, reviewed: SafeReturnSession): boolean {
+  if (reviewed.timerEndAt === null) return saved.timerEndAt === null;
+  return typeof saved.timerEndAt === 'string' && Date.parse(saved.timerEndAt) <= Date.parse(reviewed.timerEndAt);
+}
+
+export type ResumeOutcome =
+  | { kind: 'started'; session: SafeReturnSession }
+  /** The record is not what was reviewed (changed, replaced, closed or running): show it again. */
+  | { kind: 'review'; read: TimerRecoveryRead }
+  /** The reviewed end has passed: it is never started from here (it would be missed at once). */
+  | { kind: 'expired' }
+  | { kind: 'unresolved' };
+
+/**
+ * Start monitoring for the SAME pending timer the traveler just reviewed.
+ * Re-reads first: if anything differs from the review, nothing is started.
+ * A lost reply is settled by reading, never by sending the start again.
+ */
+export async function resumePendingTimer(review: PendingTimerReview, context: OwnerBoundContext): Promise<ResumeOutcome> {
+  const reviewed = review.session;
+  if (!stillCurrent(context)) return { kind: 'unresolved' };
+  if (reviewed.timerEndAt !== null && Date.parse(reviewed.timerEndAt) <= Date.now()) return { kind: 'expired' };
+  const before = await readTimerRecovery(context);
+  if (before.kind === 'unresolved') return before;
+  if (before.kind !== 'pending' || before.contacts === null
+      || reviewKey({ session: before.session, contacts: before.contacts }) !== reviewKey(review)) return { kind: 'review', read: before };
+  const inTime = () => reviewed.timerEndAt === null || Date.parse(reviewed.timerEndAt) > Date.now();
+  if (!inTime()) return { kind: 'expired' };
+  const started = await startSession(reviewed.id, { ...context, isCurrent: () => stillCurrent(context) && inTime() }, review);
+  if (!stillCurrent(context)) return { kind: 'unresolved' };
+  if (started.ok && started.session && keepsReviewedDeadline(started.session, reviewed)) return { kind: 'started', session: started.session };
+  const after = await readTimerRecovery(context);
+  if (after.kind === 'running' && after.session.id === reviewed.id && after.session.status === 'active'
+      && keepsReviewedDeadline(after.session, reviewed)) return { kind: 'started', session: after.session };
+  if (after.kind === 'pending' && after.session.id === reviewed.id) {
+    if (!inTime()) return { kind: 'expired' };
+    if (started.error === 'conflict') return { kind: 'review', read: { ...after, contacts: null } };
+    return { kind: 'unresolved' };
+  }
+  return after.kind === 'unresolved' ? after : { kind: 'review', read: after };
 }
 
 export async function stopLiveShare(sessionId: string, shareId: string, context?: OwnedApiContext): Promise<{ ok: boolean; error?: string }> {

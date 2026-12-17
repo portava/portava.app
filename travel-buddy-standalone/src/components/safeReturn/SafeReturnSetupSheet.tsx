@@ -18,10 +18,13 @@ import {
   startSession,
   getActiveSession,
   getTrustedContacts,
+  readTimerRecovery,
   type TrustedContact,
   type SafeReturnContactInput,
+  type SafeReturnSession,
 } from '../../services/safeReturn.ts';
-import { startCheckedOpenEffect } from './SafeReturnSetupSheet.openEffect';
+import { startCheckedOpenEffect, type OpenEffectResult } from './SafeReturnSetupSheet.openEffect';
+import { SafeReturnPendingReview } from './SafeReturnPendingReview.tsx';
 import { runHandleStart } from './SafeReturnSetupSheet.handleStart';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
@@ -133,6 +136,13 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   // active-session pre-check resolves with no session, so the user never sees
   // a modal that immediately dismisses itself on slower connections.
   const [modalVisible, setModalVisible] = useState(false);
+  // A timer that was created but never started (the app closed or a reply was
+  // lost between the two steps). It is reviewed and resolved, never replaced.
+  const [pendingTimer, setPendingTimer] = useState<SafeReturnSession | null>(null);
+  // The existing-timer check failed: the form stays usable (the server still
+  // refuses a second open timer) but the traveler can see it and check again.
+  const [unresolved, setUnresolved] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
   const startLock = useRef(false);
   useEffect(() => {
     if (!owner) {
@@ -144,8 +154,10 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
     const controller = new AbortController();
     const context = { owner, isCurrent, signal:controller.signal };
     let timer: ReturnType<typeof setTimeout> | undefined;
-    function openForm() {
+    function openForm(result?: OpenEffectResult) {
       if (!isCurrent() || !handle.isLive()) return;
+      if (result?.pending) setPendingTimer(result.pending as SafeReturnSession);
+      if (result?.unresolved) setUnresolved(true);
       setModalVisible(true);
       setContactsLoading(true);
       void runContactLoad({
@@ -173,7 +185,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
         timer = setTimeout(() => {
           if (!handle.isLive() || !isCurrent()) return;
           onCheckingChange?.(false);
-          openForm();
+          openForm({ modalShouldOpen: true, unresolved: true });
         }, SLOW_CHECK_LINGER_MS);
       },
     });
@@ -183,6 +195,36 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       if (timer !== undefined) clearTimeout(timer);
     };
   }, [owner]);
+
+  /**
+   * Settle what happened from the authoritative record. Never repeats a create
+   * or start. Returns true when the record was shown (a pending timer to review
+   * or the recovered receipt of the timer this sheet created).
+   */
+  async function settleFromRecord(createdId: string | null): Promise<boolean> {
+    if (!owner) return false;
+    const read = await readTimerRecovery({ owner, isCurrent });
+    if (!isCurrent()) return true;
+    setUnresolved(read.kind === 'unresolved');
+    if (read.kind === 'pending') { setPendingTimer(read.session); return true; }
+    if (read.kind === 'running' && createdId !== null && read.session.id === createdId) {
+      onStarted?.(read.session.id);
+      onClose();
+      return true;
+    }
+    return false;
+  }
+
+  async function checkAgain() {
+    if (rechecking || saving || !owner) return;
+    setRechecking(true);
+    const read = await readTimerRecovery({ owner, isCurrent });
+    if (!isCurrent()) return;
+    setRechecking(false);
+    setUnresolved(read.kind === 'unresolved');
+    if (read.kind === 'pending') setPendingTimer(read.session);
+    else if (read.kind === 'running') { onStarted?.(read.session.id); onClose(); }
+  }
 
   function selectEscalation(next: 0 | 1 | 2 | 3) {
     if (saving || next === escalationLevel) return;
@@ -215,7 +257,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   }
 
   async function handleStart() {
-    if (startLock.current || !owner || !isCurrent()) return;
+    if (startLock.current || rechecking || pendingTimer || !owner || !isCurrent()) return;
     const remaining = byPlanEnd ? remainingPlanMinutes(timerMinutes.end) : null;
     if (!layoverSessionId && byPlanEnd && !remaining) {
       Alert.alert('Choose another timer', 'The plan end is outside the available timer range. Select a different check-in time.');
@@ -224,6 +266,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
     const duration = byPlanEnd ? remaining?.minutes : timerMinutes ?? undefined;
     startLock.current = true;
     setSaving(true);
+    let createdId: string | null = null;
     try {
       const context = { owner, isCurrent };
       const shareArea = escalationLevel >= 2 && liveShareEnabled;
@@ -249,7 +292,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       ];
 
       const outcome = await runHandleStart({
-        createSession: () => createSession({
+        createSession: async () => { const created = await createSession({
           timerMinutes: layoverSessionId ? undefined : duration, layoverSessionId,
           escalationLevel,
           trustedCircleEnabled,
@@ -260,13 +303,19 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           planItemId,
           tripId,
           contacts,
-        }, context),
+        }, context); if (created.ok && created.session) createdId = created.session.id; return created; },
         startSession: id => startSession(id, context),
         onStarted: id => { if (isCurrent()) onStarted?.(id); },
         onClose: () => { if (isCurrent()) onClose(); },
       });
 
       if (!isCurrent()) return;
+      // Creation and start have separate receipts. When either is missing or
+      // refused, the record decides: a pending timer is shown for review, and
+      // the timer this sheet created recovers its receipt if it is running.
+      if (outcome === 'conflict' || outcome === 'createFailed' || outcome === 'startFailed') {
+        if (await settleFromRecord(createdId) || !isCurrent()) return;
+      }
       if (outcome === 'conflict') {
         Alert.alert(
           'Session already active',
@@ -312,6 +361,24 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {pendingTimer ? (
+            <SafeReturnPendingReview
+              session={pendingTimer}
+              onStarted={(session) => { if (isCurrent()) { onStarted?.(session.id); onClose(); } }}
+              onEnded={() => { if (isCurrent()) setPendingTimer(null); }}
+            />
+          ) : <>
+          {unresolved ? (
+            <View style={styles.reasonBanner} testID="safe-return-check-unresolved">
+              <Info size={14} color={color.signal} />
+              <Text style={[styles.reasonText, { color: color.signal }]}>
+                We couldn&apos;t check whether you already have a Safe Return timer.
+              </Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Check again" disabled={rechecking || saving} onPress={checkAgain} hitSlop={8}>
+                {rechecking ? <ActivityIndicator color={color.deep} /> : <Text style={styles.whyLabel}>Check again</Text>}
+              </Pressable>
+            </View>
+          ) : null}
           {/* Suggestion reason */}
           {suggestionReason ? (
             <View style={styles.reasonBanner}>
@@ -539,6 +606,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
               : <Text style={styles.startBtnText}>Start Safe Return</Text>
             }
           </Pressable>
+          </>}
         </ScrollView>
       </KeyboardSafeScrollView>
     </Modal>

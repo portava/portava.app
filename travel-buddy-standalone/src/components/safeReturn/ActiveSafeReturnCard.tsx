@@ -33,6 +33,7 @@ import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePriv
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { SessionShares } from './LiveShareStatusCard.tsx';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy } from '../../lib/liveShareRecipient.ts';
+import { SafeReturnPendingReview } from './SafeReturnPendingReview.tsx';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -91,7 +92,48 @@ const STATUS_LABEL: Record<string, string> = {
 export function ActiveSafeReturnCard(props: Props) {
   const scope = usePrivateSurfaceKey();
   const { id, status, liveShareEnabled } = props.session;
-  return <ActiveCard key={JSON.stringify([scope, id, status, liveShareEnabled])} {...props} />;
+  const key = JSON.stringify([scope, id, status, liveShareEnabled]);
+  // A pending timer is not being monitored: no countdown, no "I'm Safe" and no
+  // extension. The traveler reviews it and explicitly starts or cancels it.
+  if (status === 'pending') return <PendingCard key={key} {...props} />;
+  return <ActiveCard key={key} {...props} />;
+}
+
+function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = false, onConfirmArrival }: Props) {
+  const [expanded, setExpanded] = useState(false);
+  const review = (
+    <SafeReturnPendingReview
+      session={session}
+      linkedCard
+      onStarted={(started) => onSessionUpdated?.(started)}
+      onEnded={() => onSessionEnded?.()}
+      onConfirmArrival={onConfirmArrival}
+    />
+  );
+  if (!compact) return review;
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open Safe Return, monitoring not started" style={[styles.banner, { borderLeftColor: STATUS_COLOR.pending }]} onPress={() => setExpanded(true)}>
+        <Shield size={16} color={STATUS_COLOR.pending} />
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.bannerStatus, { color: STATUS_COLOR.pending }]}>Monitoring not started</Text>
+        </View>
+        <ChevronRight size={16} color={color.mute} />
+      </Pressable>
+      {expanded ? (
+        <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setExpanded(false)}>
+          <View style={styles.modalRoot}>
+            <View style={styles.modalHeader}>
+              <Shield size={20} color={STATUS_COLOR.pending} />
+              <Text style={styles.modalTitle}>Safe Return</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close Safe Return" onPress={() => setExpanded(false)} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
+            </View>
+            <ScrollView contentContainerStyle={styles.modalBody}>{review}</ScrollView>
+          </View>
+        </Modal>
+      ) : null}
+    </>
+  );
 }
 
 function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false, deadlineLocked = false, onConfirmArrival }: Props) {
@@ -101,10 +143,20 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
   const [loading, setLoading] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
   const countdown = useCountdown(session.timerEndAt);
+  // Replies are bound to the account and card that asked: after a sign-out or
+  // account switch an old reply must not end or replace the new account's timer.
+  const [owner] = useState(captureMessagingOwnerRequest);
+  const live = React.useRef(true);
+  React.useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const isCurrent = () => live.current && owner?.isCurrent() === true;
 
   const handleConfirmSafe = useCallback(async () => {
     setLoading(true);
     const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id)).catch(() => ({ok:false}));
+    if (!isCurrent()) return;
     setLoading(false);
     if (r.ok) {
       setExpanded(false);
@@ -117,6 +169,7 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
   const handleExtend = useCallback(async () => {
     setLoading(true);
     const r = await extendTimer(session.id, 15);
+    if (!isCurrent()) return;
     setLoading(false);
     if (r.ok && r.session) {
       onSessionUpdated?.(r.session);
@@ -210,10 +263,14 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
         {
           text: 'Cancel session', style: 'destructive',
           onPress: async () => {
+            if (!owner) { Alert.alert('Sign in required', 'Sign in again to cancel Safe Return.'); return; }
             setLoading(true);
-            const r = await cancelSession(session.id);
+            const r = await cancelSession(session.id, { owner, isCurrent });
+            if (!isCurrent()) return;
             setLoading(false);
             if (r.ok) { setExpanded(false); onSessionEnded?.(); }
+            // A failed cancel must not look like one that worked: the timer may still alert people.
+            else Alert.alert('Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.');
           },
         },
       ],
