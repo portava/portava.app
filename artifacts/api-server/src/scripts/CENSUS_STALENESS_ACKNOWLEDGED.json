@@ -3011,10 +3011,10 @@
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "629487bbf1e92eb50199a2c11604c1b093388e0f",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "667f81b2d40533ec11441b202cea06ba188064a5",
         "travel-buddy-standalone/src/services/messaging.ts": "70f6a77799fcddaef155a3ea6b11d62a91bbc55a",
-        "travel-buddy-standalone/src/components/media/GridTile.tsx": "3ab65a84b6224a9bdc3c805a1d0a41751b92c089",
-        "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "8bf1f600f56ab445259f4f24cf81176de067deaa",
-        "travel-buddy-standalone/src/components/media/__tests__/GridTile.posterRendition.component.test.tsx": "3f1c8db527a29a1979a0cd5a53b502b30f5866d7",
-        "travel-buddy-standalone/src/components/media/__tests__/MasonryGrid.scrollRender.component.test.tsx": "5e21ddf3a1b3f36b8555a1634f78cfd290178c94",
+        "travel-buddy-standalone/src/components/media/GridTile.tsx": "73fd25b8dfa56859824e28da696a0dad3c91cd35",
+        "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "009030b130170c65f6c0f2cc09cfc28c73af9ae5",
+        "travel-buddy-standalone/src/components/media/__tests__/GridTile.posterRendition.component.test.tsx": "b8b7efc2707e831d1664814d5678c35d59e387f2",
+        "travel-buddy-standalone/src/components/media/__tests__/MasonryGrid.scrollRender.component.test.tsx": "e7c19be7a19d10e6e366b6f3c5eb1c95f4b5a7b9",
         "travel-buddy-standalone/src/services/mediaUrl.ts": "e095437189ebe001e8daea66b0c55b5da8072937",
         "travel-buddy-standalone/src/components/media/WatchVideoCell.tsx": "c7c93a569e2e92d86a3be8c83c664b5a3df63169",
         "travel-buddy-standalone/src/components/media/__tests__/VideoPosterDelivery.component.test.tsx": "47e45442183798fda8d052e3d576f03bebb70a55",
@@ -3157,7 +3157,8 @@
       "review20261217VideoPoster": "Grid uses one sized poster. Watch preloads only public HTTPS posters from the next pair and reauthorizes saved private links. Mounted tests cover revoked access, viewer changes, short grants, late replies and the shared player source race. These presentation changes and the new delivery test leave video source selection, publishing, access decisions and release settings unchanged. They provide no device or transcoder evidence.",
       "review20261217GridPlayback": "The active Grid still autoplays muted loops at half visibility. One grid subscription now retires players when the route or app leaves the foreground. Eligible clips start on load and unload on exit. Posters, tile sizing, navigation, viewer authorization and the signing owner stay in place. No surface or eligibility rule moved.",
       "review20261217GridPreview": "Grid retains the same half-visible rule and immediate first-screen previews. Clips scrolled into view must remain there for 150 ms before mounting. Leaving still releases the player immediately. The test exercises interrupted entry and the 149/150 ms boundary.",
-      "review20261217GridActivity": "Grid shares useMediaSurfaceActivity with the other media surfaces. The preview hook now owns only the 150 ms entry timer. One grid listener covers initial blur, app background and navigation across the same visibility threshold. Viewer authorization and poster access are unchanged."
+      "review20261217GridActivity": "Grid shares useMediaSurfaceActivity with the other media surfaces. The preview hook now owns only the 150 ms entry timer. One grid listener covers initial blur, app background and navigation across the same visibility threshold. Viewer authorization and poster access are unchanged.",
+      "review20261217GridPosters": "Grid delays distant posters and media activation on the existing tile. Dimensions, accessibility, half-visible playback, the stamp disc and verified-label constraints are unchanged. The current viewer and width delimit reuse. New checks cover jump, reversal, inactive and changed audiences. Updated eleven citations without changing any grades."
     },
     {
       "census": "census-sensing.md",
