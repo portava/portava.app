@@ -3538,8 +3538,9 @@ const s2 = StyleSheet.create({
     backgroundColor: 'rgba(14,18,22,0.88)',
   },
   protectCenter: {
-    position: 'absolute', left: '50%', top: '50%', marginLeft: -8, marginTop: -8,
-    width: 16, height: 16, borderRadius: 8, borderWidth: 3,
+    position: 'absolute', left: '50%', top: '50%',
+    marginLeft: -icon.s16 / 2, marginTop: -icon.s16 / 2,
+    width: icon.s16, height: icon.s16, borderRadius: icon.s16 / 2, borderWidth: 3,
     borderColor: '#FAF9F6', backgroundColor: '#0A3D4A',
   },
   protectPanel: { width: '90%', maxWidth: 360 },
