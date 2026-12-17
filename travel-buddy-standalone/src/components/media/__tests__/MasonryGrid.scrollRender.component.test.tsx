@@ -13,20 +13,8 @@
  */
 import React from 'react';
 import { AppState } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-
-// NOTE: Control route focus independently of app foreground state.
-let mockFocus: () => void;
-let mockBlur: () => void;
-jest.mock('expo-router', () => ({
-  useFocusEffect: (focus: () => () => void) => {
-    require('react').useEffect(() => {
-      mockFocus = () => { mockBlur = focus(); };
-      mockFocus();
-      return () => mockBlur();
-    }, [focus]);
-  },
-}));
 
 // NOTE: intentional stubs — insets and layover clearance are covered by
 // MasonryGrid.layout; here they are fixed.
@@ -116,9 +104,27 @@ describe('MasonryGrid — scroll re-renders', () => {
         }
       });
     };
-    await render(
-      <MasonryGrid items={IDS.map(item)} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />,
+    let focused = false;
+    const listeners = new Map<string, () => void>();
+    const navigation = {
+      isFocused: () => focused,
+      addListener: (name: 'focus' | 'blur', listener: () => void) => {
+        listeners.set(name, listener);
+        return () => { listeners.delete(name); };
+      },
+    } as React.ContextType<typeof NavigationContext>;
+    const focus = async (active: boolean) => act(async () => {
+      focused = active;
+      listeners.get(active ? 'focus' : 'blur')!();
+    });
+    const ui = await render(
+      <NavigationContext.Provider value={navigation}>
+        <MasonryGrid items={IDS.map(item)} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />
+      </NavigationContext.Provider>,
     );
+    expect(visibleIds()).toEqual([]);
+    expect(listen.mock.calls.slice(initial).filter(([name]) => name === 'change')).toHaveLength(1);
+    await focus(true);
     await layout(390, 600);
     expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
     await change('inactive');
@@ -128,11 +134,13 @@ describe('MasonryGrid — scroll re-renders', () => {
     expect(visibleIds()).toEqual([]);
     await change('active');
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
-    await act(async () => { mockBlur(); });
+    await focus(false);
     await change('active');
     expect(visibleIds()).toEqual([]);
-    await act(async () => { mockFocus(); });
+    await focus(true);
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
+    await ui.unmount();
+    expect(listeners.size).toBe(0);
   });
 
   it('keeps isVisible on the ≥50 % rule across a re-layout between scrolls', async () => {
