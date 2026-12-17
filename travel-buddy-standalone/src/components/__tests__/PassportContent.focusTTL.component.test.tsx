@@ -194,17 +194,11 @@ jest.mock('../../lib/availabilityChip', () => ({
 
 // ── Passport section/tab utilities ────────────────────────────────────────────
 
-// NOTE: intentionally exhaustive — passportSections/passportTabs are pure but
-// their modules transitively import RN components that need native modules.
+// NOTE: intentionally exhaustive — keep sections empty to isolate focus refresh.
+// Use the real tab order so deep-link selection follows the screen's own defaults.
 jest.mock('../passport/passportSections', () => ({
   resolveSectionOrder: () => [],
   resolveHiddenSections: () => new Set(),
-}));
-
-// NOTE: intentionally exhaustive — see passportSections note above.
-jest.mock('../passport/passportTabs', () => ({
-  resolveTabOrder: () => [],
-  TAB_LABELS:      {},
 }));
 
 // ── Sub-component stubs (null renders) ────────────────────────────────────────
