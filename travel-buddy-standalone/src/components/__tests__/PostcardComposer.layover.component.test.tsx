@@ -135,6 +135,8 @@ beforeEach(() => {
 test('a layover postcard shows the layover as its place, and the place cannot be re-picked', async () => {
   const view = await pickAndPost({ sessionId: 'sess-1', city: 'Taipei' });
   expect(view.getByTestId('postcard-layover-place')).toBeTruthy();
+  expect(view.queryByRole('button', { name: /Search for a city|Change city|Clear city/ })).toBeNull();
+  expect(view.getByTestId('postcard-layover-place').props.accessibilityRole).toBe('text');
   expect(view.getByText('Layover in Taipei')).toBeTruthy();
   expect(view.queryByText('Search for a city')).toBeNull();
 });

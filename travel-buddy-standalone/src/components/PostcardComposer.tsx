@@ -202,7 +202,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
         ? {
             ...ov,
             scale: clamp(
-              ov.scale + dir * STAMP_OVERLAY_SCALE_STEP,
+              Number((ov.scale + dir * STAMP_OVERLAY_SCALE_STEP).toFixed(6)),
               STAMP_OVERLAY_MIN_SCALE,
               STAMP_OVERLAY_MAX_SCALE,
             ),
@@ -637,6 +637,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
   }
 
   const visLabel = VISIBILITIES.find((v) => v.key === visibility)?.label ?? 'Public';
+  const cityLabel = place?.country ? `${place.name}, ${place.country}` : place?.name ?? 'Search for a city';
   const progressPct = Math.round(progress * 100);
   const editorLayout =
     stampOverlay && previewSize
@@ -778,41 +779,45 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
 
                 {/* City — universal canonical location picker */}
                 <Text style={s.label}>City</Text>
-                <Pressable style={s.visSelector} onPress={() => { if (!layover) setCityPickerOpen(true); }} testID={layover ? 'postcard-layover-place' : undefined}>
-                  <View style={s.cityValue}>
-                    <MapPin size={16} color={place ? color.signal : color.mute} />
-                    <Text
-                      style={[s.visSelectorText, s.cityValueText, !place && !layover && s.cityPlaceholder]}
-                      numberOfLines={1}
-                    >
-                      {layover ? layoverPostcardPlaceLabel(layover) : place
-                        ? place.country ? `${place.name}, ${place.country}` : place.name
-                        : 'Search for a city'}
-                    </Text>
+                {layover ? (
+                  <View style={s.visSelector} testID="postcard-layover-place" accessible accessibilityRole="text">
+                    <View style={s.cityValue}>
+                      <MapPin size={16} color={color.mute} />
+                      <Text style={[s.visSelectorText, s.cityValueText]} numberOfLines={1}>
+                        {layoverPostcardPlaceLabel(layover)}
+                      </Text>
+                    </View>
                   </View>
-                  {layover ? null : place ? (
+                ) : (
+                  <View style={[s.visSelector, { padding: 0 }]}>
                     <Pressable
-                      onPress={(e) => {
-                        // RN-web bubbles nested presses to the parent Pressable —
-                        // without this, clearing would immediately reopen the picker.
-                        e.stopPropagation();
-                        setPlace(null);
-                      }}
-                      hitSlop={10}
+                      style={s.cityPicker}
+                      accessibilityRole="button"
+                      accessibilityLabel={place ? `Change city, ${cityLabel}` : cityLabel}
+                      onPress={() => setCityPickerOpen(true)}
                     >
-                      <X size={16} color={color.mute} />
+                      <View style={s.cityValue}>
+                        <MapPin size={16} color={place ? color.signal : color.mute} />
+                        <Text style={[s.visSelectorText, s.cityValueText, !place && s.cityPlaceholder]} numberOfLines={1}>
+                          {cityLabel}
+                        </Text>
+                      </View>
+                      {!place && <ChevronDown size={16} color={color.mute} />}
                     </Pressable>
-                  ) : (
-                    <ChevronDown size={16} color={color.mute} />
-                  )}
-                </Pressable>
+                    {place && (
+                      <Pressable style={s.cityClear} accessibilityRole="button" accessibilityLabel="Clear city" onPress={() => setPlace(null)}>
+                        <X size={16} color={color.mute} />
+                      </Pressable>
+                    )}
+                  </View>
+                )}
 
                 {/* Passport stamp — optional overlay placed on the photo */}
                 {!asset.isVideo && (
                   <>
                     <Text style={s.label}>Passport stamp</Text>
                     {!stampOverlay ? (
-                      <Pressable style={s.stampAddBtn} onPress={() => setStampPickerOpen(true)}>
+                      <Pressable style={s.stampAddBtn} accessibilityRole="button" onPress={() => setStampPickerOpen(true)}>
                         <StampIcon size={16} color={color.signal} />
                         <Text style={s.stampAddText}>Add a stamp (optional)</Text>
                       </Pressable>
@@ -820,10 +825,10 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
                       <View style={s.stampControls}>
                         <View style={s.stampMetaRow}>
                           <Text style={s.stampName} numberOfLines={1}>{stampOverlay.label}</Text>
-                          <Pressable onPress={() => setStampPickerOpen(true)} hitSlop={6}>
+                          <Pressable accessibilityRole="button" accessibilityLabel="Replace stamp" onPress={() => setStampPickerOpen(true)} hitSlop={6}>
                             <Text style={s.stampAction}>Replace</Text>
                           </Pressable>
-                          <Pressable onPress={() => setStampOverlay(null)} hitSlop={6}>
+                          <Pressable accessibilityRole="button" accessibilityLabel="Remove stamp" onPress={() => setStampOverlay(null)} hitSlop={6}>
                             <Text style={[s.stampAction, { color: color.mute }]}>Remove</Text>
                           </Pressable>
                         </View>
@@ -831,6 +836,8 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
                           {STAMP_OVERLAY_STYLES.map((st) => (
                             <Pressable
                               key={st.key}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: stampOverlay.style === st.key }}
                               style={[s.stampChip, stampOverlay.style === st.key && s.stampChipActive]}
                               onPress={() => setStampOverlay({ ...stampOverlay, style: st.key })}
                             >
@@ -841,10 +848,26 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
                           ))}
                         </View>
                         <View style={s.stampToolRow}>
-                          <Pressable style={s.stampTool} onPress={() => resizeStamp(-1)} hitSlop={6}>
+                          <Pressable
+                            style={s.stampTool}
+                            accessibilityRole="button"
+                            accessibilityLabel="Decrease stamp size"
+                            accessibilityValue={{ text: `${Math.round(stampOverlay.scale * 100)}%` }}
+                            disabled={stampOverlay.scale <= STAMP_OVERLAY_MIN_SCALE}
+                            onPress={() => resizeStamp(-1)}
+                            hitSlop={6}
+                          >
                             <Minus size={14} color={color.ink} />
                           </Pressable>
-                          <Pressable style={s.stampTool} onPress={() => resizeStamp(1)} hitSlop={6}>
+                          <Pressable
+                            style={s.stampTool}
+                            accessibilityRole="button"
+                            accessibilityLabel="Increase stamp size"
+                            accessibilityValue={{ text: `${Math.round(stampOverlay.scale * 100)}%` }}
+                            disabled={stampOverlay.scale >= STAMP_OVERLAY_MAX_SCALE}
+                            onPress={() => resizeStamp(1)}
+                            hitSlop={6}
+                          >
                             <Plus size={14} color={color.ink} />
                           </Pressable>
                           <View style={{ flex: 1 }} />
@@ -852,6 +875,9 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
                             <Pressable
                               key={c.key}
                               style={s.stampCorner}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Move stamp, ${c.label}`}
+                              accessibilityState={{ selected: stampOverlay.x === c.x && stampOverlay.y === c.y }}
                               onPress={() => setStampOverlay({ ...stampOverlay, x: c.x, y: c.y })}
                               hitSlop={4}
                             >
@@ -859,7 +885,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
                             </Pressable>
                           ))}
                         </View>
-                        <Text style={s.stampHint}>Drag the stamp on the photo to position it.</Text>
+                        <Text style={s.stampHint}>Drag the stamp on the photo or choose a corner.</Text>
                       </View>
                     )}
                   </>
@@ -1089,6 +1115,8 @@ const s = StyleSheet.create({
     padding: space.md, height: 48,
   },
   visSelectorText: { ...t.body, color: color.ink },
+  cityPicker: { flex: 1, height: '100%', flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md },
+  cityClear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   cityValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1, marginRight: space.sm },
   cityValueText: { flexShrink: 1 },
   cityPlaceholder: { color: color.faint },
