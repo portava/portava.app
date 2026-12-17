@@ -13,7 +13,6 @@ import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
-  ScrollView,
   Pressable,
   ActivityIndicator,
   StyleSheet,
@@ -23,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Stamp, Info, Zap, Car, Phone } from 'lucide-react-native';
 import { getMyPassportStamps } from '../../../src/services/passportStamps.ts';
 import type { PassportStampNew } from '../../../src/services/passportStamps.ts';
+import { PassportScrollView } from '../../../src/components/passport/PassportScrollView.tsx';
 import { StampGrid } from '../../../src/components/stamps/StampGrid.tsx';
 import { StampDetailModal } from '../../../src/components/stamps/StampDetailModal.tsx';
 import { getCountryEssentials, type CountryEssentials } from '../../../src/services/countryEssentials.ts';
@@ -183,7 +183,7 @@ export default function CountryStampsScreen() {
       )}
 
       {/* Content */}
-      <ScrollView
+      <PassportScrollView
         style={s.scroll}
         contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xl }]}
         showsVerticalScrollIndicator={false}
@@ -211,7 +211,7 @@ export default function CountryStampsScreen() {
             <CountryEssentialsCard essentials={essentials} />
           </View>
         )}
-      </ScrollView>
+      </PassportScrollView>
 
       <StampDetailModal
         stamp={selected}

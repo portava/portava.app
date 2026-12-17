@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Modal, ScrollView,
+  View, Text, Pressable, StyleSheet, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
@@ -12,7 +12,7 @@ import { StampsTab } from '../StampsTab.tsx';
 import { PassportSecurityPattern } from './PassportSecurityPattern.tsx';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
 import type { PassportStamp } from '../../types/models.ts';
-
+import { PassportScrollView } from './PassportScrollView.tsx';
 interface Props {
   visible: boolean;
   onClose: () => void;
@@ -61,12 +61,12 @@ export function PassportStampsFullView({
 
         {/* The sheet owns its scroll position. The tab and sheet share one stamp list. */}
         {visible && (
-          <ScrollView
+          <PassportScrollView
             testID="passport-full-stamps-scroll"
             style={s.content}
             contentContainerStyle={{ flexGrow: 1 }}
             showsVerticalScrollIndicator={false}
-            scrollEventThrottle={100}
+            scrollEventThrottle={16}
             onScroll={({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
               if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 400) {
                 loadMoreRef.current?.();
@@ -81,7 +81,7 @@ export function PassportStampsFullView({
               loadMoreRef={loadMoreRef}
               {...shared}
             />
-          </ScrollView>
+          </PassportScrollView>
         )}
 
         {/* Bottom collectible tagline */}

@@ -50,7 +50,7 @@ import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 import { useMilestoneCelebration } from '../../src/hooks/useMilestoneCelebration';
 import { TenKStampsBadge } from '../../src/components/TenKStampsBadge';
 import { errorCopy } from '../../src/lib/errorCopy';
-
+import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 type Tab = 'postcards' | 'activity' | 'stamps' | 'map' | 'about';
 const TABS: { key: Tab; label: string; Icon: LucideIcon }[] = [
   { key: 'postcards', label: 'Postcards', Icon: ImageIcon },
@@ -977,7 +977,7 @@ function PublicPassportScreenNative() {
       : undefined;
 
     return (
-      <ScrollView
+      <PassportScrollView
         style={{ flex: 1, backgroundColor: color.paper }}
         contentContainerStyle={{ paddingTop: 0, paddingBottom: space.xxxl }}
         showsVerticalScrollIndicator={false}
@@ -1219,7 +1219,7 @@ function PublicPassportScreenNative() {
           )}
         </View>
         <NavBarFiller />
-      </ScrollView>
+      </PassportScrollView>
     );
   };
 

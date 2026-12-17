@@ -48,16 +48,17 @@ The [original backdrop probe](/Users/areyouok/build/rumazi-claude-handoffs/20261
 
 ## Grid video previews
 
-F3 had two costs. The existing viewer-scoped signer handles clip authorization in page batches. The player itself also mounted for every loaded video. The [Grid](../../travel-buddy-standalone/src/components/media/MasonryGrid.tsx) now combines the existing half-visible test with a single [route and app state listener](../../travel-buddy-standalone/src/hooks/useInViewAutoplay.ts). The [tile](../../travel-buddy-standalone/src/components/media/GridTile.tsx) leaves its sized poster in place and gives Expo the muted looping playback setting at load. Leaving view, switching tabs or backgrounding removes the player. The combined app still requires an authorized source.
+F3 had two costs. The existing viewer-scoped signer handles clip authorization in page batches. The player itself also mounted for every loaded video. The [Grid](../../travel-buddy-standalone/src/components/media/MasonryGrid.tsx) now combines the existing half-visible test with the [shared media lifecycle](../../travel-buddy-standalone/src/hooks/useMediaSurfaceActivity.ts). The [tile](../../travel-buddy-standalone/src/components/media/GridTile.tsx) leaves its sized poster in place and gives Expo the muted looping playback setting at load. Leaving view, switching tabs or backgrounding removes the player. The combined app still requires an authorized source.
 
-[Reproduction and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-player-visibility-dec17/README.md) compare three local revisions with identical fixtures and a native player double.
+[Reproduction and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-player-visibility-dec17/README.md) compare the first three revisions with identical fixtures and a native player double. The [shared activity check](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-shared-activity-dec17/README.md) reused those traces and added one run of the final combined app.
 
 | Combined checkout | Peak players | Mounts | Grid renders | React commits |
 | --- | ---: | ---: | ---: | ---: |
 | `d38346870` baseline | 34 | 64 | 260 | 495 |
 | `3d1b5bd0c` visible players | 4 | 73 | 263 | 495 |
 | `8d9ca895c` short visits stay on the poster | 3 | 25 | 263 | 536 |
+| `35f609177` shared activity owner | 3 | 26 | 260 | 536 |
 
 The first fix increased total mounts during fast scrolling. I used Watch’s 150 ms minimum viewing time for videos entering view. Clips already eligible on their initial render incur no delay. Exit remains immediate. The timer adds React commits. Actual frame times, decoder use and memory need release-device testing.
 
-All 120 items, 584 visibility observations, nine page reads, 18 signing requests for 185 references, image events and viewer navigation matched. No stale poster frames appeared. The original harness counted tile renders at the autoplay hook. It now runs once per grid render, so those counts cannot be compared. Imperative play commands are also obsolete. The combined tests passed 117 checks and a focused 27 after the timing change. The selections overlap.
+All 120 items, 584 visibility observations, nine page reads, 18 signing requests for 185 references, image events and viewer navigation matched. No stale poster frames appeared. The [autoplay hook](../../travel-buddy-standalone/src/hooks/useInViewAutoplay.ts) now handles timing only. It runs per tile again. Tile renders rose from 1,085 to 1,129. The intermediate revisions used a per-grid hook and their tile counts cannot be compared. The final combined tests passed 52 checks, including navigation cleanup and private playback. The earlier 117 and 27 checks overlap these.

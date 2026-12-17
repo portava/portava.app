@@ -54,9 +54,15 @@ jest.mock('../stamps/StampCategoryFilter', () => ({
   StampCategoryFilter: () => null,
 }));
 // NOTE: intentionally exhaustive — the real grid imports native image/SVG
-// modules; this stub surfaces only the item count needed by the assertions.
+// modules. Simulate the final row entering or leaving the rendered window.
+let mockLastRowMeasured = true;
 jest.mock('../stamps/StampGrid', () => ({
-  StampGrid: ({ stamps }: { stamps: unknown[] }) => {
+  StampGrid: ({ stamps, endMeasured }: { stamps: unknown[]; endMeasured?: React.MutableRefObject<boolean> }) => {
+    require('react').useLayoutEffect(() => {
+      if (!endMeasured) return;
+      endMeasured.current = mockLastRowMeasured;
+      return () => { endMeasured.current = false; };
+    });
     const { Text } = require('react-native');
     return <Text testID="grid-count">{stamps.length}</Text>;
   },
@@ -211,6 +217,24 @@ describe('shared stamp page in full view', () => {
         contentSize: { width: 360, height: 1500 } },
     });
   };
+  it('ignores a short measured tail until the last loaded stamp is measured', async () => {
+    mockLastRowMeasured = false;
+    try {
+      await render(<PassportStampsFullView {...props} />);
+      await scroll(900);
+      expect(more).not.toHaveBeenCalled();
+      mockLastRowMeasured = true;
+      await screen.rerender(<PassportStampsFullView {...props} page={{ ...props.page }} />);
+      await scroll(600);
+      expect(more).toHaveBeenCalledTimes(1);
+      mockLastRowMeasured = false;
+      await screen.rerender(<PassportStampsFullView {...props} page={{ ...props.page }} />);
+      await scroll(900);
+      expect(more).toHaveBeenCalledTimes(1);
+    } finally {
+      mockLastRowMeasured = true;
+    }
+  });
   it('uses the existing page, pages near the end and retains the expanded list across reopen', async () => {
     await render(<PassportStampsFullView {...props} />);
     expect(mockGetMyPassportStamps).not.toHaveBeenCalled();

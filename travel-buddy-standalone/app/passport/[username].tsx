@@ -47,7 +47,7 @@ import { isQrScanEntry } from '../../src/features/passport/passportQrProjection.
 import { trustHref } from '../../src/features/passport/passportNav.ts';
 import { TripInvitePickerSheet } from '../../src/features/passport/TripInvitePickerSheet.tsx';
 import { useCurrentTravelerState } from '../../src/components/passport/TravelerStateChip.tsx';
-
+import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 // New passport design components
 import { PublicStampShowcaseSection } from '../../src/components/stamps/PublicStampShowcaseSection';
 import { PassportIdentityCard, PassportStatsRow } from '../../src/components/passport/PassportIdentityCard';
@@ -492,7 +492,7 @@ function PassportDocumentScreenInner() {
         </View>
       </Modal>
 
-      <ScrollView
+      <PassportScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: bottomInset }}
         showsVerticalScrollIndicator={false}
@@ -614,7 +614,7 @@ function PassportDocumentScreenInner() {
             </>
           );
         })()}
-      </ScrollView>
+      </PassportScrollView>
 
       <HighlightViewer
         visible={highlightViewerOpen}

@@ -232,6 +232,13 @@ const mockLastLoadedAt: { current: number } = { current: Date.now() };
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('Passport — Destinations tab badge', () => {
+  // The page's native list batches layout after tab changes.
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(async () => {
+    try { await act(async () => { jest.advanceTimersByTime(60); }); }
+    finally { jest.useRealTimers(); }
+  });
+
   it('consumes a requested tab on an already mounted Passport and maps legacy trips to plans', async () => {
     const {router} = require('expo-router');
     mockUsePassport.mockReturnValue(makePassportMock({profile: MINIMAL_OWN_PROFILE, lastLoadedAt: mockLastLoadedAt}));
