@@ -241,7 +241,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     approved = a.value;
   }
   const now = deps.now().toISOString();
-  const record: RefundRecord = existing ?? {
+  let record: RefundRecord = existing ?? {
     id: deps.newId(),
     bookingPaymentId: captured.id,
     provider: deps.provider.id,
@@ -265,6 +265,13 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     const opened = !existing ? await deps.store.insertRefund(record)
       : existing.state === "refused" ? await deps.store.updateRefund(record.id, { state: "requested" }, "refused") : null;
     if (opened && !opened.ok && !opened.conflict) return READ_FAILED;
+    if (!existing && opened && !opened.ok) {
+      // Another call stored this same request first. The provider's answer belongs to that row, not to this one.
+      const again = await deps.store.listRefundsForPayment(captured.id);
+      const stored = again.ok ? again.value.find((x) => x.idempotencyKey === idempotencyKey) : undefined;
+      if (!stored) return READ_FAILED;
+      record = stored;
+    }
     const leaving = await priorPayoutRefusal(deps, captured, existing);
     // Only the call that opened it may close it: another may be sending the same refund by now.
     if (leaving?.httpStatus === 409 && opened?.ok) await deps.store.updateRefund(record.id, { state: "refused" }, "requested");

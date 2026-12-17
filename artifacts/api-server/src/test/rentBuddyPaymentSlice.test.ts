@@ -1833,6 +1833,22 @@ describe("NEW-5: the refund in-flight rules, edge by edge", () => {
       assert.equal(r.httpStatus, 202, `a ${state} refund moved no money and holds nothing: ${JSON.stringify(r.body)}`);
     });
   }
+
+  it("two presses of one decision at the same moment are one refund, and neither is told that nothing was refunded", async () => {
+    await paidBooking(w); // 4400 captured
+    const calls = countingRefunds();
+    const inserted: boolean[] = [];
+    const insert = w.deps.store.insertRefund;
+    w.deps = { ...w.deps, store: { ...w.deps.store, insertRefund: async (rec: Parameters<typeof insert>[0]) => { const r = await insert(rec); inserted.push(r.ok); return r; } } };
+    const both = await Promise.all([support(1000, "same"), support(1000, "same")]);
+    assert.deepEqual(inserted, [true, false], "premise: both read before either wrote, so the second met the first one's key");
+    assert.deepEqual(both.map((r) => r.httpStatus), [202, 202], JSON.stringify(both.map((r) => r.body)));
+    assert.equal(both[0]!.body["refundId"], both[1]!.body["refundId"], "both answers name the one stored refund");
+    const rows = [...w.store.refunds.values()];
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.state, "succeeded");
+    assert.ok(calls() <= 2, "a second call can only repeat the first one's key");
+  });
 });
 
 // ── Verifier M5 (2026-10-07): sameInstant never matches an unparsable stamp ──
