@@ -245,7 +245,7 @@ December 15 · `98c2aa655` · [Correction evidence](discovery-surface-evidence.m
 
 ## 6. Performance and final qualification
 
-- [ ] Review the [59 files affecting 11 historical censuses](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/telegraph-pair-review/freshness-paths.tsv) at `9953728a9`. Update affected findings against the originating implementation and evidence. The [freshness gate](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/telegraph-pair-review/freshness-full.log) fails. Integrity, scope and anchor checks pass independently.
+- [x] At `6fe9fddd2` and `28c4655ff`, [reviewed 59 changed files across 11 historical reports](census-review-20261216.md) and repaired the Trips and Telegraph inventories. All 13 reports passed the freshness check. An isolated changed source correctly failed both affected reports. All 691 API, 248 census and 941 mounted checks passed locally. The historical grades are unchanged.
 
 **Measure and consolidate · QUAL-01, PROD-02, DESIGN-01**
 
