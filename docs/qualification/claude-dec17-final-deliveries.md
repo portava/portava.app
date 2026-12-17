@@ -22,7 +22,7 @@ Three [additional checks failed](/Users/areyouok/build/rumazi-local-qualificatio
 
 The [incremental patch](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/compass-races.patch) advances the request version on each press and clears a failure when the latest read confirms the requested state. Apply it only after the [round-two tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/compass-buttons-tests.patch) and [repair](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/compass-buttons-repair.patch). The [59 focused checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/compass-corrected.log) passed. A fresh export replayed all three patches and passed [449 tests in 77 suites](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/compass-replay.log), including the focused cases. [Mobile type checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/compass-types-complete.log) passed with the existing 132 test diagnostics across 50 files. The first focused runs emitted a Jest worker exit warning. The fresh 77-suite replay exited cleanly.
 
-Before integration, check the number of saved-state reads on a page with multiple place cards. The proposal reads once per mounted place. Native VoiceOver and TalkBack feedback and target sizes still require devices.
+Subsequent [integration and measurements](compass-place-buttons.md) at `6167ca870` and `046689b7e` resolved the repeated reads and the saved-state failures. Native VoiceOver and TalkBack feedback and target sizes still require devices.
 
 ## Events offers
 
