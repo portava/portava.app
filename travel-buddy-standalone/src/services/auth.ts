@@ -3,6 +3,7 @@
  * supabase.auth directly, so the implementation can be swapped or mocked.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { messagingSessionIdentity } from './messagingOwnerRequest.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { diagnosticError, diagnosticUserId } from '../lib/sentryPrivacy.ts';
@@ -45,11 +46,18 @@ export interface AuthResult {
   error: string | null;
 }
 
-/** Classify a caught error into a user-readable message. */
+// The auth SDK can return a failure or throw it. Status zero is a
+// transport failure, while a retryable server response reached the host.
+function authMessage(error: { message: string }): string {
+  return isAuthRetryableFetchError(error) ? networkMessage(error) : error.message;
+}
+
 function networkMessage(e: unknown): string {
+  const retryable = isAuthRetryableFetchError(e);
+  if (retryable && e.status) return 'The server is temporarily unavailable. Please try again.';
   const msg = e instanceof Error ? e.message : String(e);
   if (
-    msg.includes('Network request failed') ||
+    retryable || msg.includes('Network request failed') ||
     msg.includes('Failed to fetch') ||
     msg.includes('ERR_NAME_NOT_RESOLVED') ||
     msg.includes('ENOTFOUND')
@@ -127,7 +135,7 @@ export async function signUp(email: string, password: string, meta?: { name?: st
   } catch (e) {
     return { userId: null, error: networkMessage(e) };
   }
-  if (error) return { userId: null, error: error.message };
+  if (error) return { userId: null, error: authMessage(error) };
   // With email confirmation enabled, Auth can return a user ID without signing anyone in.
   const userId = data.session ? data.session.user?.id ?? null : null;
   if (userId) {
@@ -199,7 +207,7 @@ export async function signIn(email: string, password: string): Promise<AuthResul
   } catch (e) {
     return { userId: null, error: networkMessage(e) };
   }
-  if (error) return { userId: null, error: error.message };
+  if (error) return { userId: null, error: authMessage(error) };
   const userId = data.user?.id ?? null;
   if (userId) {
     try {
@@ -246,7 +254,7 @@ export async function requestPasswordReset(email: string): Promise<{ error?: str
   } catch (e) {
     return { error: networkMessage(e) };
   }
-  if (error) return { error: error.message };
+  if (error) return { error: authMessage(error) };
   return {};
 }
 
@@ -261,7 +269,7 @@ export async function changePassword(
   if (!isSupabaseConfigured) return { error: 'Backend not configured.' };
   try {
     const { data, error } = await auth.updateUser({ password: newPassword });
-    if (error) return { error: error.message };
+    if (error) return { error: authMessage(error) };
     if (!data?.user?.id) return { error: 'The password update was not confirmed.' };
     return { userId: data.user.id };
   } catch (e) {

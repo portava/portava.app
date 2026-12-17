@@ -445,6 +445,22 @@ describe('Accessible authentication feedback', () => {
     jest.restoreAllMocks();
   });
 
+  it.each([
+    'Cannot reach the server. Check your internet connection and try again.',
+    'The server is temporarily unavailable. Please try again.',
+  ])('announces %s and lets the traveler retry', async message => {
+    const say = speech();
+    await render(<SignIn />);
+    await enter();
+    api.signIn.mockResolvedValueOnce({ error: message });
+    await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert').props.children).toBe(message);
+    expect(say).toHaveBeenCalledWith(message);
+    api.signIn.mockResolvedValueOnce({ error: 'Invalid login credentials' });
+    await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert').props.children).toBe('Invalid login credentials');
+  });
+
   it('announces each identical rejection and each repeated validation error only once on iOS', async () => {
     const say = speech();
     await render(<SignIn />);

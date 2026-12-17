@@ -87,6 +87,7 @@ function accountError(reason: unknown, fallback: string): string {
     case 'User already registered':
     case 'New sign-ups are temporarily closed. Please check back soon.':
     case 'Portava is invite-only right now. You need an invite to create an account.':
+    case 'The server is temporarily unavailable. Please try again.':
     case 'Cannot reach the server. Check your internet connection and try again.':
     case 'Could not find an account with that email.':
     case 'Apple sign-in is not available on this device.':
