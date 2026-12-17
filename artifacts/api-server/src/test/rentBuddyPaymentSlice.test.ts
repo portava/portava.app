@@ -1282,6 +1282,93 @@ describe("F11: a second refund is refused before it reaches the provider while a
   });
 });
 
+// ── PAY-P5 O5 (2026-12-17): a refund retried after its webhook settled is that refund, never "no payment was taken" ──
+describe("O5: a full refund retried after the provider settled it answers with that refund", () => {
+  /** Count provider refund calls from here on. */
+  function countRefundCalls(): () => number {
+    let calls = 0;
+    const real = w.deps.provider;
+    w.deps = { ...w.deps, provider: { ...real, refundPayment: ((r: Parameters<typeof real.refundPayment>[0]) => { calls++; return real.refundPayment(r); }) as typeof real.refundPayment } };
+    return () => calls;
+  }
+
+  it("the Buddy's provider_cancelled refund, retried after the webhook: 200, the same refund, nothing sent or booked again", async () => {
+    const paymentId = await paidBooking(w);
+    const calls = countRefundCalls();
+    const first = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled", requestKey: "k-release" });
+    assert.equal(first.httpStatus, 202, JSON.stringify(first.body));
+    await deliverAll(w);
+    assert.equal(w.store.payments.get(paymentId)?.state, "refunded", "premise: the provider confirmed the full refund");
+    const postings = w.ledger.postings.size;
+    const retry = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled", requestKey: "k-release" });
+    assert.equal(retry.httpStatus, 200, JSON.stringify(retry.body));
+    assert.equal(retry.body["refundId"], first.body["refundId"]);
+    assert.equal(retry.body["replayed"], true);
+    assert.equal(retry.body["state"], "succeeded");
+    assert.deepEqual(retry.body["amount"], first.body["amount"]);
+    assert.equal(retry.body["platformFeeRefundedMinor"], first.body["platformFeeRefundedMinor"]);
+    assert.doesNotMatch(String(retry.body["message"]), /No payment was taken/);
+    assert.equal(calls(), 1, "the retry never reached the provider");
+    assert.equal(w.store.refunds.size, 1);
+    assert.equal(w.ledger.postings.size, postings, "nothing new was booked");
+    assert.deepEqual(await deliverAll(w), [], "no new provider event");
+  });
+
+  it("the traveller's cancelled_before_service refund, retried AFTER the start time: still that refund, not service_already_started", async () => {
+    await paidBooking(w);
+    const first = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
+    assert.equal(first.httpStatus, 202, JSON.stringify(first.body));
+    await deliverAll(w);
+    w.clock.now = new Date("2026-08-20T16:00:00.000Z");
+    const retry = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
+    assert.equal(retry.httpStatus, 200, JSON.stringify(retry.body));
+    assert.equal(retry.body["refundId"], first.body["refundId"]);
+    assert.equal(w.store.refunds.size, 1);
+  });
+
+  it("a DIFFERENT refund after the full refund settled: 409 nothing_to_refund that says it was refunded, not that nothing was paid", async () => {
+    await paidBooking(w);
+    await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled" });
+    await deliverAll(w);
+    const other = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
+    assert.equal(other.httpStatus, 409, JSON.stringify(other.body));
+    assert.equal(other.body["error"], "nothing_to_refund");
+    assert.match(String(other.body["message"]), /already been refunded/);
+    assert.equal(w.store.refunds.size, 1);
+  });
+
+  it("the replay obeys who may make that refund: the traveller retrying the Buddy's provider_cancelled gets 403, as before it settled", async () => {
+    await paidBooking(w);
+    await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled" });
+    await deliverAll(w);
+    const r = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "provider_cancelled" });
+    assert.equal(r.httpStatus, 403, JSON.stringify(r.body));
+    assert.equal(r.body["refundId"], undefined);
+  });
+
+  it("a support decision for the whole amount replays for the same amount only; another amount is not that refund", async () => {
+    await paidBooking(w);
+    const first = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400, requestKey: "segment/" + BOOKING });
+    assert.equal(first.httpStatus, 202, JSON.stringify(first.body));
+    await deliverAll(w);
+    const same = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400, requestKey: "segment/" + BOOKING });
+    assert.equal(same.httpStatus, 200, JSON.stringify(same.body));
+    assert.equal(same.body["refundId"], first.body["refundId"]);
+    const other = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1000, requestKey: "segment/" + BOOKING });
+    assert.equal(other.httpStatus, 409, JSON.stringify(other.body));
+    assert.equal(other.body["error"], "nothing_to_refund");
+    assert.equal(w.store.refunds.size, 1);
+  });
+
+  it("a booking that was never paid still says so", async () => {
+    seedBooking(w);
+    const r = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
+    assert.equal(r.httpStatus, 409, JSON.stringify(r.body));
+    assert.equal(r.body["error"], "nothing_to_refund");
+    assert.equal(r.body["message"], "No payment was taken for this booking.");
+  });
+});
+
 // ── Verifier F12a (2026-10-06): a provider snapshot with a different ORIGINAL amount is never booked ──
 describe("F12a: an intent event whose amount differs from the payment row is refused, not booked", () => {
   it("503 retry_later, no capture posted, the payment not marked succeeded", async () => {

@@ -294,18 +294,29 @@ async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[]
   return {totals,obligations,selected,pendingReceipts,lines};
 }
 
+// trail_service_evidence (4354): what the payer's original Buddy bookings in a mixed
+// recovery still hold, each booking once. `reconcile` names a booking whose outstanding
+// amount the payment records cannot establish. Nothing is inferred for it, so the
+// payer's budget cannot be computed and funding waits for reconciliation.
+const serviceEvidence=z.object({known:z.string().regex(/^\d+$/),selected:z.string().regex(/^\d+$/),
+  reconcile:z.array(z.object({booking:id,reason:z.enum(['payment_detail_missing','payment_currency_differs','dispute_held'])}).strict())
+    .min(1).optional()}).strict();
+
 export async function personalFareExposure(scope:FareScope,reviewed:{version:string;generation?:number;quote:string;currency:string;my_amount:number;
   my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string},receiptsCurrent:boolean)=>void) {
   // Load both sets in one database snapshot so a concurrent payer registration
   // cannot remove a share from one read before it appears in the other.
   const snapshot=await rpc('trail_fare_instruction',{actor:scope.actor,target:scope.target,request_id:null,op:'budget',p:{}});
-  const service=z.object({known:z.string().regex(/^\d+$/),selected:z.string().regex(/^\d+$/)}).parse(
+  const service=serviceEvidence.parse(
     await rpc('trail_service_evidence',{actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency}));
   const rows=z.array(instruction).parse(snapshot.instructions);
   const nativeOnly=z.array(nativeShare).parse(snapshot.native);
   const {totals,obligations,selected,pendingReceipts}=await countObligations(scope,reviewed,rows,nativeOnly,owners,true);
   onSnapshot?.(snapshot,service,pendingReceipts.size===0);
   const amounts=[...totals].sort(([a],[b])=>a.localeCompare(b)).map(([currency,value])=>({currency,amount_minor:value.toString()}));
+  // An original charge that cannot be established is never read as released.
+  const unreconciled={fare_processor_exposure:amounts,fare_budget:null,additional_fare_budgets:undefined,service_reconciliation_required:true as const};
+  if(service.reconcile) return unreconciled;
   const facts=reviewed.my_facts;
   if(!facts || !n.safeParse(facts.budget_minor).success || !n.safeParse(facts.reserve_minor).success || !n.safeParse(reviewed.my_amount).success)
     return {fare_processor_exposure:amounts,fare_budget:null,additional_fare_budgets:undefined};
@@ -319,9 +330,11 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
   const additionalBudgets=[];
   if(!onSnapshot) for(const [unit,limit] of otherLimits) {
     const args={actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:unit};
-    const [otherHolds,native]=await Promise.all([rpc('trail_other_reservations',args),rpc('trail_service_evidence',args)]);
+    const [otherHolds,raw]=await Promise.all([rpc('trail_other_reservations',args),rpc('trail_service_evidence',args)]);
+    const native=serviceEvidence.parse(raw);
+    if(native.reconcile) return unreconciled;
     const outstanding=(obligations.get(unit)??0n)+BigInt(z.string().regex(/^\d+$/).parse(otherHolds))
-      +BigInt(z.string().regex(/^\d+$/).parse(native.known));
+      +BigInt(native.known);
     additionalBudgets.push({currency:unit,remaining_minor:(BigInt(limit.budget_minor)-BigInt(limit.reserve_minor)-outstanding).toString()});
   }
   return {fare_processor_exposure:amounts,...(additionalBudgets.length?{additional_fare_budgets:additionalBudgets}:{}),
@@ -530,7 +543,9 @@ async function fundingPass(request:TrailFundingScope&{actor:string},visits:reado
     for(const unit of [...new Set([session,...Object.keys(person.facts.currency_limits??{})])].sort()) {
       const args={actor:payer,target:scope.trip,version_id:scope.version,generation_id:scope.generation,c:unit};
       const [held,service]=await Promise.all([rpc('trail_other_reservations',args,trace),rpc('trail_service_evidence',args,trace)]);
-      const booked=z.object({known:minor,selected:minor}).parse(service);
+      const booked=serviceEvidence.parse(service);
+      // An original charge the payment records cannot establish keeps this read incomplete.
+      if(booked.reconcile) incomplete.add('service_unreconciled');
       reserves[payer]![unit]=BigInt(minor.parse(held));
       const owed=(counted.obligations.get(unit)??0n)-(unit===session?counted.selected:0n)+BigInt(booked.known)-BigInt(booked.selected);
       commitments[payer]![unit]=owed;

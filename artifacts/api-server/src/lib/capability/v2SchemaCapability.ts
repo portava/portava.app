@@ -113,6 +113,7 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
           files.delete("4333_trail_dispatch_claim.sql");
           files.delete("4334_trail_dispatch_owner.sql");
           files.delete("4353_trail_mixed_native_payment_status_text.sql");
+          files.delete("4368_trail_confirmed_generation.sql");
         }
         if (path === "rpc/roam_trip_action" && (action === "read" || action === "revoke")) {
           files.delete("4330_roam_trip_replacement_consent.sql");
