@@ -3709,13 +3709,14 @@ on the place screen. No other Compass row grades the three surfaces below.
 **Tester steps.** On a trip in progress open the trip screen's Today's Brief. Tap **Refresh**; open a
 suggestion's `…` menu → **Dismiss**; tap a quick action (**View plan**, **Ask Telegraph**).
 
-- Quick actions call `POST /daily-brief/actions/:kind` before navigating:
-  `travel-buddy-standalone/src/components/DailyBriefCard.tsx:700#async function runQuickAction(`.
+- Quick actions call `POST /daily-brief/actions/:kind` and check the trip and action in the reply
+  before moving to the existing plan or Telegraph controls
+  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:50#async function startAction(`).
   `executeBriefAction` had no caller (`travel-buddy-standalone/src/services/intelligence.ts:85#export async function executeBriefAction(`);
   it now treats only the server's `ok: true` as executed and keeps the status, so a 403 says
   "Only accepted trip members can do that" and does not navigate.
 - A dismissal leaves the card only once the server recorded it
-  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:688#async function dismissSuggestion(`); it used to be removed
+  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:729#async function dismissSuggestion(`); it used to be removed
   optimistically even when the write failed.
 - **Server defect fixed.** The dismiss route answered `{ ok: true }` when its write failed ("best-effort");
   it now answers 503 (`artifacts/api-server/src/routes/dailyBrief.ts:1058#if (evtError) { briefLogger.warn(`).

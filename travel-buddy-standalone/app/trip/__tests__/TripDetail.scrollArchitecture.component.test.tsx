@@ -158,10 +158,22 @@ jest.mock('../../../src/components/TripAvailabilitySection',          () => ({ T
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ReviewsSection',                   () => ({ ReviewsSection:          () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/DailyBriefCard',                   () => ({ DailyBriefCard:          () => null }));
+let mockDaily: any;
+const mockAsk = jest.fn(() => true);
+const mockScrollToPlan = jest.fn();
+jest.mock('../../../src/features/trips/planning/useTripPlanFocus', () => ({
+  useTripPlanFocus: () => ({ measurePlan: jest.fn(), planY: 450, scrollToPlan: mockScrollToPlan }),
+}));
+jest.mock('../../../src/components/DailyBriefCard', () => ({
+  ...jest.requireActual('../../../src/components/DailyBriefCard'),
+  DailyBriefCard: (props: any) => { mockDaily = props; return null; },
+}));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ConciergeCommandBar',              () => ({
-  ConciergeCommandBar: require('react').forwardRef((_p: any, _r: any) => null),
+  ConciergeCommandBar: require('react').forwardRef((_p: any, ref: any) => {
+    require('react').useImperativeHandle(ref, () => ({ ask: mockAsk, focus: jest.fn() }));
+    return null;
+  }),
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/MeetupCreationSheet',  () => ({ MeetupCreationSheet:  () => null }));
@@ -233,4 +245,17 @@ describe('Trip Detail screen — scroll architecture', () => {
     expect(foundScrollView).toBe(true);
     expect(nonOverlayBeforeScroll).toBe(false);
   });
+});
+
+it('uses the existing plan and Telegraph controls without pushing another trip', async () => {
+  const { router } = require('expo-router');
+  router.push.mockClear();
+  await render(<TripDetail />);
+  expect(mockDaily.onQuickAction({kind: 'view_plan'})).toBe(true);
+  expect(mockScrollToPlan).toHaveBeenCalledTimes(1);
+  const params = { prompt: 'Where for lunch?', meetupId: 'meet', meetupTime: 'noon', meetupLocation: 'here' };
+  expect(mockDaily.onQuickAction({kind: 'ask_telegraph', params})).toBe(true);
+  expect(mockAsk).toHaveBeenCalledWith(params.prompt, {meetupId:'meet', meetupTime:'noon', meetupLocation:'here'});
+  expect(mockDaily.onQuickAction({kind: 'unknown'})).toBe(false);
+  expect(router.push).not.toHaveBeenCalled();
 });

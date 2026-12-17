@@ -13,7 +13,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 
 process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
 
@@ -55,6 +55,41 @@ beforeEach(() => { calls = []; jest.spyOn(router, 'push').mockImplementation(() 
 afterEach(() => jest.restoreAllMocks());
 
 describe('COMP-F14 daily brief actions', () => {
+  it('routes a confirmed action in place once and ignores a late reply after leaving', async () => {
+    const handle = jest.fn(() => true);
+    serve(() => GET_OK());
+    const view = await render(<DailyBriefCard tripId={TRIP} onQuickAction={handle} />);
+    const button = await view.findByTestId('daily-brief-action-view_plan');
+    let finish!: () => void;
+    const hold = jest.fn(() => new Promise(resolve => {
+      finish = () => resolve({ ok: true, status: 200, json: async () => ({ok: true, tripId: TRIP, actionId: 'view_plan'}) });
+    }));
+    (global as any).fetch = hold;
+    await fireEvent.press(button);
+    await waitFor(() => expect(hold).toHaveBeenCalledTimes(1));
+    await fireEvent.press(button);
+    expect(handle).not.toHaveBeenCalled();
+    expect(hold).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
+    expect(handle).toHaveBeenCalledWith(expect.objectContaining({kind: 'view_plan'}));
+    await fireEvent.press(button);
+    await waitFor(() => expect(hold).toHaveBeenCalledTimes(2));
+    await view.unmount();
+    await act(async () => { finish(); });
+    expect(handle).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it.each([['another-trip','view_plan'], [TRIP,'ask_telegraph']])('refuses a mismatched receipt %s %s', async (tripId, actionId) => {
+    const handle = jest.fn(() => true);
+    serve((_, method) => method === 'GET' ? GET_OK() : {status: 200, body: {ok: true, tripId, actionId}});
+    const view = await render(<DailyBriefCard tripId={TRIP} onQuickAction={handle} />);
+    await fireEvent.press(await view.findByTestId('daily-brief-action-view_plan'));
+    expect((await view.findByTestId('daily-brief-note')).props.children).toMatch(/try again/);
+    expect(handle).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it('a quick action is executed on the server and only then navigates', async () => {
     serve((url, method) => {
       if (method === 'GET' && url.includes('/daily-brief')) return GET_OK();

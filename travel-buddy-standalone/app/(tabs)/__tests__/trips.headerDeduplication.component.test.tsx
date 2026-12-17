@@ -44,7 +44,7 @@
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
 import { acceptTripInvite } from '../../../src/services/trips';
-import { addEventToTrip } from '../../../src/services/events';
+import { addEventToTrip, getEvent } from '../../../src/services/events';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -62,13 +62,13 @@ let mockMenuResponse: string | undefined;
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), setParams: jest.fn() },
   useFocusEffect: (cb: () => (() => void) | void) => {
     const React = require('react');
     React.useEffect(() => {
       const cleanup = cb();
       return typeof cleanup === 'function' ? cleanup : undefined;
-    }, []);
+    }, [cb]);
   },
   // Supply addEventId so the addBanner renders immediately on mount.
   useLocalSearchParams: () => ({ addEventId: 'evt-001', addEventTitle: 'Test Event', menuResponse: mockMenuResponse }),
@@ -145,6 +145,7 @@ jest.mock('../../../src/lib/inviteCardGoneHandler', () => ({
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/services/events', () => ({
+  getEvent: jest.fn().mockResolvedValue({ok: true, data: {id: 'evt-001', title: 'Current title'}}),
   addEventToTrip: jest.fn().mockResolvedValue({ ok: false }),
 }));
 
@@ -387,6 +388,41 @@ describe('adding a selected event to a trip plan', () => {
     jest.restoreAllMocks();
   });
 
+  it('uses the current event name with original evidence and discards route labels', async () => {
+    mockMenuResponse = 'response';
+    await render(<Trips />);
+    expect(getEvent).toHaveBeenCalledWith('evt-001', 'response', expect.objectContaining({isCurrent: expect.any(Function)}));
+    expect(screen.getByText(/Current title/)).toBeTruthy();
+    expect(screen.queryByText(/Test Event/)).toBeNull();
+  });
+
+  it.each([{id: 'wrong'}, {id:'evt-001', locked:true}, {id:'evt-001', isPrivate:true}])('refuses a withheld or mismatched event %#', async data => {
+    jest.mocked(getEvent).mockResolvedValueOnce({ok: true, data: {...data, title: 'Withheld'} as any});
+    await render(<Trips />);
+    expect(screen.queryByText(/Test Event|Withheld/)).toBeNull();
+    expect(screen.getByText(/Event unavailable/)).toBeTruthy();
+    expect(screen.queryByText('Chosen trip')).toBeNull();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(screen.getByText(/Current title/)).toBeTruthy();
+    expect(screen.getByText('Chosen trip')).toBeTruthy();
+    expect(addEventToTrip).not.toHaveBeenCalled();
+  });
+
+  it('retires a pending read on cancel even when the event arrives late', async () => {
+    let finish!: () => void;
+    jest.mocked(getEvent).mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ok: true, data: {id: 'evt-001', title: 'Stale'} as any});
+    }));
+    await render(<Trips />);
+    expect(screen.getByText(/Checking event/)).toBeTruthy();
+    expect(screen.queryByText('Chosen trip')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Cancel adding event'));
+    await act(async () => { finish(); });
+    expect(screen.queryByText(/Stale|Checking event/)).toBeNull();
+    expect(getEvent).toHaveBeenCalledTimes(1);
+    expect(addEventToTrip).not.toHaveBeenCalled();
+  });
+
   it('waits for the selected trip receipt and handles a duplicate add once', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     let resolve!: (r: Awaited<ReturnType<typeof addEventToTrip>>) => void;
@@ -402,6 +438,7 @@ describe('adding a selected event to a trip plan', () => {
     const [title, message, actions] = alert.mock.calls[0];
     expect(title).toBe('Trip plan');
     expect(message).toContain('already on this trip');
+    expect(message).toContain('Current title');
     expect(router.push).not.toHaveBeenCalled();
     actions?.find(button => button.text === 'View plan')?.onPress?.();
     expect(router.push).toHaveBeenCalledWith('/plan/chosen-trip');
