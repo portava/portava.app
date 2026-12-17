@@ -1764,7 +1764,7 @@
         "artifacts/api-server/src/test/telegraphShare.test.ts": "722064cf147f56494c7da81e58a55a5b6b319163",
         "travel-buddy-standalone/src/components/MeetupCreationSheet.tsx": "93c9d16934594376e724eaa8fa9adfa205567253",
         "travel-buddy-standalone/src/components/TranslationSettingsSheet.tsx": "610fba9e6d9fef3abbb1496afbb05ab7464f12e4",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/threadEntry.component.test.tsx": "1e7731d83c9718e60871288ae20a4fc372a1e7c2",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/threadEntry.component.test.tsx": "88acac3be169906423fe5ed9afc476d4e8c5ea60",
         "travel-buddy-standalone/src/features/telegraph/__tests__/threadPreferences.component.test.ts": "f338762f6d1f8781c595008e1c4db0dded4ca73c",
         "travel-buddy-standalone/src/features/telegraph/header/useConversationHeader.ts": "51ef8ae3d0b536f03e70dd4445a931a25d62f6a8",
         "travel-buddy-standalone/src/features/telegraph/sharing/historyVisibility.ts": "fbfcb5ecc95dc5dfedd49fbd499a9abf3edd8f44",
@@ -1811,7 +1811,8 @@
       "review20261217EventOfferWithdrawal": "The capacity edit now claims waitlist withdrawal pushes after the capacity cycle. Only Events opts in to complete preference reads. It sends no Telegraph message and changes no chat membership. The migration count is 1040, with 61 messaging migrations unchanged.",
       "review20261217CompassDetail": "Rebuilt the Phase 0 inventory after adding one GET for opening a place pick. Only the route count changed from 45 to 46 in compass.ts. There is no new message or thread access.",
       "review20261217SharedNavigation": "Group chat reuses the shared rail and current-source reader, with expanded context on demand. Drawer entries target the existing visible message stream, including day separators, and refuse missing or deleted rows. The shared resolver verifies the conversation, source and message before navigation. No new action entitlement or read receipt is granted by pressing a link.",
-      "review20261217DrawerTest": "Test-only coverage of search result selection, a wrong-thread result and an obsolete search completing late. The fixture observes onOpenMessage without creating a new read or write surface."
+      "review20261217DrawerTest": "Test-only coverage of search result selection, a wrong-thread result and an obsolete search completing late. The fixture observes onOpenMessage without creating a new read or write surface.",
+      "review20261217MountedHandoffs": "The mounted test opens both a drawer item and a search result using the real drawer with synthetic API replies and checks the grouped row requested. No change to runtime or membership."
     },
     {
       "census": "census-compass.md",

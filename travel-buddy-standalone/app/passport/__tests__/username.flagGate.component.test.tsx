@@ -305,7 +305,9 @@ describe('public passport showcase — stamp_showcase_enabled flag gate (real sc
 let mockStampId: string | undefined;
 const mockRedirect = jest.fn();
 it('opens the shared stamp through its permission-checked detail route', async () => {
-  mockStampId = 'stamp-72';
+  const { makeStampShareLinks } = jest.requireActual('../../../src/services/stampShareUtils.ts');
+  const link = makeStampShareLinks({ id: 'stamp-72' }, 'traveler42').deepLink;
+  mockStampId = new URL(link).searchParams.get('stamp') ?? undefined;
   try {
     await render(<PassportDeepLinkScreen />);
     expect(mockRedirect).toHaveBeenCalledWith({pathname: '/stamp/[stampId]', params: { stampId: 'stamp-72' }});

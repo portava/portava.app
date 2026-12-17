@@ -11,11 +11,7 @@ import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewer
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 
 import { blockUser } from '../../../services/blocks.ts';
-let mockDrawer: any;
-jest.mock('../drawer/ContentDrawerSheet.tsx', () => ({
-  ...jest.requireActual('../drawer/ContentDrawerSheet.tsx'),
-  ContentDrawerSheet: (props: any) => { mockDrawer = props; return null; },
-}));
+import * as kinds from '../kinds/kindsApi.ts';
 const mockBlocked = new Set<string>();
 let mockPending = false;
 const mockStart = jest.fn();
@@ -334,12 +330,22 @@ it('opens a current message at its grouped list position and never jumps to a de
     mockMessages.push({id, senderId:'other', threadId:'thread', createdAt:'2026-01-05T15:00:00Z',
       msgType:'text', body:id, deleted:id==='deleted', reactions:[]});
   }
+  const row = (id: string) => ({
+    id, senderId:'other', createdAt:'2026-01-05T15:00:00Z', tab:'MEDIA' as const,
+    msgType:'text', subtype:null, title:'Open '+id, previewUrl:null, links:[],
+  });
+  jest.spyOn(kinds,'fetchDrawer').mockResolvedValue({ok:true,data:{
+    threadId:'thread', tab:null, tabs:kinds.DRAWER_TABS, counts:{} as any, indexOnly:true, scanned:3,
+    truncated:false, items:['second','deleted','missing'].map(row),
+  }});
+  jest.spyOn(kinds,'searchThread').mockResolvedValue({ok:true,data:{
+    threadId:'thread', tab:null, query:'first', scanned:3, results:[{...row('first'), snippet:'First result'}],
+  }});
   const view = await render(<TelegraphThread />);
   const open = async (id:string) => {
     await fireEvent.press(view.getByTestId('telegraph-open-content-drawer'));
-    expect(mockDrawer.visible).toBe(true);
-    await act(async () => mockDrawer.onOpenMessage(id));
-    expect(mockDrawer.visible).toBe(false);
+    await fireEvent.press(await view.findByText('Open '+id));
+    expect(view.queryByTestId('telegraph-content-drawer')).toBeNull();
   };
   await open('second');
   expect(scroll).toHaveBeenCalledWith(expect.objectContaining({index:2,viewPosition:0.5}));
@@ -347,4 +353,10 @@ it('opens a current message at its grouped list position and never jumps to a de
   await open('missing');
   expect(scroll).toHaveBeenCalledTimes(1);
   expect(alert).toHaveBeenCalledTimes(2);
+  await fireEvent.press(view.getByTestId('telegraph-open-content-drawer'));
+  await fireEvent.changeText(view.getByTestId('telegraph-drawer-search-input'), 'first');
+  await fireEvent(view.getByTestId('telegraph-drawer-search-input'), 'submitEditing');
+  await fireEvent.press(await view.findByText('First result'));
+  expect(view.queryByTestId('telegraph-content-drawer')).toBeNull();
+  expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({index:1,viewPosition:0.5}));
 });
