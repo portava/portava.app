@@ -24,6 +24,7 @@ import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { duringLogin } from '../lib/signInPersistence.ts';
 
 // Allows expo-web-browser to close the auth session on redirect (required on Android).
 WebBrowser.maybeCompleteAuthSession();
@@ -96,7 +97,7 @@ function classifyError(e: unknown): string {
  * Uses expo-apple-authentication (lazy-required, native module).
  * Requires a development build or production build — does not work in Expo Go.
  */
-export async function signInWithApple(): Promise<SSOResult> {
+export async function signInWithApple(rememberMe = true): Promise<SSOResult> {
   if (!isSupabaseConfigured) {
     return { userId: null, error: 'Backend not configured.' };
   }
@@ -152,10 +153,9 @@ export async function signInWithApple(): Promise<SSOResult> {
   const displayName = [given, family].filter(Boolean).join(' ') || undefined;
   const email = credential.email ?? undefined;
 
-  const { data, error } = await supabase.auth.signInWithIdToken({
-    provider: 'apple',
-    token: credential.identityToken,
-  });
+  const token = credential.identityToken;
+  const { data, error } = await duringLogin(rememberMe, () =>
+    supabase.auth.signInWithIdToken({ provider: 'apple', token }));
 
   if (error) return { userId: null, error: classifyError(error) };
   if (!data.user) {
@@ -191,7 +191,7 @@ export async function signInWithApple(): Promise<SSOResult> {
  *
  * Requires a development or production build — does not work in Expo Go.
  */
-export async function signInWithGoogle(): Promise<SSOResult> {
+export async function signInWithGoogle(rememberMe = true): Promise<SSOResult> {
   if (!isSupabaseConfigured) {
     return { userId: null, error: 'Backend not configured.' };
   }
@@ -245,7 +245,7 @@ export async function signInWithGoogle(): Promise<SSOResult> {
     };
   }
 
-  return _parseOAuthRedirect(result.url);
+  return _parseOAuthRedirect(result.url, rememberMe);
 }
 
 /**
@@ -255,7 +255,7 @@ export async function signInWithGoogle(): Promise<SSOResult> {
  * Handles both PKCE (?code=…) and implicit (#access_token=…&refresh_token=…)
  * response modes.
  */
-async function _parseOAuthRedirect(redirectUrl: string): Promise<SSOResult> {
+async function _parseOAuthRedirect(redirectUrl: string, rememberMe: boolean): Promise<SSOResult> {
   let parsed: URL;
   try {
     parsed = new URL(redirectUrl);
@@ -266,7 +266,7 @@ async function _parseOAuthRedirect(redirectUrl: string): Promise<SSOResult> {
   // ── PKCE mode: ?code=… ──────────────────────────────────────────────────────
   const code = parsed.searchParams.get('code');
   if (code) {
-    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await duringLogin(rememberMe, () => supabase.auth.exchangeCodeForSession(code));
     if (error) return { userId: null, error: classifyError(error) };
     if (!data.user) {
       return { userId: null, error: 'No session returned from Google sign-in. Please try again.' };
@@ -287,7 +287,7 @@ async function _parseOAuthRedirect(redirectUrl: string): Promise<SSOResult> {
   const access_token  = hash.get('access_token');
   const refresh_token = hash.get('refresh_token');
   if (access_token && refresh_token) {
-    const { data, error } = await supabase.auth.setSession({ access_token, refresh_token });
+    const { data, error } = await duringLogin(rememberMe, () => supabase.auth.setSession({ access_token, refresh_token }));
     if (error) return { userId: null, error: classifyError(error) };
     if (!data.user) {
       return { userId: null, error: 'No session returned from Google sign-in. Please try again.' };

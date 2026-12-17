@@ -445,6 +445,32 @@ describe('Accessible authentication feedback', () => {
     jest.restoreAllMocks();
   });
 
+  it('uses the checkbox for each login attempt and keeps it fixed while signing in', async () => {
+    await render(<SignIn />);
+    await enter();
+    const checkbox = () => screen.getByRole('checkbox', { name: 'Remember me' });
+    expect(checkbox().props.accessibilityState.checked).toBe(false);
+    api.signIn.mockResolvedValueOnce({ error: 'Please retry.' });
+    await fireEvent.press(action('Sign In'));
+    expect(api.signIn).toHaveBeenLastCalledWith('test@example.invalid', 'synthetic-input', false);
+    await fireEvent.press(checkbox());
+    let finish!: () => void;
+    api.signIn.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ error: 'Please retry.' });
+    }));
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = fireEvent.press(action('Sign In')); });
+    expect(api.signIn).toHaveBeenLastCalledWith('test@example.invalid', 'synthetic-input', true);
+    expect(checkbox().props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+    await act(async () => { finish(); await pending; });
+    expect(checkbox().props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(await screen.findByLabelText('Continue with Google'));
+    expect(ssoAuth.signInWithGoogle).toHaveBeenLastCalledWith(true);
+    await fireEvent.press(checkbox());
+    await fireEvent.press(await screen.findByLabelText('Continue with Google'));
+    expect(ssoAuth.signInWithGoogle).toHaveBeenLastCalledWith(false);
+  });
+
   it.each([
     'Cannot reach the server. Check your internet connection and try again.',
     'The server is temporarily unavailable. Please try again.',

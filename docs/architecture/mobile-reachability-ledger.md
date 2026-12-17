@@ -216,12 +216,14 @@ An airport return opens its Layover dashboard for the checkpoint.
 The rail supplies the refresh callback at
 `travel-buddy-standalone/src/components/LivePulseRail.tsx:179#onActionDone`.
 
-### UI ACTION WITH NO BACKEND
+### Sign-in persistence
 
-The "Remember me" checkbox (`app/(auth)/sign-in.tsx:219#const [rememberMe, setRememberMe]`)
-toggles local state (`sign-in.tsx:731#accessibilityState={{ checked: rememberMe }}`).
-It has no effect on the session. The authentication service still has no route
-for choosing a session lifetime.
+The "Remember me" checkbox starts unchecked (`travel-buddy-standalone/app/(auth)/sign-in.tsx:218#const [rememberMe, setRememberMe]`).
+The screen passes that choice to the password, Google and Apple sign-in services
+and disables the checkbox during submission (`travel-buddy-standalone/app/(auth)/sign-in.tsx:735#checked: rememberMe`).
+The [existing client](../../travel-buddy-standalone/src/lib/supabase.ts#L27)
+keeps a temporary login and its refreshes in the app process. A remembered login
+uses the existing platform store. Server expiry and revocation still apply.
 
 ### The two map leads
 

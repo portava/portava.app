@@ -9,22 +9,22 @@
 import { createClient, processLock } from '@supabase/supabase-js';
 import type { Database } from '@db-types';
 import { SecureStoreAdapter } from './secureStore.ts';
+import { sessionStorageFor } from './signInPersistence.ts';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
 
 export const isSupabaseConfigured = Boolean(url && anonKey);
 
-// E-0: auth session stored in iOS Keychain / Android Keystore via SecureStoreAdapter.
-// On web (Expo web preview) the adapter falls back to in-memory — auth won't
-// persist across web reloads, which is acceptable (web is not a production target).
+// Remembered sessions keep the E-0 native store or web preview storage.
+// A temporary login stays available to SDK refresh only in this app process.
 export const supabase = createClient<Database>(url || 'https://placeholder.supabase.co', anonKey || 'placeholder', {
   auth: {
     // A placeholder client has no account to restore or refresh.
     persistSession: isSupabaseConfigured,
     autoRefreshToken: isSupabaseConfigured,
     detectSessionInUrl: false,
-    storage: SecureStoreAdapter,
+    storage: sessionStorageFor(SecureStoreAdapter),
     // auth-js 2.108.2 otherwise clears a newer session when an earlier
     // sign-out completes late. Keep passwordRecovery.sdk as an upgrade gate
     // when replacing this v2 lock on a future SDK major.

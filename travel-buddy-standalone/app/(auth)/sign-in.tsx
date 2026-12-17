@@ -215,7 +215,6 @@ export default function SignIn() {
   const [signupGate,   setSignupGate]   = useState<'invite_only' | 'closed' | null>(null);
 
   // ── New visual state ────────────────────────────────────────────────────────
-  // TODO: wire rememberMe to a persistent session preference when auth supports it
   const [rememberMe, setRememberMe] = useState(false);
   // Which social providers Supabase has switched on: null until answered, and
   // null hides nothing (src/services/authProviders.ts is fail-open).
@@ -234,6 +233,7 @@ export default function SignIn() {
   const switchMode = useCallback((next: Mode) => {
     formRevision.current++;
     setMode(next);
+    setRememberMe(false);
     setError(null);
     setNotice(null);
   }, []);
@@ -313,6 +313,7 @@ export default function SignIn() {
   }, []);
 
   async function submit() {
+    if (busy || oauthBusy) return;
     const form = formRevision.current;
     beginAttempt();
     setError(null); setNotice(null);
@@ -322,7 +323,7 @@ export default function SignIn() {
     setBusy(true);
     try {
       const res = mode === 'signin'
-        ? await signIn(email.trim(), password)
+        ? await signIn(email.trim(), password, rememberMe)
         : await signUp(email.trim(), password, { name: name.trim() || email.split('@')[0] });
       if (res.error) {
         if (form === formRevision.current) setError(accountError(res.error,
@@ -441,7 +442,7 @@ export default function SignIn() {
     setNotice(null);
     setOauthBusy('apple');
     try {
-      const result = await signInWithApple();
+      const result = await signInWithApple(rememberMe);
       if (result.cancelled) return;   // user dismissed — silent
       if (!result.userId || result.error) {
         if (form === formRevision.current) setError(accountError(result.error, 'Apple sign-in failed. Please try again.'));
@@ -463,7 +464,7 @@ export default function SignIn() {
     setNotice(null);
     setOauthBusy('google');
     try {
-      const result = await signInWithGoogle();
+      const result = await signInWithGoogle(rememberMe);
       if (result.cancelled) {
         // Store builds stay silent, as before: a cancel is the person's own choice.
         // A test build says how the browser session ended, because a redirect the
@@ -727,8 +728,11 @@ export default function SignIn() {
                 <Pressable
                   style={s.rememberLeft}
                   onPress={() => setRememberMe(v => !v)}
+                  disabled={busy || !!oauthBusy}
                   accessibilityRole="checkbox"
-                  accessibilityState={{ checked: rememberMe }}
+                  accessibilityLabel="Remember me"
+                  accessibilityHint="Stay signed in when you reopen the app on this device."
+                  accessibilityState={{ checked: rememberMe, disabled: busy || !!oauthBusy }}
                 >
                   <View style={[s.checkbox, rememberMe && s.checkboxOn]}>
                     {rememberMe && <Ionicons name="checkmark" size={11} color="#fff" />}

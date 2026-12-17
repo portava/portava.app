@@ -3,6 +3,7 @@
  * supabase.auth directly, so the implementation can be swapped or mocked.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { duringLogin } from '../lib/signInPersistence.ts';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { messagingSessionIdentity } from './messagingOwnerRequest.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
@@ -198,12 +199,12 @@ export async function ensureProfile(userId: string, email: string, meta?: { name
   }
 }
 
-export async function signIn(email: string, password: string): Promise<AuthResult> {
+export async function signIn(email: string, password: string, rememberMe = true): Promise<AuthResult> {
   if (!isSupabaseConfigured) return { userId: null, error: 'Supabase not configured' };
   if (__DEV__) console.log('[Auth] signIn');
   let data: any, error: any;
   try {
-    ({ data, error } = await supabase.auth.signInWithPassword({ email, password }));
+    ({ data, error } = await duringLogin(rememberMe, () => supabase.auth.signInWithPassword({ email, password })));
   } catch (e) {
     return { userId: null, error: networkMessage(e) };
   }
