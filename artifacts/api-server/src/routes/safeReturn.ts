@@ -933,6 +933,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
 
   const schema = z.object({
     recipientContactId: z.string().uuid(),
+    reviewedRecipientUserId: z.string().uuid().nullable().optional(),
     durationMinutes:    z.number().int().min(5).max(240).optional().default(60),
   });
 
@@ -970,6 +971,12 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
     sendError(res, "forbidden", "This contact has not been granted live location access"); return;
   }
 
+  // The picker may still be open when a contact row is reassigned. Null
+  // explicitly identifies a contact without an app user. Older callers omit it.
+  const reviewed = parsed.data.reviewedRecipientUserId;
+  if (reviewed !== undefined && reviewed !== contact.contact_user_id) {
+    sendError(res, "conflict", "The contact changed. Choose a contact again."); return;
+  }
   const share = await startShare(
     db,
     session.id,
@@ -982,11 +989,17 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
   if (!share) {
     sendError(res, "db_error", "Failed to start live share", { exposeDetail: true }); return;
   }
-  const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: (contact as any).contact_user_id ?? null, expiresAt: share.expiresAt ?? null });
+  if (reviewed !== undefined && (share.sessionId !== session.id || share.userId !== user.id ||
+      share.recipientContactId !== parsed.data.recipientContactId || share.recipientUserId !== reviewed)) {
+    sendError(res, "degraded_unavailable", "Could not verify the location share."); return;
+  }
+  const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
   res.status(201).json({ recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
     ok: true,
     share: {
       id: share.id,
+      ...(reviewed !== undefined && { sessionId: share.sessionId,
+        recipientContactId: share.recipientContactId, recipientUserId: share.recipientUserId }),
       status: share.status,
       startedAt: share.startedAt,
       expiresAt: share.expiresAt,
