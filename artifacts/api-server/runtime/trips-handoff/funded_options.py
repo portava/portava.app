@@ -2,7 +2,7 @@
 from copy import deepcopy
 from pde.common import PDEError, canonical, identifier, integer
 from pde.handoff import trips_module
-from whole_trail import build_scenario, evaluate_selection
+from whole_trail import ambiguous_overlap, build_scenario, evaluate_selection
 
 
 def require(condition):
@@ -102,15 +102,17 @@ def compare_options(job, now, snapshot, node_limit):
     status = result['status']
     chosen = []
     complete = search.get('complete', False)
+    if status == 'INFEASIBLE' and ambiguous_overlap(scenario, original):
+        status, complete = 'NEEDS_INFORMATION', False
     if status in ('OPTIMAL', 'FEASIBLE'):
         selected = {row['id'] for row in result['selections']}
         gross = account(scenario, exposure, credits, selected)
-        exact = evaluate_selection(job, now, gross, result['selections'])
+        exact, boarded = evaluate_selection(job, now, gross, result['selections'])
         if exact['status'] != 'FEASIBLE':
             status, complete = 'NEEDS_INFORMATION', False
         else:
             chosen = sorted(v['id'] for v in snapshot['visits'] if v['id'] in selected)
-            if result.get('conditional_options'):
+            if boarded or result.get('conditional_options'):
                 status, complete = 'FEASIBLE', False
     return dict(status=status, complete=complete, nodes=search.get('nodes', 0),
                 optional=chosen, certificate=None)

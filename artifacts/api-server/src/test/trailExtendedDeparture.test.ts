@@ -3,9 +3,268 @@ import {it} from 'node:test';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {createClient} from '@supabase/supabase-js';
 import { _setTestServiceClient } from '../lib/supabase.js';
-import {evaluateReviewedTrip} from '../lib/masterRanking/tripsHandoff.js';
+import {evaluateReviewedTrip,shadowReplanReviewedTrip} from '../lib/masterRanking/tripsHandoff.js';
 import {personalFareExposure,trailDeparture} from '../services/payments/trailFareAuthority.js';
 import {randomUUID} from 'node:crypto';
+
+// These facts are synthetic. Use the actual worker for both the departure gate
+// and the replan certificate so neither can silently waive the other's checks.
+function day() {
+  const {job,now}=JSON.parse(readFileSync(new URL('./fixtures/trailThreeStopDeparture.json',import.meta.url),'utf8'));
+  const [a,b]=job.people;
+  const [first,second,last]=job.binding.stops;
+  return {job,now,a,b,first,second,last,home:job.binding.origin,ready:job.binding.ready};
+}
+async function verdict(d:ReturnType<typeof day>, status:string) {
+  const result=await evaluateReviewedTrip({whole_trail:d.job,now:d.now});
+  const plan=await shadowReplanReviewedTrip(d.job,d.now);
+  assert.ok('status' in result && 'status' in plan);
+  assert.equal(result.status,status);
+  assert.equal(plan.status==='OPTIMAL'?'FEASIBLE':plan.status,status);
+  if (status==='NEEDS_INFORMATION') {
+    // Search can exhaust its finite choices while the evidence is incomplete.
+    assert.equal(plan.certificate,null);
+  }
+}
+
+it('a shared ride must depart once and arrive before each rider’s preparation',async()=>{
+  const d=day();
+  const {a,b,ready,home,first}=d;
+  b.calendar.commitments.push({id:'pickup',place:home,start:ready,end:ready+90});
+  a.facts.commitments.push({id:'meeting',place:first.place,start:ready+220,end:first.start,prep:10});
+  await verdict(d,'FEASIBLE');
+  a.facts.commitments[0].prep++;
+  await verdict(d,'NEEDS_INFORMATION');
+  // Individually timed walks are not a vehicle for two passengers.
+  d.job.legs[0].mode='walk';
+  for (const p of [a,b]) p.facts.modes.push('walk');
+  await verdict(d,'FEASIBLE');
+});
+it('the latest elapsed commitment can invalidate a traveler’s earlier location confirmation',async()=>{
+  const d=day();
+  const {b,home,ready,first}=d;
+  b.calendar.commitments.push({id:'connector',place:home,end_place:first.place,start:ready,end:ready+45});
+  d.now=ready+45;
+  await verdict(d,'NEEDS_INFORMATION');
+  b.facts.ready_at=d.now;
+  await verdict(d,'FEASIBLE');
+  b.facts.ready_at=ready;
+  b.facts.commitments.push({id:'return',place:first.place,end_place:home,start:d.now,end:d.now+30});
+  d.now+=30;
+  await verdict(d,'FEASIBLE');
+});
+it('keeps later obligations after a personal return and checks their preparation',async()=>{
+  const d=day();
+  const {a,home,last}=d;
+  const finish=last.start+last.duration+120;
+  a.facts.deadline=finish;
+  a.calendar.commitments.push({id:'home',place:home,start:finish,end:finish+300});
+  await verdict(d,'FEASIBLE');
+  a.facts.commitments.push({id:'call',place:home,start:finish+330,end:finish+600,prep:30});
+  await verdict(d,'FEASIBLE');
+  a.facts.commitments[0].prep++;
+  await verdict(d,'NEEDS_INFORMATION');
+});
+it('an exact possible copy requires reconciliation while a different location is a conflict',async()=>{
+  const d=day();
+  const {a,home,second}=d;
+  const copy={id:'imported',place:second.place,start:second.start,end:second.start+second.duration};
+  a.calendar.commitments.push(copy);
+  await verdict(d,'NEEDS_INFORMATION');
+  copy.place=home;
+  await verdict(d,'INFEASIBLE');
+});
+it('binds each ride to its stop occurrence even when two directed legs have identical places',async()=>{
+  const d=day();
+  d.last.place=d.first.place;
+  d.second.place=d.home;
+  for(const leg of d.job.legs) {
+    leg.depart_from=d.ready;
+    leg.depart_until=d.job.binding.deadline;
+  }
+  await verdict(d,'FEASIBLE');
+  d.job.legs[2].depart_until=d.second.start+d.second.duration;
+  await verdict(d,'NEEDS_INFORMATION');
+});
+
+function toPickup(seconds=240) {
+  const d=day();
+  const {a,now,ready,home}=d;
+  const key='walk-to-pickup';
+  a.facts.private_origin_walk=key;
+  a.facts.private_walks=[key];
+  a.facts.modes.push('walk');
+  a.calendar.private_walks=[{key,from:'hotel',to:home,observed:now,until:now+60,
+    seconds,walking:60,access:{},depart_from:ready,depart_until:ready+1}];
+  return d;
+}
+it('proves a private walk to a shared departure only with enough time, walking and authority',async()=>{
+  const d=toPickup();
+  d.a.facts.walk_limit=60;
+  await verdict(d,'FEASIBLE');
+  const plan=await shadowReplanReviewedTrip(d.job,d.now);
+  assert.ok('status' in plan && !plan.complete && !plan.certificate);
+  await verdict(toPickup(241),'NEEDS_INFORMATION');
+  d.a.facts.walk_limit--;
+  await verdict(d,'NEEDS_INFORMATION');
+  d.a.facts.walk_limit++;
+  d.a.facts.use_group_route=false;
+  await verdict(d,'NEEDS_INFORMATION');
+  d.a.facts.use_group_route=true;
+  d.a.calendar.private_walks[0].until=d.now;
+  await verdict(d,'NEEDS_INFORMATION');
+});
+it('keeps payer, personal fare and shared seat costs when proving a transfer',async()=>{
+  const d=toPickup();
+  const sponsor=d.job.people[2];
+  const leg=d.job.legs[0];
+  leg.fare=31;
+  d.job.allocations[d.job.binding.stops.length]={[sponsor.id]:31};
+  sponsor.facts.budget_minor=31+sponsor.facts.reserve_minor;
+  const ride=d.a.calendar.private_walks[0];
+  Object.assign(ride,{fare:18,mode:'transit',currency:'USD',payer:d.a.id,passengers:[d.a.id],provider:'test',receipt:'ticket'});
+  d.a.facts.budget_minor=18+d.a.facts.reserve_minor;
+  await verdict(d,'FEASIBLE');
+  sponsor.facts.budget_minor--;
+  await verdict(d,'NEEDS_INFORMATION');
+  sponsor.facts.budget_minor++;
+  d.a.facts.budget_minor--;
+  await verdict(d,'NEEDS_INFORMATION');
+  d.a.facts.budget_minor++;
+  leg.until=d.now;
+  await verdict(d,'NEEDS_INFORMATION');
+});
+it('retains a named ride when a quicker personal walk reaches the same place',async()=>{
+  const d=toPickup(60);
+  delete d.a.facts.private_origin_walk;
+  const walk=d.a.calendar.private_walks[0];
+  Object.assign(walk,{from:d.home,to:d.first.place});
+  await verdict(d,'FEASIBLE');
+  // A paid alternative cannot quietly disappear from the chosen day.
+  Object.assign(walk,{fare:15,currency:'USD',mode:'transit'});
+  await verdict(d,'NEEDS_INFORMATION');
+});
+
+function rideThrough() {
+  const d=day();
+  const {job,a,b}=d;
+  job.binding.stop_attendees=[[a.id,b.id],[b.id],[a.id,b.id]];
+  job.binding.leg_passengers=job.legs.map((leg:Record<string,unknown>)=>{
+    const passengers=[a.id,b.id];
+    Object.assign(leg,{passengers,capacity:2});
+    return passengers;
+  });
+  return d;
+}
+it('requires the complete chain for someone riding through a stop they do not attend',async()=>{
+  const d=rideThrough();
+  d.a.facts.stop_coverage[1]={};
+  d.a.calendar.commitments.push({id:'phone',place:d.second.place,start:d.second.start,end:d.second.start+d.second.duration});
+  await verdict(d,'FEASIBLE');
+  d.a.calendar.commitments=[];
+  await verdict(d,'FEASIBLE');
+  d.job.binding.leg_passengers[2].shift();
+  d.job.legs[2].party=1;
+  await verdict(d,'NEEDS_INFORMATION');
+});
+it('accepts a selected private walk across an unassigned gap only for its owner and occurrence',async()=>{
+  const d=rideThrough();
+  const {job,a,first,last,now}=d;
+  for (const i of [1,2]) {
+    job.binding.leg_passengers[i].shift();
+    job.legs[i].party=1;
+  }
+  await verdict(d,'NEEDS_INFORMATION');
+  const key='to-last';
+  a.facts.private_walks=[key];
+  a.facts.modes.push('walk');
+  const ready=first.start+first.duration;
+  const walk={key,from:first.place,to:last.place,observed:now,until:now+60,
+    seconds:last.start-ready,walking:80,access:{},depart_from:ready,depart_until:ready+1};
+  a.calendar.private_walks=[walk];
+  await verdict(d,'FEASIBLE');
+  walk.seconds++;
+  await verdict(d,'NEEDS_INFORMATION');
+  walk.seconds--;
+  a.facts.private_walks=[];
+  await verdict(d,'NEEDS_INFORMATION');
+});
+
+it('uses a paid connection just once across two identical private crossings',async()=>{
+  const d=day();
+  const {a,first,now,last}=d;
+  const start=first.start+first.duration;
+  const away='office';
+  const at=(id:string,place:string,from:number,to:number,end_place=place)=>
+    ({id,place,start:start+from,end:start+to,end_place});
+  a.calendar.commitments=[
+    at('first-out',first.place,0,15,away),at('back',first.place,45,50),
+    at('second-out',first.place,50,65,away),at('finish',first.place,115,120),
+  ];
+  const offer={key:'private',from:away,to:first.place,observed:now,until:now+60,seconds:25,
+    walking:10,access:{},depart_from:start,depart_until:last.start};
+  const paid={...offer,mode:'transit',fare:45,payer:a.id,passengers:[a.id],provider:'test',receipt:'paid',currency:'USD'};
+  const free={...offer,key:'path',seconds:40};
+  a.facts.modes.push('walk');
+  a.facts.private_walks=[paid.key,free.key];
+  a.calendar.private_walks=[paid,free];
+  await verdict(d,'FEASIBLE');
+  free.seconds=51;
+  await verdict(d,'NEEDS_INFORMATION');
+  free.seconds=40;
+  paid.payer=d.b.id;
+  await verdict(d,'NEEDS_INFORMATION');
+});
+it('keeps a through passenger on the reviewed clock even while other people visit the stop',async()=>{
+  const d=rideThrough();
+  const {job,a,b,second}=d;
+  // Only a boards from the first stop to the intermediate place. b attends
+  // the visit and has a separate approved walk there.
+  const leg=job.legs[1];
+  job.binding.leg_passengers[1]=[a.id];
+  Object.assign(leg,{passengers:[a.id],party:1,depart_from:second.start+1,depart_until:second.start+2});
+  job.legs.push({...leg,passengers:[b.id],mode:'walk',depart_from:d.first.start+d.first.duration,
+    depart_until:second.start,receipt:'walk-to-second'});
+  job.allocations.push({});
+  b.facts.modes.push('walk');
+  await verdict(d,'FEASIBLE');
+  leg.depart_from=second.start+second.duration;
+  leg.depart_until=leg.depart_from+1;
+  job.legs[2].depart_until=leg.depart_from+1;
+  await verdict(d,'NEEDS_INFORMATION');
+});
+
+it('joins two current personal walks only across the same waypoint with both windows and access',async()=>{
+  const d=toPickup(100);
+  const {a,ready,home}=d;
+  const first=a.calendar.private_walks[0];
+  first.to='waypoint';
+  const second={...first,key:'forward',from:first.to,to:home,seconds:140,
+    depart_from:ready+100,depart_until:ready+101};
+  a.calendar.private_walks.push(second);
+  a.facts.private_walks.push(second.key);
+  a.facts.walk_limit=120;
+  await verdict(d,'FEASIBLE');
+  second.depart_from++;
+  second.depart_until++;
+  await verdict(d,'NEEDS_INFORMATION');
+  second.depart_from-=2;
+  second.depart_until-=2;
+  await verdict(d,'NEEDS_INFORMATION');
+  second.depart_from++;
+  second.depart_until++;
+  a.facts.walk_limit--;
+  await verdict(d,'NEEDS_INFORMATION');
+  a.facts.walk_limit++;
+  a.facts.requirements=['stepFree'];
+  for (const leg of d.job.legs) leg.access={stepFree:'yes'};
+  for (const stop of d.job.binding.stops) stop.access=['stepFree'];
+  a.facts.endpoint_access={stepFree:'yes'};
+  first.access={stepFree:'yes'};
+  await verdict(d,'NEEDS_INFORMATION');
+  second.access={stepFree:'yes'};
+  await verdict(d,'FEASIBLE');
+});
 
 it('checks the entire three-stop route and the traveler’s imported obligation after the last stop',async t=>{
   const {now,job}=JSON.parse(readFileSync(new URL('./fixtures/trailThreeStopDeparture.json',import.meta.url),'utf8'));

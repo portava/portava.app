@@ -66,6 +66,20 @@ it('rechecks each finite choice at the reserve boundary including omitted and un
   }
   if(process.env.TRIPS_OPTIONS_EXPORT) writeFileSync(process.env.TRIPS_OPTIONS_EXPORT,JSON.stringify(records));
 });
+it('leaves a possible duplicate required booking unresolved while unrelated choices remain optional',async()=>{
+  const sample=example();
+  const first=sample.job.binding.stops[0];
+  const copied={id:'calendar-copy',start:first.start,end:first.start+first.duration,place:first.place};
+  sample.job.people[0].calendar.commitments.push(copied);
+  const blocked=await search(sample);
+  assert.ok('status' in blocked && blocked.status==='NEEDS_INFORMATION' && !blocked.complete,JSON.stringify(blocked));
+  assert.deepEqual(blocked.optional,[]);
+  copied.start=copied.end;
+  copied.end+=30;
+  const omitted=await search(sample);
+  assert.ok('status' in omitted && omitted.status==='OPTIMAL',JSON.stringify(omitted));
+  assert.deepEqual(omitted.optional,[]);
+});
 it('keeps mixed currency limits and sponsor authority independent',async()=>{
   const sample=example();
   const sponsor=sample.job.people[2];
