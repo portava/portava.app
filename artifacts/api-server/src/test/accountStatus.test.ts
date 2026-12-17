@@ -198,6 +198,22 @@ describe("GET /api/me/account-status", () => {
     assert.equal(body.deletionScheduledAt, null);
   });
 
+  for (const status of ["executing", "failed", "executed", "completed"]) {
+    it(`keeps ${status} requests separate from cancellable holds and ordinary deactivation`, async () => {
+      const profile = { id: ME, account_status: "deactivated" };
+      const request = { ...cycle, user_id: ME, status, scheduled_at: DELETION_DATE };
+      setup(baseState({ profiles: [profile], user_deletion_requests: [request] }));
+      const response = await req("/me/account-status");
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { accountStatus: "deletion_in_progress", deletionScheduledAt: null });
+      assert.deepEqual(await (await req("/me/delete-request")).json(), { pending: false, scheduledAt: null, inProgress: true });
+      assert.equal((await req("/me/reactivate", { method: "POST" })).status, 409);
+      assert.equal((await req("/me/delete-request", { method: "DELETE" })).status, 409);
+      assert.equal(profile.account_status, "deactivated");
+      assert.equal(request.status, status);
+    });
+  }
+
   it("returns pending_deletion with scheduled date when deletion request exists", async () => {
     setup(baseState({
       profiles: [{ id: ME, account_status: "deactivated" }],

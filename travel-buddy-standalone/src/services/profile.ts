@@ -583,7 +583,7 @@ export async function updatePrivacySettings(
 
 // ── Account status ────────────────────────────────────────────────────────────
 
-export type AccountStatus = 'active' | 'deactivated' | 'pending_deletion';
+export type AccountStatus = 'active' | 'deactivated' | 'pending_deletion' | 'deletion_in_progress';
 
 export interface AccountStatusResult {
   accountStatus: AccountStatus;
@@ -752,6 +752,7 @@ export async function requestAccountDeletion(owner?: MessagingOwnerRequest): Pro
 }
 
 export interface DeletionRequestState {
+  inProgress?: boolean;
   pending: boolean;
   scheduledAt: string | null;
 }
@@ -771,7 +772,8 @@ export async function getAccountDeletionRequest(owner?: MessagingOwnerRequest): 
     const body = (await res.json()) as any;
     return {
       ok: true,
-      data: { pending: body?.pending === true, scheduledAt: typeof body?.scheduledAt === 'string' ? body.scheduledAt : null },
+      data: body?.inProgress === true ? { inProgress: true, pending: false, scheduledAt: null }
+        : { pending: body?.pending === true, scheduledAt: typeof body?.scheduledAt === 'string' ? body.scheduledAt : null },
     };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };

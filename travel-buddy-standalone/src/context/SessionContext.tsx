@@ -112,6 +112,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const sessionEpoch = useRef(0);
   const [publishedEpoch, setPublishedEpoch] = useState(0);
   const statusRequest = useRef(0);
+  // Allow offline startup only until this session has a response. A later
+  // transport failure must preserve a restriction, its date or a retry wall.
+  const receivedStatus = useRef(false);
   useEffect(() => {
     let lastSessionId: string | undefined;
     let cleanup: Promise<unknown> | undefined;
@@ -128,6 +131,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (changed || sessionId) lastSessionId = sessionId;
       if (replaced) {
         sessionEpoch.current += 1;
+        receivedStatus.current = false;
         setRole(null);
         setRoleLoaded(false);
         setAccountStatus(null);
@@ -227,6 +231,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // user (or clears state on sign-out).
     if (userIdRef.current !== uid || publishedEpoch !== sessionEpoch.current || statusRequest.current !== request) return;
     if (result.ok && result.data) {
+      receivedStatus.current = true;
       setAccountStatus(result.data.accountStatus);
       setDeletionScheduledAt(result.data.deletionScheduledAt);
     } else if (result.errorKind === 'network_unreachable' || result.errorKind === TOKEN_UNAVAILABLE) {
@@ -241,18 +246,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       //                         user is signed out, and userId is non-null at
       //                         this call site, so the session is live.
       //
-      // In neither case has anything examined the account, so blocking the app
-      // behind "Couldn't verify your account" asserts a check that never ran.
-      // Assume active and keep retrying in the background until a real answer
-      // lands.
+      // Only a cold start with no earlier response may assume active.
+      // An offline status check cannot undo a previous server decision.
       //
       // 'unauthenticated' is deliberately NOT here. That is the server's 401 on
       // a token it received, and failing open on it would render the app for a
       // genuinely invalid, expired or revoked token. Real API responses
       // (unauthenticated / forbidden / deactivated / server errors) all still
       // fail closed below.
-      setAccountStatus('active');
-      setDeletionScheduledAt(null);
+      if (!receivedStatus.current) {
+        setAccountStatus('active');
+        setDeletionScheduledAt(null);
+      }
       statusRetryTimerRef.current = setTimeout(() => {
         statusRetryTimerRef.current = null;
         // Same generation fence: only retry while this user is still signed in.
@@ -261,6 +266,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
       }, OFFLINE_STATUS_RETRY_MS);
     } else {
+      receivedStatus.current = true;
       // Fail-closed: a real API/server response we cannot interpret as active.
       // Keep accountStatus = null (unknown) so AccountStatusGate blocks the
       // app and shows a retry screen until the status is confirmed.

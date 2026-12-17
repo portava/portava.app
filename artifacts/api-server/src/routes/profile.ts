@@ -1372,8 +1372,8 @@ router.put("/me/push-token", async (req, res) => {
 /* ---------------------------------------------------------------------------
  * GET /me/account-status — lightweight account health check
  * ---------------------------------------------------------------------------
- * Returns accountStatus ("active" | "deactivated" | "pending_deletion") and,
- * when pending_deletion, the scheduled deletion date.
+ * Returns a scheduled date only for a cancellable hold. Once deletion
+ * starts, only the account owner can read the restricted status here.
  * Uses the service client so the read bypasses RLS reliably.
  */
 router.get("/me/account-status", async (req, res) => {
@@ -1402,10 +1402,9 @@ router.get("/me/account-status", async (req, res) => {
 
   const rawStatus: string = (profile as any).account_status ?? "active";
 
-  // If the profile is deactivated, check whether there is a pending deletion
-  // request — if so, surface the more specific "pending_deletion" status so
-  // the mobile client can show the correct interstitial.
-  if (rawStatus === "deactivated") {
+  // The current cycle is unique by user. Filtering to pending here would
+  // hide a worker that already began erasure and offer reactivation.
+  if (rawStatus === "deactivated" || rawStatus === "pending_deletion") {
     // supabase-js RESOLVES on a database error, so `{ data: null, error }` and
     // "there is no pending deletion request" arrived here as the same value and
     // the second `.then` argument — a REJECTION handler — never fired. An
@@ -1418,7 +1417,6 @@ router.get("/me/account-status", async (req, res) => {
       .from("user_deletion_requests")
       .select("scheduled_at, status")
       .eq("user_id", user.id)
-      .eq("status", "pending")
       .maybeSingle();
 
     if (deletionErr) {
@@ -1427,7 +1425,11 @@ router.get("/me/account-status", async (req, res) => {
       return;
     }
 
-    if (deletionRow) {
+    if (deletionRow && deletionRow.status !== "pending" && deletionRow.status !== "cancelled") {
+      res.status(200).json({ accountStatus: "deletion_in_progress", deletionScheduledAt: null });
+      return;
+    }
+    if (deletionRow?.status === "pending") {
       res.status(200).json({
         accountStatus: "pending_deletion",
         deletionScheduledAt: (deletionRow as any).scheduled_at ?? null,
@@ -1624,7 +1626,8 @@ router.post("/me/delete-request", async (req, res) => {
  * GET /me/delete-request — check whether a pending deletion request exists
  * ---------------------------------------------------------------------------
  * Returns { pending: true, scheduledAt } if a pending request exists,
- * or { pending: false, scheduledAt: null } otherwise.
+ * or { pending: false, scheduledAt: null } otherwise. An unresolved or
+ * already executed cycle also returns inProgress to suppress edits.
  */
 router.get("/me/delete-request", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1650,6 +1653,7 @@ router.get("/me/delete-request", async (req, res) => {
   res.status(200).json({
     pending,
     scheduledAt: pending ? (data as any).scheduled_at : null,
+    ...(data && !pending && data.status !== "cancelled" ? { inProgress: true } : {}),
   });
 });
 

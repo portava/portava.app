@@ -34,7 +34,7 @@ function DeactivatedScreen() {
     setLoading(true);
     setError(null);
     const result = await reactivateAccount();
-    if (result.ok) {
+    if (result.ok || result.errorKind === 'conflict') {
       await refreshAccountStatus();
     } else {
       setError(result.message ?? 'Could not reactivate. Please try again.');
@@ -84,7 +84,7 @@ function PendingDeletionScreen({ scheduledAt }: { scheduledAt: string | null }) 
     setLoading(true);
     setError(null);
     const result = await reactivateAccount();
-    if (result.ok) {
+    if (result.ok || result.errorKind === 'conflict') {
       await refreshAccountStatus();
     } else {
       setError(result.message ?? 'Could not cancel deletion. Please try again.');
@@ -129,8 +129,8 @@ function PendingDeletionScreen({ scheduledAt }: { scheduledAt: string | null }) 
   );
 }
 
-function StatusErrorScreen() {
-  const { refreshAccountStatus } = useSession();
+function StatusErrorScreen({ deleting = false }: { deleting?: boolean }) {
+  const { refreshAccountStatus, signOut } = useSession();
   const [retrying, setRetrying] = useState(false);
 
   async function handleRetry() {
@@ -143,12 +143,16 @@ function StatusErrorScreen() {
     <SafeAreaView style={styles.root}>
       <ScrollView contentContainerStyle={styles.inner} bounces={false}>
         <Text style={styles.icon}>⚠️</Text>
-        <Text style={styles.heading}>Couldn't verify your account</Text>
+        <Text style={styles.heading}>
+          {deleting ? 'Account deletion has started' : "Couldn't verify your account"}
+        </Text>
         <Text style={styles.body}>
-          We were unable to confirm your account status. Please check your
-          connection and try again.
+          {deleting
+            ? 'We can’t confirm that every step has finished. You can check the status or sign out.'
+            : 'We were unable to confirm your account status. Please check your connection and try again.'}
         </Text>
         <TouchableOpacity
+          accessibilityRole="button"
           style={[styles.primaryBtn, retrying && styles.btnDisabled]}
           onPress={handleRetry}
           disabled={retrying}
@@ -157,9 +161,14 @@ function StatusErrorScreen() {
           {retrying ? (
             <ActivityIndicator color={color.onInk} />
           ) : (
-            <Text style={styles.primaryBtnLabel}>Try again</Text>
+            <Text style={styles.primaryBtnLabel}>{deleting ? 'Check status' : 'Try again'}</Text>
           )}
         </TouchableOpacity>
+        {deleting && (
+          <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut}>
+            <Text style={styles.secondaryBtnLabel}>Sign out</Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -176,6 +185,7 @@ function StatusErrorScreen() {
  *    confirm the account is active so we do not let the user through.
  *  - 'deactivated'       → show reactivation interstitial.
  *  - 'pending_deletion'  → show cancellation interstitial.
+ *  - 'deletion_in_progress' → only offer a status check and sign-out.
  *  - 'active'            → render children.
  */
 export function AccountStatusGate({ children }: PropsWithChildren) {
@@ -198,6 +208,10 @@ export function AccountStatusGate({ children }: PropsWithChildren) {
   // Status fetch failed — cannot confirm account is active; block and offer retry.
   if (accountStatus === null) {
     return <StatusErrorScreen />;
+  }
+
+  if (accountStatus === 'deletion_in_progress') {
+    return <StatusErrorScreen deleting />;
   }
 
   if (accountStatus === 'pending_deletion') {

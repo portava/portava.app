@@ -58,7 +58,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 // ── Module-level mock state ────────────────────────────────────────────────
@@ -114,6 +114,7 @@ jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn() }));
 
+import { reactivateAccount } from '../../services/profile.ts';
 import { SessionProvider, useSession } from '../../context/SessionContext.tsx';
 import { AccountStatusGate } from '../AccountStatusGate.tsx';
 
@@ -132,6 +133,7 @@ async function renderGate() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGetAccountStatus.mockReset();
   mockAuthCallback = null;
 });
 
@@ -161,6 +163,62 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
 
     expect(await screen.findByText(WALL)).toBeTruthy();
     expect(screen.queryByText(APP)).toBeNull();
+  });
+
+  it('does not offer reactivation or cancellation after deletion started, even on an offline refresh', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({
+      ok: true, data: { accountStatus: 'deletion_in_progress', deletionScheduledAt: null },
+    }).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable' })
+      .mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    await renderGate();
+    expect(await screen.findByText('Account deletion has started')).toBeTruthy();
+    expect(screen.queryByText('Cancel deletion')).toBeNull();
+    expect(screen.queryByText('Your account is deactivated')).toBeNull();
+    expect(screen.queryByText(APP)).toBeNull();
+    await fireEvent.press(screen.getByText('Check status'));
+    await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Account deletion has started')).toBeTruthy();
+    expect(screen.queryByText(APP)).toBeNull();
+    expect(screen.getByText('Sign out')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Check status'));
+    expect(await screen.findByText(APP)).toBeTruthy();
+  });
+
+  it('rechecks the account when a worker wins a cancellation race', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({
+      ok: true, data: { accountStatus: 'pending_deletion', deletionScheduledAt: '2026-12-17T14:00:00Z' },
+    }).mockResolvedValue({
+      ok: true, data: { accountStatus: 'deletion_in_progress', deletionScheduledAt: null },
+    });
+    jest.mocked(reactivateAccount).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'conflict' });
+    await renderGate();
+    await fireEvent.press(await screen.findByText('Cancel deletion'));
+    expect(await screen.findByText('Account deletion has started')).toBeTruthy();
+    expect(screen.queryByText('Cancel deletion')).toBeNull();
+    expect(screen.queryByText(APP)).toBeNull();
+    expect(reactivateAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unavailable token cannot replace a server refusal, even on retry', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'unauthenticated' })
+      .mockResolvedValue({ ok: false, data: null, errorKind: TOKEN_UNAVAILABLE });
+    await renderGate();
+    await fireEvent.press(await screen.findByText('Try again'));
+    expect(await screen.findByText(WALL)).toBeTruthy();
+    expect(screen.queryByText(APP)).toBeNull();
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a restriction on viewer replacement before the new offline check', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({
+      ok: true, data: { accountStatus: 'deletion_in_progress', deletionScheduledAt: null },
+    }).mockResolvedValue({ ok: false, data: null, errorKind: 'network_unreachable' });
+    await renderGate();
+    expect(await screen.findByText('Account deletion has started')).toBeTruthy();
+    await act(async () => { mockAuthCallback?.('user-2'); });
+    expect(await screen.findByText(APP)).toBeTruthy();
+    expect(screen.queryByText('Account deletion has started')).toBeNull();
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
   });
 
   it('POSITIVE CONTROL: a server verdict of deactivated is still enforced', async () => {

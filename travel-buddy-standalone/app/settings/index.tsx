@@ -29,7 +29,7 @@ export default function Settings() {
 }
 
 function ViewerSettings() {
-  const { signOut, isAuthed, configured, userId } = useSession();
+  const { signOut, isAuthed, configured, userId, refreshAccountStatus } = useSession();
   const [owner] = useState(captureMessagingOwnerRequest);
   const current = useCallback(() => !!owner && owner.ownerId === userId && owner.isCurrent(), [owner, userId]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -37,6 +37,7 @@ function ViewerSettings() {
   // A pending deletion request: the account is hidden and is deleted on this
   // date unless cancelled. Read from the server so it survives a restart.
   const [deletionScheduledAt, setDeletionScheduledAt] = useState<string | null>(null);
+  const [needsDeletionCheck, setNeedsDeletionCheck] = useState(false);
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
   const [killSwitchCount, setKillSwitchCount] = useState(0);
 
@@ -50,7 +51,8 @@ function ViewerSettings() {
       });
       getAccountDeletionRequest(owner).then((r) => {
         if (!current()) return;
-        if (r.ok && r.data?.pending) setDeletionScheduledAt(r.data.scheduledAt ?? '');
+        if (r.ok && r.data?.inProgress) setNeedsDeletionCheck(true);
+        else if (r.ok && r.data?.pending) setDeletionScheduledAt(r.data.scheduledAt ?? '');
       });
     });
   }, [owner, current, userId]);
@@ -148,6 +150,10 @@ function ViewerSettings() {
             if (!owner || !current()) return;
             const res = await reactivateAccount(owner);
             if (!current()) return;
+            if (res.errorKind === 'conflict') {
+              setNeedsDeletionCheck(true);
+              return;
+            }
             const directive = applyReactivateResult(res);
             if (directive.type === 'success') {
               setAccountStatus(directive.nextStatus);
@@ -173,6 +179,10 @@ function ViewerSettings() {
             if (!owner || !current()) return;
             const res = await requestAccountDeletion(owner);
             if (!current()) return;
+            if (res.errorKind === 'conflict') {
+              setNeedsDeletionCheck(true);
+              return;
+            }
             if (res.ok) {
               const scheduledAt = res.data?.scheduledAt ?? null;
               // The server hides the account while the deletion is pending.
@@ -203,6 +213,10 @@ function ViewerSettings() {
             if (!owner || !current()) return;
             const res = await cancelAccountDeletion(owner);
             if (!current()) return;
+            if (res.errorKind === 'conflict') {
+              setNeedsDeletionCheck(true);
+              return;
+            }
             if (res.ok) {
               setDeletionScheduledAt(null);
               setAccountStatus('active');
@@ -641,7 +655,17 @@ function ViewerSettings() {
 
           {(configured && isAuthed) && (
             <>
-              {deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'reactivate' && (
+              {needsDeletionCheck && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Check deletion status"
+                  style={styles.row}
+                  onPress={refreshAccountStatus}
+                >
+                  <Text style={styles.item}>Check deletion status</Text>
+                </Pressable>
+              )}
+              {!needsDeletionCheck && deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'reactivate' && (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleReactivate}
@@ -649,7 +673,7 @@ function ViewerSettings() {
                   <Text style={[styles.item, { color: color.success }]}>Reactivate account</Text>
                 </Pressable>
               )}
-              {deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'deactivate' && (
+              {!needsDeletionCheck && deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'deactivate' && (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleDeactivate}
@@ -657,7 +681,7 @@ function ViewerSettings() {
                   <Text style={[styles.item, { color: color.mute }]}>Deactivate account</Text>
                 </Pressable>
               )}
-              {deletionScheduledAt !== null ? (
+              {!needsDeletionCheck && (deletionScheduledAt !== null ? (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleCancelDeletion}
@@ -678,7 +702,7 @@ function ViewerSettings() {
                 >
                   <Text style={[styles.item, { color: color.signal }]}>Delete account</Text>
                 </Pressable>
-              )}
+              ))}
               <Pressable
                 style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => onItem('Log out')}
