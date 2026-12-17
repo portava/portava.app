@@ -1857,6 +1857,12 @@ describe("Crew story media follows the exact trip", () => {
   const read = (overrides: FakeState) => authorizeMediaAccess(makeClient({
     stories: [story], trips: [trip], tripMembers: [accepted], ...overrides,
   }), VIEWER, "post-media", path);
+  it("denies a named exclusion even for public media and an accepted crew member", async () => {
+    for (const visibility of ["public", "trip_crew"]) {
+      assert.equal(await read({ stories:[{...story,visibility,hidden_user_ids:[VIEWER]}] }),false);
+      assert.equal(await read({ stories:[{...story,visibility,hidden_user_ids:[OWNER]}] }),true);
+    }
+  });
   it("serves an accepted viewer when the owner has no membership row", async () => {
     assert.equal(await read({}), true);
   });

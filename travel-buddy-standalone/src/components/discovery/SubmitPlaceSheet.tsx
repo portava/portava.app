@@ -29,6 +29,8 @@ const CATEGORIES = [
   'beaches', 'transport', 'events', 'places',
 ];
 
+const STAR_NAMES = ['1 star', '2 stars', '3 stars', '4 stars', '5 stars'];
+
 const PLACE_TYPES: { key: 'hidden_gem' | 'traveler_pick'; label: string; desc: string }[] = [
   { key: 'hidden_gem',    label: 'Hidden Gem',     desc: 'A secret spot most tourists miss' },
   { key: 'traveler_pick', label: 'Traveler Pick',  desc: "A favourite you'd recommend to anyone" },
@@ -290,14 +292,20 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 maxLength={40}
               />
 
-              {/* Rating */}
+              {/* Rating — optional: each value is its own radio; choosing the
+                  checked value again clears it, and the control says so. */}
               <Text style={styles.label}>Your rating</Text>
-              <View style={styles.starsRow}>
+              <View style={styles.starsRow} accessibilityRole="radiogroup" accessibilityLabel="Your rating, optional">
                 {[1, 2, 3, 4, 5].map((star) => (
                   <Pressable
                     key={star}
                     onPress={() => setRating(rating === star ? null : star)}
+                    disabled={submitting}
                     hitSlop={6}
+                    accessibilityRole="radio"
+                    accessibilityLabel={STAR_NAMES[star - 1]}
+                    accessibilityState={{ checked: rating === star, disabled: submitting }}
+                    accessibilityHint={rating === star ? 'Selected. Activate again to clear your rating.' : undefined}
                   >
                     <Star
                       size={28}

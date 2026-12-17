@@ -31,6 +31,7 @@ import {
   visibleFromOf,
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
+import { excludesStoryViewer } from "./storyHighlightVisibility.js";
 import { resolveStoryRetentionConfig, retentionDatesFor } from "../services/stories/storyRetentionPolicy.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -735,7 +736,7 @@ async function decide(
   try {
     const { data: stories, error: storiesErr } = await sc
       .from("stories")
-      .select("owner_id, state, visibility, close_friends_only, expires_at, trip_id")
+      .select("owner_id, state, visibility, close_friends_only, expires_at, trip_id, hidden_user_ids")
       .in("media_url", urlForms)
       .limit(1);
     noteLookupFailure("3d stories", storiesErr, { bucket, path });
@@ -775,6 +776,7 @@ async function decide(
       // able to not take. The owner is unaffected; they never reach this
       // branch.
       if (story.state !== "saved") {
+        if (excludesStoryViewer(story, viewerId)) return false;
         const live =
           story.state === "active" &&
           (!story.expires_at || new Date(story.expires_at).getTime() > Date.now());

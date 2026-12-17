@@ -493,3 +493,70 @@ it("the legacy restriction narrows public and trip stories on both reads", async
     await check([S_PUBLIC, S_CREW]);
   } finally { await app.close(); }
 });
+
+describe("Private audience data stays with the Story owner", () => {
+  for (const surface of ["feed", "detail"] as const) {
+    it(`redacts both lists on the ${surface} while keeping the authorized story`, async () => {
+      const app = await startApp();
+      try {
+        const row = app.tables.stories.find(s => s.id === S_PUBLIC)!;
+        Object.assign(row, { visibility: "custom", allowed_user_ids: [U.ACC, U.COHOST], hidden_user_ids: [U.PEND] });
+        const result = await call(app, "GET", "/api/stories/" + (surface === "feed" ? "feed" : S_PUBLIC), U.ACC);
+        assert.equal(result.status, 200);
+        const viewed = surface === "feed" ? result.body.users.flatMap((u:any) => u.stories).find((s:any) => s.id === S_PUBLIC) : result.body;
+        assert.equal(viewed.id, S_PUBLIC);
+        assert.ok(!("allowed_user_ids" in viewed));
+        assert.ok(!("hidden_user_ids" in viewed));
+        const own = await call(app, "GET", "/api/stories/" + S_PUBLIC, U.OWNER);
+        assert.equal(own.status, 200);
+        assert.deepEqual(own.body.allowed_user_ids, [U.ACC, U.COHOST]);
+        assert.deepEqual(own.body.hidden_user_ids, [U.PEND]);
+      } finally { await app.close(); }
+    });
+  }
+
+  for (const [name,id] of [["public", S_PUBLIC], ["accepted crew", S_CREW], ["custom", S_PUBLIC]] as const) {
+    it(`respects a named exclusion on the ${name} feed, detail, reaction and reply`, async () => {
+      const app = await startApp();
+      try {
+        const row = app.tables.stories.find(s => s.id === id)!;
+        row.hidden_user_ids = [U.ACC];
+        if (name === "custom") Object.assign(row,{visibility:"custom", allowed_user_ids:[U.ACC,U.COHOST]});
+        const feed = await call(app,"GET","/api/stories/feed",U.ACC);
+        assert.equal(feed.status,200);
+        const path = "/api/stories/" + id;
+        const detail = await call(app,"GET",path,U.ACC);
+        const react = await call(app,"POST",path+"/react",U.ACC,{emoji:"🔥"});
+        const reply = await call(app,"POST",path+"/reply",U.ACC,{message:"hello"});
+        assert.deepEqual([feedStoryIds(feed.body).has(id),detail.status,react.status,reply.status,app.tables.story_replies.length],
+          [false,404,404,404,0]);
+        assert.equal((await call(app,"GET",path,U.COHOST)).status,200);
+        assert.equal((await call(app,"GET",path,U.OWNER)).status,200);
+      } finally { await app.close(); }
+    });
+  }
+
+  it("returns an exact sender, story and message receipt and acknowledges a reaction", async () => {
+    const app = await startApp();
+    try {
+      const path = "/api/stories/" + S_CREW;
+      const reply = await call(app,"POST",path+"/reply",U.ACC,{message:"Private reply"});
+      assert.equal(reply.status,201);
+      assert.ok(reply.body.id);
+      assert.deepEqual([reply.body.story_id,reply.body.user_id,reply.body.message],[S_CREW,U.ACC,"Private reply"]);
+      const reaction = await call(app,"POST",path+"/react",U.ACC,{emoji:"🔥"});
+      assert.equal(reaction.status,200);
+      assert.deepEqual(reaction.body,{ok:true});
+    } finally { await app.close(); }
+  });
+
+  it("keeps a readable story available without claiming a failed view write succeeded", async () => {
+    const app = await startApp({failTables:new Set(["story_views"])});
+    try {
+      const result = await call(app,"GET","/api/stories/"+S_PUBLIC,U.ACC);
+      assert.equal(result.status,200);
+      assert.equal(result.body.id,S_PUBLIC);
+      assert.equal(result.body.viewedByMe,false);
+    } finally { await app.close(); }
+  });
+});

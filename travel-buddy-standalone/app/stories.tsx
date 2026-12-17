@@ -21,7 +21,8 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../src/theme/tokens.ts';
-import { getStoriesFeed, getMyStories, type StoryFeedUser } from '../src/services/stories.ts';
+import { useMediaSurfaceActivity } from '../src/hooks/useMediaSurfaceActivity.ts';
+import { getStory, getStoriesFeed, getMyStories, type StoryFeedUser } from '../src/services/stories.ts';
 import { StoryViewer } from '../src/components/StoryViewer.tsx';
 import { StoryComposer } from '../src/components/StoryComposer.tsx';
 import { AvatarImage } from '../src/components/ui/DisplayMediaImage.tsx';
@@ -41,12 +42,16 @@ export default function StoriesRoute() {
 function StoriesForViewer() {
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<State>({ kind: 'loading' });
-  const [viewing, setViewing] = useState<StoryFeedUser | null>(null);
+  const [author, setAuthor] = useState<string | null>(null);
+  const viewing = state.kind !== 'ready' || !author ? null
+    : state.mine?.userId === author ? state.mine : state.others.find(u => u.userId === author) ?? null;
+  const { active, isCurrent } = useMediaSurfaceActivity(() => {}, { requireActive: true });
   const [composerOpen, setComposerOpen] = useState(false);
 
   const revision = React.useRef(0);
   const load = useCallback(async () => {
     const request = ++revision.current;
+    setAuthor(null);
     setState({ kind: 'loading' });
     const [mine, feed] = await Promise.all([getMyStories(), getStoriesFeed()]);
     if (request !== revision.current) return;
@@ -62,10 +67,33 @@ function StoriesForViewer() {
 
   useEffect(() => { void load(); return () => { revision.current++; }; }, [load]);
 
+  // The detail owner upserts story_views. The feed ring changes only after
+  // the same account and author receive an acknowledgement for this item.
+  const recordView = useCallback(async (id: string) => {
+    if (!author || !isCurrent()) return false;
+    const request = revision.current;
+    const current = () => request === revision.current && isCurrent();
+    const result = await getStory(id, author, current);
+    if (!current()) return false;
+    const removed = !result.ok && result.unavailable;
+    if (!removed && (!result.ok || result.story.viewedByMe !== true)) return false;
+    setState(previous => {
+      if (previous.kind !== 'ready') return previous;
+      const others = previous.others.map(user => {
+        if (user.userId !== author) return user;
+        const stories = removed ? user.stories.filter(s => s.id !== id)
+          : user.stories.map(s => s.id === id ? { ...s, viewedByMe: true } : s);
+        return { ...user, stories, hasUnviewed: stories.some(s => !s.viewedByMe) };
+      }).filter(user => user.stories.length > 0);
+      return { ...previous, others };
+    });
+    return !removed;
+  }, [author, isCurrent]);
+
   const openMine = () => {
     if (state.kind !== 'ready') return;
     if (state.mineError) { void load(); return; }
-    if (state.mine && state.mine.stories.length > 0) setViewing(state.mine);
+    if (state.mine && state.mine.stories.length > 0) setAuthor(state.mine.userId);
     else setComposerOpen(true);
   };
 
@@ -113,6 +141,7 @@ function StoriesForViewer() {
                 </View>
               </Pressable>
               <Text style={s.section}>From people you follow and travel with</Text>
+              {state.others.length > 0 && <Text style={s.caption}>When you watch a story, its author can see your profile in the viewer list.</Text>}
             </View>
           )}
           ListEmptyComponent={(
@@ -121,7 +150,9 @@ function StoriesForViewer() {
             </View>
           )}
           renderItem={({ item }) => (
-            <Pressable style={s.row} onPress={() => setViewing(item)} accessibilityRole="button" testID={`stories-user-${item.userId}`}>
+            <Pressable style={s.row} onPress={() => setAuthor(item.userId)} accessibilityRole="button" testID={`stories-user-${item.userId}`}
+              accessibilityLabel={`${primaryIdentityText({ name: item.name, handle: item.handle })}, ${item.stories.length === 1 ? '1 story' : item.stories.length + ' stories'}, ${item.hasUnviewed ? 'unseen' : 'all seen'}`}
+              accessibilityHint="The author can see your profile in the viewer list.">
               <View style={[s.ring, item.hasUnviewed ? s.ringOn : s.ringOff]}>
                 <AvatarImage uri={item.avatarUrl} size={avatar.s36} />
               </View>
@@ -134,7 +165,8 @@ function StoriesForViewer() {
         />
       )}
 
-      <StoryViewer visible={viewing !== null} feedUser={viewing} onClose={() => setViewing(null)} />
+      <StoryViewer visible={viewing !== null} feedUser={viewing} onClose={() => setAuthor(null)}
+        onStoryViewed={active && !composerOpen && viewing !== null && state.kind === 'ready' && viewing !== state.mine ? recordView : undefined} />
       <StoryComposer visible={composerOpen} onCheckLater={() => { void load(); }} onClose={() => setComposerOpen(false)} onPosted={() => { setComposerOpen(false); void load(); }} />
     </View>
   );

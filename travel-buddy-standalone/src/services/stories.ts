@@ -139,14 +139,21 @@ export async function getStoriesFeed(): Promise<StoryFeedResult | { ok: false; m
 
 // ── Single story ──────────────────────────────────────────────────────────────
 
-export async function getStory(id: string): Promise<{ ok: true; story: Story } | { ok: false; message: string }> {
+/** This endpoint also records a viewer. Never call it for prefetch or a feed preview. */
+export async function getStory(id: string, expectedAuthor?: string, isCurrent?: () => boolean):
+  Promise<{ ok: true; story: Story } | { ok: false; message: string; unavailable?: boolean }> {
+  const failure = { ok: false as const, message: 'Could not verify this story.' };
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return failure;
   try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/stories/${id}`, { headers });
-    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
-    return { ok: true, story: await res.json() };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    const res = await fetchOwnedApi('/api/stories/' + id, { isCurrent });
+    if (res.status === 403 || res.status === 404) return { ...failure, unavailable: true };
+    if (!res.ok || res.status !== 200) return failure;
+    const story = await res.json();
+    if (story?.id !== id || !story.owner_id || (expectedAuthor && story.owner_id !== expectedAuthor)
+      || story.state !== 'active' || !(Date.parse(story.expires_at) > Date.now())) return failure;
+    return { ok: true, story };
+  } catch {
+    return failure;
   }
 }
 
@@ -237,50 +244,63 @@ export async function deleteStory(id: string): Promise<{ ok: boolean; message?: 
 // ── Viewers ───────────────────────────────────────────────────────────────────
 
 export async function getViewers(storyId: string): Promise<ViewersResult | { ok: false; message: string }> {
+  const unavailable = { ok: false as const, message: 'Viewers could not be loaded.' };
   try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/stories/${storyId}/viewers`, { headers });
-    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
-    return { ok: true, ...(await res.json()) };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
-  }
+    const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/viewers`);
+    if (res.status !== 200) return unavailable;
+    const data = await res.json();
+    if (data?.hidden === true) return { ok: true, hidden: true, viewers: [], total: 0 };
+    if (data?.hidden !== false || !Array.isArray(data.viewers) ||
+        !data.viewers.every((viewer: StoryViewer) => typeof viewer?.userId === 'string' && viewer.userId.trim() &&
+          typeof viewer.handle === 'string' && viewer.handle.trim() && typeof viewer.viewedAt === 'string' &&
+          Number.isFinite(Date.parse(viewer.viewedAt)))) return unavailable;
+    return { ok: true, hidden: false, viewers: data.viewers, total: data.viewers.length };
+  } catch { return unavailable; }
 }
 
 // ── Reactions ─────────────────────────────────────────────────────────────────
 
 export async function reactToStory(storyId: string, emoji: string): Promise<{ ok: boolean }> {
   try {
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/stories/${storyId}/react`, {
-      method: 'POST', headers, body: JSON.stringify({ emoji }),
+    const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/react`, {
+      method: 'POST', body: { emoji },
     });
-    return { ok: res.ok };
+    return { ok: res.status === 200 && (await res.json())?.ok === true };
   } catch { return { ok: false }; }
 }
 
 // ── Replies ───────────────────────────────────────────────────────────────────
 
-export async function replyToStory(storyId: string, message: string): Promise<{ ok: boolean }> {
+export async function replyToStory(storyId: string, message: string, owner = captureMessagingOwnerRequest()): Promise<{ ok: boolean }> {
+  if (!owner?.isCurrent()) return { ok: false };
   try {
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/stories/${storyId}/reply`, {
-      method: 'POST', headers, body: JSON.stringify({ message }),
+    const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/reply`, {
+      owner, method: 'POST', body: { message },
     });
-    return { ok: res.ok };
+    if (res.status !== 201) return { ok: false };
+    const reply = await res.json();
+    return { ok: owner.isCurrent() && typeof reply?.id === 'string' && !!reply.id.trim() &&
+      reply.story_id === storyId && reply.user_id === owner.ownerId && reply.message === message };
   } catch { return { ok: false }; }
 }
 
 // ── Save to highlight ─────────────────────────────────────────────────────────
 
-export async function saveToHighlight(storyId: string): Promise<{ ok: true; highlightId: string } | { ok: false; message: string }> {
-  try { // The route CREATES a Highlight from the story (no highlightId is read); a 409 says why this audience cannot.
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/stories/${storyId}/save-to-highlight`, {
-      method: 'POST', headers, body: JSON.stringify({}),
-    }); const j = await res.json().catch(() => null) as { highlightId?: unknown; message?: string } | null;
-    return res.ok && typeof j?.highlightId === 'string' ? { ok: true, highlightId: j.highlightId as string } : { ok: false, message: j?.message ?? 'Could not save this story to your highlights. Please try again.' };
-  } catch { return { ok: false, message: 'You appear to be offline. Check your connection and try again.' }; }
+export async function saveToHighlight(storyId: string): Promise<
+  { ok: true; highlightId: string; linked?: false } | { ok: false; message: string }
+> {
+  const failed = { ok: false as const, message: 'Could not confirm the save. Check your highlights before trying again.' };
+  try {
+    // The story can create only one highlight. Keep the same command on retry
+    // even after the app restarts or a reply is lost between create and link.
+    const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/save-to-highlight`, {
+      method: 'POST', body: {}, headers: { 'Idempotency-Key': `story-highlight:${storyId}` },
+    });
+    const data = await res.json();
+    if (res.status === 409 && typeof data?.message === 'string') return { ok: false, message: data.message };
+    if (![200, 201].includes(res.status) || typeof data?.highlightId !== 'string' || !data.highlightId.trim()) return failed;
+    return { ok: true, highlightId: data.highlightId, ...(data.linked === false ? { linked: false as const } : {}) };
+  } catch { return failed; }
 }
 
 // ── Close Friends ─────────────────────────────────────────────────────────────

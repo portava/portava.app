@@ -22,7 +22,7 @@ import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { appStorageUrlInfo } from "../lib/mediaUrl.js";
 import { ownerFromPath } from "../lib/mediaAccess.js";
-import { resolveHighlightVisibilityForStory, PROMOTABLE_STORY_VISIBILITIES } from "../lib/storyHighlightVisibility.js";
+import { excludesStoryViewer, resolveHighlightVisibilityForStory, PROMOTABLE_STORY_VISIBILITIES } from "../lib/storyHighlightVisibility.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
 
@@ -188,9 +188,9 @@ const undecidable = (error: unknown): StoryAccess => ({ allowed: false, reason: 
 export async function checkStoryAccess(sc: any, story: any, viewerId: string): Promise<StoryAccess> {
   if (viewerId === story.owner_id) return ALLOW;
 
-  if (await isBlocked(sc, story.owner_id, viewerId)) return DENY;
+  if (excludesStoryViewer(story, viewerId) || await isBlocked(sc, story.owner_id, viewerId)) return DENY;
 
-  const vis: StoryVisibility = story.visibility ?? "public";
+  const vis: StoryVisibility = story.visibility;
 
   // A legacy close-friends flag can narrow an audience, never widen it.
   if (vis === "close_friends" || story.close_friends_only) {
@@ -234,11 +234,7 @@ export async function checkStoryAccess(sc: any, story: any, viewerId: string): P
   }
 
   if (vis === "custom") {
-    const hidden: string[] = story.hidden_user_ids ?? [];
-    const allowed: string[] = story.allowed_user_ids ?? [];
-    if (hidden.includes(viewerId)) return DENY;
-    if (allowed.includes(viewerId)) return ALLOW;
-    return DENY;
+    return Array.isArray(story.allowed_user_ids) && story.allowed_user_ids.includes(viewerId) ? ALLOW : DENY;
   }
 
   return DENY;
@@ -262,6 +258,14 @@ function denyStory(req: any, res: any, access: StoryAccess, storyId: string): vo
 export const STORY_COLS = "id, owner_id, media_url, media_type, caption, visibility, close_friends_only, trip_id, event_id, place_id, expires_at, saved_to_highlight_id, state, hide_viewer_list, created_at, allowed_user_ids, hidden_user_ids";
 
 // ── POST /stories — create ────────────────────────────────────────────────────
+
+// The full audience is needed for authorization, but only the author can
+// inspect their allow and hide lists. Never include them on a viewer card.
+function storyForReader(row: Record<string, any>, viewer: string) {
+  if (row.owner_id === viewer) return row;
+  const { allowed_user_ids: _allowed, hidden_user_ids: _hidden, ...visible } = row;
+  return visible;
+}
 
 const createStorySchema = z.object({
   mediaUrl:       z.string().min(1, "mediaUrl is required"),
@@ -492,6 +496,7 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   const visible = (storyRows ?? []).filter((s: any) => {
     if (isExcluded(blockedIds, s.owner_id as string)) return false;
     if (s.owner_id === user.id) return true;
+    if (excludesStoryViewer(s, user.id)) return false;
     const vis: StoryVisibility = s.visibility;
     if ((vis === "close_friends" || s.close_friends_only) && !closeFriendOfOwnerIds.has(s.owner_id)) return false;
     if (vis === "public" || vis === "close_friends") return true;
@@ -503,10 +508,7 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
       return !!crew && crew.has(user.id) && crew.has(s.owner_id);
     }
     if (vis === "custom") {
-      const hidden: string[] = s.hidden_user_ids ?? [];
-      const allowed: string[] = s.allowed_user_ids ?? [];
-      if (hidden.includes(user.id)) return false;
-      return allowed.includes(user.id);
+      return Array.isArray(s.allowed_user_ids) && s.allowed_user_ids.includes(user.id);
     }
     return false;
   });
@@ -540,7 +542,7 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
 
   const users = ownerIds.slice(0, limit).map((ownerId) => {
     const stories = (ownerMap.get(ownerId) ?? []).map((s: any) => ({
-      ...s,
+      ...storyForReader(s, user.id),
       viewedByMe: viewedSet.has(s.id),
     }));
     return {
@@ -589,12 +591,15 @@ router.get("/stories/:id", asyncHandler(async (req, res) => {
   const access = await checkStoryAccess(sc, story, user.id);
   if (!access.allowed) { denyStory(req, res, access, id); return; }
 
-  // Record view (upsert, non-fatal) for non-owners
+  // A missing receipt must not mark this story seen. A failed view write
+  // still leaves the already-authorized content readable.
+  let viewedByMe = false;
   if (user.id !== (story as any).owner_id) {
-    await sc
-      .from("story_views")
-      .upsert({ story_id: id, viewer_id: user.id, viewed_at: new Date().toISOString() }, { onConflict: "story_id,viewer_id" })
-      .then(undefined, () => {});
+    try {
+      const result = await sc.from("story_views")
+        .upsert({ story_id: id, viewer_id: user.id, viewed_at: new Date().toISOString() }, { onConflict: "story_id,viewer_id" });
+      viewedByMe = result?.error === null;
+    } catch { /* No acknowledgement. */ }
   }
 
   // Get view count for owner
@@ -604,9 +609,7 @@ router.get("/stories/:id", asyncHandler(async (req, res) => {
     viewCount = count ?? 0;
   }
 
-  const viewedByMe = user.id !== (story as any).owner_id;
-
-  res.status(200).json({ ...(story as any), viewCount, viewedByMe });
+  res.status(200).json({ ...storyForReader(story, user.id), viewCount, viewedByMe });
 }));
 
 // ── DELETE /stories/:id — soft-delete ────────────────────────────────────────

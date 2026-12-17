@@ -2007,7 +2007,7 @@ exists at capture time. It is refused on both counts:
   and only while `media_canonical_enabled` is on.
 - **It is not opaque.** `media_assets.owner_user_id` is one join away for any
   reader of this table. The byte gate itself reads it
-  (`` `artifacts/api-server/src/lib/mediaAccess.ts:410#if ((asset as any).owner_user_id) owner = (asset as any).owner_user_id;` ``).
+  (`` `artifacts/api-server/src/lib/mediaAccess.ts:411#if ((asset as any).owner_user_id) owner = (asset as any).owner_user_id;` ``).
   That is the same re-identification, derivable instead of direct.
 
 ### §45.3 What was built
