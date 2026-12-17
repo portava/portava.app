@@ -46,3 +46,5 @@ Recomputed [six journey medians](/Users/areyouok/build/rumazi-local-qualificatio
 At the evidence snapshot, [mixed funding](claude-mixed-funding-handoff.md) reproduced an invalid `paid` enum, and [Telegraph withdrawal](claude-telegraph-withdrawal-handoff.md) had ten passing baseline checks with seven React warnings. Neither delivery directory had a repair. No [legacy credit](claude-discovery-legacy-credit-handoff.md) or [start audit](claude-safe-return-start-audit-handoff.md) package was present at the assigned paths. Recheck for subsequent deliveries.
 
 Verified all 372 earlier hashes for mobile sheets, Events offer recovery and Safe Return timer recovery. Their existing limits remain. Live rescue stays off, ranking in shadow and RAB gates open.
+
+Follow-up at `f104e165a` · [Paired screen comparison](performance-4140.md#december-17-matched-screen-comparison) and [Telegraph withdrawal](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trips-clock-performance/README.md#telegraph-withdrawal). The Trips formatter and request-status repairs passed locally. Live and device evidence remain separate.

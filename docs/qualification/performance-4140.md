@@ -48,3 +48,26 @@ At `e713fadda` the [matched 520-row runs](/Users/areyouok/build/rumazi-local-qua
 The first signed beta installed successfully but closed when the owner launched it. The iPhone crash report identified the debug Hermes engine paired with release React Native. A cached build marker had caused Xcode to skip replacing Hermes. After rebuilding, the arm64 UUIDs of all three packaged frameworks matched their release archives. The new packaging check reproduced and rejected the mixed build.
 
 The repaired update installed as Portava 1.0.1 (7). On the owner's next launch, iOS showed the same app process for 22.8 seconds and reported no fresh Portava crash. Navigation, first-screen render latency, transferred image bytes, fast scrolling, memory and frame times still await a physical performance trace. [Repaired device receipt](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/startup-repair/iphone-update-receipt.json)
+
+## December 17 matched screen comparison
+
+Local app base `8aff52536`, integration `f104e165a`. [Evidence and replay instructions](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trips-clock-performance/README.md) · [Measured samples](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trips-clock-performance/screen-summary.csv) · [Delayed reply checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trips-clock-performance/clock-confirmed.log).
+
+The two app exports differ only in Trips time rendering and the existing itinerary zone formatter. Each cell is median / p95 elapsed milliseconds in the local renderer. The six screens used 40 measured samples per version over four rounds with the run order reversed each round. Separate processes measured 112 payer and 44 booking samples per version. The trials used synthetic replies and the same 20-second test limit. Background load varied.
+
+| Journey | Before | Reusing zone rules |
+| --- | ---: | ---: |
+| Discovery | 5.71 / 14.27 | 4.97 / 8.35 |
+| Buddy search | 15.86 / 21.43 | 14.92 / 21.91 |
+| Trail details | 5.05 / 8.56 | 4.36 / 9.36 |
+| Trips | 57.70 / 124.91 | 60.06 / 123.61 |
+| Booking refusal | 51.29 / 122.66 | 61.33 / 115.97 |
+| Payer conflict reconciliation | 28.20 / 40.36 | 26.69 / 40.49 |
+| Isolated payer conflict | 29.29 / 41.64 | 27.35 / 40.24 |
+| Isolated booking refusal | 62.63 / 125.00 | 62.13 / 131.59 |
+
+Payer reconciliation improved in all four mixed rounds and three isolated rounds. The same four owner calls included one decision and the authoritative reread. A warm payer interaction constructed one formatter, down from 33. The proposal identified the repeated work. The app reuses its existing map with a 32-zone limit including unavailable zones. It holds no viewer, appointment, label or payment data. No financial decision logic changed. The 8,640 recorded labels matched and the median cost of formatting one label fell from 66.20 to 7.89 microseconds.
+
+Trips showed mixed results. Booking was slower in all four mixed rounds. Instrumentation found neither changed module loaded during the separate booking trials, where the median difference fell below 1 ms. Keep the mixed result and high tail latency open. Only the shared clock path has a demonstrated reduction in work. The benchmark does not establish full app, device or production gains.
+
+Cold and cached Discovery reads each made one service request and three local cache reads. Page walks returned 45 unique places and 25 unique Buddy results. Six delayed booking and six payer responses per version showed no early success and exactly one write per action. The Trail service fixture served 32 of 64 in order with five reads. It does not model the block predicate. Further work includes real API and database plans, physical release scroll, transfer, frame and memory measurements, and examining the remaining cache reads before changing them.
