@@ -2531,14 +2531,14 @@ router.get("/admin/deletion-requests", async (req, res) => {
 
   const { data, error } = await sc
     .from("user_deletion_requests")
-    .select("user_id, requested_at, scheduled_at, status")
+    .select("deletion_request_id, user_id, requested_at, scheduled_at, status")
     .eq("status", "pending")
     .order("scheduled_at", { ascending: true })
     .limit(limit);
 
   if (error) { sendError(res, "db_error", error.message); return; }
-  // Table is keyed by user_id (no surrogate id column); expose it as `id`
-  // so existing admin clients keep working.
+  // Keep the existing user-based route alias. Only deletion_request_id
+  // identifies the receipt, and a new request may reuse a cancelled row.
   const rows = (data ?? []).map((r: any) => ({ id: r.user_id, ...r }));
   void logAdminAccess(sc, admin.userId, "profile", "list", "view", accessReason(req));
   res.json({ requests: rows, total: rows.length });
@@ -2550,21 +2550,38 @@ router.post("/admin/deletion-requests/:id/execute", async (req, res) => {
   if (!admin) return;
   const { sc, userId: adminUserId } = admin;
 
-  const { data: reqRow, error: reqErr } = await sc
-    .from("user_deletion_requests")
-    .select("user_id, status")
+  const { deletionRequestId, requestedAt, scheduledAt } = req.body ?? {};
+  if (typeof deletionRequestId !== "string" || !deletionRequestId ||
+      typeof requestedAt !== "string" || !Number.isFinite(Date.parse(requestedAt)) ||
+      typeof scheduledAt !== "string" || !Number.isFinite(Date.parse(scheduledAt))) {
+    sendError(res, "invalid_payload", "Refresh and confirm the specific deletion request.");
+    return;
+  }
+
+  const readPending = () => sc.from("user_deletion_requests")
+    .select("deletion_request_id, user_id, requested_at, scheduled_at, status")
     .eq("user_id", req.params.id)
     .eq("status", "pending")
     .maybeSingle();
-
+  const { data: reqRow, error: reqErr } = await readPending();
   if (reqErr) { sendError(res, "db_error", reqErr.message); return; }
   if (!reqRow) { sendError(res, "not_found", "Deletion request not found or already executed"); return; }
 
-  const userId = (reqRow as any).user_id as string;
+  // Preserve PostgREST timestamp precision. A cancelled row may be reused
+  // with the same primary key and a different request or due date.
+  const matches = (row: typeof reqRow | null) => row?.user_id === req.params.id &&
+    row.status === "pending" && row.deletion_request_id === deletionRequestId &&
+    row.requested_at === requestedAt && row.scheduled_at === scheduledAt;
+  if (!matches(reqRow)) { sendError(res, "conflict", "Deletion request changed. Refresh and review again."); return; }
+  const userId = reqRow.user_id;
 
-  // Audit first (fail-closed)
-  const auditR = await logModerationAction(sc, userId, adminUserId, "account_deleted", "Account deletion executed");
-  if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; }
+  // The audit write can itself race cancellation. Recheck before the first
+  // irreversible call. This read alone does not fence a concurrent worker.
+  const auditR = await logModerationAction(sc, userId, adminUserId, "account_deleted", "Manual account deletion requested");
+  if (!auditR.ok) { sendError(res, "db_error", "Deletion audit could not be saved."); return; }
+  const latest = await readPending();
+  if (latest.error) { sendError(res, "db_error", "Could not verify deletion request."); return; }
+  if (!matches(latest.data)) { sendError(res, "conflict", "Deletion request changed. Refresh and review again."); return; }
 
   // The full cascade lives in AccountDeletionService so this manual path and
   // the scheduled worker can never drift apart. It removes posts + media (DB
@@ -2573,6 +2590,7 @@ router.post("/admin/deletion-requests/:id/execute", async (req, res) => {
   const outcome = await executeAccountDeletion(sc, userId, {
     actorId: adminUserId,
     reason: "Account deletion executed",
+    review: { deletionRequestId, requestedAt, scheduledAt },
   });
 
   // Profile city/visibility changed — drop any cached Compass Home payload
@@ -2580,7 +2598,7 @@ router.post("/admin/deletion-requests/:id/execute", async (req, res) => {
   invalidateCompassHomeCache(userId);
 
   if (!outcome.ok) {
-    const failed = outcome.steps.filter((s) => !s.ok).map((s) => `${s.step}: ${s.error}`).join("; ");
+    const failed = outcome.steps.filter((s) => !s.ok).map((s) => s.step).join(", ");
     sendError(res, "db_error", `Account deletion did not complete — ${failed}`, { exposeDetail: true });
     return;
   }
@@ -2588,7 +2606,11 @@ router.post("/admin/deletion-requests/:id/execute", async (req, res) => {
   res.json({
     ok: true,
     userId,
+    deletionRequestId,
+    requestedAt,
+    scheduledAt,
     executedAt: outcome.executedAt,
+    stepCount: outcome.steps.length,
     steps: outcome.steps,
     warnings: outcome.warnings,
   });

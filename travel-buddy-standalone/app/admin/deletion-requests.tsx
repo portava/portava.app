@@ -17,8 +17,10 @@
  * Admin-only on the server (requireAdmin); useRequireAdmin only keeps a
  * non-admin from landing here.
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useSession } from '../../src/context/SessionContext';
@@ -48,68 +50,105 @@ function day(iso: string | null): string {
 }
 
 export default function AdminDeletionRequestsScreen() {
+  const pending = useRequireAdmin();
+  const { isAuthed, role, userId } = useSession();
+  const scope = usePrivateSurfaceKey();
+  if (pending) return <ActivityIndicator accessibilityLabel="Checking admin access" />;
+  if (!isAuthed || role !== 'admin') return null;
+  const operator = captureMessagingOwnerRequest();
+  if (!operator || operator.ownerId !== userId) return <AdminHeader title="Reopen the deletion queue" />;
+  return <DeletionQueue key={scope} operator={operator} />;
+}
+
+function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   const insets = useSafeAreaInsets();
-  const { isAuthed, loading: sessionLoading } = useSession();
   const workerOn = useFeatureFlags().isEnabled('account_deletion_worker_enabled');
-  useRequireAdmin();
-
-  useEffect(() => {
-    if (!sessionLoading && !isAuthed) router.replace('/(auth)/sign-in' as any);
-  }, [isAuthed, sessionLoading]);
-
+  const owner = useRef(operator).current;
+  const active = useRef(false);
+  const revision = useRef(0);
+  const submitting = useRef(false);
   const [data, setData] = useState<Load>({ state: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [rowError, setRowError] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const [result, setResult] = useState<DeletionOutcome | null>(null);
 
-  const load = useCallback(async () => {
-    setData({ state: 'loading' });
-    const r = await listDeletionRequests();
-    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
-  }, []);
+  React.useLayoutEffect(() => () => { active.current = false; revision.current++; }, []);
+  const current = useCallback((version: number) =>
+    active.current && owner.isCurrent() && revision.current === version, [owner]);
 
-  useEffect(() => {
-    if (!sessionLoading && isAuthed) void load();
-  }, [load, isAuthed, sessionLoading]);
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
-
-  const run = useCallback(async (userId: string) => {
-    setBusyId(userId);
-    setRowError((e) => ({ ...e, [userId]: '' }));
+  const load = useCallback(async (message = '', refresh = false) => {
+    if (!active.current || !owner.isCurrent() || submitting.current) return;
+    const version = ++revision.current;
+    setNotice(message);
     setResult(null);
-    const r = await executeDeletionRequest(userId);
-    setBusyId(null);
+    setRefreshing(refresh);
+    setData({ state: 'loading' });
+    const r = await listDeletionRequests({ owner, isCurrent: () => current(version) });
+    if (!current(version)) return;
+    setRefreshing(false);
+    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+  }, [owner, current]);
+
+  usePrivateFocusEffect(useCallback(() => {
+    active.current = true;
+    void load();
+    return () => {
+      active.current = false;
+      revision.current++;
+      setData({ state: 'loading' });
+      setResult(null);
+      setNotice('');
+    };
+  }, [load]));
+
+  async function run(row: DeletionRequest, reviewed: number) {
+    if (!current(reviewed) || submitting.current) return;
+    const version = ++revision.current;
+    submitting.current = true;
+    setBusy(true);
+    setNotice('');
+    setResult(null);
+    const r = await executeDeletionRequest(row, { owner, isCurrent: () => current(version) });
+    submitting.current = false;
+    setBusy(false);
+    if (!current(version)) {
+      if (active.current && owner.isCurrent()) void load('Deletion unconfirmed. Review the refreshed queue.');
+      return;
+    }
     if (!r.ok) {
-      setRowError((e) => ({ ...e, [userId]: r.error }));
+      if (r.denied) {
+        setData({ state: 'error', message: 'Admin access could not be verified.' });
+        return;
+      }
+      // Reconcile the pending list without replaying an irreversible POST.
+      void load(`Deletion unconfirmed. ${r.error}`);
       return;
     }
     setResult(r.data);
-    setData((d) => (d.state === 'ready' ? { state: 'ready', rows: d.rows.filter((x) => x.user_id !== userId) } : d));
-  }, []);
+    setData(d => d.state === 'ready' ? { state: 'ready', rows: d.rows.filter(x => x !== row) } : d);
+  }
 
-  const confirmRun = useCallback((userId: string) => {
+  // The native prompt can outlive a refresh, role change or sign-in.
+  const reviewed = revision.current;
+  function confirmRun(row: DeletionRequest) {
+    if (!current(reviewed) || submitting.current) return;
     Alert.alert(
       'Delete this account now?',
-      'This permanently deletes the account, its posts and media, and the sign-in. It cannot be undone.',
+      `Request from ${day(row.requested_at)}, due ${day(row.scheduled_at)}. This permanently deletes the account, its posts and media, and the sign-in. It cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete now', style: 'destructive', onPress: () => void run(userId) },
+        { text: 'Delete now', style: 'destructive', onPress: () => void run(row, reviewed) },
       ],
     );
-  }, [run]);
+  }
 
   const now = Date.now();
 
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Account deletions" subtitle="Pending requests; run one by hand and see every step" />
-      <ScrollView contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+      <ScrollView testID="deletions-list" contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('', true)} />}>
         <View style={a.card} testID="deletion-worker-state">
           <Text style={a.meta}>
             {workerOn
@@ -126,17 +165,19 @@ export default function AdminDeletionRequestsScreen() {
           </View>
         </View>
 
+        {busy && <Text style={a.meta} accessibilityLiveRegion="polite">Waiting for deletion confirmation…</Text>}
+        {!!notice && <Text style={a.formError} accessibilityRole="alert">{notice}</Text>}
         {result && (
           <View style={a.card} testID="deletion-result">
             <Text style={a.notice} accessibilityLiveRegion="polite">
-              {result.ok ? 'Deleted. Every step finished.' : 'Finished with problems. Check the steps below.'}
+              {!result.warnings.length && result.steps.every(s => s.ok && !s.error) ? 'Deleted. Every step finished.' : 'Finished with problems. Check the steps below.'}
             </Text>
-            {result.steps.map((s) => (
-              <Text key={s.step} style={s.ok ? a.meta : a.formError} testID={`deletion-step-${s.step}`}>
+            {result.steps.map((s, index) => (
+              <Text key={`${index}:${s.step}`} style={s.ok ? a.meta : a.formError} testID={`deletion-step-${s.step}`}>
                 {s.ok ? '✓' : '✗'} {s.step}{typeof s.count === 'number' ? ` (${s.count})` : ''}{s.error ? `: ${s.error}` : ''}
               </Text>
             ))}
-            {result.warnings.map((w) => <Text key={w} style={a.formError}>Warning: {w}</Text>)}
+            {result.warnings.map((w, index) => <Text key={index} style={a.formError}>Warning: {w}</Text>)}
           </View>
         )}
 
@@ -150,14 +191,13 @@ export default function AdminDeletionRequestsScreen() {
         {data.state === 'ready' && data.rows.map((r) => {
           const due = !!r.scheduled_at && new Date(r.scheduled_at).getTime() <= now;
           return (
-            <View key={r.user_id} style={a.card} testID={`deletion-${r.user_id}`}>
+            <View key={r.deletion_request_id} style={a.card} testID={`deletion-${r.user_id}`}>
               <Text style={a.mono} selectable>{r.user_id}</Text>
               <Text style={a.meta}>Requested {day(r.requested_at)} · {due ? 'Due now' : `Due ${day(r.scheduled_at)}`}</Text>
               <View style={a.row}>
-                <AdminButton label="Delete now" tone="danger" disabled={busyId === r.user_id} testID={`deletion-run-${r.user_id}`}
-                  onPress={() => confirmRun(r.user_id)} />
+                <AdminButton label="Delete now" tone="danger" disabled={busy} testID={`deletion-run-${r.user_id}`}
+                  onPress={() => confirmRun(r)} />
               </View>
-              {!!rowError[r.user_id] && <Text style={a.formError} accessibilityRole="alert">Not deleted: {rowError[r.user_id]}</Text>}
             </View>
           );
         })}

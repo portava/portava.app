@@ -186,6 +186,8 @@ export interface DeletionOutcome {
 }
 
 export interface ExecuteOptions {
+  /** Exact pending request approved by the manual reviewer. */
+  review?: { deletionRequestId: string; requestedAt: string; scheduledAt: string };
   /** Admin user id for the audit row, or null when executed by the scheduler. */
   actorId: string | null;
   reason?: string | null;
@@ -1556,27 +1558,40 @@ export async function executeAccountDeletion(
   if (authOk) {
     markedOk = await step(steps, "mark_request_completed", async () => {
       await assertAccountMediaEmpty(sc, userId);
-      must(
-        await sc
-          .from("user_deletion_requests")
-          .update({
-            status: "completed",
-            executed_at: executedAt,
-            completed_at: executedAt,
-            // Owner ruling 3: on completion the receipt stops naming a person.
-            // The WHERE below is evaluated before this SET, so clearing user_id
-            // in the same statement is safe — and doing it in a SECOND statement
-            // would leave a window where a completed receipt still identifies
-            // someone, which is the state the ruling forbids.
-            user_id: null,
-            policy_version: DELETION_POLICY_VERSION,
-            worker_version: DELETION_WORKER_VERSION,
-            deleted_counts: deletedCounts,
-            tombstoned_counts: tombstonedCounts,
-          })
-          .eq("user_id", userId),
-        "mark request completed",
-      );
+      const update = sc.from("user_deletion_requests").update({
+        status: "completed",
+        executed_at: executedAt,
+        completed_at: executedAt,
+        // Owner ruling 3: on completion the receipt stops naming a person.
+        // The WHERE below is evaluated before this SET, so clearing user_id
+        // in the same statement is safe — and doing it in a SECOND statement
+        // would leave a window where a completed receipt still identifies
+        // someone, which is the state the ruling forbids.
+        user_id: null,
+        policy_version: DELETION_POLICY_VERSION,
+        worker_version: DELETION_WORKER_VERSION,
+        deleted_counts: deletedCounts,
+        tombstoned_counts: tombstonedCounts,
+      });
+      if (!opts.review) {
+        must(await update.eq("user_id", userId), "mark request completed");
+        return;
+      }
+      // Auth deletion can null the subject via FK before completion. Never
+      // fall back to a newer request for the same user or accept zero writes.
+      const { deletionRequestId, requestedAt, scheduledAt } = opts.review;
+      const receipt = must(await update
+        .eq("deletion_request_id", deletionRequestId)
+        .eq("requested_at", requestedAt)
+        .eq("scheduled_at", scheduledAt)
+        .eq("status", "pending")
+        .or(`user_id.eq.${userId},user_id.is.null`)
+        .select("deletion_request_id, user_id, status, completed_at")
+        .maybeSingle(), "mark reviewed request completed");
+      if (receipt.data?.deletion_request_id !== deletionRequestId || receipt.data.status !== "completed" ||
+          receipt.data.user_id !== null || Date.parse(receipt.data.completed_at) !== Date.parse(executedAt)) {
+        throw new Error("Deletion receipt could not be confirmed");
+      }
     });
   }
 
