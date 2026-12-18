@@ -88,13 +88,13 @@ export async function exerciseReplacements({
   const mixedUp = "src/migrations/4332_trail_mixed_admission.sql";
   const claimUp = "src/migrations/4333_trail_dispatch_claim.sql", ownerUp = "src/migrations/4334_trail_dispatch_owner.sql";
   const claimDown = "../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql", ownerDown = "../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql";
-  const retirementDown = "scripts/rollback/4369_trail_retired_replacement.sql";
+  const retirementDown = "../../db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql";
   const retirementUp = "src/migrations/4369_trail_retired_replacement.sql";
-  const fundingDown = "scripts/rollback/4354_trail_service_evidence_original_charge.sql";
+  const fundingDown = "../../db/rollback/2026-12-17-4354-trail-service-evidence-original-charge-rollback.sql";
   const fundingUp = "src/migrations/4354_trail_service_evidence_original_charge.sql";
-  const generationDown = "scripts/rollback/4368_trail_confirmed_generation.sql";
+  const generationDown = "../../db/rollback/2026-12-17-4368-trail-confirmed-generation-rollback.sql";
   const generationUp = "src/migrations/4368_trail_confirmed_generation.sql";
-  const readerDown = "scripts/rollback/4353_trail_mixed_native_payment_status_text.sql";
+  const readerDown = "../../db/rollback/2026-12-17-4353-trail-mixed-native-payment-status-text-rollback.sql";
   const readerUp = "src/migrations/4353_trail_mixed_native_payment_status_text.sql";
   const mixedDown = "../../db/rollback/2026-12-16-4332-trail-mixed-admission-rollback.sql";
   const integrated = sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
