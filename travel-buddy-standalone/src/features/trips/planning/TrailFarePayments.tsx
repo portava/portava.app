@@ -20,8 +20,9 @@ const blocked = {
   terms_changed:'. What was agreed has changed since you approved it.', expired:'. The time for it has passed.',
   not_now:' now. An approval may be missing, somebody\'s plans may have changed, or the plan may be closed.',
 };
+const blockedReason = z.enum(['terms_changed','expired','not_now']).optional().catch(undefined);
 const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),capture_pending:z.boolean().optional(),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
-  refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),can_place_hold:z.boolean().optional(),can_capture:z.boolean().optional(),capture_blocked:z.enum(['terms_changed','expired','not_now']).optional().catch(undefined),refund_offer:z.object({token:z.string().regex(/^[a-f0-9]{64}$/),amount_minor:n.positive()}).nullable().optional(),
+  refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),can_place_hold:z.boolean().optional(),can_capture:z.boolean().optional(),capture_blocked:blockedReason,hold_blocked:blockedReason,refund_offer:z.object({token:z.string().regex(/^[a-f0-9]{64}$/),amount_minor:n.positive()}).nullable().optional(),
   last_verified:z.object({at:z.string(),captured:n,refunded:n}).nullable().optional(),
   state:z.enum(Object.keys(states) as [keyof typeof states,...(keyof typeof states)[]]),captured:n.optional(),refunded:n.optional(),processorExposure:n});
 const cursor=z.object({before:z.string().datetime({offset:true}),id});
@@ -115,6 +116,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:str
         money(row.last_verified.captured,row.currency)} · Refunded {money(row.last_verified.refunded,row.currency)}</Text>}
       {row.captured!==undefined && <Text>Collected {money(row.captured,row.currency)} · Refunded {money(row.refunded??0,row.currency)}</Text>}
       {row.withdrawn && row.state!=='withdrawn' && <Text>Permission withdrawn</Text>}
+      {row.hold_blocked && <Text>You cannot place this hold{blocked[row.hold_blocked]}</Text>}
       {row.capture_blocked && <Text>You cannot {row.capture_pending?'try this again':'pay this'}{blocked[row.capture_blocked]} {row.can_void
         ? row.provider+' has released it. Ask for the release below to end the hold.'
         : 'The hold ends when it expires, or when '+row.provider+' releases it and you ask for that here.'}</Text>}

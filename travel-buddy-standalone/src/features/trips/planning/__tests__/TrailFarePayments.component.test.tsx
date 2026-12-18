@@ -189,6 +189,13 @@ describe('a held payment that cannot be taken', () => {
   const CHANGED = '. What was agreed has changed since you approved it.';
   const NOT_NOW = " now. An approval may be missing, somebody's plans may have changed, or the plan may be closed.";
 
+  it('does not describe a refused new hold as money already held', async () => {
+    await open({ ...held, state: 'authorized_by_payer', can_place_hold: false, can_capture: false, hold_blocked: 'terms_changed' });
+    expect(await screen.findByText('You cannot place this hold' + CHANGED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Place fare hold/ })).toBeNull();
+    expect(screen.queryByText(/The hold ends when/)).toBeNull();
+  });
+
   it.each([
     ['terms_changed', {}, 'You cannot pay this' + CHANGED + ENDS],
     ['expired', {}, 'You cannot pay this. The time for it has passed.' + ENDS],

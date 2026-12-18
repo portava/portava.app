@@ -85,7 +85,13 @@ somebody blocked somebody. A payment whose permission was withdrawn says that in
 
 This is a reading, not a promise. The claim still decides, and it can refuse for a reason the
 history does not look at, such as a traveler's budget or the carrier's own record. If the review
-cannot be read because of an error, the payment is listed and offered as before.
+cannot be read because of an error, history remains visible and the payment action is
+temporarily unavailable. Refreshing the history checks the review again.
+
+Before a hold is placed the same checks apply to the offer to place one. A refusal sets
+`can_place_hold` to false and supplies `hold_blocked` with the corresponding reason from the
+table. The screen explains why a new hold is unavailable without claiming that funds are
+already held. The checkout and capture commands still check the current terms independently.
 
 ### Scope
 
@@ -203,7 +209,6 @@ Nothing below was decided here. Each line says what happens today.
 
 - The migration's header names two ways out and does not mention when the first one closes. The
   table above is right. The file is pinned by its hash, so the comment stays.
-- "Place fare hold" is still offered after the terms changed. It is refused and moves no money.
 - A hold that a worker from before 4385 claims twice counts as a capture.
 - The processor is synthetic. A real one's capture timeout, hold expiry and webhook delay have
   not been measured. No device was used.

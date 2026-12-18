@@ -646,7 +646,18 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     assert.deepEqual([await capture.slow, await offer(p)], [{ state: "captured" }, ["captured", false, null]]);
   });
 
-  it("F31 each payment is compared with its own review, and a review that cannot be read hides nothing", async () => {
+  it("F31 a stale approval offers neither a new hold nor capture", async () => {
+    const p = await approvedPayment(w, worker, `Day ${++made}`, { limit: 5000 });
+    assert.equal((await p.row(other)).can_place_hold, true);
+    assert.equal((await respond(p, "ana", "share")).status, 200);
+    const row = await p.row(other);
+    assert.deepEqual([row.can_place_hold, row.hold_blocked, row.can_capture, row.capture_blocked],
+      [false, "terms_changed", false, undefined]);
+    assert.equal(await p.act("place_hold", other), null);
+    assert.deepEqual(captures(p), []);
+  });
+
+  it("F31 unread reviews keep history visible without offering capture", async () => {
     const p = await heldPayment(w, worker, `Day ${++made}`, { limit: 5000 });
     const beside = await heldPayment(w, worker, `Day ${++made}`, { trip: p.trip, hour: 12, limit: 5000 });
     assert.deepEqual([await offer(p), await offer(beside)], [OFFERED, OFFERED]);
@@ -654,7 +665,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     assert.deepEqual([await offer(p), await offer(beside)], [CHANGED, OFFERED]);
     await w.all("REVOKE EXECUTE ON FUNCTION public.trail_fare_context(uuid,uuid,uuid) FROM service_role");
     try {
-      assert.deepEqual([await offer(p), await offer(beside)], [OFFERED, OFFERED], "both are listed, as before this was looked at");
+      assert.deepEqual([await offer(p), await offer(beside)], [NOT_NOW, NOT_NOW], "both remain listed until review can be checked");
       assert.equal(await p.act("capture", other).catch(() => null), null);
     } finally { await w.all("GRANT EXECUTE ON FUNCTION public.trail_fare_context(uuid,uuid,uuid) TO service_role"); }
     assert.deepEqual([await offer(p), captures(p)], [CHANGED, []]);
