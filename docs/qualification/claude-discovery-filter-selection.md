@@ -1,8 +1,10 @@
 # Claude handoff · Discovery filter selection for screen readers
 
-Make the active distance, minimum rating and sort order clear to someone using VoiceOver or TalkBack. Limit this job to the 11 choices in the existing [FilterStrip](../../travel-buddy-standalone/src/components/discovery/DiscoveryCategoryTab.tsx#L85) and one focused mounted test file.
+Make the active distance, minimum rating and sort order clear to someone using VoiceOver or TalkBack. Limit this job to the 11 choices in the existing [FilterStrip](../../travel-buddy-standalone/src/components/discovery/DiscoveryCategoryTab.tsx#L91) and one focused mounted test file.
 
-## What remains
+**Closed locally by Codex on December 17.** The [publication review](claude-github-review-dec17.md#discovery-filter-selection) confirmed no prior delivery. Keep this brief as the original acceptance scope. Avoid reassigning the implementation. VoiceOver and TalkBack checks remain open on physical devices.
+
+## Original scope
 
 The [original comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/pulse-action-ownership/combined-accessibility.csv) records three open A11Y-10 locations in this file. On both `e1d05ce1f` and the integrated base below, those three Pressable templates still express selection through styles. They render four distances, four rating choices and three sorts. The [Discovery screen](../../travel-buddy-standalone/app/(tabs)/discovery.tsx#L1079) mounts the strip. The existing [Nearest](../../travel-buddy-standalone/src/components/discovery/__tests__/FilterStrip.nearest.test.ts) and [sort](../../travel-buddy-standalone/src/components/discovery/__tests__/FilterStrip.sort.test.ts) tests exercise the press helpers. The Open now switch already has a label.
 
