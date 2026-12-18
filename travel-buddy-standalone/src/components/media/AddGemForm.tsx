@@ -299,7 +299,9 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       // 1. Upload media
       const uploadResults = await composer.uploadAll();
       const firstResult = uploadResults.values().next().value;
-      if (!firstResult?.ok || !firstResult.url) {
+      // uploadAll() skips finished items, so a retry after a failed publish reuses the stored upload.
+      const imageUrl = composer.primaryItem?.uploadedUrl ?? (firstResult?.ok ? firstResult.url : null);
+      if (!imageUrl) {
         // useMediaComposer.uploadItem already sets item.uploadError for all
         // failure modes (including HEIC processed=false). Both that setItems
         // call and this setGlobalError are batched into the same re-render, so
@@ -322,7 +324,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         vibeTags: [],
         priceRange: priceLevel ?? undefined,
         bestTimeToGo: bestTimeToVisit.trim() || undefined,
-        imageUrl: firstResult.url,
+        imageUrl,
         // Dedicated "Add a Gem" creation flow fields.
         // canonicalPlaceId is optional — omit it when the user left the place
         // picker blank so the backend doesn't trigger the UUID-required gate.
@@ -412,7 +414,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
               <Pressable
                 style={styles.mediaRemoveBtn}
                 onPress={() => composer.removeItem(primaryItem.id)}
-                hitSlop={8}
+                hitSlop={8} accessibilityRole="button" accessibilityLabel={primaryItem.type === 'video' ? 'Remove video' : 'Remove photo'}
               >
                 <X size={14} color="#fff" />
               </Pressable>
@@ -490,6 +492,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
   }
 
   // ── Render: details step ──────────────────────────────────────────────────
+  const linkedPlaceLabel = selectedPlace
+    ? `${selectedPlace.name}${selectedPlace.city ? `, ${selectedPlace.city}` : ''}` : null;
   return (
     <View style={[styles.step, { paddingBottom: Math.max(insets.bottom, 16) }]}>
       <StepHeader
@@ -513,37 +517,33 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             Link a known place{' '}
             <Text style={styles.optionalBadge}>(optional)</Text>
           </Text>
-          <Pressable
-            style={[
-              styles.placeBtn,
-              selectedPlace && styles.placeBtnActive,
-            ]}
-            onPress={() => setPlacePickerOpen(true)}
-          >
-            <MapPin size={14} color={selectedPlace ? '#10B981' : color.mute} />
-            <Text
-              style={[styles.placeBtnText, !selectedPlace && styles.placeBtnPlaceholder]}
-              numberOfLines={1}
+          <View style={[styles.placeBtn, selectedPlace && styles.placeBtnActive]}>
+            <Pressable
+              style={[styles.placeChoose, selectedPlace && styles.placeChooseBesideClear]}
+              onPress={() => setPlacePickerOpen(true)}
+              disabled={submitting}
+              accessibilityRole="button"
+              accessibilityLabel={linkedPlaceLabel ? `Change linked place, ${linkedPlaceLabel}` : 'Search for a place to link'}
             >
-              {selectedPlace
-                ? `${selectedPlace.name}${selectedPlace.city ? `, ${selectedPlace.city}` : ''}`
-                : 'Search for a place…'}
-            </Text>
-            {selectedPlace ? (
+              <MapPin size={14} color={selectedPlace ? '#10B981' : color.mute} />
+              <Text style={[styles.placeBtnText, !selectedPlace && styles.placeBtnPlaceholder]} numberOfLines={1}>
+                {linkedPlaceLabel ?? 'Search for a place…'}
+              </Text>
+              {!selectedPlace && <ChevronDown size={14} color={color.mute} />}
+            </Pressable>
+            {selectedPlace && (
               <Pressable
+                style={styles.placeClear}
+                disabled={submitting}
                 hitSlop={8}
-                onPress={(e) => {
-                  e.stopPropagation();
-                  setSelectedPlace(null);
-                  setCanonicalPlaceId(null);
-                }}
+                onPress={() => { setSelectedPlace(null); setCanonicalPlaceId(null); }}
+                accessibilityRole="button"
+                accessibilityLabel="Clear linked place"
               >
                 <X size={14} color={color.mute} />
               </Pressable>
-            ) : (
-              <ChevronDown size={14} color={color.mute} />
             )}
-          </Pressable>
+          </View>
           <Text style={styles.hint}>
             {selectedPlace
               ? 'Linked — contact info, hours, and enriched details will appear on the gem.'
@@ -867,7 +867,7 @@ function StepHeader({ title, subtitle, onClose, onBack }: StepHeaderProps) {
         <Text style={styles.stepTitle}>{title}</Text>
         <Text style={styles.stepSubtitle}>{subtitle}</Text>
       </View>
-      <Pressable onPress={onClose} hitSlop={8} style={styles.closeBtn}>
+      <Pressable onPress={onClose} hitSlop={8} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close Add a Gem">
         <X size={18} color={color.ink} />
       </Pressable>
     </View>
@@ -1033,15 +1033,15 @@ const styles = StyleSheet.create({
   // Place picker button
   placeBtn: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
     borderWidth: 1,
     borderColor: color.haze,
     borderRadius: radius.md,
     backgroundColor: color.paperRaised,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
   },
+  // The field's padding lives in its two actions, so all of it stays pressable and nothing in it moves.
+  placeChoose: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, paddingVertical: 12 },
+  placeChooseBesideClear: { paddingRight: 0 },
+  placeClear: { justifyContent: 'center', paddingLeft: 8, paddingRight: space.md },
   placeBtnActive: {
     borderColor: '#10B981',
   },

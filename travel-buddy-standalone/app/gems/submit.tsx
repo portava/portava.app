@@ -433,9 +433,12 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
 function PhotoStep({
   form,
   update,
+  uploadRun,
 }: {
   form: FormState;
   update: (k: keyof FormState, v: any) => void;
+  /** Which upload still counts. Owned by the screen, so it outlives this step. */
+  uploadRun: { current: number };
 }) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -447,6 +450,7 @@ function PhotoStep({
     if (!assets || !assets[0]) return;
 
     const asset = assets[0];
+    const run = ++uploadRun.current;
 
     setUploading(true);
     try {
@@ -460,22 +464,25 @@ function PhotoStep({
         type: 'image',
       });
 
+      if (run !== uploadRun.current) return; // removed or replaced while it was pending
       if (!uploaded.ok || !uploaded.url) {
         setUploadError(uploaded.message ?? 'Upload failed. Please try again.');
       } else {
         update('imageUrl', uploaded.url);
       }
     } catch (e: any) {
-      setUploadError(e.message ?? 'Upload failed. Please try again.');
+      if (run === uploadRun.current) setUploadError(e.message ?? 'Upload failed. Please try again.');
     } finally {
-      setUploading(false);
+      if (run === uploadRun.current) setUploading(false);
     }
-  }, [update]);
+  }, [update, uploadRun]);
 
   const removePhoto = useCallback(() => {
+    uploadRun.current += 1; // a replacement still uploading must not bring a photo back
+    setUploading(false);
     update('imageUrl', undefined);
     setUploadError(null);
-  }, [update]);
+  }, [update, uploadRun]);
 
   return (
     <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.stepContent}>
@@ -487,7 +494,7 @@ function PhotoStep({
       {form.imageUrl ? (
         <View style={styles.photoPreviewWrapper}>
           <Image source={{ uri: form.imageUrl }} style={styles.photoPreview} resizeMode="cover" />
-          <TouchableOpacity style={styles.photoRemoveBtn} onPress={removePhoto}>
+          <TouchableOpacity style={styles.photoRemoveBtn} onPress={removePhoto} accessibilityRole="button" accessibilityLabel="Remove photo">
             <Ionicons name="close-circle" size={28} color="#fff" />
           </TouchableOpacity>
         </View>
@@ -633,6 +640,7 @@ export default function SubmitGemScreen() {
   const [step, setStep]       = useState(0);
   const [form, setForm]       = useState<FormState>(INITIAL);
   const [submitting, setSub]  = useState(false);
+  const photoUploadRun = useRef(0);
 
   const update = useCallback((key: keyof FormState, value: any) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -669,7 +677,7 @@ export default function SubmitGemScreen() {
     <SafeAreaView style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.wizardHeader}>
-        <TouchableOpacity testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : router.back()}>
+        <TouchableOpacity testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : router.back()} accessibilityRole="button" accessibilityLabel={step > 0 ? `Back to ${STEPS[step - 1]}` : 'Go back'}>
           <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
         </TouchableOpacity>
         <Text style={styles.wizardTitle}>Submit a Hidden Gem</Text>
@@ -697,7 +705,7 @@ export default function SubmitGemScreen() {
       <View style={{ flex: 1 }}>
         {step === 0 && <LocationStep form={form} update={update} />}
         {step === 1 && <DetailsStep form={form} update={update} />}
-        {step === 2 && <PhotoStep form={form} update={update} />}
+        {step === 2 && <PhotoStep form={form} update={update} uploadRun={photoUploadRun} />}
         {step === 3 && <PrivacyStep form={form} update={update} />}
         {step === 4 && <ReviewStep form={form} />}
       </View>
