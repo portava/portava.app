@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { render, act } from '@testing-library/react-native';
+import { render, act, fireEvent } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 jest.mock('react-native-safe-area-context', () => ({
@@ -69,6 +69,7 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
   useStampToast: () => ({ checkForNewStamps: jest.fn() }),
 }));
 
+let mockTripStatus = 'planning';
 // ── Backend hooks — data inline in factory to avoid jest.mock hoisting issue ──
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useBackend', () => ({
@@ -81,7 +82,7 @@ jest.mock('../../../src/hooks/useBackend', () => ({
       neighborhoods: [],
       startDate: '2026-08-01',
       endDate: '2026-08-10',
-      status: 'planning',
+      status: mockTripStatus,
       visibility: 'public',
       travelStyle: 'balanced',
       openToMeet: true,
@@ -159,14 +160,28 @@ jest.mock('../../../src/components/TripAvailabilitySection',          () => ({ T
 jest.mock('../../../src/components/ReviewsSection',                   () => ({ ReviewsSection:          () => null }));
 // NOTE: intentional stub — not under test here.
 let mockDaily: any;
+let mockRealBrief = false; // the brief's own content has its suite; the gap-day case below mounts the real card
 const mockAsk = jest.fn(() => true);
 const mockScrollToPlan = jest.fn();
+// NOTE: intentional stub — not under test here.
 jest.mock('../../../src/features/trips/planning/useTripPlanFocus', () => ({
   useTripPlanFocus: () => ({ measurePlan: jest.fn(), planY: 450, scrollToPlan: mockScrollToPlan }),
 }));
 jest.mock('../../../src/components/DailyBriefCard', () => ({
   ...jest.requireActual('../../../src/components/DailyBriefCard'),
-  DailyBriefCard: (props: any) => { mockDaily = props; return null; },
+  DailyBriefCard: (props: any) => {
+    mockDaily = props;
+    const { DailyBriefCard: Real } = jest.requireActual('../../../src/components/DailyBriefCard');
+    return mockRealBrief ? require('react').createElement(Real, props) : null;
+  },
+}));
+// NOTE: spreading requireActual — only the brief's two reads are answered here; the card and its access rules are real.
+const mockFetchBrief = jest.fn();
+const mockRefreshBrief = jest.fn();
+jest.mock('../../../src/services/intelligence.ts', () => ({
+  ...jest.requireActual('../../../src/services/intelligence.ts'),
+  fetchDailyBrief: (...args: unknown[]) => mockFetchBrief(...args),
+  refreshDailyBrief: (...args: unknown[]) => mockRefreshBrief(...args),
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ConciergeCommandBar',              () => ({
@@ -258,4 +273,27 @@ it('uses the existing plan and Telegraph controls without pushing another trip',
   expect(mockAsk).toHaveBeenCalledWith(params.prompt, {meetupId:'meet', meetupTime:'noon', meetupLocation:'here'});
   expect(mockDaily.onQuickAction({kind: 'unknown'})).toBe(false);
   expect(router.push).not.toHaveBeenCalled();
+});
+
+it('drops the unplanned-day nudge and the brief together when membership is refused', async () => {
+  mockRealBrief = true;
+  mockTripStatus = 'active';
+  mockFetchBrief.mockResolvedValue({ ok: true, data: { access: 'full', brief: {
+    briefType: 'trip_context', date: '2026-08-02', destination: 'Lisbon', summaryText: 'A calm day',
+    suggestions: [{ id: 'rec_culture', title: 'Old Town walk', category: 'culture' }], gapDays: ['2026-08-05'],
+  } } });
+  mockRefreshBrief.mockResolvedValue({ ok: true, data: { access: 'access_denied', brief: null } });
+  try {
+    const view = await render(<TripDetail />);
+    expect(await view.findByText('Old Town walk')).toBeTruthy();
+    expect(view.getByText('UNPLANNED DAYS')).toBeTruthy();
+    await fireEvent.press(view.getByRole('button', { name: "Refresh today's brief" }));
+    expect(await view.findByText(/only available to accepted trip members/)).toBeTruthy();
+    expect(view.queryByText('Old Town walk')).toBeNull();
+    expect(view.queryByText('UNPLANNED DAYS')).toBeNull();
+    expect(view.getByText('My Trip')).toBeTruthy(); // the rest of the page is untouched
+  } finally {
+    mockRealBrief = false;
+    mockTripStatus = 'planning';
+  }
 });

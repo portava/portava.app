@@ -7,15 +7,15 @@
  *
  * Privacy: only shown to accepted members; non-members see a graceful state.
  */
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator, ScrollView, StyleSheet, AppState,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
-import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx';
+import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx';
 
 interface BriefAction {
   id: string;
@@ -31,21 +31,21 @@ interface DailyBriefCardProps {
   onGapDays?: (days: string[], destination: string) => void;
 }
 
-export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQuickAction }: DailyBriefCardProps) {
-  const [brief, setBrief] = useState<any>(null);
-  const [access, setAccess] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(!compact);
+type BriefReads = ReturnType<typeof useBriefReads>;
+const LOAD_FAILED = "Could not load today's brief";
+const NOT_MEMBER = 'Only accepted trip members can do that.';
+// Said while an earlier brief stays up; a later successful read clears them.
+const NOT_REFRESHED = "Couldn't refresh — this is the brief from before.";
+const UNCONFIRMED = "Couldn't confirm your trip access — this is the brief from before.";
 
-  const [refreshing, setRefreshing] = useState(false); const [note, setNote] = useState<string | null>(null); // TM-live COMP-F14: what the last dismiss / action / refresh did NOT do
+type ReaderProps = DailyBriefCardProps & { expanded: boolean; setExpanded: (next: (open: boolean) => boolean) => void };
 
-  const pending = useRef<symbol | null>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  useFocusEffect(useCallback(() => () => {
-    pending.current = null;
-    setPendingId(null);
-  }, [tripId, date]));
+/** One viewer, trip and day. DailyBriefCard (end of file) mounts a new one when any of them changes. */
+function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAction, expanded, setExpanded }: ReaderProps) {
+  const reads = useBriefReads(tripId, date, onGapDays);
+  const { brief, access, loading, error, refreshing, note, setNote, pending, pendingId, setPendingId } = reads;
+  const load = () => void reads.read('load');
+  const handleRefresh = () => void reads.read('refresh');
 
   async function startAction(action: BriefAction) {
     if (pending.current) return;
@@ -57,80 +57,16 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQui
     if (pending.current !== request) return;
     pending.current = null;
     setPendingId(null);
-    if (!result.ok || result.data?.tripId !== tripId || result.data?.actionId !== action.kind) {
-      setNote(result.status === 403 ? 'Only accepted trip members can do that.' : `Couldn't start "${chipLabelForAction(action)}" — try again.`);
+    if (briefAccessLost(result.status, result.data)) {
+      reads.refuse(NOT_MEMBER);
+    } else if (!result.ok || result.data?.tripId !== tripId || result.data?.actionId !== action.kind) {
+      setNote(result.status === 403 ? NOT_MEMBER : `Couldn't start "${chipLabelForAction(action)}" — try again.`);
     } else if (onQuickAction) {
       if (!onQuickAction(action)) setNote('That action isn’t available right now. Check the trip and try again.');
     } else {
       handleQuickAction(action, tripId);
     }
   }
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const res = await fetchDailyBrief(tripId, date);
-    setLoading(false);
-    if (!res.ok) { setError("Could not load today's brief"); return; }
-    if (res.data?.denialReason === 'db_error') { setError("Could not load today's brief"); return; } setAccess(res.data?.access ?? 'access_denied'); // TM-live: an unreadable membership is an outage, not "not a member"
-    const b = res.data?.brief ?? null;
-    setBrief(b);
-    if (b?.gapDays?.length && onGapDays) {
-      onGapDays(b.gapDays, b.destination ?? '');
-    }
-  }, [tripId, date, onGapDays]);
-
-  const handleRefresh = useCallback(async () => {
-    setRefreshing(true);
-    const res = await refreshDailyBrief(tripId, date);
-    setRefreshing(false);
-    if (!res.ok || res.data?.access !== 'full') { setNote("Couldn't refresh — this is the brief from before."); return; } setNote(null); // TM-live COMP-F14: a failed refresh is said, not silent
-    setAccess(res.data?.access ?? 'access_denied');
-    const b = res.data?.brief ?? null;
-    setBrief(b);
-    if (b?.gapDays?.length && onGapDays) {
-      onGapDays(b.gapDays, b.destination ?? '');
-    }
-  }, [tripId, date, onGapDays]);
-
-  // Silent background re-fetch via the GET (cached) endpoint — used when the
-  // app returns to the foreground. Keeps existing content visible; the server
-  // returns the cached brief when it is still fresh, avoiding regeneration.
-  // Distinct from handleRefresh which POSTs and forces cache invalidation.
-  const backgroundRefetch = useCallback(async () => {
-    setRefreshing(true);
-    const res = await fetchDailyBrief(tripId, date);
-    setRefreshing(false);
-    if (!res.ok) return; // silently keep old brief on failure
-    setAccess(res.data?.access ?? 'access_denied');
-    const b = res.data?.brief ?? null;
-    setBrief(b);
-    if (b?.gapDays?.length && onGapDays) {
-      onGapDays(b.gapDays, b.destination ?? '');
-    }
-  }, [tripId, date, onGapDays]);
-
-  useEffect(() => { load(); }, [load]);
-
-  // Re-fetch silently when the app returns to the foreground so users always
-  // see a fresh brief rather than a stale card from hours ago.
-  // Uses backgroundRefetch (GET) so server caching is respected and existing
-  // content stays visible during the in-flight request.
-  const appStateRef = useRef(AppState.currentState);
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (nextState) => {
-      const prev = appStateRef.current;
-      appStateRef.current = nextState;
-      if (nextState === 'background') {
-        pending.current = null;
-        setPendingId(null);
-      }
-      if ((prev === 'background' || prev === 'inactive') && nextState === 'active') {
-        backgroundRefetch();
-      }
-    });
-    return () => sub.remove();
-  }, [backgroundRefetch]);
 
   if (loading) {
     return (
@@ -165,13 +101,14 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQui
   // cache re-keyed first: briefCacheKey is `${userId}:${date}` and the cache
   // table is UNIQUE (user_id, brief_date), so a trip-scoped brief would serve
   // trip A's brief on trip B's page. Left for a deliberate change.
-  if (access === 'access_denied' || !brief || brief.briefType === 'general') {
+  if (access !== 'full' || !brief || brief.briefType === 'general') {
     return (
       <View style={s.wrap}>
         <View style={s.deniedRow}>
           <Zap size={13} color={color.mute} />
           <Text style={s.deniedText}>Today's Brief is only available to accepted trip members.</Text>
         </View>
+        {note ? <Text testID="daily-brief-note" style={s.warningText}>{note}</Text> : null}
       </View>
     );
   }
@@ -183,8 +120,10 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQui
   return (
     <View style={s.wrap}>
       {/* Header */}
-      <Pressable style={s.header} onPress={() => setExpanded((e) => !e)}>
-        <View style={s.headerLeft}>
+      <View style={s.header}>
+        <Pressable style={s.headerLeft} onPress={() => setExpanded((e) => !e)}
+          accessibilityRole="button" accessibilityState={{ expanded }}
+          accessibilityLabel={brief.destination ? `Today's Brief, ${brief.destination}` : "Today's Brief"}>
           <View style={s.icon}>
             {brief.briefType === 'general'
               ? <Globe size={13} color={color.signal} />
@@ -203,14 +142,18 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQui
               )
               : <Text style={s.headerDate}>{formatDate(brief.date)}</Text>}
           </View>
-        </View>
+        </Pressable>
         <View style={s.headerRight}>
-          <Pressable style={s.refreshBtn} onPress={handleRefresh} hitSlop={8} disabled={refreshing}>
+          <Pressable style={s.refreshBtn} onPress={handleRefresh} hitSlop={8} disabled={refreshing}
+            testID="daily-brief-refresh" accessibilityRole="button" accessibilityLabel="Refresh today's brief" accessibilityState={{ disabled: refreshing, busy: refreshing }}>
             <RefreshCw size={13} color={refreshing ? color.signal : color.mute} />
           </Pressable>
-          {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
+          {/* The same toggle for touch only: a screen reader already has it on the title. */}
+          <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={8} accessible={false} testID="daily-brief-chevron">
+            {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
+          </Pressable>
         </View>
-      </Pressable>
+      </View>
 
       {/* Destination date row (when destination shown in header) */}
       {brief.destination && (
@@ -222,7 +165,7 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQui
         <View style={s.generatedAtRow}>
           <Text style={s.generatedAt}>Updated {formatGeneratedAt(brief.generatedAt)}</Text>
           {brief.isStale && (
-            <Pressable style={s.staleBadge} onPress={handleRefresh} disabled={refreshing} hitSlop={6}>
+            <Pressable style={s.staleBadge} onPress={handleRefresh} disabled={refreshing} hitSlop={6} accessibilityRole="button">
               <AlertTriangle size={10} color="#92400E" />
               <Text style={s.staleBadgeText}>May be outdated — tap to refresh</Text>
             </Pressable>
@@ -303,7 +246,7 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQui
                     suggestion={sug}
                     tripId={tripId}
                     onDismiss={() => {
-                      void dismissSuggestion(tripId, sug, setBrief, setNote);
+                      void dismissSuggestion(tripId, sug, reads);
                       /* TM-live COMP-F14: the row goes only once the server has recorded the dismissal */
                     }}
                   />
@@ -323,7 +266,7 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQui
                     suggestion={sug}
                     tripId={tripId}
                     onDismiss={() => {
-                      void dismissSuggestion(tripId, sug, setBrief, setNote);
+                      void dismissSuggestion(tripId, sug, reads);
                       /* TM-live COMP-F14: the row goes only once the server has recorded the dismissal */
                     }}
                   />
@@ -351,6 +294,63 @@ export function DailyBriefCard({ tripId, date, compact = false, onGapDays, onQui
       )}
     </View>
   );
+}
+
+/**
+ * Today's Brief for whoever is signed in, on one trip and one day. Any of those
+ * changing mounts a new reader, so nothing the old one held or is still waiting
+ * for can reach the new one. The viewer is read from the auth event itself,
+ * before SessionContext publishes the next account; `sessionRevision` covers
+ * the same account signing in again.
+ */
+const currentViewer = () => currentDiscoveryScope().viewer;
+export function DailyBriefCard(props: DailyBriefCardProps) {
+  const viewer = useSyncExternalStore(onDiscoveryScopeChange, currentViewer, currentViewer);
+  const { userId, sessionRevision } = useSession();
+  const [expanded, setExpanded] = useState(!props.compact);
+  const reader = JSON.stringify([viewer, userId, sessionRevision, props.tripId, props.date]);
+  return <DailyBriefReader key={reader} {...props} expanded={expanded} setExpanded={setExpanded} />;
+}
+
+/** What one reader has on screen, and the gap days it has lent the parent. Only `show` replaces a brief. */
+function useBriefView(onGapDays: DailyBriefCardProps['onGapDays']) {
+  const [brief, setBrief] = useState<any>(null);
+  const [access, setAccess] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null); // TM-live COMP-F14: what the last dismiss / action / refresh did NOT do
+  const shown = useRef(false);
+  const dismissed = useRef(new Map<string, number>()); // suggestion id → last read asked before the server recorded it
+  const lent = useRef<(() => void) | null>(null); // takes back the gap days the parent holds from here
+  const report = useRef(onGapDays);
+  useEffect(() => { report.current = onGapDays; });
+
+  const withdrawGapDays = useCallback(() => {
+    lent.current?.();
+    lent.current = null;
+  }, []);
+
+  const show = useCallback((order: number, nextAccess: string, next: any) => {
+    shown.current = !!next;
+    setLoading(false);
+    setError(null);
+    setAccess(nextAccess);
+    // A read asked before a dismissal was recorded may still carry that suggestion.
+    const kept = next?.suggestions?.filter((x: any) => (dismissed.current.get(x.id) ?? 0) < order);
+    setBrief(next && { ...next, suggestions: kept });
+    const to = report.current;
+    if (!next?.gapDays?.length || !to) { withdrawGapDays(); return; }
+    to(next.gapDays, next.destination ?? '');
+    lent.current = () => to([], '');
+  }, [withdrawGapDays]);
+
+  /** The server recorded this dismissal; `asked` is the last read that cannot know about it. */
+  const drop = useCallback((id: string, asked: number) => {
+    dismissed.current.set(id, asked);
+    setBrief((b: any) => b && { ...b, suggestions: b.suggestions?.filter((x: any) => x.id !== id) });
+  }, []);
+
+  return { brief, access, loading, setLoading, error, setError, note, setNote, shown, show, drop, withdrawGapDays };
 }
 
 /** Returns "Updated X h ago" when the brief is ≥ 1 h old, otherwise null. */
@@ -647,7 +647,7 @@ const s = StyleSheet.create({
   deniedRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.lg },
   deniedText: { ...t.small, color: color.mute, flex: 1, lineHeight: 17 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: space.lg, borderBottomWidth: 1, borderBottomColor: color.haze },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
   icon: { width: icon.s26, height: icon.s26, borderRadius: icon.s26 / 2, backgroundColor: '#FFF0EE', alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   headerDate: { ...t.small, color: color.mute, fontSize: 11 },
@@ -726,14 +726,125 @@ const sc = StyleSheet.create({
  * action KIND and the caller's membership) and only then navigates — a refused
  * or unreachable action says so instead of pretending to have happened.
  */
-async function dismissSuggestion(
-  tripId: string,
-  sug: any,
-  setBrief: (fn: (b: any) => any) => void,
-  setNote: (n: string | null) => void,
-): Promise<void> {
+async function dismissSuggestion(tripId: string, sug: any, reads: BriefReads): Promise<void> {
+  const visit = reads.visit.current;
+  if (!visit || !reads.shown.current) return; // the menu can answer after the card has gone or been refused
   const r = await dismissBriefRecommendation(tripId, sug.id, sug.category);
-  if (!r.ok) { setNote(`Couldn't dismiss "${sug.title ?? 'that'}" — try again.`); return; }
-  setNote(null);
-  setBrief((b: any) => (b ? { ...b, suggestions: (b.suggestions ?? []).filter((x: any) => x.id !== sug.id) } : b));
+  if (reads.visit.current !== visit) return;
+  if (briefAccessLost(r.status, r.data)) { reads.refuse(NOT_MEMBER); return; }
+  if (!r.ok) { reads.setNote(`Couldn't dismiss "${sug.title ?? 'that'}" — try again.`); return; }
+  reads.setNote(null);
+  reads.drop(sug.id, reads.asked.current);
+}
+
+/**
+ * Every read of one brief, and what its answer may change.
+ *
+ * ORDER   each read takes a number when it is asked. An answer applies only if
+ *         no later read has been applied, so the newest valid one survives
+ *         whatever order the replies land in. A failed read applies nothing.
+ * VISIT   leaving the screen, and losing access, end the visit. Reads, actions
+ *         and dismissals begun in an ended visit change nothing.
+ * ACCESS  a refusal removes the brief, its note and the gap days it gave the
+ *         parent. An unreadable membership or a failed request is not a refusal:
+ *         the brief on screen stays, and a first load offers Retry.
+ */
+function useBriefReads(tripId: string, date: string | undefined, onGapDays: DailyBriefCardProps['onGapDays']) {
+  const view = useBriefView(onGapDays);
+  const { setLoading, setError, setNote, shown, show, withdrawGapDays } = view;
+  const [refreshing, setRefreshing] = useState(false);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+
+  const pending = useRef<symbol | null>(null); // the quick action awaiting its receipt
+  const visit = useRef<object | null>({}); // null once the screen is left
+  const asked = useRef(0);
+  const applied = useRef(0);
+  const waiting = useRef(0);
+
+  const endVisit = useCallback((next: object | null) => {
+    visit.current = next;
+    waiting.current = 0;
+    pending.current = null;
+    setPendingId(null);
+    setRefreshing(false);
+  }, []);
+
+  /** The server said this viewer is no longer a member. */
+  const refuse = useCallback((why: string | null) => {
+    endVisit({});
+    applied.current = ++asked.current;
+    show(applied.current, 'access_denied', null);
+    setNote(why);
+  }, [endVisit, show, setNote]);
+
+  const read = useCallback(async function ask(kind: 'load' | 'refresh' | 'foreground'): Promise<void> {
+    const mine = visit.current;
+    if (!mine) return;
+    const order = ++asked.current;
+    waiting.current += 1;
+    if (kind === 'load') { setLoading(true); setError(null); } else setRefreshing(true);
+    const res = kind === 'refresh' ? await refreshDailyBrief(tripId, date) : await fetchDailyBrief(tripId, date);
+    if (visit.current !== mine) return;
+    waiting.current -= 1;
+    setRefreshing(waiting.current > 0);
+
+    if (briefAccessLost(res.ok ? 200 : undefined, res.data)) {
+      // A later read already succeeded, or one is still out: ask once more to settle it.
+      if (order < applied.current) { void ask('foreground'); return; }
+      const others = waiting.current > 0;
+      refuse(null);
+      if (others) void ask('foreground');
+      return;
+    }
+    if (order < applied.current) return;
+    if (res.ok && res.data?.access === 'full') {
+      applied.current = order;
+      show(order, 'full', res.data.brief ?? null);
+      setNote((n) => (kind === 'refresh' || n === NOT_REFRESHED || n === UNCONFIRMED ? null : n));
+      return;
+    }
+    if (applied.current === 0) { // nothing to keep; another read may still answer
+      if (waiting.current === 0) { setLoading(false); setError(LOAD_FAILED); }
+    } else if (shown.current) {
+      if (briefAccessUnreadable(res.data)) setNote(UNCONFIRMED);
+      else if (kind === 'refresh') setNote(NOT_REFRESHED); // a failed refresh is said, not silent
+    }
+  }, [tripId, date, show, shown, refuse, setLoading, setError, setNote]);
+
+  useEffect(() => {
+    visit.current ??= {};
+    void read('load');
+    return () => {
+      endVisit(null);
+      withdrawGapDays();
+    };
+  }, [read, endVisit, withdrawGapDays]);
+
+  // Leaving ends the visit; coming back asks again, because access may have gone meanwhile.
+  useFocusEffect(useCallback(() => {
+    if (!visit.current) {
+      visit.current = {};
+      void read(applied.current === 0 ? 'load' : 'foreground');
+    }
+    return () => endVisit(null);
+  }, [read, endVisit]));
+
+  // Re-fetch silently when the app returns to the foreground so users always
+  // see a fresh brief rather than a stale card from hours ago. This is the GET,
+  // so server caching is respected; a refresh POSTs and forces regeneration.
+  useEffect(() => {
+    let previous = AppState.currentState;
+    const sub = AppState.addEventListener('change', (next) => {
+      const was = previous;
+      previous = next;
+      if (next === 'background') {
+        pending.current = null;
+        setPendingId(null);
+      }
+      if ((was === 'background' || was === 'inactive') && next === 'active') void read('foreground');
+    });
+    return () => sub.remove();
+  }, [read]);
+
+  return { ...view, refreshing, pending, pendingId, setPendingId, visit, asked, read, refuse };
 }
