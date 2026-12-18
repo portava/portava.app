@@ -171,7 +171,8 @@ describe("ruling 3 — a completed receipt stops naming a person", () => {
     assert.equal(prepared.args.p_policy, DELETION_POLICY_VERSION);
     assert.equal(prepared.args.p_worker, DELETION_WORKER_VERSION);
     assert.deepEqual(prepared.args.p_tombstoned, { posts: 1 });
-    assert.deepEqual(prepared.args.p_deleted, { media_events: 0, posts: 0 });
+    assert.deepEqual(prepared.args.p_deleted, { posts: 0 }, 'do not submit a second event delta');
+    assert.deepEqual(sc._rows.user_deletion_requests![0]!.deleted_counts, { media_events: 0, posts: 0 });
     assert.equal(settled.args.p_request, prepared.args.p_request);
     assert.equal(settled.args.p_generation, PERMANENT_DELETION_TEST_OPTIONS.generation);
     assert.equal(sc._updates.some(row => row.table === 'user_deletion_requests'), false, 'no parallel raw receipt writer');

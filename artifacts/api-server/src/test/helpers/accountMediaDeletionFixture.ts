@@ -32,6 +32,22 @@ export function dubbing(state = 'pending', owner = accountId): Row {
     cleanup_requested: true, manifest: {}, created_at: timestamp };
 }
 
+// Emulate the SQL predicate so the existing row-level fault injection still
+// runs inside a permanent deletion. The database suite exercises real locking.
+export function removeClaimedAssetFixture(from: (table: string) => any, values: Row) {
+  const expected = values.p_expected;
+  if (!expected || !values.p_request || !values.p_token || !values.p_generation || !values.p_admin ||
+      expected.purge_status !== 'completed' || ![expected.owner_user_id, expected.uploader_user_id].includes(values.p_actor)) {
+    throw new Error('Invalid removal attempt');
+  }
+  const query = from('media_assets').delete();
+  for (const [key, value] of Object.entries(expected)) {
+    if (value === null) query.is(key, null);
+    else query.eq(key, value);
+  }
+  return query.select(Object.keys(expected).join(','));
+}
+
 export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
   const rows: Record<string, Row[]> = {
     profiles: [{ id: accountId, account_status: 'active' }], user_deletion_requests: [{ user_id: accountId, status: 'pending' }],
@@ -44,7 +60,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
   const authorization = accountDeletionAuthorizationFixture(rows, accountId);
   const operations: Operation[] = [];
   const state = {
-    rows, operations, objects, authDeleted: [] as string[], signals: [] as AbortSignal[], versionIncrement: 3,
+    rows, operations, objects, removalTokens: [] as string[], authDeleted: [] as string[], signals: [] as AbortSignal[], versionIncrement: 3,
     schema: { media_derivative_jobs: true, media_caption_manifests: true, media_visual_embeddings: false, media_image_understanding_artifacts: false, media_dubbing_artifacts: true },
     before: (_operation: Operation): Reply | undefined | Promise<Reply | undefined> => undefined,
     after: (_operation: Operation, reply: Reply): Reply | Promise<Reply> => reply,
@@ -91,7 +107,10 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
         Object.assign(row, operation.values);
         if (table === 'media_assets') row.version += state.versionIncrement;
       }
-      if (operation.action === 'delete') for (const row of matches) collection.splice(collection.indexOf(row), 1);
+      if (operation.action === 'delete') for (const row of matches) {
+        collection.splice(collection.indexOf(row), 1);
+        if (table === 'media_assets') state.removalTokens.push(rows.user_deletion_requests![0]!.execution_token);
+      }
       if (operation.action === 'insert' || operation.action === 'upsert') collection.push({ ...operation.values });
       const data = single ? (matches.length === 1 ? matches[0] : null) : matches;
       return state.after(operation, { data: structuredClone(data), error: single && matches.length > 1 ? new Error('Multiple rows') : null });
@@ -106,6 +125,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
       const intercepted = await state.before(operation);
       if (intercepted) return intercepted;
       if (name === 'advance_media_object_purge') return state.after(operation, purge(values));
+      if (name === 'remove_account_media_asset') return removeClaimedAssetFixture(query, values);
       const receipt = authorization(name, values);
       if (receipt) return state.after(operation, receipt);
       let data: unknown = name === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : true;
@@ -197,7 +217,11 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
     async rpc(functionName: string, parameters: Row = {}) {
       // This fixture isolates canonical media storage; 4031 has its own real-SQL race suite.
       if (['account_deletion_terminal_ready', 'claim_account_permanent_deletion', 'prepare_account_auth_deletion', 'settle_account_auth_deletion', 'finish_account_deletion_attempt'].includes(functionName)) return fallback.client.rpc(functionName, parameters);
-      if (functionName === 'erase_media_events_for_actor') return { data: { deleted: 0, more: false }, error: null };
+      if (functionName === 'erase_media_events_for_actor') return fallback.client.rpc(functionName, parameters);
+      // This reduced schema delegates claims to the synthetic request owner.
+      // Keep the source predicate and actual row deletion on PostgreSQL here.
+      // The full accountRecovery suite executes both 4376 functions in SQL.
+      if (functionName === 'remove_account_media_asset') return removeClaimedAssetFixture(table => this.from(table), parameters);
       if (functionName !== 'advance_media_object_purge' && !functionName.startsWith('media_') && !functionName.startsWith('cas_media_')) return { data: true, error: null };
       const operation: Operation = { table: functionName, action: 'rpc', values: parameters, filters: [] };
       operations.push(operation); await state.before(operation);

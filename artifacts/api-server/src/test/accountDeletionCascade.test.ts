@@ -21,7 +21,7 @@ import {
 import { processDueDeletions } from "../lib/accountDeletionScheduler.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import profileRouter from "../routes/profile.js";
-import { accountMediaFixture, accountId, otherId, source, translation } from "./helpers/accountMediaDeletionFixture.js";
+import { removeClaimedAssetFixture, accountMediaFixture, accountId, otherId, source, translation } from "./helpers/accountMediaDeletionFixture.js";
 
 import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 
@@ -140,6 +140,7 @@ function makeClient(opts: {
       ops.push({ table: `rpc:${fn}`, op: "rpc", args } as never);
       const failing = opts.rpcError && opts.rpcError === fn;
       if (!failing && fn === 'postcard_canonical_lifecycle_ready') return {data:true,error:null};
+      if (!failing && fn === 'remove_account_media_asset') return removeClaimedAssetFixture(builder, args);
       if (!failing && fn === 'advance_media_object_purge') return purge(args);
       if (!failing && fn === 'settle_account_auth_deletion' && !authDeleted.includes(USER_ID)) return {data:{ok:false,error:'auth_deletion_unsettled'},error:null};
       if (!failing) { const receipt = authorization(fn, args); if (receipt) return receipt; }

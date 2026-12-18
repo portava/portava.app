@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-17.2";
+export const DELETION_WORKER_VERSION = "2026-12-18.1";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -486,7 +486,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   // command against the exact deletion generation reviewed in the UI.
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
   try {
-    const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 2 });
+    const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 3 });
     if (readiness.error || readiness.data !== true) return refused('Permanent deletion reconciliation schema is unavailable');
   } catch { return refused('Permanent deletion reconciliation schema is unavailable'); }
   const token = randomUUID();
@@ -506,7 +506,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
       p_request: claim.requestId, p_token: token, p_success: outcome.ok,
       ...(!outcome.ok && {
         p_actor: opts.actorId, p_generation: opts.generation,
-        p_deleted: outcome.deletedCounts, p_tombstoned: outcome.tombstonedCounts,
+        p_deleted: remainingDeletionCounts(outcome.deletedCounts), p_tombstoned: outcome.tombstonedCounts,
         p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
       }),
     });
@@ -533,6 +533,15 @@ export async function reconcileAccountDeletion(sc: any, requestId: string,
   } catch { return { ok: false, error: 'Deletion outcome unavailable; keep the existing claim' }; }
 }
 
+// The attempt response reports locally verified removals. Its receipt already
+// contains the committed media counts, including any lost acknowledgements.
+function remainingDeletionCounts(counts: Record<string, number>) {
+  const remaining = { ...counts };
+  delete remaining.media_assets;
+  delete remaining.media_events;
+  return remaining;
+}
+
 async function executeAccountDeletionSteps(
   sc: any,
   userId: string,
@@ -545,15 +554,20 @@ async function executeAccountDeletionSteps(
   const warnings: string[] = [];
   const tombstonedCounts: Record<string, number> = {};
   const deletedCounts: Record<string, number> = {};
-  if (!opts.contentOnly) {
+  const receipt = opts.contentOnly ? undefined : {
+    p_request: deletionRequestId!, p_token: executionToken!, p_admin: opts.actorId!,
+    p_generation: opts.generation!, p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
+  };
+  if (receipt) {
     const eventsOk = await step(steps, 'erase_account_media_events', async () => {
-      const deleted = await eraseAccountMediaEvents(sc, userId); deletedCounts.media_events = deleted; return deleted;
+      const deleted = await eraseAccountMediaEvents(sc, userId, receipt); deletedCounts.media_events = deleted; return deleted;
     });
     if (!eventsOk) { warnings.push('Media event erasure unconfirmed — deletion remains pending before content removal'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   }
   // Set on each verified removal, so a failed attempt still reports them.
   const mediaOk = await step(steps, "erase_canonical_account_media", () =>
     eraseAccountMedia(sc, userId, {
+      receipt,
       onVerified: removed => { deletedCounts.media_assets = removed; },
     }));
   if (!mediaOk) {
@@ -1593,7 +1607,7 @@ async function executeAccountDeletionSteps(
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
     const result = must(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
-      p_generation: opts.generation, p_deleted: deletedCounts, p_tombstoned: tombstonedCounts,
+      p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: tombstonedCounts,
       p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
     }), 'prepare auth deletion');
     if (result.data !== true) throw new Error('Auth dispatch was not newly authorized; reconcile the existing receipt');

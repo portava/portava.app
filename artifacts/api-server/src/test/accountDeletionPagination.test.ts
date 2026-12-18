@@ -49,6 +49,7 @@ import { mediaObjectPurgeFixture } from './helpers/mediaObjectPurgeFixture.js';
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { removeClaimedAssetFixture } from "./helpers/accountMediaDeletionFixture.js";
 import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 import {
   executeAccountDeletion,
@@ -213,6 +214,7 @@ function makeClient(opts: {
     from: (t: string) => builder(t),
     rpc: async (fn: string, args: Record<string, unknown>) => {
       if (fn === 'postcard_canonical_lifecycle_ready') return {data:true,error:null};
+      if (fn === 'remove_account_media_asset') return removeClaimedAssetFixture(builder, args);
       if (fn === 'advance_media_object_purge') return purge(args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;

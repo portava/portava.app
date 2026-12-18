@@ -170,7 +170,11 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     await db.exec(`INSERT INTO user_deletion_requests(user_id,status,scheduled_at) VALUES('${user}','pending',NULL)`);
     const r = (await db.query<{ recovery_generation: string }>(`SELECT recovery_generation FROM user_deletion_requests WHERE user_id='${user}'`))[0];
     assert.equal((await restore({ user, generation: r.recovery_generation }, admin)).error, 'legacy_recovery_unverified');
-    for (const fn of ['account_deletion_terminal_ready(integer)','account_deletion_totals(jsonb,jsonb)',
+    for (const fn of [
+      'lock_account_media_claim(uuid,uuid,uuid,uuid,uuid,text,text)',
+      'erase_media_events_for_actor(uuid,integer,uuid,uuid,uuid,uuid,text,text)',
+      'remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)',
+      'account_deletion_terminal_ready(integer)','account_deletion_totals(jsonb,jsonb)',
       'finish_account_deletion_attempt(uuid,uuid,boolean,uuid,uuid,jsonb,jsonb,text,text)',
       'reactivate_deactivated_account_admin(uuid,uuid,uuid,text)','account_recovery_status(uuid)','set_account_self_deactivation(uuid)','reactivate_self_deactivated_account(uuid)','lock_recoverable_account_identity(uuid)','request_recoverable_account_deletion(uuid)','recover_deleted_account(uuid,uuid,uuid,text)','claim_account_permanent_deletion(uuid,uuid,uuid,uuid,text)','claim_account_permanent_deletion(uuid,uuid,uuid,uuid,text,integer)','finish_account_deletion_attempt(uuid,uuid,boolean)']) {
       const rows = await db.query<{ allowed: boolean }>(`SELECT has_function_privilege(role,'public.${fn}','EXECUTE') AS allowed FROM (VALUES('anon'),('authenticated')) r(role)`); assert.ok(rows.every(r => !r.allowed));
@@ -303,6 +307,49 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
       const value = Reflect.get(target, property); return typeof value === 'function' ? value.bind(target) : value;
     } });
   }
+
+  it('records an erased event batch under the current claim even when its acknowledgement is lost', async () => {
+    const user = (await db.seedUser('lost-event-owner')).id;
+    const other = (await db.seedUser('independent-event-owner')).id;
+    const add = (id: string, count: number) => db.exec(`INSERT INTO media_events(event_type,payload)
+      SELECT 'impression',jsonb_build_object('viewer_id','${id}'::text) FROM generate_series(1,${count})`);
+    await add(user, 501); await add(other, 1);
+    const request = await rpc('request_recoverable_account_deletion', { p_user: user });
+    const opts = { actorId: admin, generation: String(request.generation), reason: 'Synthetic batch interruption' };
+    const receipt = async () => (await db.query<{deletion_request_id:string; status:string; deleted_counts:Record<string,number>}>(`SELECT deletion_request_id,status,deleted_counts FROM user_deletion_requests WHERE recovery_generation='${opts.generation}'`))[0]!;
+    const remaining = async (id: string) => Number((await db.query(`SELECT count(*) AS n FROM media_events WHERE payload->>'viewer_id'='${id}'`))[0]!.n);
+    let committed = 0;
+    const client = new Proxy(executionClient(user), { get(target, key) {
+      if (key === 'rpc') return async (name: string, args: Record<string, unknown>) => {
+        const response = await db.client.rpc(name, args);
+        if (name === 'erase_media_events_for_actor' && !response.error) {
+          committed = Number((response.data as any).deleted);
+          throw new Error('Synthetic transport ended after commit');
+        }
+        return response;
+      };
+      return Reflect.get(target, key);
+    } });
+    const first = await executeAccountDeletion(client, user, opts);
+    const partial = await receipt();
+    assert.equal(committed, 500);
+    assert.equal(first.ok, false);
+    assert.equal(first.deletedCounts.media_events, undefined, 'the client did not see the reply');
+    assert.equal(partial.status, 'failed');
+    assert.equal(await remaining(user), 1);
+    assert.equal(partial.deleted_counts.media_events, 500, 'the database saw the commit');
+    const retry = await executeAccountDeletion(executionClient(user), user, opts);
+    assert.equal(retry.ok, true, JSON.stringify(retry.steps.filter(step => !step.ok)));
+    assert.equal(retry.deletedCounts.media_events, 1);
+    const final = await receipt();
+    assert.equal(final.deletion_request_id, partial.deletion_request_id);
+    assert.equal(final.status, 'completed');
+    assert.equal(final.deleted_counts.media_events, 501);
+    assert.equal(await remaining(user), 0);
+    assert.equal(await remaining(other), 1);
+  });
+
+
   for (const removed of [true, false]) {
     it(`receipt binding after lost Auth response with account ${removed ? 'absent' : 'present'}`, async () => {
       const s = await source(), underlying = executionClient(s.user);
@@ -398,6 +445,7 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
   // Storage and Auth transport are synthetic. Deltas are observed in transit,
   // never supplied by the test.
   for (const plan of [
+    { name: 'after a lost removal acknowledgement', total: 2, acknowledged: 1, interrupt: false, loseReply: true },
     { name: 'after a second-page read failure', total: 26, acknowledged: 25, interrupt: true },
     { name: 'across the bounded 100-source pass', total: 101, acknowledged: 100, interrupt: false },
   ]) it(`keeps every verified media removal on the original receipt ${plan.name}`, { timeout: 120_000 }, async () => {
@@ -412,7 +460,9 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     const left = async (owner: string) => Number((await db.query(`SELECT count(*) AS n FROM media_assets WHERE owner_user_id='${owner}'`))[0]!.n);
     const receipt = async () => (await db.query<{ deletion_request_id: string; status: string; retry_count: number; deleted_counts: Record<string, number> }>(`SELECT deletion_request_id,status,retry_count,deleted_counts FROM user_deletion_requests WHERE recovery_generation='${s.generation}'`))[0]!;
     const sent: { name: string; args: Record<string, any> }[] = [], removals: string[] = [];
-    let interrupt = plan.interrupt, authCalls = 0;
+    const beforeFinalWrite: number[] = [];
+    let interrupt = plan.interrupt, authCalls = 0, lostReply = false;
+    const refused: boolean[] = [];
     const failLaterPage = (builder: any): any => new Proxy(builder, { get(target, key) {
       if (key === 'gt') return () => Promise.resolve({ data: null, error: { message: 'Synthetic later page outage' } });
       const value = Reflect.get(target, key);
@@ -421,8 +471,24 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     const client = new Proxy(underlying, { get(target, property) {
       if (property === 'auth') return { admin: { deleteUser: async (id: string) => { authCalls++; return underlying.auth.admin.deleteUser(id); } } };
       if (property === 'from') return (table: string) => interrupt && table === 'media_assets' ? failLaterPage(db.client.from(table)) : db.client.from(table);
-      if (property === 'rpc') return (name: string, args: Record<string, any>) => {
-        if (name === 'prepare_account_auth_deletion' || name === 'finish_account_deletion_attempt' && args.p_success === false) sent.push({ name, args: structuredClone(args) });
+      if (property === 'rpc') return async (name: string, args: Record<string, any>) => {
+        if (plan.loseReply && name === 'remove_account_media_asset' && !lostReply) {
+          const expected = args.p_expected;
+          for (const patch of [
+            { p_token: randomUUID() }, { p_actor: bystander }, { p_generation: randomUUID() },
+            { p_expected: { ...expected, version: expected.version + 1 } },
+            { p_expected: { ...expected, storage_path: 'unrelated/path' } },
+          ]) refused.push(Boolean((await db.client.rpc(name, { ...args, ...patch })).error));
+          const commit = await db.client.rpc(name, args);
+          if (commit.error) return commit;
+          lostReply = true;
+          refused.push(Boolean((await db.client.rpc(name, args)).error));
+          throw new Error('Synthetic reply lost after the asset and count committed');
+        }
+        if (name === 'prepare_account_auth_deletion' || name === 'finish_account_deletion_attempt' && args.p_success === false) {
+          beforeFinalWrite.push((await receipt()).deleted_counts.media_assets ?? 0);
+          sent.push({ name, args: structuredClone(args) });
+        }
         return db.client.rpc(name, args);
       };
       if (property === 'storage') return { getBucket: async (id: string) => ({ data: { id, public: false }, error: null }), from: (bucket: string) => ({
@@ -440,9 +506,13 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     assert.equal(await left(user), plan.total - plan.acknowledged);
     assert.equal(held.status, 'failed');
     assert.equal(first.deletionRequestId, held.deletion_request_id);
-    assert.deepEqual(sent.map(call => [call.name, call.args.p_request, call.args.p_generation, call.args.p_deleted.media_assets]),
-      [['finish_account_deletion_attempt', held.deletion_request_id, s.generation, plan.acknowledged]]);
+    assert.deepEqual(sent.map(call => [call.name, call.args.p_request, call.args.p_generation, call.args.p_deleted.media_assets, call.args.p_deleted.media_events]),
+      [['finish_account_deletion_attempt', held.deletion_request_id, s.generation, undefined, undefined]]);
+    assert.equal(lostReply, Boolean(plan.loseReply));
+    if (plan.loseReply) assert.deepEqual(refused, [true, true, true, true, true, true]);
+    assert.equal(first.deletedCounts.media_assets, plan.loseReply ? undefined : plan.acknowledged);
     assert.equal(held.deleted_counts.media_assets, plan.acknowledged);
+    assert.deepEqual(beforeFinalWrite, [plan.acknowledged], 'removals must already be durable before the worker finalizes');
     // Repeating the acknowledged delivery cannot add the same delta again.
     assert.equal(await rpc(sent[0]!.name, sent[0]!.args), false);
     assert.deepEqual(await receipt(), held);
@@ -452,8 +522,10 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     assert.equal(retry.ok, true, JSON.stringify(retry.steps.filter(step => !step.ok)));
     assert.equal(retry.deletionRequestId, first.deletionRequestId);
     assert.equal(authCalls, 1);
-    assert.deepEqual(sent.slice(1).map(call => [call.name, call.args.p_request, call.args.p_generation, call.args.p_deleted.media_assets]),
-      [['prepare_account_auth_deletion', held.deletion_request_id, s.generation, plan.total - plan.acknowledged]]);
+    assert.deepEqual(sent.slice(1).map(call => [call.name, call.args.p_request, call.args.p_generation, call.args.p_deleted.media_assets, call.args.p_deleted.media_events]),
+      [['prepare_account_auth_deletion', held.deletion_request_id, s.generation, undefined, undefined]]);
+    assert.equal(retry.deletedCounts.media_assets, plan.total - plan.acknowledged);
+    assert.deepEqual(beforeFinalWrite, [plan.acknowledged, plan.total]);
     assert.notEqual(sent[1]!.args.p_token, sent[0]!.args.p_token);
     assert.equal(final.status, 'completed');
     assert.equal(final.deletion_request_id, held.deletion_request_id);
@@ -495,6 +567,56 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     assert.equal(await finish({p_token:next.token}), false);
     assert.deepEqual(await read(), [{status:'executing',retry_count:1,
       deleted_counts:{media_events:2,media_assets:4,posts:3},tombstoned_counts:{posts:4}}]);
+  });
+
+  it('commits a bounded media event batch only under the current claim and rolls back on a receipt error', async () => {
+    assert.equal(await rpc('account_deletion_terminal_ready', { p_protocol: 3 }), true);
+    assert.equal(await rpc('account_deletion_terminal_ready', { p_protocol: 2 }), false);
+    const user = (await db.seedUser('receipt-fence-owner')).id;
+    await db.exec(`INSERT INTO media_events(event_type,payload) VALUES ('impression',jsonb_build_object('viewer_id','${user}'::text))`);
+    const request = await rpc('request_recoverable_account_deletion', { p_user: user });
+    const s = { user, generation: String(request.generation) }, c = await claim(s);
+    const common = { p_request: c.requestId, p_token: c.token, p_generation: s.generation, p_policy: 'fixture', p_worker: 'fixture' };
+    const args = { ...common, p_actor: user, p_admin: admin, p_limit: 500 };
+    const erase = (patch = {}) => db.client.rpc('erase_media_events_for_actor', { ...args, ...patch });
+    const counts = () => db.query(`SELECT deleted_counts,
+      (SELECT count(*)::int FROM media_events WHERE payload->>'viewer_id'='${user}') remaining,
+      (SELECT count(*)::int FROM media_event_erasure_fences WHERE user_id='${user}') fences
+      FROM user_deletion_requests WHERE deletion_request_id='${c.requestId}'`);
+    for (const patch of [{p_admin:user},{p_generation:randomUUID()},{p_request:randomUUID()},{p_token:randomUUID()},
+      {p_actor:admin},{p_worker:''},{p_policy:' '}]) assert.ok((await erase(patch)).error);
+    assert.deepEqual(await counts(), [{deleted_counts:{}, remaining:1, fences:0}]);
+    const seed = (count: number) => db.exec(`UPDATE user_deletion_requests SET deleted_counts=jsonb_build_object('media_events',${count})
+      WHERE deletion_request_id='${c.requestId}'`);
+    await seed(Number.MAX_SAFE_INTEGER);
+    assert.match((await erase()).error?.message ?? '', /deletion count overflow/);
+    assert.deepEqual(await counts(), [{deleted_counts:{media_events:Number.MAX_SAFE_INTEGER}, remaining:1, fences:0}]);
+    await seed(0);
+    assert.deepEqual(await rpc('erase_media_events_for_actor', args), {deleted:1,more:false});
+    assert.deepEqual(await rpc('erase_media_events_for_actor', args), {deleted:0,more:false});
+    assert.equal(await rpc('finish_account_deletion_attempt', { ...common, p_actor:admin, p_success:false, p_deleted:{}, p_tombstoned:{} }), true);
+    assert.ok((await erase()).error);
+    const next = await claim(s);
+    assert.ok((await erase()).error);
+    assert.equal(await rpc('prepare_account_auth_deletion', { ...common, p_token:next.token, p_actor:admin, p_deleted:{}, p_tombstoned:{} }), true);
+    assert.ok((await erase({p_token:next.token})).error);
+    assert.deepEqual(await counts(), [{deleted_counts:{media_events:1}, remaining:0, fences:1}]);
+  });
+
+  it('refuses before claiming when the media receipt writer is absent', async () => {
+    const s = await source(), before = await state(s.user);
+    const signature = '(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)';
+    await db.exec(`ALTER FUNCTION public.remove_account_media_asset${signature} RENAME TO test_missing_media_receipt`);
+    try {
+      const result = await executeAccountDeletion(executionClient(s.user), s.user, {
+        actorId:admin, generation:s.generation, reason:'Synthetic incomplete media rollout',
+      });
+      assert.equal(result.ok, false);
+      assert.deepEqual(result.steps.map(step => step.step), ['authorize_permanent_deletion']);
+      assert.deepEqual(await state(s.user), before);
+    } finally {
+      await db.exec(`ALTER FUNCTION public.test_missing_media_receipt${signature} RENAME TO remove_account_media_asset`);
+    }
   });
 
   it('refuses before claiming when the partial receipt writer is absent', async () => {

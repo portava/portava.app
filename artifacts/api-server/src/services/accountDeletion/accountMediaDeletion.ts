@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
+import type { AccountMediaClaim } from './mediaEvents.js';
 import { validAssetId } from '../../lib/media/adaptive/types.js';
 import { decodeTranslationArtifact } from '../../lib/media/captions/translationArtifactStore.js';
 import { derivativeSchemaStatus } from '../media/DerivedMediaLifecycleService.js';
@@ -31,7 +32,7 @@ const RETAINED = [
 type Options = { signal?: AbortSignal; timeoutMs?: number; operationTimeoutMs?: number; env?: NodeJS.ProcessEnv };
 /** Receives this pass's running total after each removal's exact row receipt is
  * validated, so a later failure cannot discard the removals already proved. */
-type EraseOptions = Options & { onVerified?: (removed: number) => void };
+type EraseOptions = Options & { receipt?: AccountMediaClaim; onVerified?: (removed: number) => void };
 
 function unavailable(): never { throw new Error('Account Media cleanup unconfirmed; retry required'); }
 function scopedSource(raw: unknown, userId: string): Source {
@@ -108,7 +109,7 @@ function identityFilter<Builder extends { eq(column: string, value: string | num
   return filtered;
 }
 
-async function eraseSource(sc: SupabaseClient, userId: string, source: Source, tables: string[], options: Options): Promise<void> {
+async function eraseSource(sc: SupabaseClient, userId: string, source: Source, tables: string[], options: Options, progress?: AccountMediaClaim): Promise<void> {
   let claim = source;
   if (source.purge_status !== 'completed') {
     const now = new Date().toISOString();
@@ -128,7 +129,11 @@ async function eraseSource(sc: SupabaseClient, userId: string, source: Source, t
   if (!sameIdentity(claim, completed) || (claim.purge_status === 'completed' ? completed.version !== claim.version : completed.version <= claim.version) || completed.purge_status !== 'completed'
     || completed.deleted_at !== claim.deleted_at || completed.moderation_status !== 'owner_deleted' || completed.processing_status !== 'removed') unavailable();
   for (const table of tables) await requireNoRows(sc.from(table).select('id').eq('asset_id', completed.id).limit(1));
-  const removed = await identityFilter(sc.from('media_assets').delete(), completed).select(SOURCE_COLUMNS);
+  // A worker may stop between the final row removal and its next instruction.
+  // Keep the content-only path separate from the claim-bound permanent writer.
+  const removed = progress
+    ? await sc.rpc('remove_account_media_asset', { ...progress, p_actor: userId, p_expected: completed })
+    : await identityFilter(sc.from('media_assets').delete(), completed).select(SOURCE_COLUMNS);
   if (removed.error || !Array.isArray(removed.data) || removed.data.length !== 1) unavailable();
   const receipt = scopedSource(removed.data[0], userId);
   if (Object.entries(completed).some(([key, value]) => Reflect.get(receipt, key) !== value)) unavailable();
@@ -144,7 +149,7 @@ export async function assertAccountMediaEmpty(client: SupabaseClient, userId: st
   await withMediaCleanup(client, sc => assertEmpty(sc, userId), options).catch(unavailable);
 }
 
-export async function eraseAccountMedia(client: SupabaseClient, userId: string, { onVerified, ...options }: EraseOptions = {}): Promise<number> {
+export async function eraseAccountMedia(client: SupabaseClient, userId: string, { onVerified, receipt, ...options }: EraseOptions = {}): Promise<number> {
   if (!validAssetId(userId)) unavailable();
   return withMediaCleanup(client, async (sc, signal) => {
     const tables = await retainedTables(sc);
@@ -160,7 +165,7 @@ export async function eraseAccountMedia(client: SupabaseClient, userId: string, 
         signal.throwIfAborted();
         const source = scopedSource(raw, userId);
         if (cursor && source.id <= cursor) unavailable();
-        await eraseSource(sc, userId, source, tables, { ...options, signal });
+        await eraseSource(sc, userId, source, tables, { ...options, signal }, receipt);
         cursor = source.id;
         deleted++;
         onVerified?.(deleted);

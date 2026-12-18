@@ -12,9 +12,8 @@ const execute = (fixture: ReturnType<typeof accountMediaFixture>) => executeAcco
 const inventory = (total: number) => Array.from({ length: total }, (_, index) => ({ ...source(), id: `33333333-3333-4333-8333-${String(index).padStart(12, '0')}` }));
 const isSourceDelete = (operation: Operation, id: string) => operation.table === 'media_assets' && operation.action === 'delete'
   && operation.filters.some(filter => filter[1] === 'id' && filter[2] === id);
-/** The exact media deltas the service sent to the receipt writers, in order.
- * This transport fixture does not add them up; accountRecovery.db.test.ts
- * proves the 4370 total on the original receipt. */
+/** Count committed fixture removals by claim, independently of which
+ * replies arrived. Neither final writer can submit those counts again. */
 function mediaDeltas(fixture: ReturnType<typeof accountMediaFixture>) {
   const request = fixture.rows.user_deletion_requests![0]!;
   const sent = fixture.operations.filter(operation => operation.table === 'prepare_account_auth_deletion'
@@ -23,9 +22,18 @@ function mediaDeltas(fixture: ReturnType<typeof accountMediaFixture>) {
     assert.equal(operation.values!.p_request, request.deletion_request_id);
     assert.equal(operation.values!.p_generation, PERMANENT_DELETION_TEST_OPTIONS.generation);
     assert.equal(operation.values!.p_actor, PERMANENT_DELETION_TEST_OPTIONS.actorId);
+    assert.equal(operation.values!.p_deleted.media_assets, undefined);
+    assert.equal(operation.values!.p_deleted.media_events, undefined);
+    for (const write of fixture.operations.filter(op => op.table === 'remove_account_media_asset'
+      && op.values?.p_token === operation.values!.p_token)) {
+      assert.equal(write.values!.p_admin, operation.values!.p_actor);
+      assert.equal(write.values!.p_actor, accountId);
+      assert.equal(write.values!.p_generation, operation.values!.p_generation);
+      assert.equal(write.values!.p_request, operation.values!.p_request);
+    }
   }
   assert.equal(new Set(sent.map(operation => operation.values!.p_token)).size, sent.length, 'each attempt reports under its own token');
-  return sent.map(operation => [operation.table === 'prepare_account_auth_deletion' ? 'prepared' : 'failed', operation.values!.p_deleted.media_assets ?? 0]);
+  return sent.map(operation => [operation.table === 'prepare_account_auth_deletion' ? 'prepared' : 'failed', fixture.removalTokens.filter(token => token === operation.values!.p_token).length]);
 }
 
 for (const owner of [accountId, otherId]) test(`canonical owner ${owner === accountId ? 'same' : 'different from uploader'} uses actual lifecycle and returned versions`, async () => {
@@ -190,9 +198,8 @@ test('failure of the final empty check keeps the removals already verified', asy
   assert.equal((await execute(fixture)).ok, true);
   assert.deepEqual(mediaDeltas(fixture), [['failed', 2], ['prepared', 0]]);
 });
-// Only the first of three rows is verified when the second one fails. A reply
-// that is lost, empty or about another version leaves that removal unknown, so
-// neither attempt may claim it, even though the row is gone by the retry.
+// Only the first row is acknowledged by the worker. The transaction knows
+// whether the second committed even when the transport loses the reply.
 for (const { reply, remaining, retried } of [
   { reply: 'refused', remaining: 2, retried: 2 },
   { reply: 'lost', remaining: 1, retried: 1 },
@@ -209,15 +216,16 @@ for (const { reply, remaining, retried } of [
   const first = await execute(fixture);
   assert.equal(first.ok, false);
   assert.ok(first.warnings.some(warning => warning.includes('Media cleanup unconfirmed')));
+  assert.equal(first.deletedCounts.media_assets, 1);
   assert.equal(fixture.rows.media_assets!.length, remaining);
   assert.deepEqual(fixture.state.authDeleted, []);
-  assert.deepEqual(mediaDeltas(fixture), [['failed', 1]]);
+  assert.deepEqual(mediaDeltas(fixture), [['failed', 3 - remaining]]);
   fixture.state.before = () => undefined;
   fixture.state.after = (_operation, actual) => actual;
   assert.equal((await execute(fixture)).ok, true);
-  assert.deepEqual(mediaDeltas(fixture), [['failed', 1], ['prepared', retried]]);
+  assert.deepEqual(mediaDeltas(fixture), [['failed', 3 - remaining], ['prepared', retried]]);
 });
-test('a committed removal whose reply arrives after the operation deadline is never counted', async t => {
+test('a late reply changes neither the local acknowledgement count nor durable removals', async t => {
   const assets = inventory(2), fixture = accountMediaFixture({ media_assets: assets, feature_flags: [] });
   let release!: () => void, reached!: () => void;
   const held = new Promise<void>(resolve => { reached = resolve; });
@@ -230,11 +238,11 @@ test('a committed removal whose reply arrives after the operation deadline is ne
   const first = await pending;
   t.mock.timers.reset();
   assert.equal(first.ok, false);
-  assert.deepEqual(mediaDeltas(fixture), [['failed', 1]]);
+  assert.deepEqual(mediaDeltas(fixture), [['failed', 2]]);
   release();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(first.deletedCounts.media_assets, 1);
-  assert.deepEqual(mediaDeltas(fixture), [['failed', 1]]);
+  assert.deepEqual(mediaDeltas(fixture), [['failed', 2]]);
   assert.deepEqual(fixture.state.authDeleted, []);
 });
 test('cancellation fences a late removal reply from the verified count', async () => {

@@ -23,11 +23,19 @@ export function accountDeletionAuthorizationFixture(rows: Record<string, Row[]>,
       Object.assign(row, { status: 'executing', execution_token: args.p_token, execution_started_at: row.execution_started_at ?? new Date().toISOString() });
       return { data: { ok: true, requestId: row.deletion_request_id, token: args.p_token }, error: null };
     }
+    if (name === 'erase_media_events_for_actor' && args.p_request) {
+      const row = rows.user_deletion_requests!.find(row => row.deletion_request_id === args.p_request &&
+        row.execution_token === args.p_token && row.user_id === args.p_actor && row.recovery_generation === args.p_generation);
+      if (!row || row.status !== 'executing' || row.execution_subject_id || args.p_admin !== PERMANENT_DELETION_TEST_OPTIONS.actorId)
+        throw new Error('Invalid event erasure claim');
+      row.deleted_counts = { media_events: 0, ...row.deleted_counts };
+      return { data: { deleted: 0, more: false }, error: null };
+    }
     if (name === 'prepare_account_auth_deletion') {
       const row = rows.user_deletion_requests!.find(row => row.deletion_request_id === args.p_request && row.execution_token === args.p_token);
       if (!row || row.status !== 'executing' || row.execution_subject_id) return { data: false, error: null };
       Object.assign(row, { execution_subject_id: row.user_id, failure_code: 'auth_delete_dispatched',
-        deleted_counts: args.p_deleted, tombstoned_counts: args.p_tombstoned,
+        deleted_counts: { ...row.deleted_counts, ...args.p_deleted }, tombstoned_counts: args.p_tombstoned,
         policy_version: args.p_policy, worker_version: args.p_worker });
       return { data: true, error: null };
     }
