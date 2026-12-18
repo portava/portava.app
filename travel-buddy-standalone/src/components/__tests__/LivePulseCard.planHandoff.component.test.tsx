@@ -47,3 +47,40 @@ it.each(['waitlisted','going','refused'])('credits only a confirmed Live Pulse R
   expect(report).toHaveBeenCalledTimes(status==='going'?1:0);
   if (status==='going') expect(report).toHaveBeenCalledWith('abc','e'.repeat(22));
 });
+
+describe('Open Circle on a live trip gathering', () => {
+  const A = 'a1100000-0000-4000-a000-000000000001';
+  const B = 'b2200000-0000-4000-a000-000000000002';
+  const circle = (id: string): LivePulseItem => ({ ...trip, id: 'circle:' + id, item_id: id, item_type: 'circle',
+    status_label: 'Ongoing', title: 'Circle Active', people_count: 2,
+    primary_action: { type: 'navigate_circle', label: 'Open Circle' } });
+
+  it.each([A, B])('opens the selected trip presence exactly once for %s', async id => {
+    const screen = await render(<LivePulseCard item={circle(id)} sessionId="this-batch" />);
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Open Circle'));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    const arg = (router.push as jest.Mock).mock.calls[0][0];
+    expect(arg.pathname).toBe('/circle-presence');
+    expect(arg.params).toEqual({ contextType: 'trip', contextId: id, contextLabel: 'Circle Active' });
+    expect(JSON.stringify(arg)).not.toContain('circle:');
+    expect(arg.params).not.toHaveProperty('isHost');
+  });
+
+  it('a recycled card switching trips opens the new trip, not the previous one', async () => {
+    const screen = await render(<LivePulseCard item={circle(A)} sessionId="this-batch" />);
+    await screen.rerender(<LivePulseCard item={circle(B)} sessionId="this-batch" />);
+    await fireEvent.press(screen.getByText('Open Circle'));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect((router.push as jest.Mock).mock.calls[0][0].params.contextId).toBe(B);
+  });
+
+  it.each([
+    ['missing item_id', { ...circle(A), item_id: '' }],
+    ['inconsistent composite id', { ...circle(A), id: 'circle:' + B }],
+  ])('opens nothing for %s', async (_n, item) => {
+    const screen = await render(<LivePulseCard item={item as LivePulseItem} sessionId="this-batch" />);
+    await fireEvent.press(screen.getByText('Open Circle'));
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});

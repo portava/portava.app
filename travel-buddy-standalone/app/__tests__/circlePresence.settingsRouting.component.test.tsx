@@ -218,3 +218,18 @@ describe('circle-presence goToSettings — state-aware routing', () => {
     expect(mockRouterPush).not.toHaveBeenCalledWith('/profile/edit/location');
   });
 });
+
+describe('circle-presence opened from a Live Pulse gathering card', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('reads only the selected trip and performs no write or navigation on open', async () => {
+    mockMainScreen();
+    await render(<CirclePresenceScreen />);
+    await waitFor(() => expect(mockGetCircleMembers).toHaveBeenCalled());
+    expect(mockGetCircleContextSettings).toHaveBeenCalledWith('trip', 'ctx-123');
+    expect(mockGetCircleMembers).toHaveBeenCalledWith('trip', 'ctx-123', expect.anything());
+    // The service stub exposes reads only: a consent, check-in or meeting-point
+    // write would be undefined and throw. Opening also navigates nowhere.
+    expect(mockRouterPush).not.toHaveBeenCalled();
+  });
+});
