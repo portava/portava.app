@@ -457,7 +457,7 @@ it('does not report an unreadable inbox as all caught up and supports retry', as
 });
 it('ignores retained card and featured consent actions after the session changes', async () => {
   const push = jest.spyOn(router,'push');
-  reply = () => wire({ notifications: [row('card'), {...row('permission'), eventType:'featured.permission_request',actionUrl:'/post/post1'}], total:2 });
+  reply = () => wire({ notifications: [row('card'), {...row('permission'), eventType:'featured.permission_request',actionUrl:'/post/post1', metadata:{featuredId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', postId:'post1'}}], total:2 });
   await render(<ActivityCenter />);
   const tap = pressHandler('Private card');
   const accept = pressHandler('Accept');

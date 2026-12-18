@@ -25,6 +25,7 @@ import {
 } from '../lib/safeNotifications.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
+import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts';
 
 type NotifData = Record<string, unknown> | null | undefined;
 
@@ -33,6 +34,10 @@ const safeId = (value: unknown): value is string =>
 
 function resolveRoute(data: NotifData): string | null {
   if (!data) return null;
+  // A Featured permission notice opens the viewer's decision card. Push data
+  // names a notice; it never carries the authority to act on it.
+  const featured = featuredEntryRoute({ eventType: data.eventType, notificationId: data.notificationId, actionUrl: data.actionUrl });
+  if (featured) return featured;
   // A rejected canonical path must not fall through to an alternate destination.
   if (data.actionUrl != null) {
     if (typeof data.actionUrl !== 'string') return null;
