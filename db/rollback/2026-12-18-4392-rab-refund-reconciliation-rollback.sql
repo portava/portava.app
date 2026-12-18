@@ -29,4 +29,16 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
     WHEN b.cash_balance_confirmed_by_buddy OR b.cash_balance_confirmed_by_traveler OR EXISTS(SELECT FROM public.rab_cash_reports WHERE booking_id=b.id) THEN 'cash_review'
     ELSE 'released' END
 $$;
+-- As 4204 left it.
+CREATE OR REPLACE FUNCTION public.rab_check_replacement_finance() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+  IF NEW.rab_supersedes IS NOT NULL AND EXISTS (
+    SELECT FROM public.rent_buddy_bookings b WHERE b.rab_request_id=NEW.rab_request_id AND
+      (b.cash_balance_confirmed_by_buddy OR b.cash_balance_confirmed_by_traveler OR EXISTS(
+        SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id=b.id
+        AND p.state NOT IN ('failed','canceled','refunded','reversed'))))
+    THEN RAISE EXCEPTION 'prior_payment_reconciliation_required'; END IF;
+  RETURN NEW;
+END;
+$$;
 COMMIT;

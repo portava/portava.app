@@ -167,7 +167,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4388_roam_upcoming_cards.sql", "0bebd9e70a27796c7165254cf894e5fcb74ba46e9613106beda1f5a2980cb343", ["roam_upcoming_panel()"]],
   ["4389_roam_calendar.sql", "2c9706b8217c0d049f4cccbaecc631d66c7db114a9bdc743a45155a69e3e1901", ["roam_calendar()"]],
   ["4390_roam_last_call.sql", "51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f", ["roam_issue_last_call()"]],
-  ["4392_rab_refund_reconciliation.sql", "cd5d6e8783ee7256ce3c04dd49ede0aed40af74bd0c40c97c146dcb9f14b6de0", ["rab_finance_operator()", "rab_reconcile_refund()", "rent_buddy_payment_refunds.first_sent_at"]],
+  ["4392_rab_refund_reconciliation.sql", "7bcc47de231c0945d7fef5aaeeb8e9f87e03d5ba6e07b663cc96a95173a09b0a", ["rab_finance_operator()", "rab_reconcile_refund()", "rent_buddy_payment_refunds.first_sent_at"]],
   ["4393_rab_loss_share.sql", "b3c48964515faa47d3a854228599bc31856851b97968816d07940ec3289727f9", ["rab_buddy_debt()", "rab_close_failed_refund()", "rab_commit_payment()", "rab_finance_decisions", "rab_payout_balance()", "rab_payout_credits()", "rab_refund_covered()", "rab_settle_dispute()", "rab_standing_chargeback()", "rab_write_off_debt()", "rab_write_off_fare_loss()", "rent_buddy_booking_payments.loss_adjustment_minor", "rent_buddy_payment_refunds.not_repeated_by"]],
   ["4394_rab_single_payout_path.sql", "83b39c9cb76345d568264d0df41739e68d8e12fc4e8a3ba0a192f1226d77b94d", ["rab_reconcile_payout()"]],
 ];

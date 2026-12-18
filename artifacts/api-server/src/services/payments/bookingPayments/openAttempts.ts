@@ -66,3 +66,16 @@ export async function endOpenAttempts(deps: PaymentSliceDeps, payments: readonly
   }
   return left;
 }
+
+/**
+ * A booking cannot be replaced while ending a failed attempt of the same request is owed (4392), and nothing else ends one
+ * of a booking that is over. So the payer's own replacement does, for these bookings. Only failed attempts marked as owed:
+ * whether a payment that is still running ends with its booking is not decided here. It gives no answer: the replacement is
+ * asked for again, and the database judges what each attempt is then, one that did not end or took money included.
+ */
+export async function endOwedAttempts(deps: PaymentSliceDeps, bookingIds: readonly string[]): Promise<void> {
+  for (const id of bookingIds) {
+    const payments = await deps.store.listPaymentsForBooking(id);
+    if (payments.ok) await endOpenAttempts(deps, payments.value.filter((p) => p.state === "failed" && p.providerCancelOwed), "abandoned");
+  }
+}

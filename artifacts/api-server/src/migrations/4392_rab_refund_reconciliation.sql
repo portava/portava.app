@@ -1,7 +1,8 @@
 -- 4392 · Finance settles a Buddy refund whose outcome nobody recorded (Payments owner, 2026-12-18).
 -- THE NUMBER IS PROVISIONAL. Shared migration numbering belongs to Codex; 4392
 -- was free on every branch and worktree checked on 2026-12-18. It depends on
--- 3931 (refunds) and 4386, and replaces one function, rab_rescue_finance_state (4219).
+-- 3931 (refunds) and 4386, and replaces two functions: rab_rescue_finance_state (4219) and
+-- rab_check_replacement_finance (4204).
 --
 -- THE GAP. A refund that was sent and never answered stays `pending` without a
 -- provider reference. It keeps its charge out of every payout, which is right,
@@ -29,6 +30,7 @@
 --
 -- A FAILED ATTEMPT IS NOT OVER. The provider keeps its intent open, and the payer can still complete it. A closed
 -- rescue therefore stays in reconciliation, not `released`, until the provider has ended every attempt of its booking.
+-- For the same reason a booking cannot be replaced while ending one of its attempts is owed: the traveller could pay twice.
 --
 -- DEPLOY ORDER. Apply before the worker that calls it: until then the service
 -- client's capability check refuses the call and nothing is changed.
@@ -39,8 +41,8 @@ SET LOCAL lock_timeout='3s';
 DO $pre$
 BEGIN
  IF to_regclass('public.rent_buddy_payment_refunds') IS NULL OR to_regprocedure('public.rab_payout_balance(uuid,text,uuid)') IS NULL
-   OR to_regprocedure('public.rab_rescue_finance_state(public.rent_buddy_bookings)') IS NULL
-   THEN RAISE EXCEPTION 'PRECONDITION FAILED (4392): 3931, 4219 and 4386 must be applied first.'; END IF;
+   OR to_regprocedure('public.rab_rescue_finance_state(public.rent_buddy_bookings)') IS NULL OR to_regprocedure('public.rab_check_replacement_finance()') IS NULL
+   THEN RAISE EXCEPTION 'PRECONDITION FAILED (4392): 3931, 4204, 4219 and 4386 must be applied first.'; END IF;
 END $pre$;
 
 -- When a refund was first sent. The provider keeps a request's key from then on, and not from when the refund was asked
@@ -252,6 +254,19 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
     WHEN EXISTS(SELECT FROM public.rent_buddy_booking_payments WHERE booking_id=b.id AND state='refunded') THEN 'refunded'
     WHEN b.cash_balance_confirmed_by_buddy OR b.cash_balance_confirmed_by_traveler OR EXISTS(SELECT FROM public.rab_cash_reports WHERE booking_id=b.id) THEN 'cash_review'
     ELSE 'released' END
+$$;
+
+-- 4204's, with one more case: an attempt whose end is still owed, whatever its state. The API server ends it and asks again.
+CREATE OR REPLACE FUNCTION public.rab_check_replacement_finance() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+  IF NEW.rab_supersedes IS NOT NULL AND EXISTS (
+    SELECT FROM public.rent_buddy_bookings b WHERE b.rab_request_id=NEW.rab_request_id AND
+      (b.cash_balance_confirmed_by_buddy OR b.cash_balance_confirmed_by_traveler OR EXISTS(
+        SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id=b.id
+        AND (p.provider_cancel_owed OR p.state NOT IN ('failed','canceled','refunded','reversed')))))
+    THEN RAISE EXCEPTION 'prior_payment_reconciliation_required'; END IF;
+  RETURN NEW;
+END;
 $$;
 
 REVOKE ALL ON FUNCTION public.rab_finance_operator(uuid),public.rab_finance_record_append_only(),public.rab_refund_success_guard(),

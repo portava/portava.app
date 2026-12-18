@@ -17,6 +17,7 @@ import {
   BOOKING_UNAVAILABLE_CODES,
   isBookingUnavailable,
   bookingErrorCopy,
+  classifyBookingRefusal,
 } from '../rentABuddyBookingErrors.ts';
 
 const UNAVAILABLE = [
@@ -101,6 +102,14 @@ describe('bookingErrorCopy', () => {
     const copy = bookingErrorCopy('verification_unavailable', 'Please try again.');
     assert.match(copy, /identity verification/i);
     assert.notEqual(copy, 'Please try again.');
+  });
+
+  it('an earlier payment that is still being checked: says so, says to try again, and never that nothing was charged', () => {
+    const copy = bookingErrorCopy('prior_payment_reconciliation_required', 'Could not confirm.');
+    assert.match(copy, /still checking the payment for your earlier booking/);
+    assert.match(copy, /try again/);
+    assert.doesNotMatch(copy, /charged|wrong on our side|failed/i);
+    assert.equal(classifyBookingRefusal('prior_payment_reconciliation_required').kind, 'failure', 'trying again is a reasonable thing to offer');
   });
 
   it('a fallback never causes a raw code to be shown', () => {

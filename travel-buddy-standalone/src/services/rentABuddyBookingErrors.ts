@@ -210,6 +210,9 @@ const BOOKING_FAILURE_COPY: Record<string, string> = {
     "We couldn't check your age just now, so the booking wasn't sent. Please try again in a moment.",
   appointment_review_required: 'This needs a reviewed offer with the time and price agreed. Request a new offer to continue.',
   booking_changed: 'This booking changed while you were looking at it. Check it, then try again.',
+  // Another Buddy is booked while an earlier payment of the same request may still go through, or was taken. Nobody is told here
+  // that they were not charged.
+  prior_payment_reconciliation_required: "We're still checking the payment for your earlier booking, so this can't go ahead yet. Please try again in a few minutes. If this keeps happening, contact support.",
 };
 
 // census-trust §31 (TV-5b): 403 `age_verification_required` (in
