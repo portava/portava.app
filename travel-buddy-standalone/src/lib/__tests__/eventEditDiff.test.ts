@@ -51,4 +51,19 @@ describe('changedFields', () => {
       priceUrl: null,
     });
   });
+
+  it('a removed cover clears its type and size too, even when the form never knew them', () => {
+    const cover = { ...initial, coverUrl: 'https://cdn.example/a.jpg', coverMediaType: 'image' };
+    assert.deepEqual(changedFields({ ...initial, coverUrl: undefined, coverMediaType: undefined }, cover), {
+      coverUrl: null, coverMediaType: null, coverImageWidth: null, coverImageHeight: null,
+    });
+    assert.deepEqual(changedFields({ ...cover }, cover), {});
+  });
+
+  it('a replaced cover never keeps the old type or size', () => {
+    const cover = { ...initial, coverUrl: 'https://cdn.example/a.jpg', coverMediaType: 'image' };
+    assert.deepEqual(changedFields({ ...cover, coverUrl: 'https://cdn.example/b.jpg', coverImageWidth: 1600 }, cover), {
+      coverUrl: 'https://cdn.example/b.jpg', coverMediaType: 'image', coverImageWidth: 1600, coverImageHeight: null,
+    });
+  });
 });

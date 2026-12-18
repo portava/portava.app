@@ -121,6 +121,9 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   const [coverImageWidth, setCoverImageWidth] = useState<number | null>(null);
   const [coverImageHeight, setCoverImageHeight] = useState<number | null>(null);
   const [uploadingCover, setUploadingCover] = useState(false);
+  // The last cover that really exists. A failed pick puts it back: left empty, the next save would delete the event's cover.
+  const keptCover = React.useRef({ url: coverUrl, type: coverMediaType });
+  const restoreKeptCover = () => { setCoverLocalUri(null); setCoverUrl(keptCover.current.url); setCoverMediaType(keptCover.current.type); };
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [coverSheetOpen, setCoverSheetOpen] = useState(false);
 
@@ -201,8 +204,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     // Videos always return processed=false (no server transcode), so scope to images.
     if (uploadResult.ok && uploadResult.processed === false && pickedMediaType === 'image') {
       setUploadError("This photo format isn't supported — please re-upload as JPEG or PNG");
-      setCoverLocalUri(null);
-      setCoverMediaType(null);
+      restoreKeptCover();
       return;
     }
 
@@ -212,16 +214,17 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
         uploadResult.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
         (uploadResult.message ?? 'Upload failed. Try again.');
       setUploadError(uploadMsg);
-      setCoverLocalUri(null);
-      setCoverMediaType(null);
+      restoreKeptCover();
       return;
     }
+    keptCover.current = { url: uploadResult.url, type: pickedMediaType };
     setCoverUrl(uploadResult.url);
     setCoverImageWidth(uploadResult.width ?? null);
     setCoverImageHeight(uploadResult.height ?? null);
   }
 
   function handleRemoveCover() {
+    keptCover.current = { url: null, type: null };
     setCoverUrl(null);
     setCoverMediaType(null);
     setCoverLocalUri(null);

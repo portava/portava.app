@@ -127,6 +127,9 @@ export default function CreateEventScreen() {
   const draftingRef = useRef(false); // a second press can land before `drafting` disables the button, and would create a second draft
   const [error, setError] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(draftIdParam ?? null);
+  const draftIdRef = useRef<string | null>(draftIdParam ?? null); // the draft every write targets, current even inside a timer or a queued save
+  const draftLoaded = useRef(!draftIdParam); // false until a resumed draft is in the form; until then a silent save would wipe it
+  const draftWrites = useRef<Promise<unknown>>(Promise.resolve());
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const locationAccountEpoch = useInputAccountEpoch();
@@ -258,7 +261,11 @@ export default function CreateEventScreen() {
 
   // ── Load draft on mount ─────────────────────────────────────────────────────
   useEffect(() => {
+    draftIdRef.current = draftIdParam ?? null;
+    setDraftId(draftIdRef.current);
+    draftLoaded.current = !draftIdParam;
     if (draftIdParam) loadDraft(draftIdParam);
+    return cancelAutosave; // leaving the screen, or moving to another draft
   }, [draftIdParam]);
 
   // ── Compass category hints — debounced on title change ───────────────────────
@@ -282,11 +289,13 @@ export default function CreateEventScreen() {
 
   async function loadDraft(id: string) {
     const res = await getDraft(id);
-    if (!res.ok || !res.data) return;
+    if (!res.ok || !res.data || draftIdRef.current !== id) return;
     const d = res.data;
+    draftLoaded.current = true;
     if (d.title) setTitle(d.title);
     if (d.description) setDescription(d.description);
     if (d.category) setCategory(d.category);
+    if (d.vibe) setVibe(d.vibe);
     if (d.startsAt) {
       const p = splitIso(d.startsAt);
       setStartDateStr(p.dateStr); setStartTime(p.timeStr);
@@ -296,13 +305,18 @@ export default function CreateEventScreen() {
       setEndDateStr(p.dateStr); setEndTime(p.timeStr);
     }
     if (d.locationName) setLocationName(d.locationName);
+    if (d.locationLat != null) setLocationLat(d.locationLat);
+    if (d.locationLng != null) setLocationLng(d.locationLng);
+    if (d.timezone) setLocationTimezone(d.timezone);
     if (d.city) setCity(d.city);
     if (d.country) setCountry(d.country);
     if (d.maxAttendees != null) setMaxAttendees(String(d.maxAttendees));
+    if (d.rsvpOptions?.length) setRsvpOptions(d.rsvpOptions);
     if (d.ageMin != null) setAgeMin(String(d.ageMin));
     if (d.ageMax != null) setAgeMax(String(d.ageMax));
     if (d.trustScoreMin != null) setTrustScoreMin(String(d.trustScoreMin));
     if (d.verifiedOnly != null) setVerifiedOnly(d.verifiedOnly);
+    if (d.safetyNotes) setSafetyNotes(d.safetyNotes);
     if (d.visibility) setVisibility(d.visibility);
     if (d.circleId) setCircleId(d.circleId);
     if (d.tripId) setTripId(d.tripId);
@@ -336,9 +350,19 @@ export default function CreateEventScreen() {
   }
 
   // ── Autosave ────────────────────────────────────────────────────────────────
-  const scheduleSave = useCallback(() => {
+  function cancelAutosave() {
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
-    autosaveTimer.current = setTimeout(() => saveDraftSilent(), 2500);
+    autosaveTimer.current = null;
+  }
+  // The timer outlives the render that set it, so it reaches the latest save through this ref.
+  const latestSave = useRef(saveDraftSilent);
+  latestSave.current = saveDraftSilent;
+  const scheduleSave = useCallback(() => {
+    cancelAutosave();
+    const { epoch } = currentDiscoveryScope();
+    autosaveTimer.current = setTimeout(() => {
+      if (currentDiscoveryScope().epoch === epoch) void latestSave.current(); // never into an account that signed in since
+    }, 2500);
   }, []);
 
   // ── Load circles + trips when entering the Privacy step ─────────────────────
@@ -479,20 +503,29 @@ export default function CreateEventScreen() {
     };
   }
 
+  /** Saves the draft, one write at a time: two can never each create a draft, and an older one can never land last. */
+  function writeDraft(payload: ReturnType<typeof buildPayload>): Promise<{ ok: boolean; message?: string }> {
+    cancelAutosave(); // this write already carries every edit so far
+    const target = draftIdRef.current;
+    const { epoch } = currentDiscoveryScope();
+    const write = draftWrites.current.then(async () => {
+      if (currentDiscoveryScope().epoch !== epoch) return { ok: false, message: 'The signed-in account changed. Reload to continue.' };
+      const id = target ?? draftIdRef.current;
+      if (id) return updateDraft(id, payload);
+      const res = await createDraft(payload);
+      if (res.ok && res.data) { draftIdRef.current = res.data.id; setDraftId(res.data.id); }
+      return res;
+    });
+    draftWrites.current = write.catch(() => {});
+    return write;
+  }
+
   async function saveDraftSilent() {
-    if (!title.trim()) return;
-    const payload = buildPayload();
+    cancelAutosave();
+    if (!title.trim() || saving || !draftLoaded.current) return;
     try {
-      if (draftId) {
-        const res = await updateDraft(draftId, payload);
-        if (res.ok) setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      } else {
-        const res = await createDraft(payload);
-        if (res.ok && res.data) {
-          setDraftId(res.data.id);
-          setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-        }
-      }
+      const res = await writeDraft(buildPayload());
+      if (res.ok) setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     } catch { }
   }
 
@@ -538,18 +571,8 @@ export default function CreateEventScreen() {
     if (draftingRef.current) return;
     draftingRef.current = true; setDrafting(true);
     setError(null);
-    const payload = buildPayload();
-    let ok = false;
-    if (draftId) {
-      const res = await updateDraft(draftId, payload);
-      ok = res.ok;
-      if (!ok) setError(res.message ?? 'Failed to save draft');
-    } else {
-      const res = await createDraft(payload);
-      ok = res.ok;
-      if (ok && res.data) setDraftId(res.data.id);
-      else if (!ok) setError(res.message ?? 'Failed to save draft');
-    }
+    const { ok, message } = await writeDraft(buildPayload());
+    if (!ok) setError(message ?? 'Failed to save draft');
     draftingRef.current = false; setDrafting(false);
     if (ok) {
       const inviteNote = invitees.length > 0
@@ -592,13 +615,16 @@ export default function CreateEventScreen() {
       return;
     }
 
+    cancelAutosave();
     setSaving(true);
     setError(null);
     const payload = buildPayload();
+    await draftWrites.current; // a save in flight may still be creating the draft this publishes
+    const publishing = draftIdRef.current;
     let eventId: string | undefined;
     const served = eventCreationServed({ locationPicked: outcomeServed.current.location, structuredValueApplied: outcomeServed.current.title }); // §45 G320
-    if (draftId) {
-      const res = await publishDraft(draftId, { ...payload, publishNow: true });
+    if (publishing) {
+      const res = await publishDraft(publishing, { ...payload, publishNow: true });
       if (res.ok && res.data) {
         eventId = res.data.id;
       } else if (/not.?found|no longer|unavailable|does not exist/i.test(res.message ?? '')) {
@@ -637,6 +663,7 @@ export default function CreateEventScreen() {
       router.back();
       return;
     }
+    cancelAutosave(); // the message below must stay true while the host decides
 
     const msg = draftId
       ? 'Your unsaved changes will be lost. The saved draft will remain in your drafts.'
@@ -650,12 +677,12 @@ export default function CreateEventScreen() {
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm(`Discard changes?\n\n${msg}`)) {
         router.back();
-      }
+      } else scheduleSave();
       return;
     }
 
     Alert.alert('Discard changes?', msg, [
-      { text: 'Cancel', style: 'cancel' },
+      { text: 'Cancel', style: 'cancel', onPress: scheduleSave },
       {
         text: 'Discard', style: 'destructive',
         onPress: async () => {
