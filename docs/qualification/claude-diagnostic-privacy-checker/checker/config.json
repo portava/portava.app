@@ -1,0 +1,115 @@
+{
+  "comment": "Surfaces, exclusions and module maps for the diagnostic inventory. Paths are POSIX and relative to --root.",
+  "surfaces": [
+    {
+      "name": "mobile",
+      "prefix": "travel-buddy-standalone/"
+    },
+    {
+      "name": "server",
+      "prefix": "artifacts/api-server/src/"
+    }
+  ],
+  "testPatterns": [
+    "/__tests__/",
+    "/__fixtures__/",
+    "\\.test\\.tsx?$",
+    "artifacts/api-server/src/test/",
+    "jest\\.setup\\.ts$"
+  ],
+  "excluded": [
+    {
+      "reason": "RAB",
+      "pattern": "(rent-?a-?buddy|rentABuddy|/rab[A-Z/_-]|buddyBook|/buddy/|buddyPayout|rabCommunity)"
+    },
+    {
+      "reason": "payments",
+      "pattern": "(payment|payout|stripe|creatorLedger|creatorEconomy|refund|checkout|wallet)"
+    },
+    {
+      "reason": "navigation",
+      "pattern": "(/navigation/|navigationRoute|turnByTurn|/routing/)"
+    },
+    {
+      "reason": "accessibility",
+      "pattern": "(accessibility|a11y)"
+    },
+    {
+      "reason": "trips-feasibility",
+      "pattern": "([Ff]easibility)"
+    },
+    {
+      "reason": "ranking",
+      "pattern": "(/ranking/|masterRanking|rankingConfig|RankingConfig|adminRanking|routes/rankEvents)"
+    }
+  ],
+  "telemetryModules": [
+    {
+      "file": "travel-buddy-standalone/src/features/passport/passportTelemetry.ts",
+      "surface": "queued_telemetry",
+      "exports": "^(emit|track[A-Z])"
+    },
+    {
+      "file": "travel-buddy-standalone/src/features/map/telemetry/mapTelemetry.ts",
+      "surface": "queued_telemetry",
+      "exports": "^(emitMapEvent|track[A-Z])"
+    },
+    {
+      "file": "travel-buddy-standalone/src/platform/input-assistance/services/inputTelemetry.ts",
+      "surface": "queued_telemetry",
+      "exports": "^emit"
+    },
+    {
+      "file": "travel-buddy-standalone/src/hooks/useMediaAnalytics.ts",
+      "surface": "queued_telemetry",
+      "hookMethods": {
+        "useMediaAnalytics": "^record$"
+      }
+    },
+    {
+      "file": "travel-buddy-standalone/src/features/media/telemetry/mediaTelemetry.ts",
+      "surface": "queued_telemetry",
+      "exports": "^emit[A-Z]"
+    },
+    {
+      "file": "travel-buddy-standalone/src/features/wall/services/wallAnalytics.ts",
+      "surface": "analytics",
+      "exports": "^(track[A-Z]|recordRealWorldOutcome)"
+    },
+    {
+      "file": "travel-buddy-standalone/src/hooks/useRankOutcome.ts",
+      "surface": "analytics",
+      "exports": "^fireRankOutcome$",
+      "hookMethods": {
+        "useRankOutcome": "^report"
+      }
+    }
+  ],
+  "auditTable": "(audit|_access_log|moderation_actions|admin_actions|admin_log|decision_log|privacy_guard_logs)",
+  "analyticsTable": "(telemetry|analytics|_metrics|rank_events|impression|outcome_events|_usage_events|diagnostic)",
+  "requestPathSanitizers": [
+    "requestLogPath"
+  ],
+  "devGates": [
+    "__DEV__"
+  ],
+  "wrapperDepth": 4,
+  "deploymentDependent": [
+    {
+      "side": "mobile",
+      "surfaces": [
+        "breadcrumb",
+        "crash_event",
+        "crash_event_context"
+      ],
+      "reason": "delivered only when the build has an accepted EXPO_PUBLIC_SENTRY_DSN and __DEV__ is false"
+    },
+    {
+      "side": "server",
+      "surfaces": [
+        "crash_event"
+      ],
+      "reason": "delivered only when SENTRY_DSN is set"
+    }
+  ]
+}
