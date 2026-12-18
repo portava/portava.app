@@ -45,6 +45,18 @@ Gem replay is on the combined branch with its existing client and server identit
 - Gem submission reuses the existing composer's single-file retry. A failed publication reuses the uploaded file. Changing viewer retires the old selection. All 18 mounted cases passed.
 - The [earlier strict comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-cover-edit-dec17/combined-final/accessibility.csv) retained 397 classifications. The Gem Remove handler now clears the old warning as well. Its text changed, so the checker requires manual review. Both photo and video removal passed locally. The [13 open groups](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-cover-edit-dec17/combined-final/REPORT.md) include 149 open markers. The complete inventory has 220 classified fixed and 29 changed.
 
+## Event and Gem destinations
+
+The [local results on the combined app](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-destinations-dec17/README.md) cover three annotations in the earlier navigation report. Existing evidence for chat, shared stamps and the Passport People entry continues separately.
+
+| Case | Current finding |
+| --- | --- |
+| event-mention | The suggestion endpoint now reuses the Events audience checks. A restricted event disappears without suppressing independently allowed suggestions. The reader uses the Events screen for both the short press and the preview. An open preview disappears when the refreshed tag is private. |
+| suggestion-routes | The mobile creation flow now opens the registered Gem route from both composers. All three API suggestion types retained their original identity across serialization. Missing destinations stay non-navigable and conflicting IDs are refused. |
+| gem-review-id | The review service already accepts the Gem's ID and rechecks its linked place. A new regression test covers creation, reading and subsequent withdrawal. |
+
+The [mounted checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-destinations-dec17/combined-ui.log) passed 79 tests across six suites. The [398-location comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-destinations-dec17/combined-final/accessibility.csv) retained the earlier 221 fixed, 147 open and 30 stale classifications. The [strict check](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-destinations-dec17/strict.log) still flags 13 groups. Creating and persisting a new structured event mention and resolving a place mention need separate evidence. No deployment, OS delivery or physical phone result follows from these tests.
+
 ## Remaining checks
 
 At `ddbe3d457`, the strict [398-location inventory](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-controls-dec17/combined-final/accessibility.csv) had 221 fixed, 149 open across 97 files and 28 changed. All 19 assigned locations have local behavior results. The Gem picker, Clear and hashtag post markers changed enough to require manual review. The other 16 classified as fixed at that point. [13 groups](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-controls-dec17/combined-final/REPORT.md) still fail strict review. Keep physical VoiceOver and TalkBack traversal open.
