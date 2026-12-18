@@ -16,10 +16,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
-const files = ["scenarios.txt", "oracle.py", "expected.json"];
-const sums = Object.fromEntries(readFileSync(path.join(here, "SHA256SUMS"), "utf8").trim().split("\n").map((l) => l.split(/\s+/).reverse()));
-for (const f of files) assert.equal(createHash("sha256").update(readFileSync(path.join(here, f))).digest("hex"), sums[f], f + " is not the frozen file");
-const all = JSON.parse(readFileSync(path.join(here, "expected.json"), "utf8"));
+// HELDOUT_BATCH=b selects the second frozen batch.
+const batch = process.env.HELDOUT_BATCH === "b" ? "-b" : "";
+const sums = Object.fromEntries(readFileSync(path.join(here, "SHA256SUMS" + batch), "utf8").trim().split("\n").map((l) => l.split(/\s+/).reverse()));
+for (const f of Object.keys(sums)) assert.equal(createHash("sha256").update(readFileSync(path.join(here, f))).digest("hex"), sums[f], f + " is not the frozen file");
+const all = JSON.parse(readFileSync(path.join(here, `expected${batch}.json`), "utf8"));
 const wanted = process.argv.slice(2);
 const scenarios = all.filter((s) => !wanted.length || wanted.includes(s.id));
 
