@@ -6,7 +6,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 
 ## Result
 
-- **The two histories apply together.** All seven orders apply through 4390 on local PostgreSQL 16.15 and through 4387 on PostgreSQL 17.11. GitHub Actions has confirmed them through 4385 on PostgreSQL 16 and 17 so far. The seventh order separately tests the planner’s handling of 4383.
+- **The two histories apply together.** All seven orders apply through 4390 on local PostgreSQL 16.15 and through 4387 on PostgreSQL 17.11. GitHub Actions confirmed all seven applies and backup restores through 4386 on PostgreSQL 16 and 17. The PostgreSQL 16 comparison job failed during plan preparation. The seventh order separately tests the planner’s handling of 4383.
 - **One real schema conflict.** Release 4383 gives the server role back four privileges that PR 827 removes on purpose. Which side wins depends only on whether 4383 runs after the PR 827 files. On shared CI it would, so PR 827's protection would be lost. The release branch's planner now refuses that, using this comparison's first results.
 - **The planner refuses three situations, and all are right.** It refuses shared CI's 71 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
 - **Each branch's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail there, and pass on PR 827 alone. Of the 119 release tests in the eight suites I ran, one fails on each mixed database, because of D1. Until those suites were reconciled it was 17. No job that runs all 257 release suite files has finished yet, on any order. One of those jobs got through 228 files before its time limit and shows 12 more failures caused by PR 827's migrations. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
@@ -350,6 +350,8 @@ F gets no number before D3 is decided. PR 827's suites also ran with A, C, D, E 
 
 `pg-schema-diff` 1.0.10 ran in plan mode only, from each mixed database to a clean release. In the first run it produced no plan, because it cannot read a CHECK constraint that calls one of our functions. It now gets a separate copy of each database without those constraints, which are compared on their own, and [it produced a plan for all three mixed orders](https://github.com/portava/portava.app/actions/runs/50274838957/job/155066025392) on PostgreSQL 17. Each plan would drop the same 27 tables. PR 827 created every one of them. Its output would remove PR 827's work. Do not run it.
 
+The [plan runner](plan-diffs.sh) keeps the release copy running and starts one mixed copy at a time. It restores and compares the function-backed checks on each copy and its original before retiring that copy. A failed or empty plan fails the step even if the other plans succeed. The shared CI source remains available for the independent rollback rehearsal.
+
 ## Checking a target
 
 ```bash
@@ -499,7 +501,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `trees.mjs` | Reads both migration trees, also after PR 827's files or proposal G have been added to the release tree |
 | `catalog.sql`, `fixture.sql`, `scenarios.sql` | Fingerprint, synthetic rows and behaviour checks |
 | `verifier-rows.sql`, `verifier-evidence.mjs` | Test the target check itself |
-| `function-checks.sql`, `prepare-plan-copy.sh` | Give the plan-only schema differ a separate copy it can read |
+| `function-checks.sql`, `prepare-plan-copy.sh`, `plan-diffs.sh` | Give the plan-only schema differ a separate copy it can read |
 | `compare.mjs`, `evidence-rows.mjs`, `plan-merged-tree.mjs` | Three-way comparison, the rows it records, and the planner's answer for a merged tree |
 | `local-database.mjs` | The only way a script here may open a database |
 | `recheck-postconditions.mjs` | Run every migration's own final check again at the end, with each branch's list of replaced checks |
@@ -523,6 +525,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | [50268675663](https://github.com/portava/portava.app/actions/runs/50268675663) | `0d7dd44cb`, through 4384 | The suites, cancelled before all jobs ended. PR 827's five failures on `shared-ci`, and the two `postconditionAmendments` failures there |
 | [50274838957](https://github.com/portava/portava.app/actions/runs/50274838957) | `c88363d32`, through 4385 | On PostgreSQL 16 and 17 all six orders applied and matched the recorded evidence, and the target check came out unchanged. On 17 the schema plan, the rollback rehearsal and the restore also passed: 57 rollback scripts ran, 282 facts did not return, and the restore matched all 25,503 facts and 1,071 receipts |
 | [50277011546](https://github.com/portava/portava.app/actions/runs/50277011546) | `5705d5a7f`, through 4385 | Passed on PostgreSQL 16: all seven orders applied, proposal G gave exactly the four recorded grant differences, every comparison matched the evidence of that commit, and the restore matched all 25,505 facts and 1,072 receipts. On PostgreSQL 17 the seven orders, the comparison, the target check and the planner passed too. The schema plan and the restore then failed, because the extra database servers they need did not start |
+| [50285605944](https://github.com/portava/portava.app/actions/runs/50285605944) | `ee9b7b9a6`, through 4386 | All seven orders applied on both versions. All 67 rollback steps ran on each and left 227 catalog differences and 41 receipts. The restores matched 25,505 facts on PostgreSQL 16 and 25,503 on 17, plus 35 populated tables and 1,072 receipts on each. PostgreSQL 17 passed. The PostgreSQL 16 plan step failed starting its second copy after the event round trip. This run did not retain the startup cause. The dependent suites were skipped. |
 | [50278635491](https://github.com/portava/portava.app/actions/runs/50278635491) | `5969a1b71`, through 4385 | Failed on PostgreSQL 17 in the same step: a second server did not start. The seven orders and the restore passed. The server's own log was not kept, so the cause is not proven. Too many servers running at once is the likely one. The workflow now stops the three that no later step reads, and prints the log if a server does not start |
 | [50277212864](https://github.com/portava/portava.app/actions/runs/50277212864) | `5705d5a7f`, through 4385 | Not finished when this was written. All four jobs with PR 827's suites had ended. They pass on PR 827 alone. They fail the five listed tests on `pr827-first` and on `shared-ci`, and two of them on `shared-ci` with the proposals. One release suite job had ended, on `pr827-first`, [cut off at its time limit](#the-hosted-job-that-was-cut-off) |
 

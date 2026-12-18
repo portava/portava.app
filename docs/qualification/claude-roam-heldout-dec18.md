@@ -118,3 +118,16 @@ Both Linux public-card probes independently reproduced [the pre-start refusal](r
 ### Follow-up on T04 and T05
 
 [Linux replay one at ca50e8dc2](https://github.com/portava/portava.app/actions/runs/50275821613/job/155069342243) flagged T04 steps 3–6 and T05 steps 3–15. Both artifacts from run 50269532185 independently reproduce the frozen T04 and T05 fingerprints `29c9a877fa928364` and `6cb1933f80749e95`. The new replay has identical values and array order at every step. Only object key order differs. The comparison now uses the synthetic states from the earlier first Linux artifact for these two cases too. The self-test rejects changed seat counts for all four histories. T05 still has its recorded discrepancy. The public-card probe again refused the pre-start request.
+
+### Linux replay of the upcoming card change
+
+At `ad229d2e4`, [job one](https://github.com/portava/portava.app/actions/runs/50297087421/job/155141441053) and [job two](https://github.com/portava/portava.app/actions/runs/50297087421/job/155141441616) each passed the regression gate. Both public card reports show an upcoming card before start and a live card after start. Each request returned pending. This supersedes the earlier pre-start refusal for these synthetic probes.
+
+I downloaded the two artifacts separately and ran [the comparator](roam/heldout-dec18/regression.mjs) with the recorded revision. It verified distinct PostgreSQL clusters and checked both sets of histories. Each runner produced 547 steps in 50 journeys and 169 steps in 20 journeys. Both recorded the same five previously known mismatches (H21, T01, T02, T05 and B05). Between runs, state values differed in H02, H03, B09 and B16. T05 and T06 differed only in object key order. The comparator accepted these differences under the regression rules. These are consumed batches. This does not establish an independent grade or verify later revisions.
+
+| First state difference | Runner one | Runner two |
+| --- | --- | --- |
+| H02, step 6 | Parties of five and four approved | Parties of five, three and one approved |
+| H03, step 4 | Five approved after the six-person withdrawal, one seat left | Five pending after withdrawal, six seats left |
+| B09, step 2 | Two approved | Five pending |
+| B16, step 11 | One pending party on P, link M set | Pending parties on O and Q, links L and N set |
