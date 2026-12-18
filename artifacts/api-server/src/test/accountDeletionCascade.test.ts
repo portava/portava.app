@@ -180,7 +180,7 @@ describe("media event erasure boundary", () => {
     assert.equal(outcome.ok, true, JSON.stringify(outcome.steps));
     assert.equal(client._ops[0]?.table, "rpc:account_deletion_terminal_ready");
     assert.equal(client._ops[1]?.table, "rpc:claim_account_permanent_deletion");
-    assert.equal(client._ops[2]?.table, "rpc:erase_media_events_for_actor");
+    assert.deepEqual(client._ops.slice(2, 4).map(op => op.table), ["user_deletion_requests", "rpc:erase_media_events_for_actor"]);
     assert.equal(outcome.steps[0]?.step, "erase_account_media_events");
     assert.equal(outcome.deletedCounts.media_events, 0);
     assert.ok(opFor(client, "media_assets", "select"));

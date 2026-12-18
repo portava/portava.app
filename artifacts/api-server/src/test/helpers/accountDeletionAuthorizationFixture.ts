@@ -59,7 +59,7 @@ export function accountDeletionAuthorizationFixture(rows: Record<string, Row[]>,
       if (!row) return { data: false, error: null };
       if (args.p_success) return { data: row.status === 'completed' && row.user_id === null, error: null };
       if (row.status !== 'executing' || row.execution_subject_id) return { data: false, error: null };
-      Object.assign(row, { status: 'failed', execution_token: null, retry_count: row.retry_count + 1 });
+      Object.assign(row, { status: 'failed', execution_token: null, retry_count: row.retry_count + 1, ...(args.p_worker && { policy_version: args.p_policy, worker_version: args.p_worker }) });
       return { data: true, error: null };
     }
     return undefined;
