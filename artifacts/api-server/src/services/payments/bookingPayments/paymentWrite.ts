@@ -46,9 +46,13 @@ export function planChange(payment: BookingPaymentRecord, before: DisputeEvidenc
   const currency = payment.amount.currency, { adjustmentMinor } = lossShareOf(payment, next, after);
   const moved = planPaymentPostings(payment, counters(payment, before, payment.lossAdjustmentMinor ?? 0), counters(next, after, adjustmentMinor), occurredAt);
   const fee = planProviderFeePosting(payment, providerFeeMinor(payment.settlement, currency), providerFeeMinor(next.settlement, currency), occurredAt);
-  // Keyed by the dispute and timed by the provider's own report of the loss, so it is the same posting however often it is planned.
-  const lost = Object.entries(after).flatMap(([ref, { accepted }]) =>
-    accepted?.state === "lost" && accepted.amountMinor > 0 && heldDispute(before, ref)?.accepted?.state !== "lost" ? [planChargebackPosting(payment, ref, accepted.amountMinor, accepted.updatedAt)] : []);
+  // Keyed by the dispute and timed by the provider's own report of the loss, so it is the same posting however often it is
+  // planned. A dispute that was closed before may have been booked and taken back: its loss now is another booking.
+  const lost = Object.entries(after).flatMap(([ref, { accepted }]) => {
+    const was = heldDispute(before, ref)?.accepted ?? null;
+    if (accepted?.state !== "lost" || accepted.amountMinor <= 0 || (was?.state === "lost" && was.amountMinor === accepted.amountMinor)) return [];
+    return [planChargebackPosting(payment, ref, accepted.amountMinor, accepted.updatedAt, was?.state === "won" || was?.state === "lost" ? payment.updatedAt : null)];
+  });
   return {
     lossAdjustmentMinor: adjustmentMinor,
     postings: [...moved.filter((p) => p.kind === "capture"), ...(fee ? [fee] : []), ...lost, ...moved.filter((p) => p.kind !== "capture")],

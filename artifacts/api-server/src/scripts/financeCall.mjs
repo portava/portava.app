@@ -1,9 +1,9 @@
-// What settle-dispute, write-off-debt and write-off-fare-loss share: reading the arguments and asking the API once.
+// What settle-dispute, write-off-debt, write-off-fare-loss, repeat-refund and give-up-refund share: reading the arguments and asking the API once.
 export const UUID = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 export const REF = /^[\w.:-]{1,255}$/;
 const MINOR = /^[0-9]{1,15}$/;
 
-/** `text` describes the arguments. `allowed` names each option and says what it takes: "reason" or "minor". */
+/** `text` describes the arguments. `allowed` names each option and says what it takes: "reason", "minor" or "uuid". */
 export function command(text, allowed) {
   const usage = () => { console.error("Set RAB_API_URL and RAB_ADMIN_TOKEN. Usage: " + text); process.exit(2); };
   const positional = [], options = {}, args = process.argv.slice(2);
@@ -12,7 +12,7 @@ export function command(text, allowed) {
     if (!a.startsWith("--")) { positional.push(a); continue; }
     const kind = allowed[a.slice(2)], v = args.shift()?.trim();
     if (!kind || v === undefined || a.slice(2) in options) usage();
-    if (kind === "minor" ? !MINOR.test(v) : v.length < 5 || v.length > 2000) usage();
+    if (kind === "minor" ? !MINOR.test(v) : kind === "uuid" ? !UUID.test(v) : v.length < 5 || v.length > 2000) usage();
     options[a.slice(2)] = kind === "minor" ? Number(v) : v;
   }
   return { positional, options, usage, ask: (path, body) => ask(path, body, usage) };

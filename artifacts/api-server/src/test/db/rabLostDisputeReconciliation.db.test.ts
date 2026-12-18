@@ -134,8 +134,8 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
       assert.equal(payable(currency), -4000, `${currency} is taken back in ${currency} and nowhere else, less the 400 Portava bears`);
     }
     balanced();
-    assert.deepEqual(unresolved().filter((x) => x.area !== "payout").map((x) => [x.finding, x.currency, x.minor]), ["EUR", "JPY", "USD"].map((currency) => ["loss_fee_not_returned", currency, 400]), "this provider cannot give the fee back");
-    assert.deepEqual(unresolved().filter((x) => x.area === "payout").map((x) => [x.finding, x.currency, x.minor]), [["payee_owes_platform", "EUR", 4000], ["payee_owes_platform", "JPY", 4000], ["payee_owes_platform", "USD", 4000]],
+    assert.deepEqual(unresolved().filter((x) => x.area !== "payout").map((x) => [x.finding, x.currency, x.minor]).sort(), ["EUR", "JPY", "USD"].map((currency) => ["loss_fee_not_returned", currency, 400]), "this provider cannot give the fee back");
+    assert.deepEqual(unresolved().filter((x) => x.area === "payout").map((x) => [x.finding, x.currency, x.minor]).sort(), [["payee_owes_platform", "EUR", 4000], ["payee_owes_platform", "JPY", 4000], ["payee_owes_platform", "USD", 4000]],
       "no capture is booked in this fixture, so each loss is owed by the payee: an amount with nobody named to carry it");
     const table = rows<{ currency: string; account_type: string; entries_minor: number; balances_minor: number }>(PER_CURRENCY);
     assert.deepEqual(table.filter((x) => x.account_type === "user_payable").map((x) => [x.currency, x.entries_minor, x.balances_minor]), [["EUR", -4000, -4000], ["JPY", -4000, -4000], ["USD", -4000, -4000]]);
@@ -229,8 +229,8 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     const refunds = Object.fromEntries(([["unsent", "requested", null, "2 hours"], ["unknown", "pending", null, "2 hours"], ["askedAgain", "pending", null, "2 hours"], ["quiet", "pending", `re_${RUN}_1`, "8 days"], ["new", "pending", null, "1 minute"], ["taken", "pending", `re_${RUN}_2`, "1 day"], ["done", "succeeded", `re_${RUN}_3`, "8 days"]] as const)
       .map(([name, state, ref, age]) => {
         const id = randomUUID();
-        exec(`INSERT INTO public.rent_buddy_payment_refunds(id,booking_payment_id,provider,idempotency_key,refund_ref,state,reason,amount_minor,currency,refund_platform_fee,requested_by_role,created_at,updated_at)
-          VALUES ('${id}','${stuck}','${PROVIDER}','r-${id}',${ref ? `'${ref}'` : "NULL"},'${state}','support_decision',100,'EUR',false,'admin',now()-interval '${age}',now()-interval '${age}');`);
+        exec(`INSERT INTO public.rent_buddy_payment_refunds(id,booking_payment_id,provider,idempotency_key,refund_ref,state,last_snapshot,reason,amount_minor,currency,refund_platform_fee,requested_by_role,created_at,updated_at)
+          VALUES ('${id}','${stuck}','${PROVIDER}','r-${id}',${ref ? `'${ref}'` : "NULL"},'${state}',${state === "succeeded" ? `'{"refundRef":"${ref}","state":"succeeded"}'` : "NULL"},'support_decision',100,'EUR',false,'admin',now()-interval '${age}',now()-interval '${age}');`);
         return [name, id];
       }));
     exec(`UPDATE public.rent_buddy_payment_refunds SET updated_at=now() WHERE id='${refunds["askedAgain"]}';`); // each asking writes it
@@ -252,7 +252,7 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
       payout_paid_not_booked: [payouts["notBooked"]], payout_return_not_owed: [payouts["returnOnly"]], unsent_payout_changed: [payouts["changed"], payouts["refunded"]].sort() });
     assert.ok(!found.some((x) => fine.includes(String(x.record))), "a settled payout, one just sent and one ready to be sent are not named");
     assert.deepEqual(by(found.filter((x) => x.area === "trail_dispute")), { conflicting_reports: [fares.held], loss_booked_then_reversed: [undone], owed: [fares.owed], owed_by_erased_account: [fares.erased] });
-    assert.deepEqual(by(found.filter((x) => x.area === "refund")), { refund_no_final_report: [refunds["quiet"]], refund_not_sent: [refunds["unsent"]], refund_outcome_unknown: [refunds["unknown"], refunds["askedAgain"]].sort() });
+    assert.deepEqual(by(found.filter((x) => x.area === "refund")), { refund_no_final_report: [refunds["quiet"]], refund_not_booked: [stuck], refund_not_sent: [refunds["unsent"]], refund_outcome_unknown: [refunds["unknown"], refunds["askedAgain"]].sort() });
     assert.deepEqual(found.filter((x) => x.area === "event").map((x) => [x.finding, x.provider_ref]), [["event_not_processed", `evt_${RUN}_open`]]);
     assert.deepEqual(rows<Finding>(`SELECT area, finding, record, provider_ref, currency, minor FROM (${WAITING}) r`).map((x) => [x.area, x.finding, x.record, x.provider_ref, x.minor]), [
       ["buddy_dispute", "dispute_open", openDispute, "dp_openone", 4400], ["event", "event_matched_nothing", "dispute.updated", `evt_${RUN}_none`, null], ["trail_dispute", "dispute_open", fares.open, "dp_w", 60]]);

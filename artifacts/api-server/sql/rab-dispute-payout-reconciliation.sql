@@ -18,12 +18,17 @@
 --     loss_share_not_booked         Portava's share is not in the books: a loss accepted before 4393, or a provider fee reported
 --                                   since. The next event of that dispute books it, and so does settle-dispute.
 --     loss_fee_not_returned         Portava's share is booked, and its fee is not back with the Buddy at the provider yet
---     loss_cover_not_funded         no fee is left to cover this much of Portava's share. Finance funds the Buddy's balance.
+--     loss_cover_not_funded         no fee is left to cover this much of Portava's share. Finance funds the Buddy's balance. Nothing
+--                                   records that here and the line stays, so look at the provider first whether it was done.
+--     refund_fee_not_returned       money went back on this charge and this much of Portava's fee did not go with it, usually
+--                                   because the refund was made by hand. The Buddy pays for it until the fee is returned.
 --     journal_differs_from_payment  what is booked for this payment is not what its row says (by this much)
---     write_off_exceeds_debt        more is written off for this party than it owed. Take the rest back with write-off-debt.
+--     write_off_exceeds_debt        more is written off for this party than the charges it was for still take. Take the rest back
+--                                   with write-off-debt.
 --   trail_dispute   a lost fare dispute that is not booked: `owed` (the recovery books it), `owed_by_erased_account`
 --                   (it cannot: the payer's account is gone. Finance writes it off with write-off-fare-loss),
---                   `loss_booked_then_reversed`, or held, by 4347's reasons. One written off is not listed.
+--                   `booked_against_erased_account` (booked before the account was erased, and never repaid: the same
+--                   command), `loss_booked_then_reversed`, or held, by 4347's reasons. One written off is not listed.
 --   payout_outcome_unknown      asked for, and no answer was recorded. It may have left. The provider's event settles it,
 --                               or an admin can use resolve-payout with verified evidence after 23 hours. Never resend.
 --   payout_no_final_report      asked for, and nothing heard for over 7 days. Look it up at the provider.
@@ -47,6 +52,13 @@
 --   refund_not_sent             a refund recorded over an hour ago that no worker has sent
 --   refund_outcome_unknown      a refund recorded over an hour ago that was sent, and no answer was recorded. It may have left.
 --   refund_no_final_report      a refund the provider took, and nothing heard for over 7 days
+--   refund_not_booked           this much of the refunds that were made is not in the payment's own total. Run reconcile-refund
+--                               on the refund again, or have the provider send the charge's last event again.
+--   refund_failed_not_repeated  a refund failed, and the traveller is still owed this much of it. It is kept out of payouts
+--                               until it is asked for again (repeat-refund) or Finance gives it up (give-up-refund).
+--   refund_failed_still_counted a refund failed, and the provider's total for the charge counts money as returned that no
+--                               other refund here explains. Look up whether the traveller has it. If so, or once they do,
+--                               give-up-refund with 0 clears the line.
 --   event_not_processed         a provider event that arrived over an hour ago and was never finished. Only another delivery
 --                               of it clears the line: have the provider send it again. When it no longer can, compare
 --                               the event with what it was about, and leave the line.
@@ -79,11 +91,14 @@ SELECT 'buddy_dispute' AS area, f.finding, f.payment_id::text AS record, f.dispu
        coalesce(p.disputes -> f.dispute_ref -> 'accepted' ->> 'amountMinor', p.disputes -> f.dispute_ref -> 'reconcile' ->> 'amountMinor')::bigint AS minor, p.updated_at AS since
   FROM public.rab_dispute_findings() f LEFT JOIN public.rent_buddy_booking_payments p ON p.id = f.payment_id
 UNION ALL
-SELECT 'buddy_loss', f.finding, f.record::text, NULL, f.currency, f.minor, NULL FROM public.rab_loss_findings() f
+SELECT 'buddy_loss', f.finding, f.record::text, (SELECT string_agg(d.key, ',' ORDER BY d.key) FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL jsonb_each(p.disputes) d
+         WHERE p.id = f.record AND d.value #>> '{accepted,state}' = 'lost'), f.currency, f.minor, NULL FROM public.rab_loss_findings() f
 UNION ALL
 SELECT 'trail_dispute', l.finding, l.instruction::text, l.dispute, l.currency, l.amount_minor, l.at
   FROM (SELECT l.*, CASE WHEN l.status = 'owed' AND NOT EXISTS (SELECT FROM public.profiles u WHERE u.id = l.payer) THEN 'owed_by_erased_account'
          WHEN l.status = 'posted' AND NOT EXISTS (SELECT FROM booked b WHERE b.scope = 'trail_fare' AND b.key = l.journal_key) THEN 'loss_booked_then_reversed'
+         WHEN l.status = 'posted' AND NOT EXISTS (SELECT FROM public.profiles u WHERE u.id = l.payer)
+          AND NOT EXISTS (SELECT FROM public.rab_finance_decisions w WHERE w.fare_key = l.journal_key) THEN 'booked_against_erased_account'
          ELSE l.status END AS finding FROM public.trail_fare_losses(NULL) l) l
  WHERE l.finding NOT IN ('posted', 'written_off')
 UNION ALL
@@ -128,6 +143,17 @@ SELECT 'refund', x.finding, f.id::text, f.refund_ref, f.currency, f.amount_minor
     ('refund_outcome_unknown', f.state = 'pending' AND f.refund_ref IS NULL AND f.created_at < now() - interval '1 hour', f.created_at),
     ('refund_no_final_report', f.state = 'pending' AND f.refund_ref IS NOT NULL AND f.updated_at < now() - interval '7 days', f.updated_at)) AS x(finding, found, since)
  WHERE x.found
+UNION ALL
+SELECT 'refund', 'refund_not_booked', p.id::text, p.intent_ref, p.currency, sum(coalesce(f.amount_minor, p.amount_captured_minor))::bigint - p.amount_refunded_minor, min(f.updated_at)
+  FROM public.rent_buddy_payment_refunds f JOIN public.rent_buddy_booking_payments p ON p.id = f.booking_payment_id
+ WHERE f.state = 'succeeded' GROUP BY p.id HAVING sum(coalesce(f.amount_minor, p.amount_captured_minor)) > p.amount_refunded_minor
+UNION ALL
+SELECT 'refund', CASE WHEN o.owed > 0 THEN 'refund_failed_not_repeated' ELSE 'refund_failed_still_counted' END, f.id::text, f.refund_ref, f.currency,
+       CASE WHEN o.owed > 0 THEN least(coalesce(f.amount_minor, p.amount_captured_minor), o.owed) ELSE f.amount_minor END, f.updated_at
+  FROM public.rent_buddy_payment_refunds f JOIN public.rent_buddy_booking_payments p ON p.id = f.booking_payment_id
+  CROSS JOIN LATERAL (SELECT public.rab_refund_owed(p) AS owed, (SELECT coalesce(sum(s.amount_minor), 0) FROM public.rent_buddy_payment_refunds s WHERE s.booking_payment_id = p.id AND s.state = 'succeeded') AS explained) o
+ WHERE f.state IN ('failed', 'canceled') AND f.not_repeated_by IS NULL AND (o.owed > 0 OR p.amount_refunded_minor > o.explained)
+   AND EXISTS (SELECT FROM public.rab_refund_attempts(p.id) l WHERE l.id = f.id)
 UNION ALL
 SELECT 'event', 'event_not_processed', e.event_type, e.provider_event_id, NULL, NULL, e.received_at
   FROM public.payment_webhook_events e WHERE e.processed_at IS NULL AND e.received_at < now() - interval '1 hour'

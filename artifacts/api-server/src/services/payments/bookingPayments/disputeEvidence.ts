@@ -146,10 +146,10 @@ export function stateWithDisputes(
   return payment.state === "disputed" ? moneyState(payment) : payment.state;
 }
 
-/** The evidence once the provider's closing answer settles `ref`, as rab_settle_dispute (4393) works it out. A loss already booked keeps the time it was booked with. */
+/** The evidence once the provider's closing answer settles `ref`, as rab_settle_dispute (4393) works it out. A loss already booked for the same amount keeps the time it was booked with. */
 export function settledEvidence(evidence: DisputeEvidence, ref: string, said: DisputeFacts): DisputeEvidence {
   const was = heldDispute(evidence, ref)?.accepted ?? null;
-  return { ...evidence, [ref]: { accepted: was?.state === "lost" && said.state === "lost" ? was : said, reconcile: null } };
+  return { ...evidence, [ref]: { accepted: was?.state === "lost" && said.state === "lost" && was.amountMinor === said.amountMinor ? was : said, reconcile: null } };
 }
 
 /** The state that evidence leaves. Unlike a delivery, a settled dispute may take a loss back. */

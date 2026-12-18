@@ -21,7 +21,7 @@ import { intentHandle } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { readFail, readOk, type BookingPaymentRecord, type Read, type RefundRecord } from "./model.js";
 import { PAYMENT_COLUMNS, REFUND_COLUMNS, projectRefundSnapshot, toPayment, toRefund } from "./supabaseStore.js";
-import { applyIntent } from "./webhookProcessor.js";
+import { applyIntent, returnRefundFee } from "./webhookProcessor.js";
 
 /** The reading, as rab_reconcile_refund takes it and the audit record keeps it. */
 export interface RefundEvidence {
@@ -32,7 +32,7 @@ export interface RefundEvidence {
   readonly livemode: boolean;
   readonly capturedMinor: number;
   readonly refundedMinor: number;
-  readonly refunds: ReadonlyArray<{ readonly ref: string; readonly state: string; readonly amountMinor: number; readonly currency: string; readonly requestKey: string | null }>;
+  readonly refunds: ReadonlyArray<{ readonly ref: string; readonly state: string; readonly amountMinor: number; readonly currency: string; readonly requestKey: string | null; readonly createdAt: string }>;
   readonly complete: boolean;
   readonly requestIds: readonly string[];
   readonly checkedAt: string;
@@ -93,7 +93,7 @@ const INCONCLUSIVE: Record<string, string> = {
   list_incomplete: "This charge has more refunds at the provider than could be read, so nothing is proven.",
   totals_disagree: "The provider's refunds do not add up to what it says went back on the charge. Try again shortly.",
   old_reading: "The provider was read too long ago.",
-  unexplained_refund: "The provider has a refund on this charge that no record here explains. If it was made by hand in place of this one, run this again with its reference.",
+  unexplained_refund: "The provider has a refund on this charge that no record here explains. If somebody made it by hand in place of this one, after this one was asked for, run this again with its reference.",
   two_refunds_for_one_request: "The provider has two refunds for this one request. Settle this with the provider first.",
   recorded_refund_not_found: "The provider does not list the refund recorded here.",
 };
@@ -103,7 +103,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
   not_found: [404, "Refund not found."],
   refund_changed: [409, "This refund changed while the provider was being read. Run this again."],
   evidence_does_not_match: [409, "What the provider answered does not match this payment. Nothing was changed."],
-  reference_does_not_match: [409, "That reference is not this refund on this charge. Nothing was changed."],
+  reference_does_not_match: [409, "That reference is not a refund that gave this charge's money back after this one was asked for. Nothing was changed."],
   other_refund_recorded: [409, "Another refund of the provider is already recorded here. Nothing was changed."],
   belongs_to_another_refund: [409, "That refund belongs to another request. Nothing was changed."],
   amount_differs: [409, "The provider refunded another amount than was asked for. Nothing was changed."],
@@ -114,7 +114,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
 const evidenceOf = (s: RefundSearch, provider: string, checkedAt: string, namedRef: string | null): RefundEvidence => ({
   provider, account: s.intent.recipientRef, intentRef: s.intent.intentRef, currency: s.intent.amount.currency, livemode: s.intent.livemode,
   capturedMinor: s.intent.amountCapturedMinor, refundedMinor: s.intent.amountRefundedMinor,
-  refunds: s.seen.map((r) => ({ ref: r.refundRef, state: r.state, amountMinor: r.amount.amountMinor, currency: r.amount.currency, requestKey: r.requestKey })),
+  refunds: s.seen.map((r) => ({ ref: r.refundRef, state: r.state, amountMinor: r.amount.amountMinor, currency: r.amount.currency, requestKey: r.requestKey, createdAt: r.createdAt })),
   complete: s.complete, requestIds: s.requestIds, checkedAt, namedRef,
 });
 
@@ -168,6 +168,11 @@ export async function reconcileRefund(deps: PaymentSliceDeps, finance: RefundFin
     const booked = await applyIntent(deps, search.value.intent, search.value.checkedAt);
     if (booked !== "applied" && booked !== "stale") {
       return refusal(503, "recorded_not_booked", "The refund is settled, and the books could not be brought up to date yet. Run this again to finish.", answer);
+    }
+    // This request was to give Portava's part of the fee back as well. A refund made by hand in its place may not have.
+    if (a["outcome"] === "made" && refund.refundPlatformFee && search.value.refund && !search.value.refund.requestKey) {
+      const fee = await returnRefundFee(deps, search.value.intent.intentRef);
+      if (fee !== null) return refusal(503, "fee_not_returned", "The refund is settled and booked, and Portava's part of the fee could not be given back yet. Run this again to finish.", answer);
     }
     return outcome(200, answer);
   }

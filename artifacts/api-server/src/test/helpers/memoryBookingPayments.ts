@@ -32,6 +32,7 @@ import type { LedgerPosting, LedgerPostResult, PaymentLedgerPort, PreparedPostin
 import { canonicalJson } from "../../services/payments/paymentEventFold.js";
 import { evidenceAllowsState, stateMoveNeedsEvidence, type DisputeEvidence } from "../../services/payments/bookingPayments/disputeEvidence.js";
 import { heldMinor, lostMinor } from "../../services/payments/bookingPayments/lossShare.js";
+import { refundOwedMinor } from "../../services/payments/bookingPayments/refundAttempts.js";
 import { createHash } from "node:crypto";
 
 /** A deterministic uuid-shaped payment party id for a profile (requireIdempotencyKey checks the shape). */
@@ -157,6 +158,10 @@ export function createMemoryStore(): MemoryStore {
       fails("readDisputeEvidence") ? { ok: false, detail: "readDisputeEvidence failed (injected)" }
         : payments.has(id) ? { ok: true, value: clone(disputeEvidence.get(id) ?? {}) }
           : { ok: false, detail: "no payment" }),
+    // Without the journal, which this double does not join, and without Finance: a loss has only its first key here, and
+    // posting it again replays.
+    lossBooked: () => r("lossBooked", () => false),
+    disputeSettledAt: () => r("disputeSettledAt", () => null),
     commitPayment: (id, held, { disputes, ...patch }, postings) => w("commitPayment", () => {
       const p = payments.get(id);
       if (!p || !casMatches(p, held)) return { ok: false, conflict: true, detail: "payment changed since it was read" };
@@ -184,7 +189,8 @@ export function createMemoryStore(): MemoryStore {
       for (const p of payments.values()) {
         if (p.recipientPartyId !== party || p.amount.currency !== currency) continue;
         const evidence = disputeEvidence.get(p.id) ?? {}, net = netForRecipientMinor(p) - lostMinor(evidence);
-        balance += committed.some(x => x.id === p.payoutId) ? net - heldMinor(evidence, currency, net) : Math.min(net, 0);
+        const held = heldMinor(evidence, currency, net) + refundOwedMinor(p, [...refunds.values()].filter((x) => x.bookingPaymentId === p.id));
+        balance += committed.some(x => x.id === p.payoutId) ? net - Math.min(held, Math.max(net, 0)) : Math.min(net, 0);
       }
       return balance;
     }),
@@ -216,6 +222,11 @@ export function createMemoryStore(): MemoryStore {
       }
       refunds.set(id, { ...x, updatedAt: new Date().toISOString(), ...clone(patch) });
       return ok;
+    }),
+    // Without the journal, which this double does not join: rab_refund_covered (4393) also asks whether the Buddy's account has it.
+    refundCovered: (id, minor) => r("refundCovered", () => {
+      const p = payments.get(id);
+      return p !== undefined && minor > 0 && minor <= refundOwedMinor(p, [...refunds.values()].filter((x) => x.bookingPaymentId === id));
     }),
     listRefundsForPayment: (id) => r("listRefundsForPayment", () => clone([...refunds.values()].filter((x) => x.bookingPaymentId === id))),
 

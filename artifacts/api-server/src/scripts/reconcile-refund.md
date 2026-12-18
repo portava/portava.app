@@ -31,19 +31,39 @@ Give `--reference` only for a refund somebody made by hand in Stripe in place of
 | Outcome | Meaning | Exit |
 | --- | --- | --- |
 | `made` | Stripe made the refund. It is recorded and booked. | 0 |
-| `failed` | Stripe tried and the refund failed. The traveller still needs their money: start a new refund. | 0 |
-| `not_made` | Stripe has no such refund and can no longer make it. Start a new refund if one is still owed. | 0 |
+| `failed` | Stripe tried and the refund failed. The traveller is still owed it: see [A refund that failed](#a-refund-that-failed). | 0 |
+| `not_made` | Stripe has no such refund and can no longer make it. The traveller is still owed it: see [A refund that failed](#a-refund-that-failed). | 0 |
 | `pending` | Stripe has not finished. It stays blocked. Run this again later. | 1 |
 
 Anything else changes nothing and exits with 1. The message says why:
 
-- `window_open`: it was asked for less than 24 hours ago, so Stripe could still make it.
+- `window_open`: it was first sent less than 24 hours ago, so Stripe could still make it.
 - `unexplained_refund`: Stripe shows a refund on this charge that no record explains. If it replaced this one, name it with `--reference`.
 - `totals_disagree`, `list_incomplete`, `two_refunds_for_one_request`: Stripe's own records do not settle it yet.
 - `evidence_does_not_match`, `amount_differs`: the account, payment, currency or amount is not the one on record.
 - `recorded_not_booked`: the refund is settled and the books are not up to date. Run the same command again to finish.
 
 Exit 2 means wrong arguments or settings. Running it again is always safe: a settled refund answers the same and adds nothing.
+
+## A refund that failed
+
+A bank can turn a refund down days after Stripe took it. The money goes back to the Buddy's balance at Stripe, and the traveller is still owed it. The report lists it as `refund_failed_not_repeated`. It is held and kept out of payouts until you do one of these.
+
+Send it again. Any administrator can, also when the Buddy's payout has already left. Running it twice sends one refund.
+
+```sh
+src/scripts/repeat-refund <refund-uuid>
+```
+
+`prior_payout_review` means the payout has left and the money that came back is no longer on the Buddy's account. Nothing is sent, and Finance decides who covers it.
+
+Or give it up. Only a Finance operator can. Use it when the traveller was paid another way, for example by a new refund under another request, or is owed nothing. Name the amount from the report. The Buddy has the money again.
+
+```sh
+src/scripts/give-up-refund <refund-uuid> --owed 1100 --reason "Paid by bank transfer, case 125"
+```
+
+`rab_finance_decisions` keeps who decided, when, why, and how the refund stood. It cannot be undone. The traveller can still get a new refund under a new request.
 
 ## What is kept
 

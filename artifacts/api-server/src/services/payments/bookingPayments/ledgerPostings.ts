@@ -193,8 +193,9 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
   const moved = (c: CaptureCounters) => {
     const lost = (c.lostMinor ?? 0) > 0, adjustment = c.lossAdjustmentMinor ?? 0;
     const forRefunds = refundFeeMinor({ ...c, approvedFeeMinor: approved });
-    // Tax goes back only with a refund. A fee returned for anything else is Portava's own loss. One unit is the provider's rounding.
-    const taxedFee = lost || c.refundedMinor <= 0 ? Math.min(c.feeRefundedMinor, forRefunds) : approved === null ? Math.min(c.feeRefundedMinor, forRefunds + 1) : c.feeRefundedMinor;
+    // Tax goes back only with a refund. A fee returned for anything else is Portava's own loss. One unit is the provider's
+    // rounding, and a refund asked for after a reviewed one returns the ordinary proportion.
+    const taxedFee = Math.min(c.feeRefundedMinor, lost || c.refundedMinor <= 0 ? forRefunds : Math.max(forRefunds, refundFeeMinor({ ...c, approvedFeeMinor: null })) + 1);
     const tax = refundedTax(taxedFee);
     return { payable: c.refundedMinor - c.feeRefundedMinor - adjustment, revenue: c.feeRefundedMinor + adjustment - tax, tax };
   };
@@ -249,15 +250,19 @@ export function planProviderFeePosting(
   };
 }
 
-/** A LOST dispute: the disputed amount leaves the buddy's provider balance by chargeback. */
+/**
+ * A LOST dispute: the disputed amount leaves the buddy's provider balance by chargeback. `again` is the time of the row a
+ * second booking for the same dispute starts from: Finance took the first one back, or the amount changed (4393).
+ */
 export function planChargebackPosting(
   payment: Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "intentRef" | "recipientPartyId" | "amount">,
   disputeRef: string,
   amountMinor: number,
   occurredAt: string,
+  again: string | null = null,
 ): LedgerPosting {
   return {
-    key: `rabpay:${payment.id}:dispute:${disputeRef}:lost`,
+    key: `rabpay:${payment.id}:dispute:${disputeRef}:lost${again === null ? "" : `:${Date.parse(again)}`}`,
     kind: "chargeback",
     ...base(payment, occurredAt),
     entries: compact([

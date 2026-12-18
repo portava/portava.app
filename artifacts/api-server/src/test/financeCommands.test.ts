@@ -1,5 +1,5 @@
 /**
- * financeCommands.test.ts: settle-dispute, write-off-debt and write-off-fare-loss (src/scripts) as a Finance operator
+ * financeCommands.test.ts: settle-dispute, write-off-debt, write-off-fare-loss, repeat-refund and give-up-refund (src/scripts) as a Finance operator
  * runs them, against a stand-in API that records what it was asked. What the API does with it is
  * test/disputeReconciliation.test.ts and test/db/rabDisputeReconciliation.db.test.ts.
  */
@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
 type Json = Record<string, any>;
-const ID = "3f0c6c6e-1111-4222-8333-444455556666", TOKEN = "fixture-operator-token", WHY = "Reported twice. Case 130";
+const ID = "3f0c6c6e-1111-4222-8333-444455556666", PAYMENT = "7a1b2c3d-1111-4222-8333-444455556666", TOKEN = "fixture-operator-token", WHY = "Reported twice. Case 130";
 const script = (name: string) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
 
 describe("the Finance commands", () => {
@@ -65,18 +65,20 @@ describe("the Finance commands", () => {
   });
 
   it("write-off-debt only looks, unless an amount and the debt that was shown are both given", async () => {
-    const debt = { debtMinor: 3600, journalDebtMinor: 3600, writtenOffMinor: 0, unusedWriteOffMinor: 0 };
+    const debt = { debtMinor: 3600, journalDebtMinor: 3600, writtenOffMinor: 0, unusedWriteOffMinor: 0, charges: [{ paymentId: PAYMENT, shortMinor: 3600 }] };
     answer = { status: 200, body: { partyId: ID, currency: "USD", ...debt } };
     const looked = await run("write-off-debt", [ID, "USD"]);
     assert.deepEqual([looked.code, JSON.parse(looked.out)], [0, { partyId: ID, currency: "USD", ...debt }]);
-    assert.equal((await run("write-off-debt", [ID, "USD", "--amount", "3600", "--seen", "3600", "--reason", WHY])).code, 0);
+    answer = { status: 200, body: { partyId: ID, currency: "USD", ...debt, debtMinor: 0, writtenOffMinor: 3600, decisionId: "d1", writtenOffNowMinor: 3600 } };
+    assert.equal((await run("write-off-debt", [ID, "USD", "--payment", PAYMENT, "--amount", "3600", "--seen", "3600", "--reason", WHY])).code, 0);
+    answer = { status: 200, body: { partyId: ID, currency: "USD", ...debt, takenBackMinor: 3600 } };
     assert.equal((await run("write-off-debt", [ID, "USD", "--take-back", "3600", "--reason", WHY])).code, 0);
     assert.deepEqual(asked.map((a) => [a["method"], a["url"], a["body"]]), [
       ["GET", `/api/admin/rent-a-buddy/debts/${ID}/USD`, null],
-      ["POST", `/api/admin/rent-a-buddy/debts/${ID}/USD/write-off`, { amountMinor: 3600, seenMinor: 3600, reason: WHY }],
+      ["POST", `/api/admin/rent-a-buddy/debts/${ID}/USD/write-off`, { paymentId: PAYMENT, amountMinor: 3600, seenMinor: 3600, reason: WHY }],
       ["POST", `/api/admin/rent-a-buddy/debts/${ID}/USD/write-off`, { takeBack: true, seenMinor: 3600, reason: WHY }]]);
     answer = { status: 409, body: { error: "debt_changed", message: "Look at it again.", debtMinor: 1200 } };
-    const changed = await run("write-off-debt", [ID, "USD", "--amount", "3600", "--seen", "3600", "--reason", WHY]);
+    const changed = await run("write-off-debt", [ID, "USD", "--payment", PAYMENT, "--amount", "3600", "--seen", "3600", "--reason", WHY]);
     assert.deepEqual([changed.code, / debtMinor=1200/.test(changed.err)], [1, true], "the debt as it is now");
   });
 
@@ -87,13 +89,51 @@ describe("the Finance commands", () => {
     assert.deepEqual(asked.map((a) => [a["url"], a["body"]]), [[`/api/admin/trail-fares/${ID}/disputes/dp_1/write-off`, { amountMinor: 60, reason: WHY }]]);
   });
 
+  it("an answer about something else, or for another amount, is never a success", async () => {
+    const fare = { fareId: ID, disputeRef: "dp_1", decisionId: "d1", writtenOffNowMinor: 60, currency: "USD", replayed: false };
+    for (const over of [{ fareId: PAYMENT }, { disputeRef: "dp_2" }, { decisionId: null }, { writtenOffNowMinor: 59 }]) {
+      answer = { status: 200, body: { ...fare, ...over } };
+      const r = await run("write-off-fare-loss", [ID, "dp_1", "--amount", "60", "--reason", WHY]);
+      assert.deepEqual([r.code, r.out, /No confirmation/.test(r.err)], [1, "", true], JSON.stringify(over));
+    }
+    const debt = { partyId: ID, currency: "USD", debtMinor: 0, journalDebtMinor: 0, writtenOffMinor: 60, unusedWriteOffMinor: 0, charges: [], decisionId: "d1", writtenOffNowMinor: 60 };
+    for (const over of [{ partyId: PAYMENT }, { currency: "EUR" }, { decisionId: undefined }, { writtenOffNowMinor: 0 }, { debtMinor: "0" }]) {
+      answer = { status: 200, body: { ...debt, ...over } };
+      const r = await run("write-off-debt", [ID, "USD", "--payment", PAYMENT, "--amount", "60", "--seen", "60", "--reason", WHY]);
+      assert.deepEqual([r.code, r.out], [1, ""], JSON.stringify(over));
+    }
+    answer = { status: 200, body: { ...debt, takenBackMinor: 0 } };
+    assert.equal((await run("write-off-debt", [ID, "USD", "--take-back", "60", "--reason", WHY])).code, 1);
+  });
+
+  it("repeat-refund and give-up-refund name one refund, and print what was recorded", async () => {
+    const sent = { refundId: PAYMENT, state: "pending", amount: { amountMinor: 1100, currency: "USD" } }, given = { refundId: ID, decisionId: "d1", state: "succeeded", releasedMinor: 1100, currency: "USD", replayed: false };
+    answer = { status: 200, body: sent };
+    const again = await run("repeat-refund", [ID]);
+    assert.deepEqual([again.code, JSON.parse(again.out)], [0, sent]);
+    answer = { status: 200, body: given };
+    const up = await run("give-up-refund", [ID.toUpperCase(), "--owed", "1100", "--reason", WHY]);
+    assert.deepEqual([up.code, JSON.parse(up.out)], [0, given], up.err);
+    assert.equal((await run("give-up-refund", [ID, "--owed", "0", "--reason", WHY])).code, 0, "nothing is owed for it any more");
+    assert.deepEqual(asked.map((a) => [a["method"], a["url"].toLowerCase(), a["body"]]), [["POST", `/api/admin/rent-a-buddy/refunds/${ID}/repeat`, {}],
+      ["POST", `/api/admin/rent-a-buddy/refunds/${ID}/give-up`, { amountMinor: 1100, reason: WHY }], ["POST", `/api/admin/rent-a-buddy/refunds/${ID}/give-up`, { amountMinor: 0, reason: WHY }]]);
+    for (const [name, args, body] of [["repeat-refund", [ID], { ...sent, state: "failed" }], ["repeat-refund", [ID], { state: "pending" }],
+      ["give-up-refund", [ID, "--owed", "1100", "--reason", WHY], { ...given, refundId: PAYMENT }], ["give-up-refund", [ID, "--owed", "1100", "--reason", WHY], { ...given, decisionId: null }]] as Array<[string, string[], Json]>) {
+      answer = { status: 200, body };
+      const r = await run(name, args);
+      assert.deepEqual([r.code, r.out], [1, ""], `${name} ${JSON.stringify(body)}`);
+    }
+  });
+
   it("wrong arguments or settings ask nothing and exit 2", async () => {
     answer = settled();
     const bad: Array<[string, string[], Json?]> = [
       ["settle-dispute", []], ["settle-dispute", [ID, "dp_1"]], ["settle-dispute", ["not-a-uuid", "dp_1", "--reason", WHY]], ["settle-dispute", [ID, "dp/../x", "--reason", WHY]],
       ["settle-dispute", [ID, "dp_1", "--reason", "why"]], ["settle-dispute", [ID, "dp_1", "--reason", WHY, "--outcome", "won"]], ["settle-dispute", [ID, "dp_1", "--reason", WHY, "--reason", WHY]],
       ["settle-dispute", [ID, "dp_1", "--reason", WHY, "--accept-fee-loss", "-1"]], ["settle-dispute", [ID, "dp_1", "extra", "--reason", WHY]],
-      ["write-off-debt", [ID, "usd"]], ["write-off-debt", [ID, "USD", "--amount", "3600", "--reason", WHY]], ["write-off-debt", [ID, "USD", "--amount", "36.00", "--seen", "3600", "--reason", WHY]],
+      ["repeat-refund", []], ["repeat-refund", [ID, "--reason", WHY]], ["repeat-refund", [ID, ID]], ["give-up-refund", [ID]], ["give-up-refund", [ID, "--owed", "1100"]], ["give-up-refund", [ID, "--owed", "11.00", "--reason", WHY]],
+      ["write-off-debt", [ID, "usd"]], ["write-off-debt", [ID, "USD", "--amount", "3600", "--reason", WHY]], ["write-off-debt", [ID, "USD", "--amount", "3600", "--seen", "3600", "--reason", WHY]],
+      ["write-off-debt", [ID, "USD", "--payment", "not-a-uuid", "--amount", "3600", "--seen", "3600", "--reason", WHY]], ["write-off-debt", [ID, "USD", "--amount", "36.00", "--seen", "3600", "--reason", WHY]],
       ["write-off-debt", [ID, "USD", "--amount", "1", "--seen", "1", "--take-back", "1", "--reason", WHY]], ["write-off-fare-loss", [ID, "dp_1", "--reason", WHY]], ["write-off-fare-loss", [ID, "dp_1", "--amount", "60"]],
       ["settle-dispute", [ID, "dp_1", "--reason", WHY], { RAB_ADMIN_TOKEN: " " }], ["settle-dispute", [ID, "dp_1", "--reason", WHY], { RAB_API_URL: "http://example.com/api" }],
       ["settle-dispute", [ID, "dp_1", "--reason", WHY], { RAB_API_URL: "https://user:secret@example.com/api" }], ["settle-dispute", [ID, "dp_1", "--reason", WHY], { RAB_API_URL: "" }],

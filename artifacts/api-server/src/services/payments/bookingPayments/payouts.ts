@@ -47,6 +47,7 @@ import type { DisputeEvidence } from "./disputeEvidence.js";
 import { heldMinor, lostMinor, providerFeeMinor } from "./lossShare.js";
 import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord, Write } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
+import { refundOwedMinor } from "./refundAttempts.js";
 import { returnLossFee } from "./webhookProcessor.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
@@ -83,6 +84,7 @@ export type IneligibleReason =
   | "finalisation_unknown"
   | "not_settled"
   | "refund_pending"
+  | "refund_failed"
   | "settled_in_other_currency"
   | "booking_unreadable";
 
@@ -138,11 +140,17 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
   return Object.keys(evidence.value).length ? availableMinor(p, evidence.value) : 0;
 }
 
-/** A refund of this charge that its own total does not show yet: asked for, on its way, or confirmed and not booked. */
-function refundUnbooked(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): boolean {
-  if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return true;
+/**
+ * Why a refund of this charge keeps it out of payouts, or null. `refund_pending`: its own total does not show one yet that
+ * was asked for, is on its way, or is confirmed and not booked. `refund_failed`: one failed at the bank, so its money is
+ * back with the Buddy and still owed to the traveller. Only somebody can end that: by asking for the refund again, or by
+ * a Finance decision not to.
+ */
+function refundHold(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): "refund_pending" | "refund_failed" | null {
+  if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return "refund_pending";
   const confirmed = refunds.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
-  return confirmed > p.amountRefundedMinor;
+  if (confirmed > p.amountRefundedMinor) return "refund_pending";
+  return refundOwedMinor(p, refunds) > 0 ? "refund_failed" : null;
 }
 
 /** Reprice disputes and offsets only. A changed gross amount still requires refund review. */
@@ -162,7 +170,8 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
     const refunds = await deps.store.listRefundsForPayment(p.id);
     if (!booking.ok || !booking.value || !refunds.ok) return "payments_unreadable";
     if (booking.value.settlementHold) return "segment_settlement_review";
-    if (refundUnbooked(p, refunds.value)) return "refund_pending";
+    const refundWaits = refundHold(p, refunds.value);
+    if (refundWaits) return refundWaits;
     const amount = await available(deps, p);
     if (amount === null) return "payments_unreadable";
     owed += amount;
@@ -279,7 +288,8 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     if (Date.parse(booking.disputeWindowExpiresAt) > now.getTime()) { ineligible.push({ paymentId: p.id, reason: "dispute_window_open" }); continue; }
     const refunds = await deps.store.listRefundsForPayment(p.id);
     if (!refunds.ok) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
-    if (refundUnbooked(p, refunds.value)) { ineligible.push({ paymentId: p.id, reason: "refund_pending" }); continue; }
+    const refundWaits = refundHold(p, refunds.value);
+    if (refundWaits) { ineligible.push({ paymentId: p.id, reason: refundWaits }); continue; }
     const settled = p.settlement?.settled.currency;
     if (settled && settled !== p.amount.currency) { ineligible.push({ paymentId: p.id, reason: "settled_in_other_currency" }); continue; }
     const key = `${p.recipientPartyId}\u0000${p.recipientRef}\u0000${p.amount.currency}\u0000${p.provider}`;
@@ -414,6 +424,14 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       }, { failureCode: payout.failureCode, updatedAt: payout.updatedAt });
       const unsettled = canceled.ok ? await settlePayout(deps, id) : null;
       results.push({ payoutId: id, result: canceled.ok ? "carried_forward" : "changed_concurrently", ...(unsettled && { unresolved: unsettled.unresolved }) });
+      continue;
+    }
+    if (checked === "refund_failed") {
+      // That can last, and the other charges of this payout have nothing to do with it. The plan is taken back, and the next
+      // one leaves this charge out.
+      const back = await takePlanBack(deps, payout);
+      const plan = back.ok || back.conflict ? await settlePlan(deps, id) : "unsettled";
+      results.push({ payoutId: id, result: checked, ...(plan === "unsettled" && { unresolved: "payout_not_settled" }) });
       continue;
     }
     if (checked === "payments_changed") {

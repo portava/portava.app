@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Give up a lost trail fare whose payer's account is erased. Any other loss is refused.
+// Give up a lost trail fare whose payer's account is erased, booked or not. Any other loss is refused.
 import { REF, UUID, command } from "./financeCall.mjs";
 
 const { positional: [fare, dispute, ...rest], options, usage, ask } = command(
   "write-off-fare-loss <fare-uuid> <provider dispute id> --amount <minor units> --reason <why>", { reason: "reason", amount: "minor" });
 if (!UUID.test(fare ?? "") || !REF.test(dispute ?? "") || rest.length || !options.reason || !options.amount) usage();
 
-const { decisionId, writtenOffNowMinor, currency, replayed } = await ask("/admin/trail-fares/" + fare + "/disputes/" + encodeURIComponent(dispute) + "/write-off",
+const r = await ask("/admin/trail-fares/" + fare + "/disputes/" + encodeURIComponent(dispute) + "/write-off",
   { amountMinor: options.amount, reason: options.reason });
-console.log(JSON.stringify({ fareId: fare, disputeRef: dispute, decisionId, writtenOffNowMinor, currency, replayed }));
+const { fareId, disputeRef, decisionId, writtenOffNowMinor, currency, replayed } = r;
+if (fareId !== fare.toLowerCase() || disputeRef !== dispute || !decisionId || writtenOffNowMinor !== options.amount) { console.error("No confirmation. Run this again to find out."); process.exit(1); }
+console.log(JSON.stringify({ fareId, disputeRef, decisionId, writtenOffNowMinor, currency, replayed }));

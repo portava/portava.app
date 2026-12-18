@@ -76,6 +76,7 @@ import { verifyPaymentWebhookSignature } from "./paymentWebhookSignature.js";
 import {
   paymentDeclined,
   paymentFailed,
+  paymentNotSent,
   paymentOk,
   paymentRequiresAction,
   paymentUnavailable,
@@ -426,18 +427,24 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
   const malformed = (what: string) => paymentFailed(id, "provider_error", `Stripe answered with a ${what} this adapter cannot read, or one this platform did not create`, true);
 
-  /** The intent with its charge expanded and the platform's application fee read: the only way to know the refunded and fee counters. */
-  const readIntentFull = async (h: IntentHandle, updatedAt = nowIso(), onFee?: (feeId: string) => unknown, requestIds?: string[]): Promise<PaymentResult<PaymentIntentSnapshot>> => {
+  /**
+   * The intent with its charge expanded and the platform's application fee read: the only way to know the refunded and fee
+   * counters. `onForeign` hears of an intent that was read and carries none of this platform's metadata.
+   */
+  const readIntentFull = async (h: IntentHandle, updatedAt = nowIso(), onFee?: (feeId: string) => unknown, requestIds?: string[], onForeign?: () => unknown): Promise<PaymentResult<PaymentIntentSnapshot>> => {
     if (h.chargeModel !== "direct" || !h.recipientRef) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
     const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge"]], account: h.recipientRef, requestIds });
     if (!r.ok) return r.refusal;
+    const meta = isObj(r.body["metadata"]) ? r.body["metadata"] : {};
+    if (str(r.body["id"]) && !Object.values(META).some((k) => k in meta)) { onForeign?.(); return malformed("payment intent"); }
     const charge = isObj(r.body["latest_charge"]) ? r.body["latest_charge"] : null;
     let fee: FeeFacts = { collectedMinor: 0, refundedMinor: 0 };
     const feeId = charge ? str(charge["application_fee"]) : null;
     if (feeId) {
       // Application fees live on the PLATFORM's account: no Stripe-Account header.
       const f = await send("GET", `/v1/application_fees/${encodeURIComponent(feeId)}`, { requestIds });
-      if (!f.ok) return f.refusal;
+      // "Not found" is about the fee here. The intent was found, and must not be taken for one that does not exist.
+      if (!f.ok) return f.status === 404 ? paymentFailed(id, "provider_error", "the platform's fee on this charge could not be read", true) : f.refusal;
       onFee?.(feeId);
       fee = { collectedMinor: int(f.body["amount"]) ?? 0, refundedMinor: int(f.body["amount_refunded"]) ?? 0 };
     }
@@ -671,7 +678,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
     async refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>> {
       const before = await readIntentFull(req.intent);
-      if (before.status !== "ok") return before.status === "failed" || before.status === "unavailable" ? before : malformed("payment intent");
+      if (before.status !== "ok") return paymentNotSent(before.status === "failed" || before.status === "unavailable" ? before : malformed("payment intent"));
       const form: Array<[string, string]> = [["payment_intent", req.intent.intentRef]];
       if (req.amountMinor !== "full") form.push(["amount", String(req.amountMinor)]);
       // STATED every time (docs: "Application fees aren't automatically refunded").
@@ -679,26 +686,32 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       if (req.reason === "duplicate") form.push(["reason", "duplicate"]);
       form.push([`metadata[${META.refundReason}]`, req.reason], [`metadata[${META.refundRequest}]`, req.idempotencyKey]);
       // Stripe answers a repeated key only for a day. A charge with money already gone back may hold THIS refund: look before asking.
-      let made: Obj | null = null;
+      let made: Obj | null = null, byHand = false;
       const lookedAt = isoFromUnix(Math.floor(nowMs() / 1000));
       // Stripe v1 can forget keys after 24 hours. Use the release's conservative
-      // 23-hour send window, measured from creation, never from a retry's write.
+      // 23-hour send window, measured from the first send, never from a retry's write.
       // An old or uncertain clock allows lookup only, even for a stale charge read.
       const lookupOnly = () => {
-        if (req.retryOfCreatedAt === undefined) return false;
-        const age = nowMs() - Date.parse(req.retryOfCreatedAt);
+        if (req.lookupOnly) return true;
+        if (req.firstSentAt === undefined) return false;
+        const age = nowMs() - Date.parse(req.firstSentAt);
         return !(age >= 0 && age < 23 * 3_600_000);
       };
-      if (before.value.amountRefundedMinor > 0 || lookupOnly()) {
+      if (before.value.amountRefundedMinor > 0 || req.firstSentAt !== undefined || lookupOnly()) {
         const list = await send("GET", "/v1/refunds", { query: [["payment_intent", req.intent.intentRef], ["limit", "100"]], account: req.intent.recipientRef });
-        if (!list.ok) return list.refusal;
-        made = (Array.isArray(list.body["data"]) ? (list.body["data"] as unknown[]) : []).filter(isObj)
-          .find((x) => isObj(x["metadata"]) && x["metadata"][META.refundRequest] === req.idempotencyKey) ?? null;
+        if (!list.ok) return paymentNotSent(list.refusal);
+        const listed = (Array.isArray(list.body["data"]) ? (list.body["data"] as unknown[]) : []).filter(isObj);
+        const keyOf = (x: Obj) => (isObj(x["metadata"]) ? str(x["metadata"][META.refundRequest]) : null);
+        made = listed.find((x) => keyOf(x) === req.idempotencyKey) ?? null;
+        // Money that went back without a request of ours, since this one was first sent, may have been given in its place.
+        const since = req.firstSentAt === undefined ? null : Math.floor(Date.parse(req.firstSentAt) / 1000) - 300;
+        byHand = since !== null && listed.some((x) => keyOf(x) === null && x["status"] !== "failed" && x["status"] !== "canceled" && !(Number(x["created"]) < since));
         if (!made && list.body["has_more"] === true) return paymentFailed(id, "provider_error", "this charge has more refunds than can be searched for the original request");
         if (made && req.amountMinor !== "full" && int(made["amount"]) !== req.amountMinor) return paymentFailed(id, "idempotency_conflict", "this request already made a refund of another amount");
       }
+      if (!made && byHand) return paymentUnavailable(id, "provider_unreachable", "this charge was refunded by hand since this refund was first sent, and only Finance can say whether that was in its place", true);
       // Repeat the check after I/O, immediately before a possible write.
-      if (!made && lookupOnly()) return paymentUnavailable(id, "provider_unreachable", "refund retry window closed without a matching provider receipt", true);
+      if (!made && lookupOnly()) return paymentUnavailable(id, "provider_unreachable", "no refund was made for this request, and it may no longer be sent", true);
       const r: Call = made ? { ok: true, body: made } : await send("POST", "/v1/refunds", { form, account: req.intent.recipientRef, idempotencyKey: req.idempotencyKey });
       if (!r.ok) return r.refusal;
       // The fee refunded by THIS refund is what the platform's application fee says now, less what it said before.
@@ -740,11 +753,13 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const whole = { feeRefundedMinor: 0, fullyRefunded: read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor };
       const refunds = listed.map((r) => refundSnapshot(r, account, whole, at));
       if (!refunds.every((r): r is RefundSnapshot => r !== null && r.intentRef === h.intentRef)) return malformed("refund");
+      const madeAt = new Map(listed.map((r) => [str(r["id"]), isoFromUnix(r["created"])]));
+      if ([...madeAt.values()].some((at) => at === null)) return malformed("refund");
       const asked = refunds.filter((r) => r.requestKey === req.requestKey);
       return paymentOk(id, {
         intent: read.value,
         refund: (asked.length === 1 ? asked[0] : asked.length === 0 && req.refundRef ? refunds.find((r) => r.refundRef === req.refundRef) : null) ?? null,
-        seen: refunds.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null })),
+        seen: refunds.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null, createdAt: madeAt.get(refundRef) as string })),
         complete, requestIds, checkedAt: at,
       });
     },
@@ -906,6 +921,19 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const base = { provider: id, providerEventId: event["id"] as string, endpoint: delivery.endpoint, providerEventType: type, livemode: false, occurredAt, accountRef };
       const done = (body: PaymentWebhookBody): PaymentResult<PaymentWebhookEvent> => paymentOk(id, { ...base, body });
 
+      /**
+       * The event's intent as it is now; `ours: null` when Stripe has no such intent, or this platform did not make it. A read
+       * that failed for any other reason is an answer Stripe sends the event again for: to call it "ignored" would mark the
+       * event done and lose the capture, refund or fee it was about.
+       */
+      const reread = async (ref: string, account: string): Promise<{ readonly ours: PaymentIntentSnapshot | null } | PaymentRefusal> => {
+        let foreign = false;
+        const read = await readIntentFull({ intentRef: ref, chargeModel: "direct", recipientRef: account }, occurredAt, undefined, undefined, () => { foreign = true; });
+        if (read.status === "ok") return { ours: read.value };
+        if (foreign || (read.status === "failed" && read.reason === "not_found")) return { ours: null };
+        return paymentFailed(id, "provider_error", `the intent could not be read again (${read.status}: ${read.reason})`, true);
+      };
+
       // Intents and charges: the event's object lacks the refunded and fee counters, so the intent is RE-READ
       // (providerRegistry.ts checklist item 7), stamped with the event's own time.
       let intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") ? str(object["payment_intent"]) : null;
@@ -916,24 +944,23 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         chargedOn = str(object["account"]);
         if (!charge || !chargedOn) return done({ kind: "ignored" });
         const c = await send("GET", `/v1/charges/${encodeURIComponent(charge)}`, { account: chargedOn });
-        if (!c.ok) return c.status === 404 ? done({ kind: "ignored" }) : c.refusal;
+        if (!c.ok) return c.status === 404 ? done({ kind: "ignored" }) : paymentFailed(id, "provider_error", `the fee's charge could not be read (${c.refusal.status}: ${c.refusal.reason})`, true);
         intentRef = str(c.body["payment_intent"]);
         if (!intentRef) return done({ kind: "ignored" }); // a charge made without an intent: not one of this adapter's
       }
       if (intentRef) {
         if (!chargedOn) return done({ kind: "ignored" }); // a platform-account charge: not one this direct-charge adapter makes
-        const read = await readIntentFull({ intentRef, chargeModel: "direct", recipientRef: chargedOn }, occurredAt);
-        if (read.status === "ok") return done({ kind: "payment_intent", intent: read.value });
-        if (read.status === "failed" && (read.reason === "not_found" || read.reason === "provider_error")) return done({ kind: "ignored" });
-        return read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent could not be re-read", true);
+        const read = await reread(intentRef, chargedOn);
+        return "ours" in read ? done(read.ours ? { kind: "payment_intent", intent: read.ours } : { kind: "ignored" }) : read;
       }
       if (type.startsWith("refund.") || type === "charge.refund.updated") {
         if (!accountRef) return done({ kind: "ignored" });
         const piRef = str(object["payment_intent"]);
         let fully = false;
         if (piRef) {
-          const read = await readIntentFull({ intentRef: piRef, chargeModel: "direct", recipientRef: accountRef }, occurredAt);
-          if (read.status === "ok") fully = read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor;
+          const read = await reread(piRef, accountRef);
+          if (!("ours" in read)) return read;
+          if (read.ours) fully = read.ours.amountCapturedMinor > 0 && read.ours.amountRefundedMinor >= read.ours.amountCapturedMinor;
         }
         // The fee a single refund returned is not on the refund object; the MONEY is booked from the intent's counters.
         const snap = refundSnapshot(object, accountRef, { feeRefundedMinor: 0, fullyRefunded: fully }, occurredAt);

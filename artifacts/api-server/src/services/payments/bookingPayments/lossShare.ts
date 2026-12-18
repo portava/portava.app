@@ -67,10 +67,13 @@ export function lossShare(f: ChargeFigures): LossShare {
   const earned = Math.max(0, f.capturedMinor - f.feeCollectedMinor - f.refundedMinor + Math.min(f.feeRefundedMinor, refundFee) - f.providerFeeMinor);
   const buddyMinor = share(earned, Math.min(f.lostMinor, left), left);
   const platformMinor = f.lostMinor - buddyMinor;
+  // While a refund's own fee is missing the Buddy has earned less, and Portava's share stands higher by part of that fee.
+  // The total to give back counts the refund's fee as back, or the same money would go back twice.
+  const owedMinor = f.lostMinor - share(Math.max(0, f.capturedMinor - f.feeCollectedMinor - f.refundedMinor + refundFee - f.providerFeeMinor), Math.min(f.lostMinor, left), left);
   return {
     buddyMinor,
     platformMinor,
-    feeTargetMinor: Math.min(f.feeCollectedMinor, refundFee + platformMinor),
+    feeTargetMinor: Math.min(f.feeCollectedMinor, refundFee + owedMinor),
     adjustmentMinor: Math.max(0, platformMinor - Math.max(0, f.feeRefundedMinor - refundFee)),
   };
 }

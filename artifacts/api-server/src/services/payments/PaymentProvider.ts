@@ -328,6 +328,8 @@ export type PaymentFailed = {
   readonly detail: string;
   /** May the SAME request (same idempotency key) be sent again? */
   readonly retriable: boolean;
+  /** Set when THIS call is known to have stopped before its request went out. Absent says nothing either way. */
+  readonly notSent?: true;
 };
 export type PaymentUnavailable = {
   readonly status: "unavailable";
@@ -335,6 +337,8 @@ export type PaymentUnavailable = {
   readonly reason: UnavailableReason;
   readonly detail: string;
   readonly retriable: boolean;
+  /** As on `PaymentFailed`. */
+  readonly notSent?: true;
 };
 
 /** A non-ok answer that carries no value: what validation and guards produce. */
@@ -362,6 +366,8 @@ export function paymentFailed(provider: string, reason: FailureReason, detail: s
 export function paymentUnavailable(provider: string, reason: UnavailableReason, detail: string, retriable = false): PaymentUnavailable {
   return { status: "unavailable", provider, reason, detail, retriable };
 }
+/** The same refusal, given by a call that stopped before it sent its request. */
+export const paymentNotSent = (r: PaymentRefusal): PaymentRefusal => ({ ...r, notSent: true });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Capabilities and markets
@@ -721,9 +727,11 @@ export type RefundReason =
   | "duplicate";
 
 export interface RefundPaymentRequest {
-  /** Immutable record creation time on retry of an uncertain booking refund.
-   * Local dispatch policy only. Never part of the provider request or key. */
-  readonly retryOfCreatedAt?: string;
+  /** On a retry of an uncertain booking refund: when it was first sent. Local dispatch policy only, never part of the
+   * provider's request or key. */
+  readonly firstSentAt?: string;
+  /** Find what this request already made, and never make it now. The caller has learned that it may no longer be sent. */
+  readonly lookupOnly?: true;
   readonly idempotencyKey: string;
   readonly intent: IntentHandle;
   /** Minor units to refund in the intent's currency, or `full` for everything not yet refunded. */
@@ -1020,6 +1028,8 @@ export interface SeenRefund {
   readonly state: RefundState;
   readonly amount: Money;
   readonly requestKey: string | null;
+  /** When the provider made it. A refund made before a request was asked for was not made in its place. */
+  readonly createdAt: string;
 }
 
 /** One dispute, by the provider's own reference, on the charge it is said to be about. */
@@ -1591,7 +1601,7 @@ export function isRefundSearch(v: unknown): v is RefundSearch {
   return (
     isObject(v) && isPaymentIntentSnapshot(v["intent"]) && (v["refund"] === null || isRefundSnapshot(v["refund"])) && typeof v["complete"] === "boolean" &&
     Array.isArray(v["seen"]) && v["seen"].every((s) => isObject(s) && nonEmpty(s["refundRef"]) && REFUND_STATES.includes(s["state"] as RefundState) &&
-      isMoney(s["amount"]) && (s["requestKey"] === null || nonEmpty(s["requestKey"]))) &&
+      isMoney(s["amount"]) && (s["requestKey"] === null || nonEmpty(s["requestKey"])) && isIsoInstant(s["createdAt"])) &&
     Array.isArray(v["requestIds"]) && v["requestIds"].every(nonEmpty) && isIsoInstant(v["checkedAt"])
   );
 }
@@ -1828,10 +1838,11 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     try {
       const refusal = precheck() ?? validateRefundPayment(id, req);
       if (refusal) return refusal;
-      if (req.amountMinor !== "full") {
+      // Looking up sends nothing, so there is no amount to check against what is left.
+      if (req.amountMinor !== "full" && req.lookupOnly !== true) {
         const read = await call("getPaymentIntent", req.intent);
         if (read.status !== "ok") {
-          return read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent to refund could not be read", true);
+          return paymentNotSent(read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent to refund could not be read", true));
         }
         const intent = read.value as PaymentIntentSnapshot;
         const invalid = validateRefundAgainstIntent(id, intent, req);

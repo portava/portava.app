@@ -13,6 +13,7 @@ BEGIN
 END $rollback$;
 DROP TRIGGER rbprf_success_guard ON public.rent_buddy_payment_refunds;
 DROP FUNCTION public.rab_reconcile_refund(uuid,uuid,text,timestamptz,jsonb,jsonb),public.rab_refund_in_flight(timestamptz),public.rab_refund_success_guard();
+ALTER TABLE public.rent_buddy_payment_refunds DROP COLUMN first_sent_at;
 DROP TABLE public.rab_refund_reconciliations,public.rab_finance_operators;
 DROP FUNCTION public.rab_finance_record_append_only(),public.rab_finance_operator(uuid);
 COMMIT;

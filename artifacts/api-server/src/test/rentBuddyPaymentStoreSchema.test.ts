@@ -28,6 +28,7 @@ const migration = readFileSync(join(here, "../migrations/3931_rent_buddy_payment
 const baseline = readFileSync(join(here, "../../baseline/20260819_baseline_structure.sql"), "utf8");
 const m2212 = readFileSync(join(here, "../migrations/2212_rent_buddy_country_snapshot.sql"), "utf8");
 
+const m4392 = readFileSync(join(here, "../migrations/4392_rab_refund_reconciliation.sql"), "utf8");
 const m4393 = readFileSync(join(here, "../migrations/4393_rab_loss_share.sql"), "utf8");
 
 /** Column names of `CREATE TABLE [IF NOT EXISTS] public.<table> ( … );` in `sql`. */
@@ -48,6 +49,9 @@ function columnsOf(sql: string, table: string): Set<string> {
   }
   if (table === T_PAYMENTS) {
     for (const match of m4393.matchAll(/ALTER TABLE public\.rent_buddy_booking_payments ADD COLUMN (\w+)/g)) cols.add(match[1]!);
+  }
+  if (table === T_REFUNDS) {
+    for (const match of (m4392 + m4393).matchAll(/ALTER TABLE public\.rent_buddy_payment_refunds ADD COLUMN (\w+)/g)) cols.add(match[1]!);
   }
   return cols;
 }
@@ -152,9 +156,9 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     assert.deepEqual(sites.filter((s) => s.unresolved).map((s) => `${s.line} ${s.method}`), []);
   });
 
-  it("the literals name exactly the five 3931 tables (the T_* names) plus the three the store reads", () => {
+  it("the literals name exactly the five 3931 tables (the T_* names) plus the four the store reads", () => {
     const tables = new Set(sites.map((s) => s.table));
-    assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
+    assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rab_finance_decisions", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
   });
 
   it("every column a 3931 write or read names, as the extractor sees it, exists after 3931, 4344, 4386 and 4393", () => {

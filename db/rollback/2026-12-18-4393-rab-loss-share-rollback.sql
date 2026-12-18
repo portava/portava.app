@@ -3,7 +3,7 @@
 -- Refused once a share is booked or Finance has decided anything, because only 4393 can read or explain either.
 BEGIN;
 SET LOCAL lock_timeout='3s';
-LOCK TABLE public.rent_buddy_booking_payments,public.rab_finance_decisions IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.rent_buddy_booking_payments,public.rent_buddy_payment_refunds,public.rab_finance_decisions IN ACCESS EXCLUSIVE MODE;
 DO $rollback$
 DECLARE definition text; pair text[];
 BEGIN
@@ -12,11 +12,14 @@ BEGIN
    OR EXISTS(SELECT FROM public.payment_transactions WHERE scope='rab_payments' AND idempotency_key LIKE 'rabpay:%:lossshare:%') THEN
   RAISE EXCEPTION 'ROLLBACK REFUSED (4393): a share of a lost dispute is booked.';
  END IF;
- -- 4347's two reads, as it defined them.
+ -- 4347's two reads and 4344's two, as they defined them, and the journal's floor as 4386 left it.
  FOREACH pair SLICE 1 IN ARRAY ARRAY[
   ['public.trail_fare_losses(uuid)','WHEN EXISTS(SELECT FROM public.rab_finance_decisions w WHERE w.fare_key=j.key) THEN ''written_off''
    WHEN j.fits IS NOT TRUE THEN ''fare_differs''','WHEN j.fits IS NOT TRUE THEN ''fare_differs'''],
-  ['public.trail_unposted_fare_losses(text,integer)','h.status NOT IN (''owed'',''posted'',''written_off'')','h.status NOT IN (''owed'',''posted'')']] LOOP
+  ['public.trail_unposted_fare_losses(text,integer)','h.status NOT IN (''owed'',''posted'',''written_off'')','h.status NOT IN (''owed'',''posted'')'],
+  ['public.rab_chargeback_fence()',':lost(?::[0-9]{1,15})?$',':lost$'],['public.rab_booked_losses()',':lost(?::[0-9]{1,15})?$',':lost$'],
+  ['public.payment_post_transaction(jsonb)','
+                  AND NOT (a.account_type=''user_payable'' AND public.rab_may_owe(v_scope,v_kind,v_key,a.owner_id,v_currency,d.delta_minor))','']] LOOP
   definition:=pg_get_functiondef(pair[1]::regprocedure);
   IF array_length(string_to_array(definition,pair[2]),1)<>2 THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4393): % is not the function 4393 left.',pair[1]; END IF;
   EXECUTE replace(definition,pair[2],pair[3]);
@@ -69,11 +72,16 @@ DROP INDEX public.rbbp_party_currency;
 CREATE INDEX rbbp_party_currency ON public.rent_buddy_booking_payments(recipient_party_id,currency)
  WHERE payout_id IS NOT NULL OR state='reversed';
 
-DROP FUNCTION public.rab_write_off_fare_loss(uuid,uuid,text,bigint,text),public.rab_settle_dispute(uuid,uuid,text,text,jsonb,jsonb,bigint,jsonb,jsonb),
- public.rab_write_off_debt(uuid,uuid,text,bigint,bigint,text),public.rab_take_back(uuid,uuid,text,text,jsonb),public.rab_buddy_debt(uuid,text),
+DROP TRIGGER rbprf_not_repeated_guard ON public.rent_buddy_payment_refunds;
+DROP FUNCTION public.rab_close_failed_refund(uuid,uuid,bigint,text),public.rab_refund_covered(uuid,bigint),public.rab_journal_payable(uuid,text,uuid),
+ public.rab_refund_not_repeated_guard(),public.rab_write_off_fare_loss(uuid,uuid,text,bigint,text),public.rab_settle_dispute(uuid,uuid,text,text,jsonb,jsonb,bigint,jsonb,jsonb),
+ public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text),public.rab_take_back(uuid,uuid,text,uuid,text,jsonb),public.rab_buddy_debt(uuid,text),
+ public.rab_charge_shortfalls(uuid,text),public.rab_standing_chargeback(uuid,text),public.rab_may_owe(text,text,text,uuid,text,bigint),
  public.rab_portava_account(text,text,text),public.rab_book_decision(uuid,uuid,uuid,text,bigint),public.rab_loss_findings(),
  public.rab_loss_share(public.rent_buddy_booking_payments),public.rab_payment_books(uuid),public.rab_commit_payment(uuid,jsonb,jsonb,jsonb),
- public.rab_write_payment(uuid,jsonb,jsonb,text,jsonb),public.rab_payout_position(uuid,text,uuid),public.rab_charge_position(public.rent_buddy_booking_payments);
+ public.rab_write_payment(uuid,jsonb,jsonb,text,jsonb),public.rab_payout_position(uuid,text,uuid),public.rab_write_offs(uuid,text,uuid),public.rab_sent_payouts(uuid,text,uuid),public.rab_charge_position(public.rent_buddy_booking_payments),
+ public.rab_refund_owed(public.rent_buddy_booking_payments),public.rab_refund_attempts(uuid);
+ALTER TABLE public.rent_buddy_payment_refunds DROP COLUMN not_repeated_by;
 DROP TABLE public.rab_finance_decisions;
 ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_loss_adjustment, DROP COLUMN loss_adjustment_minor;
 COMMIT;

@@ -58,7 +58,7 @@ export const PAYMENT_COLUMNS =
 /** With the fee a Finance review approved, which decides how much of the fee a refund takes back. */
 export const PAYMENT_WITH_REVIEW_COLUMNS = PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)";
 export const REFUND_COLUMNS =
-  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, created_at, updated_at";
+  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, first_sent_at, not_repeated_by, created_at, updated_at";
 export const PAYOUT_COLUMNS =
   "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, gross_minor, adjustment_minor, minimum_minor, resolution, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
 
@@ -264,6 +264,8 @@ export function toRefund(r: Record<string, unknown>): RefundRecord {
     requestedByRole: r["requested_by_role"] as RefundRecord["requestedByRole"],
     requestedByPartyId: str(r["requested_by_party_id"]),
     lastSnapshot: (r["last_snapshot"] ?? null) as RefundSnapshot | null,
+    firstSentAt: str(r["first_sent_at"]),
+    notRepeatedBy: str(r["not_repeated_by"]),
     createdAt: String(r["created_at"]),
     updatedAt: String(r["updated_at"]),
   };
@@ -276,7 +278,7 @@ export function refundRow(p: Partial<RefundRecord>, updatedAt = p.updatedAt): Re
     refund_ref: p.refundRef, state: p.state, reason: p.reason, amount_minor: p.amountMinor, currency: p.currency,
     refund_platform_fee: p.refundPlatformFee, requested_by_role: p.requestedByRole, requested_by_party_id: p.requestedByPartyId,
     last_snapshot: p.lastSnapshot === undefined ? undefined : projectRefundSnapshot(p.lastSnapshot),
-    created_at: p.createdAt, updated_at: updatedAt,
+    first_sent_at: p.firstSentAt, created_at: p.createdAt, updated_at: updatedAt,
   };
   dropUndefined(refundColumnsWritten);
   return refundColumnsWritten;
@@ -338,6 +340,13 @@ async function one<T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r
   } catch {
     return readFail("read threw");
   }
+}
+
+/** Finance's last decision on one dispute (4393): which it was, the fee it gave up, and when the provider was read for it. */
+export async function settledDispute(sc: any, paymentId: string, disputeRef: string): Promise<Read<{ readonly id: string; readonly feeGivenUpMinor: number; readonly checkedAt: string } | null>> {
+  return one(sc.from("rab_finance_decisions").select("id, amount_minor, evidence").eq("kind", "dispute_settled").eq("payment_id", paymentId).eq("dispute_ref", disputeRef)
+    .order("recorded_at", { ascending: false }).limit(1).maybeSingle(),
+  (row) => ({ id: String(row["id"]), feeGivenUpMinor: Number(row["amount_minor"]), checkedAt: String((row["evidence"] as Record<string, unknown> | null)?.["checkedAt"]) }));
 }
 
 /** Read-only payment information used by Buddy discovery and checkout. */
@@ -481,6 +490,16 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       if (!r.ok) return r;
       return r.value ? readOk(r.value) : readFail("dispute evidence missing or malformed");
     },
+    lossBooked: async (paymentId, disputeRef) => {
+      try {
+        const { data, error } = await sc.rpc("rab_standing_chargeback", { p_payment: paymentId, p_dispute: disputeRef });
+        return error || !(data === null || typeof data === "string") ? readFail("booked losses unavailable") : readOk(data !== null);
+      } catch { return readFail("booked losses unavailable"); }
+    },
+    disputeSettledAt: async (paymentId, disputeRef) => {
+      const r = await settledDispute(sc, paymentId, disputeRef);
+      return r.ok ? readOk(r.value?.checkedAt ?? null) : r;
+    },
     async commitPayment(id, held, { disputes, ...patch }, postings) {
       // `state` only when it moves: 4344's fence reads every write that names it as a decision about a dispute.
       const row = paymentRow({ ...patch, id: undefined, state: patch.state === held.state ? undefined : patch.state });
@@ -517,6 +536,13 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       return touched((held.updatedAt === undefined ? unanswered : unanswered.eq("updated_at", held.updatedAt)).select("id"), true); // zero rows = somebody wrote it first
     },
     listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
+
+    refundCovered: async (paymentId, amountMinor) => {
+      try {
+        const { data, error } = await sc.rpc("rab_refund_covered", { p_payment: paymentId, p_minor: amountMinor });
+        return error || typeof data !== "boolean" ? readFail("refund cover unavailable") : readOk(data);
+      } catch { return readFail("refund cover unavailable"); }
+    },
 
     releasedPayoutCredits: () => many(sc.rpc("rab_payout_credits", {}), row => ({
       recipientPartyId: String(row["recipient_party_id"]), recipientRef: String(row["recipient_ref"]),

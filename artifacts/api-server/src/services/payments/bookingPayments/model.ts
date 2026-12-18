@@ -198,6 +198,10 @@ export interface RefundRecord {
   readonly requestedByRole: "traveler" | "buddy" | "admin";
   readonly requestedByPartyId: string | null;
   readonly lastSnapshot: RefundSnapshot | null;
+  /** When it was first sent to the provider (4392). Absent or null: nobody has sent it, or an older worker did. */
+  readonly firstSentAt?: string | null;
+  /** Finance's decision that this failed refund is not asked for again (4393). Only that decision writes it. */
+  readonly notRepeatedBy?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -315,6 +319,10 @@ export interface BookingPaymentStore {
    * and for payout planning on disputed or reversed charges. A payment with no disputes holds `{}`; a missing row is a failed read.
    */
   readDisputeEvidence(paymentId: string): Promise<Read<DisputeEvidence>>;
+  /** Does a chargeback that nobody took back stand in the journal for this dispute (4393)? */
+  lossBooked(paymentId: string, disputeRef: string): Promise<Read<boolean>>;
+  /** When the provider was read for Finance's last decision on this dispute (4393), or null when there is none. */
+  disputeSettledAt(paymentId: string, disputeRef: string): Promise<Read<string | null>>;
   /**
    * What the provider said about a charge's money or disputes, and the postings that owes the journal, in ONE database
    * transaction (4393) on the same compare-and-set key as updatePaymentIfUnchanged. Both stand or neither does:
@@ -333,6 +341,8 @@ export interface BookingPaymentStore {
   /** With `held`, only while the refund is as `held` says: `conflict: true` when it is not. A patch that names no `updatedAt` is stamped now. */
   updateRefund(id: string, patch: Partial<RefundRecord>, held?: RefundCasKey): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
+  /** Is what failed refunds of this charge gave back still held, and enough to give `amountMinor` of it back again (4393)? */
+  refundCovered(bookingPaymentId: string, amountMinor: number): Promise<Read<boolean>>;
 
   releasedPayoutCredits(): Promise<Read<readonly Pick<MonthlyPayoutRecord, "recipientPartyId" | "recipientRef" | "provider" | "currency">[]>>;
   payoutBalance(party: string, currency: string, exclude: string | null): Promise<Read<number>>;

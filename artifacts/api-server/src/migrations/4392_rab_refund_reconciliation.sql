@@ -39,6 +39,12 @@ BEGIN
    THEN RAISE EXCEPTION 'PRECONDITION FAILED (4392): 3931 and 4386 must be applied first.'; END IF;
 END $pre$;
 
+-- When a refund was first sent. The provider keeps a request's key from then on, and not from when the refund was asked
+-- for: one that was turned away and opened again later is sent for the first time long after it was recorded.
+ALTER TABLE public.rent_buddy_payment_refunds ADD COLUMN first_sent_at timestamptz;
+COMMENT ON COLUMN public.rent_buddy_payment_refunds.first_sent_at IS
+ '4392: when this refund was first sent to the provider. Null when nobody has sent it, and for one sent before 4392, whose created_at stands in.';
+
 CREATE TABLE public.rab_finance_operators (
  user_id uuid PRIMARY KEY,
  granted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -96,8 +102,8 @@ BEGIN
  END IF;
  RETURN NEW;
 END $$;
-CREATE TRIGGER rbprf_success_guard BEFORE UPDATE OF state ON public.rent_buddy_payment_refunds
- FOR EACH ROW WHEN (NEW.state='succeeded' AND OLD.state IS DISTINCT FROM 'succeeded')
+CREATE TRIGGER rbprf_success_guard BEFORE INSERT OR UPDATE OF state,refund_ref,last_snapshot ON public.rent_buddy_payment_refunds
+ FOR EACH ROW WHEN (NEW.state='succeeded')
  EXECUTE FUNCTION public.rab_refund_success_guard();
 
 -- The provider may still be working on a refund sent this recently. The same
@@ -114,7 +120,7 @@ $$;
 --
 -- `p_evidence` is the reading itself, and which refund is meant is worked out
 -- here from it: provider, account, intentRef, currency, livemode, capturedMinor,
--- refundedMinor, refunds [{ref,state,amountMinor,currency,requestKey}], complete,
+-- refundedMinor, refunds [{ref,state,amountMinor,currency,requestKey,createdAt}], complete,
 -- requestIds, checkedAt, and namedRef, the only part an operator can supply.
 -- `p_snapshot` is the provider's refund in the form the server stores.
 CREATE FUNCTION public.rab_reconcile_refund(p_operator uuid,p_refund uuid,p_reason text,p_seen timestamptz,p_evidence jsonb,p_snapshot jsonb) RETURNS jsonb
@@ -122,7 +128,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 DECLARE
  r public.rent_buddy_payment_refunds; p public.rent_buddy_booking_payments; done public.rab_refund_reconciliations;
  refunds_ jsonb:=p_evidence->'refunds'; named text:=p_evidence->>'namedRef'; ours jsonb; ref text; said text; result text; next_state text;
- amount bigint; captured bigint; refunded bigint; succeeded bigint; unfinished bigint; dead bigint; others bigint; same integer;
+ amount bigint; captured bigint; refunded bigint; succeeded bigint; unfinished bigint; dead bigint; others bigint; same integer; asked timestamptz;
 BEGIN
  IF NOT public.rab_finance_operator(p_operator) THEN RETURN '{"refused":"not_a_finance_operator"}'; END IF;
  IF p_refund IS NULL OR p_seen IS NULL OR coalesce(length(trim(p_reason)),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
@@ -145,7 +151,8 @@ BEGIN
    AND jsonb_typeof(refunds_)='array' AND p_evidence ? 'namedRef',false) THEN RETURN '{"refused":"evidence_does_not_match"}'; END IF;
  IF EXISTS(SELECT FROM jsonb_array_elements(refunds_) e WHERE NOT coalesce(length(e->>'ref') BETWEEN 1 AND 255
      AND e->>'state' IN ('succeeded','pending','failed','canceled') AND e->>'amountMinor' ~ '^[1-9][0-9]{0,14}$'
-     AND e->>'currency'=r.currency AND e ? 'requestKey',false))
+     AND e->>'currency'=r.currency AND e ? 'requestKey'
+     AND e->>'createdAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?Z$',false))
    OR (SELECT count(*)<>count(DISTINCT e->>'ref') FROM jsonb_array_elements(refunds_) e) THEN RETURN '{"refused":"evidence_does_not_match"}'; END IF;
  captured:=(p_evidence->>'capturedMinor')::bigint; refunded:=(p_evidence->>'refundedMinor')::bigint;
  IF captured>p.amount_minor OR refunded>captured THEN RETURN '{"refused":"evidence_does_not_match"}'; END IF;
@@ -157,6 +164,8 @@ BEGIN
  -- The provider does not document when an unfinished or a failed refund leaves the charge's own total, so either is accepted.
  IF refunded NOT BETWEEN succeeded AND succeeded+unfinished+dead THEN RETURN '{"refused":"not_conclusive","why":"totals_disagree"}'; END IF;
 
+ -- A refund made before this one was asked for cannot have been made in place of it. The five minutes are for clocks.
+ asked:=r.created_at-interval '5 minutes';
  -- Ours is the one that carries this request's key. One made by hand at the provider carries none, and counts only when
  -- it is already on record here or the operator named it.
  SELECT count(*) INTO same FROM jsonb_array_elements(refunds_) e WHERE e->>'requestKey'=r.idempotency_key;
@@ -173,6 +182,12 @@ BEGIN
   IF r.refund_ref IS NOT NULL AND r.refund_ref<>ref THEN RETURN '{"refused":"other_refund_recorded"}'; END IF;
   IF ours->>'requestKey'<>r.idempotency_key OR EXISTS(SELECT FROM public.rent_buddy_payment_refunds x WHERE x.provider=r.provider AND x.refund_ref=ref AND x.id<>r.id)
     THEN RETURN '{"refused":"belongs_to_another_refund"}'; END IF;
+  -- Named by the operator. It settles this request only when it gave the money back, and once nothing of ours can still
+  -- arrive beside it. The 24 hours below do not apply: recording it is what stops this request from being sent again.
+  IF same=0 AND r.refund_ref IS NULL THEN
+   IF said NOT IN ('succeeded','pending') OR (ours->>'createdAt')::timestamptz<asked THEN RETURN '{"refused":"reference_does_not_match"}'; END IF;
+   IF r.state='pending' AND public.rab_refund_in_flight(r.updated_at) THEN RETURN '{"refused":"not_conclusive","why":"in_flight"}'; END IF;
+  END IF;
   IF NOT coalesce(p_snapshot->>'refundRef'=ref AND p_snapshot->>'state'=said AND p_snapshot->>'intentRef'=p.intent_ref
     AND p_snapshot->>'recipientRef'=p.recipient_ref AND p_snapshot#>>'{amount,amountMinor}'=ours->>'amountMinor'
     AND p_snapshot#>>'{amount,currency}'=r.currency AND p_snapshot->'livemode'=p_evidence->'livemode',false) THEN RETURN '{"refused":"evidence_does_not_match"}'; END IF;
@@ -189,12 +204,13 @@ BEGIN
    IF FOUND THEN RETURN jsonb_build_object('outcome','not_made','state',r.state,'reconciliationId',done.id,'replayed',true); END IF;
    RETURN jsonb_build_object('refused','already_closed','state',r.state);
   END IF;
-  -- No worker sends it once 23 hours have passed since it was asked for (StripeConnectProvider.ts). The hour after that
+  -- No worker sends it once 23 hours have passed since it was first sent (StripeConnectProvider.ts). The hour after that
   -- is for a request already on its way and for clocks that differ.
-  IF clock_timestamp()-r.created_at<interval '24 hours' THEN RETURN '{"refused":"not_conclusive","why":"window_open"}'; END IF;
+  IF clock_timestamp()-coalesce(r.first_sent_at,r.created_at)<interval '24 hours' THEN RETURN '{"refused":"not_conclusive","why":"window_open"}'; END IF;
   IF public.rab_refund_in_flight(r.updated_at) THEN RETURN '{"refused":"not_conclusive","why":"in_flight"}'; END IF;
   -- Money that went back and belongs to no refund on record may have been given in place of this one.
-  IF EXISTS(SELECT FROM jsonb_array_elements(refunds_) e WHERE e->>'state' IN ('succeeded','pending') AND NOT EXISTS(
+  IF EXISTS(SELECT FROM jsonb_array_elements(refunds_) e WHERE e->>'state' IN ('succeeded','pending')
+     AND NOT (e->>'requestKey' IS NULL AND (e->>'createdAt')::timestamptz<asked) AND NOT EXISTS(
      SELECT FROM public.rent_buddy_payment_refunds x WHERE x.booking_payment_id=r.booking_payment_id AND x.id<>r.id
       AND (x.refund_ref=e->>'ref' OR x.idempotency_key=e->>'requestKey'))) THEN RETURN '{"refused":"not_conclusive","why":"unexplained_refund"}'; END IF;
   result:='not_made'; next_state:='failed';

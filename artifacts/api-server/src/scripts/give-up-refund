@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+// Ask the API to record that a failed refund is not asked for again. It names what is still owed for it.
+import { UUID, command } from "./financeCall.mjs";
+
+const { positional: [refund, ...rest], options, usage, ask } = command("give-up-refund <refund-uuid> --owed <minor units> --reason <why>", { owed: "minor", reason: "reason" });
+if (!UUID.test(refund ?? "") || rest.length || options.owed === undefined || !options.reason) usage();
+
+const r = await ask("/admin/rent-a-buddy/refunds/" + refund + "/give-up", { amountMinor: options.owed, reason: options.reason });
+if (r.refundId !== refund.toLowerCase() || !r.decisionId) { console.error("The answer is not about this refund. Run this again."); process.exit(1); }
+const { refundId, decisionId, state, releasedMinor, currency, replayed } = r;
+console.log(JSON.stringify({ refundId, decisionId, state, releasedMinor, currency, replayed }));

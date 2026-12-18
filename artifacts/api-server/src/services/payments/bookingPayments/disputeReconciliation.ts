@@ -22,8 +22,8 @@ import { factsOf, heldDispute, parseDisputeEvidence, projectDisputeEvidence, set
 import { readFail, readOk, type BookingPaymentRecord, type Read } from "./model.js";
 import { lossShareOf, planChange, preparePostings } from "./paymentWrite.js";
 import { admitOperator, financeRead, isFinanceOperator } from "./refundReconciliation.js";
-import { PAYMENT_WITH_REVIEW_COLUMNS, heldRow, toPayment } from "./supabaseStore.js";
-import { applyDispute, applyIntent } from "./webhookProcessor.js";
+import { PAYMENT_WITH_REVIEW_COLUMNS, heldRow, settledDispute, toPayment } from "./supabaseStore.js";
+import { applyDispute, applyIntent, bookIntent } from "./webhookProcessor.js";
 
 type Answer = Record<string, unknown>;
 
@@ -35,9 +35,11 @@ export interface DisputeFinance {
     readonly operatorUserId: string; readonly payment: BookingPaymentRecord; readonly disputeRef: string; readonly reason: string; readonly evidence: Answer;
     readonly feeGivenUpMinor: number; readonly row: Answer; readonly postings: readonly Answer[];
   }): Promise<Read<Answer>>;
+  /** The last decision on this dispute, or null. */
+  decision(paymentId: string, disputeRef: string): Promise<Read<{ readonly id: string; readonly feeGivenUpMinor: number } | null>>;
   debt(partyId: string, currency: string): Promise<Read<Answer | null>>;
-  /** `amountMinor` null: take back what was written off for a debt that is gone. */
-  writeOffDebt(d: { readonly operatorUserId: string; readonly partyId: string; readonly currency: string; readonly amountMinor: number | null; readonly seenMinor: number; readonly reason: string }): Promise<Read<Answer>>;
+  /** `paymentId` is the charge whose debt is given up. It and `amountMinor` null: take back what was written off for debts that are gone. */
+  writeOffDebt(d: { readonly operatorUserId: string; readonly partyId: string; readonly currency: string; readonly paymentId: string | null; readonly amountMinor: number | null; readonly seenMinor: number; readonly reason: string }): Promise<Read<Answer>>;
   writeOffFareLoss(d: { readonly operatorUserId: string; readonly fareId: string; readonly disputeRef: string; readonly amountMinor: number; readonly reason: string }): Promise<Read<Answer>>;
 }
 
@@ -56,9 +58,10 @@ export function supabaseDisputeFinance(sc: any): DisputeFinance {
       p_operator: d.operatorUserId, p_payment: d.payment.id, p_dispute: d.disputeRef, p_reason: d.reason, p_held: heldRow(d.payment), p_evidence: d.evidence,
       p_fee_given_up: d.feeGivenUpMinor, p_row: d.row, p_postings: d.postings,
     }), answer),
+    decision: (paymentId, disputeRef) => settledDispute(sc, paymentId, disputeRef),
     debt: (partyId, currency) => financeRead(sc.rpc("rab_buddy_debt", { p_party: partyId, p_currency: currency }), (v) => (v ? answer(v) : null)),
     writeOffDebt: (d) => financeRead(sc.rpc("rab_write_off_debt", {
-      p_operator: d.operatorUserId, p_party: d.partyId, p_currency: d.currency, p_amount: d.amountMinor, p_seen: d.seenMinor, p_reason: d.reason,
+      p_operator: d.operatorUserId, p_party: d.partyId, p_currency: d.currency, p_payment: d.paymentId, p_amount: d.amountMinor, p_seen: d.seenMinor, p_reason: d.reason,
     }), answer),
     writeOffFareLoss: (d) => financeRead(sc.rpc("rab_write_off_fare_loss", {
       p_operator: d.operatorUserId, p_fare: d.fareId, p_dispute: d.disputeRef, p_amount: d.amountMinor, p_reason: d.reason,
@@ -78,11 +81,14 @@ const REFUSED: Record<string, readonly [number, string]> = {
   evidence_does_not_match: [409, "What the provider answered does not match this payment. Nothing was changed."],
   amount_differs: [409, "The amount is not the one on record. Nothing was changed."],
   exceeds_charge: [409, "The provider's amount is more than this charge has left. Nothing was changed."],
+  balance_too_low: [409, "The Buddy's account in the journal cannot take this, so nothing was changed. Compare the two first."],
   share_differs: [409, "The share worked out for this loss is not the one the database works out. Nothing was changed."],
   journal_differs: [409, "The journal does not agree with this, so nothing was changed. Compare the two first."],
   fee_given_up: [409, "Portava has already given back a fee for this loss and cannot take it back. Run this again naming that exact amount to accept it."],
   debt_changed: [409, "The debt is not the amount you were shown. Look at it again. Nothing was written off."],
   more_than_owed: [409, "That is more than is owed. Nothing was written off."],
+  not_this_charge: [409, "That charge does not account for this much of the debt. Nothing was written off."],
+  take_back_first: [409, "An earlier write-off for that charge covers nothing any more. Take it back first. Nothing was written off."],
   not_owed: [409, "This loss is not waiting to be booked. Nothing was written off."],
   payer_still_has_an_account: [409, "This payer still has an account, so the loss can be booked against it. Nothing was written off."],
 };
@@ -96,10 +102,11 @@ function refused(a: Answer): SliceOutcome | null {
   return refusal(status, why, message, rest);
 }
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const minor = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
-/** The database writes nothing unless the journal agrees afterwards; that refusal arrives as an error with this code. */
-const JOURNAL_DIFFERS = "RB409";
+/** Refusals that arrive as an error with this code: the journal would not agree afterwards, or the account cannot take it. Nothing was written. */
+const NOT_WRITTEN: Record<string, string> = { RB409: "journal_differs", PL402: "balance_too_low" };
 
 export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFinance, req: {
   readonly paymentId: string; readonly disputeRef: string; readonly operatorUserId: string; readonly reason: unknown; readonly acceptFeeLossMinor?: unknown;
@@ -126,8 +133,9 @@ export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFina
     const { dispute, intent, requestIds } = read.value;
     if (dispute.disputeRef !== req.disputeRef || dispute.intentRef !== intentRef || dispute.recipientRef !== found.value.payment.recipientRef) return refused({ refused: "evidence_does_not_match" })!;
 
-    // The charge's own money first: who bears a loss depends on what was captured and refunded.
-    const booked = await applyIntent(deps, intent, checkedAt);
+    // The charge's own money first: who bears a loss depends on what was captured and refunded. No fee goes back here: the
+    // provider may have just said that there was no loss.
+    const booked = await bookIntent(deps, intent, checkedAt);
     if (booked !== "applied" && booked !== "stale") return refusal(503, "degraded_unavailable", "This payment could not be brought up to date. Nothing was settled.");
     if (!heldDispute(found.value.disputes, req.disputeRef)?.reconcile) {
       const taken = await applyDispute(deps, dispute);
@@ -138,7 +146,12 @@ export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFina
     const { payment, disputes } = held.value;
     const entry = heldDispute(disputes, req.disputeRef);
     const answer = { paymentId: payment.id, disputeRef: req.disputeRef, outcome: dispute.state, state: payment.state, decisionId: null as unknown, feeGivenUpMinor: 0 as unknown, writeOffTakenBackMinor: 0 as unknown };
-    if (entry && !entry.reconcile) return outcome(200, { ...answer, outcome: entry.accepted?.state ?? dispute.state });
+    if (entry && !entry.reconcile) {
+      // Settled, now by the provider's word alone or before by a decision: that one is named again.
+      const decided = await finance.decision(payment.id, req.disputeRef);
+      if (!decided.ok) return unreadable;
+      return outcome(200, { ...answer, outcome: entry.accepted?.state ?? dispute.state, decisionId: decided.value?.id ?? null, feeGivenUpMinor: decided.value?.feeGivenUpMinor ?? 0 });
+    }
 
     const said = { ...factsOf(dispute), updatedAt: checkedAt };
     const evidence = {
@@ -147,7 +160,8 @@ export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFina
     };
     const after = settledEvidence(disputes, req.disputeRef, said);
     const change = planChange(payment, disputes, after, payment, checkedAt);
-    const given = entry?.accepted?.state === "lost" && said.state === "won" ? Math.max(0, payment.platformFeeRefundedMinor - lossShareOf(payment, payment, after).feeTargetMinor) : 0;
+    const changes = entry?.accepted?.state === "lost" && (said.state === "won" || said.amountMinor !== entry.accepted.amountMinor);
+    const given = changes ? Math.max(0, payment.platformFeeRefundedMinor - lossShareOf(payment, payment, after).feeTargetMinor) : 0;
     const closed = said.state === "won" || said.state === "lost";
     if (closed && given !== accepted) return refused({ refused: "fee_given_up", feeGivenUpMinor: given, currency: payment.amount.currency })!;
     const prepared = await preparePostings(deps, change.postings);
@@ -157,7 +171,7 @@ export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFina
       row: { state: settledState(payment, after), disputes: projectDisputeEvidence(after), loss_adjustment_minor: change.lossAdjustmentMinor, updated_at: stampAfter(payment.updatedAt, deps.now()) },
       postings: prepared.ready,
     });
-    if (!settled.ok) return settled.detail === JOURNAL_DIFFERS ? refused({ refused: "journal_differs" })! : NOT_KNOWN;
+    if (!settled.ok) return NOT_WRITTEN[settled.detail] ? refused({ refused: NOT_WRITTEN[settled.detail] })! : NOT_KNOWN;
     const why = settled.value["refused"];
     if ((why === "payment_changed" || why === "nothing_to_settle") && attempt < 2) continue;
     const no = refused(settled.value);
@@ -178,13 +192,13 @@ export async function readDebt(finance: DisputeFinance, req: { readonly partyId:
 }
 
 export async function writeOffDebt(finance: DisputeFinance, req: {
-  readonly partyId: string; readonly currency: string; readonly operatorUserId: string; readonly reason: unknown; readonly amountMinor: unknown; readonly seenMinor: unknown; readonly takeBack?: unknown;
+  readonly partyId: string; readonly currency: string; readonly operatorUserId: string; readonly reason: unknown; readonly paymentId?: unknown; readonly amountMinor: unknown; readonly seenMinor: unknown; readonly takeBack?: unknown;
 }): Promise<SliceOutcome> {
   const admitted = await admitOperator(finance, req.operatorUserId, req.reason);
   if (!admitted.ok) return admitted.answer;
   const takeBack = req.takeBack === true;
-  if (!minor(req.seenMinor) || (takeBack ? req.amountMinor != null : !minor(req.amountMinor) || req.amountMinor === 0)) return refused({ refused: "invalid_request" })!;
-  const done = await finance.writeOffDebt({ operatorUserId: req.operatorUserId, partyId: req.partyId, currency: req.currency, amountMinor: takeBack ? null : req.amountMinor as number, seenMinor: req.seenMinor, reason: admitted.reason });
+  if (!minor(req.seenMinor) || (takeBack ? req.amountMinor != null || req.paymentId != null : !minor(req.amountMinor) || req.amountMinor === 0 || typeof req.paymentId !== "string" || !UUID.test(req.paymentId))) return refused({ refused: "invalid_request" })!;
+  const done = await finance.writeOffDebt({ operatorUserId: req.operatorUserId, partyId: req.partyId, currency: req.currency, paymentId: takeBack ? null : req.paymentId as string, amountMinor: takeBack ? null : req.amountMinor as number, seenMinor: req.seenMinor, reason: admitted.reason });
   return done.ok ? refused(done.value) ?? outcome(200, { partyId: req.partyId, currency: req.currency, ...done.value }) : NOT_KNOWN;
 }
 

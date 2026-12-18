@@ -33,7 +33,9 @@ import { postPaymentTransaction } from "../../services/payments/PaymentLedger.ts
 import { at, chargebacks, disputeFixture, held, type Report } from "../helpers/disputeFixture.ts";
 
 const FILE = "4344_rab_payment_dispute_evidence.sql";
-const UP = readFileSync(new URL(`../../migrations/${FILE}`, import.meta.url), "utf8");
+const migration = (name: string) => readFileSync(new URL(`../../migrations/${name}`, import.meta.url), "utf8");
+/** 4344's file, and after it the one block of 4393 that the rollback's header names. */
+const UP = `${migration(FILE)}\n${/DO \$lost\$[\s\S]*END \$lost\$;/.exec(migration("4393_rab_loss_share.sql"))![0]}\n`;
 const DOWN = readFileSync(new URL("../../../../../db/rollback/2026-12-16-4344-rab-payment-dispute-evidence-rollback.sql", import.meta.url), "utf8");
 const WORKER = fileURLToPath(new URL("../helpers/disputeWorkerProcess.ts", import.meta.url));
 const RUN = randomUUID().slice(0, 8);

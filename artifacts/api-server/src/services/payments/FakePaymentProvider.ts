@@ -407,7 +407,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
   const payouts = new Map<string, PayoutRecord>();
   const disputes = new Map<string, DisputeRecord>();
   const fareRefundRequests = new Map<string,string>();
-  const refunds = new Map<string, RefundSnapshot>();
+  const refunds = new Map<string, RefundSnapshot>(), refundMadeAt = new Map<string, string>();
   const idempotent = new Map<string, { fingerprint: string; result: PaymentResult<unknown> }>();
   const platformBalance = new Map<string, number>();
   const recipientBalances = new Map<string, Map<string, number>>();
@@ -867,7 +867,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       const refund = (asked.length === 1 ? asked[0] : asked.length === 0 ? of.find((x) => x.refundRef === req.refundRef) : null) ?? null;
       return paymentOk(id, {
         intent: { ...intentSnapshot(r), updatedAt: at }, refund: refund && { ...refund, updatedAt: at },
-        seen: of.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null })),
+        seen: of.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null, createdAt: refundMadeAt.get(refundRef) as string })),
         complete: true, requestIds: [nextRef("req")], checkedAt: at,
       });
     },
@@ -906,7 +906,8 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       const refused = gate("refundPayment") ?? validateRefundPayment(id, req);
       if (refused) return refused;
       // The simulator retains replies indefinitely. Retry timing is not a change of terms.
-      const { retryOfCreatedAt: _created, ...terms } = req;
+      const { firstSentAt: _sent, lookupOnly, ...terms } = req;
+      if (lookupOnly && !idempotent.has(`refundPayment:${req.idempotencyKey}`)) return paymentUnavailable(id, "provider_unreachable", "no refund was made for this request", true);
       return once("refundPayment", req.idempotencyKey, terms, () => {
         const r = findIntent(req.intent);
         if (isRefusal(r)) return r;
@@ -923,7 +924,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
           const refund:RefundSnapshot={refundRef:nextRef("re"),intentRef:r.intentRef,recipientRef:r.recipientRef,
             state:'failed',amount:{amountMinor:refundMinor,currency},platformFeeRefundedMinor:0,fullyRefunded:false,
             reason:req.reason,livemode:false,updatedAt:tick()};
-          refunds.set(refund.refundRef,refund);
+          refunds.set(refund.refundRef,refund);refundMadeAt.set(refund.refundRef,refund.updatedAt);
           fareRefundRequests.set(refund.refundRef,req.idempotencyKey);
           emit('refund.failed',r.chargeModel==='direct'?r.recipientRef:null,{kind:'refund',refund});
           return paymentOk(id,refund);
@@ -969,6 +970,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
           updatedAt: r.updatedAt,
         });
         refunds.set(refund.refundRef, refund);
+        refundMadeAt.set(refund.refundRef, refund.updatedAt);
         if(r.reference.kind==='trail_fare') fareRefundRequests.set(refund.refundRef,req.idempotencyKey);
         const account = r.chargeModel === "direct" ? r.recipientRef : null;
         emit("refund.succeeded", account, { kind: "refund", refund });

@@ -298,7 +298,7 @@ describe("SC1 — what is sent to Stripe", () => {
         if (r.method === "GET" && r.path === "/v1/refunds" && created !== "invalid") now++;
         return sim.transport(r);
       } });
-      const result = await p.refundPayment({ ...original, idempotencyKey: "unanswered", retryOfCreatedAt: created });
+      const result = await p.refundPayment({ ...original, idempotencyKey: "unanswered", firstSentAt: created });
       assert.equal(result.status, "unavailable");
     }
     assert.equal(sim.requests.filter(r => r.method === "POST" && r.path === "/v1/refunds").length, 1);

@@ -153,7 +153,7 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     return { ...b, refund: (await refunds(b))[0]!.id as string };
   }
   const aged = (refund: string, hours: number) =>
-    w.db.query("UPDATE public.rent_buddy_payment_refunds SET created_at=now()-make_interval(hours=>$2), updated_at=now()-make_interval(hours=>$2) WHERE id=$1", [refund, hours]);
+    w.db.query("UPDATE public.rent_buddy_payment_refunds SET created_at=now()-make_interval(hours=>$2), first_sent_at=now()-make_interval(hours=>$2), updated_at=now()-make_interval(hours=>$2) WHERE id=$1", [refund, hours]);
   const refunds = (b: Pick<Paid, "payment">) => w.all<Json>("SELECT id, state, refund_ref, amount_minor::int AS amount, idempotency_key FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1 ORDER BY created_at, id", [b.payment]);
   const counters = async (b: Paid) => (await w.all<Json>("SELECT state, amount_refunded_minor::int AS refunded, platform_fee_refunded_minor::int AS fee_back FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]))[0]!;
   const decisions = (refund: string) => w.all<Json>("SELECT id, outcome, refund_ref, operator_id, reason, evidence, previous, recorded_at FROM public.rab_refund_reconciliations WHERE refund_id=$1 ORDER BY recorded_at", [refund]);
@@ -190,7 +190,8 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     assert.deepEqual([more, made!["operator_id"], made!["reason"], made!["previous"]["state"], made!["previous"]["refundRef"]], [[], fin, WHY, before["state"], null]);
     const { evidence } = made!;
     assert.deepEqual([evidence.provider, evidence.account, evidence.intentRef, evidence.currency, evidence.livemode, evidence.capturedMinor, evidence.refundedMinor, evidence.complete, evidence.refunds],
-      ["stripe", b.recipient, b.intent, "USD", false, 4400, 1100, true, [{ ref: row!["refund_ref"], state: "succeeded", amountMinor: 1100, currency: "USD", requestKey: before["idempotency_key"] }]]);
+      ["stripe", b.recipient, b.intent, "USD", false, 4400, 1100, true, [{ ref: row!["refund_ref"], state: "succeeded", amountMinor: 1100, currency: "USD", requestKey: before["idempotency_key"], createdAt: evidence.refunds[0].createdAt }]]);
+    assert.ok(Math.abs(Date.parse(evidence.refunds[0].createdAt) - Date.parse(made!["recorded_at"])) < 600_000, "and when Stripe made it");
     assert.ok(evidence.requestIds.length >= 3 && evidence.requestIds.every((x: string) => x.startsWith("req_")), "Stripe's own request ids are kept");
     assert.ok(Math.abs(Date.parse(made!["recorded_at"]) - Date.now()) < 60_000);
     assert.deepEqual([await counters(b), await books(b), sentRefunds()], [{ state: "partially_refunded", refunded: 1100, fee_back: 200 }, AFTER_1100, asked]);
@@ -323,7 +324,7 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     const { refund, payment } = held.value;
     const found = await deps.provider.findRefund!({ intent: { intentRef: payment.intentRef!, chargeModel: payment.chargeModel, recipientRef: payment.recipientRef }, requestKey: refund.idempotencyKey, refundRef: null });
     assert.ok(found.status === "ok" && found.value.refund);
-    const s = found.value, ours = { ref: found.value.refund!.refundRef, state: "succeeded", amountMinor: 1100, currency: "USD", requestKey: refund.idempotencyKey };
+    const s = found.value, ours = { ref: found.value.refund!.refundRef, state: "succeeded", amountMinor: 1100, currency: "USD", requestKey: refund.idempotencyKey, createdAt: new Date().toISOString() };
     const good: Json = { provider: "stripe", account: s.intent.recipientRef, intentRef: s.intent.intentRef, currency: "USD", livemode: false, capturedMinor: 4400, refundedMinor: 1100,
       refunds: [ours], complete: true, requestIds: s.requestIds, checkedAt: new Date().toISOString(), namedRef: null };
     const snap: Json = JSON.parse(JSON.stringify(s.refund));
@@ -340,6 +341,7 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
       ["more captured than was paid", { capturedMinor: 4401 }, {}, "evidence_does_not_match"],
       ["no request id of the provider", { requestIds: [] }, {}, "evidence_does_not_match"],
       ["one refund listed twice", { refunds: [ours, ours], refundedMinor: 2200 }, {}, "evidence_does_not_match"],
+      ["a refund without the time it was made", { refunds: [{ ...ours, createdAt: null }] }, {}, "evidence_does_not_match"],
       ["an unknown state", { refunds: [{ ...ours, state: "done" }] }, {}, "evidence_does_not_match"],
       ["another amount", { refunds: [{ ...ours, amountMinor: 1000 }], refundedMinor: 1000 }, { amount: { amountMinor: 1000, currency: "USD" } }, "amount_differs"],
       ["another request's refund", { refunds: [{ ...ours, requestKey: "other" }], namedRef: ours.ref }, {}, "belongs_to_another_refund"],
