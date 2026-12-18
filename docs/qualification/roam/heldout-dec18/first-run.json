@@ -1,0 +1,779 @@
+{
+ "frozen": {
+  "scenarios.txt": "b81be634997fbe58d3d1c743107440a914fd750c2defce2b7e34f99ddb5cb0a2",
+  "oracle.py": "f762aeb065bf2e168f5b9d05263a03b13e6e04655be9e335576362e097f58327",
+  "expected.json": "35a4919ce454d8c6425bb3072440ff3371d71a6638f166941d841cfec18af6d2"
+ },
+ "postgres": "17.11 (Homebrew)",
+ "node": "v24.16.0",
+ "platform": "darwin",
+ "results": [
+  {
+   "id": "H01",
+   "title": "Three party shapes compete for seven places in arrival order",
+   "clock": "real",
+   "steps": 11,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "b7e288817d93a588"
+  },
+  {
+   "id": "H02",
+   "title": "Host and two cohosts release the last four places at the same moment",
+   "clock": "real",
+   "steps": 10,
+   "misses": [],
+   "overlap": [
+    3
+   ],
+   "match": true,
+   "trace": "2936fefe8070708e"
+  },
+  {
+   "id": "H03",
+   "title": "A whole party leaves while the next party is being approved",
+   "clock": "real",
+   "steps": 6,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "c224dd898474e677"
+  },
+  {
+   "id": "H04",
+   "title": "One traveler taps request twice with different keys",
+   "clock": "real",
+   "steps": 3,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "5d52ed98146528e1"
+  },
+  {
+   "id": "H05",
+   "title": "Four copies of one approval arrive together",
+   "clock": "real",
+   "steps": 5,
+   "misses": [],
+   "overlap": [
+    4
+   ],
+   "match": true,
+   "trace": "9ab236c031a9a8b7"
+  },
+  {
+   "id": "H06",
+   "title": "Every reply in a booking is lost and retried",
+   "clock": "real",
+   "steps": 10,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "e2a1fda131db6a92"
+  },
+  {
+   "id": "H07",
+   "title": "One key cannot carry two meanings",
+   "clock": "real",
+   "steps": 8,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "d92dd7c39468dd16"
+  },
+  {
+   "id": "H08",
+   "title": "The same key is independent across outings and across travelers",
+   "clock": "real",
+   "steps": 8,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "2dc5a7cb9f8d5640"
+  },
+  {
+   "id": "H09",
+   "title": "The host declines by pausing, then ends the outing with a request still open",
+   "clock": "real",
+   "steps": 12,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "e91dff0d2284b743"
+  },
+  {
+   "id": "H10",
+   "title": "Cohost authority is withdrawn between two decisions",
+   "clock": "real",
+   "steps": 7,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "d2b3d48e837c2f1a"
+  },
+  {
+   "id": "H11",
+   "title": "Outsider sees nothing and a blocked guest loses access but not the seats",
+   "clock": "real",
+   "steps": 14,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "d428fac26dac2548"
+  },
+  {
+   "id": "H12",
+   "title": "Membership of the shared moment lapses while a request is waiting",
+   "clock": "real",
+   "steps": 6,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "63496ceab602d460"
+  },
+  {
+   "id": "H13",
+   "title": "Waitlisted trio waits for a large enough release",
+   "clock": "real",
+   "steps": 16,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "5af7b4052cd8e527"
+  },
+  {
+   "id": "H14",
+   "title": "The meeting moves twice under approved, pending and stale parties",
+   "clock": "real",
+   "steps": 16,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "c1ac13619ba3bf15"
+  },
+  {
+   "id": "H15",
+   "title": "The party changes size while the host is deciding",
+   "clock": "real",
+   "steps": 11,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "902580b799038dfa"
+  },
+  {
+   "id": "H16",
+   "title": "Four named travelers book one stop together",
+   "clock": "real",
+   "steps": 15,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "c726510a6bcde548"
+  },
+  {
+   "id": "H17",
+   "title": "A named party waits behind another group for enough places",
+   "clock": "real",
+   "steps": 14,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "1d9c58b7daae6e3f"
+  },
+  {
+   "id": "H18",
+   "title": "A traveler leaves the trip after agreeing and later returns",
+   "clock": "real",
+   "steps": 12,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "ca70cbacc076f528"
+  },
+  {
+   "id": "H19",
+   "title": "A traveler is removed from the trip after the host approved everyone",
+   "clock": "real",
+   "steps": 16,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "83d164db6d5dcef2"
+  },
+  {
+   "id": "H20",
+   "title": "Consent is withdrawn before and after the host decides",
+   "clock": "real",
+   "steps": 12,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "6d129a4bf5caae94"
+  },
+  {
+   "id": "H21",
+   "title": "A replacement with only one traveler in common needs its own consent",
+   "clock": "real",
+   "steps": 18,
+   "misses": [
+    {
+     "step": 11,
+     "action": "ada submit M",
+     "why": [
+      "reply 200 {\"id\":\"bb6386d7-175c-4023-a8a4-838734b4e669\",\"stop\":\"4b89a5c2-7636-4b85-a7d9-55264ccd61ba\",\"title\":\"Heldout stop R\",\"booker\":\"fb27e284-e576-42dd-ac96-a374286c6f, expected denied",
+      "P/ada [\"pending\",2], expected undefined",
+      "requests for M 1, expected 0"
+     ]
+    },
+    {
+     "step": 12,
+     "action": "ada propose N R P ada,cal",
+     "why": [
+      "reply 404 {\"error\":\"not_found\"}, expected ok:link",
+      "P/ada [\"pending\",2], expected undefined",
+      "requests for M 1, expected 0"
+     ]
+    },
+    {
+     "step": 13,
+     "action": "ada submit N",
+     "why": [
+      "P/ada [\"pending\",2], expected undefined",
+      "requests for M 1, expected 0"
+     ]
+    },
+    {
+     "step": 14,
+     "action": "ada consent N",
+     "why": [
+      "reply 404 {\"error\":\"not_found\"}, expected ok:link",
+      "P/ada [\"pending\",2], expected undefined",
+      "requests for M 1, expected 0"
+     ]
+    },
+    {
+     "step": 15,
+     "action": "ada submit N",
+     "why": [
+      "P/ada [\"pending\",2], expected undefined",
+      "requests for M 1, expected 0"
+     ]
+    },
+    {
+     "step": 16,
+     "action": "cal consent N",
+     "why": [
+      "reply 404 {\"error\":\"not_found\"}, expected ok:link",
+      "P/ada [\"pending\",2], expected undefined",
+      "requests for M 1, expected 0"
+     ]
+    },
+    {
+     "step": 17,
+     "action": "ada submit N",
+     "why": [
+      "reply 404 {\"error\":\"not_found\"}, expected ok:link (same as receipt/N)",
+      "requests for M 1, expected 0",
+      "requests for N 0, expected 1"
+     ]
+    },
+    {
+     "step": 18,
+     "action": "hugo approve P N 2",
+     "why": [
+      "reply 200 {\"party\":2,\"action\":\"approve\",\"outcome\":\"request_changed\",\"bookerId\":\"fb27e284-e576-42dd-ac96-a374286c6f41\",\"outingId\":\"253ff583-f0c5-4e16-a242-5065714e87e1\",\"a, expected ok:approved (same as P/hugo/auto17)",
+      "P free 4, expected 2",
+      "P/ada [\"pending\",2], expected [\"approved\",2]",
+      "requests for M 1, expected 0",
+      "requests for N 0, expected 1",
+      "calendar ada [], expected [\"N\"]",
+      "calendar cal [], expected [\"N\"]"
+     ]
+    }
+   ],
+   "overlap": [],
+   "match": false,
+   "trace": "0f2cdd4135f0606f"
+  },
+  {
+   "id": "H22",
+   "title": "Two groups on one trip with nobody in common do not disturb each other",
+   "clock": "real",
+   "steps": 11,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "e0e7dd19cd1efe9b"
+  },
+  {
+   "id": "H23",
+   "title": "The draft party grows, shrinks and is finally booked",
+   "clock": "real",
+   "steps": 16,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "5e718ad98ea21184"
+  },
+  {
+   "id": "H24",
+   "title": "Only the booker may change a draft and never after submission",
+   "clock": "real",
+   "steps": 9,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "499461b9efda5bdd"
+  },
+  {
+   "id": "H25",
+   "title": "A private booking by one traveler holds back the whole party",
+   "clock": "real",
+   "steps": 11,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "6ca0600cb14fe062"
+  },
+  {
+   "id": "H26",
+   "title": "Back-to-back outings fit and a one minute overlap does not",
+   "clock": "real",
+   "steps": 14,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "b82fb5ebf288629f"
+  },
+  {
+   "id": "H27",
+   "title": "Late evening in Berlin crosses midnight and the spring clock change",
+   "clock": "real",
+   "steps": 14,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "b82fb5ebf288629f"
+  },
+  {
+   "id": "H28",
+   "title": "The same local evening either side of the date line is two different days",
+   "clock": "real",
+   "steps": 12,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "d56554cc500bdf4e"
+  },
+  {
+   "id": "H29",
+   "title": "The host moves a booked group and every traveler must agree again",
+   "clock": "real",
+   "steps": 14,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "c793ed3d6a119f76"
+  },
+  {
+   "id": "H30",
+   "title": "The stop itself is edited after the booking",
+   "clock": "real",
+   "steps": 8,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "cb554530eae715ab"
+  },
+  {
+   "id": "H31",
+   "title": "The coordinator sends one request however often it is asked",
+   "clock": "real",
+   "steps": 13,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "21d8b8ebe6502549"
+  },
+  {
+   "id": "H32",
+   "title": "Consent disappears while the dispatch is still queued",
+   "clock": "real",
+   "steps": 11,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "015c040bb4eb933b"
+  },
+  {
+   "id": "H33",
+   "title": "Two trips are dispatched and two workers start together",
+   "clock": "real",
+   "steps": 14,
+   "misses": [],
+   "overlap": [
+    0
+   ],
+   "match": true,
+   "trace": "7659c1dfa0932cf3"
+  },
+  {
+   "id": "H34",
+   "title": "Triple submission of one group request",
+   "clock": "real",
+   "steps": 7,
+   "misses": [],
+   "overlap": [
+    3
+   ],
+   "match": true,
+   "trace": "c523297ba80f450b"
+  },
+  {
+   "id": "H35",
+   "title": "Two bookers claim the same traveler for the same hours",
+   "clock": "real",
+   "steps": 9,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "51f9fbff8853c16d"
+  },
+  {
+   "id": "H36",
+   "title": "A traveler changes their mind at the moment of submission",
+   "clock": "real",
+   "steps": 8,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "55cc73a9b02b2f10"
+  },
+  {
+   "id": "H37",
+   "title": "Someone outside the trip tries every entrance",
+   "clock": "real",
+   "steps": 13,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "ab09d8e5a3900255"
+  },
+  {
+   "id": "H38",
+   "title": "An approval queued behind another host action outlives the decision cutoff",
+   "clock": "real",
+   "steps": 4,
+   "misses": [],
+   "overlap": [
+    1
+   ],
+   "match": true,
+   "trace": "a0f314c76d0a5160"
+  },
+  {
+   "id": "H39",
+   "title": "Accepting a held place queued past the hold",
+   "clock": "real",
+   "steps": 8,
+   "misses": [],
+   "overlap": [
+    1
+   ],
+   "match": true,
+   "trace": "4d72d2232c7637a6"
+  },
+  {
+   "id": "T01",
+   "title": "A held place is accepted one millisecond early and refused at the tick",
+   "clock": "ticks",
+   "steps": 8,
+   "misses": [
+    {
+     "step": 1,
+     "action": "ines waitlist O 4",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"waitlist\",\"outcome\":\"request\",\"bookerId\":\"7709bb14-1080-442f-aafc-9eb7d3129256\",\"outingId\":\"09ef48a8-f258-4dd7-ae8e-901b1c20e854\",\"actio, expected ok:waitlisted (same as O/ines/auto0)",
+      "O/ines undefined, expected [\"waitlisted\",4]"
+     ]
+    },
+    {
+     "step": 2,
+     "action": "jude waitlist P 4",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"waitlist\",\"outcome\":\"request\",\"bookerId\":\"ce8355a2-618b-4b55-a777-f7d51c59471a\",\"outingId\":\"514fb364-92fa-4371-ac26-dc2d23ac46cd\",\"actio, expected ok:waitlisted (same as P/jude/auto1)",
+      "O/ines undefined, expected [\"waitlisted\",4]",
+      "P/jude undefined, expected [\"waitlisted\",4]"
+     ]
+    },
+    {
+     "step": 3,
+     "action": "hana offer O ines 4",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"offer\",\"outcome\":\"request_changed\",\"bookerId\":\"7709bb14-1080-442f-aafc-9eb7d3129256\",\"outingId\":\"09ef48a8-f258-4dd7-ae8e-901b1c20e854\",\", expected ok:held (same as O/hana/auto2)",
+      "O free 4, expected 0",
+      "O/ines undefined, expected [\"held\",4]",
+      "P/jude undefined, expected [\"waitlisted\",4]"
+     ]
+    },
+    {
+     "step": 4,
+     "action": "hugo offer P jude 4",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"offer\",\"outcome\":\"request_changed\",\"bookerId\":\"ce8355a2-618b-4b55-a777-f7d51c59471a\",\"outingId\":\"514fb364-92fa-4371-ac26-dc2d23ac46cd\",\", expected ok:held (same as P/hugo/auto3)",
+      "O free 4, expected 0",
+      "O/ines undefined, expected [\"held\",4]",
+      "P free 4, expected 0",
+      "P/jude undefined, expected [\"held\",4]"
+     ]
+    },
+    {
+     "step": 5,
+     "action": "at 239.999",
+     "why": [
+      "O free 4, expected 0",
+      "O/ines undefined, expected [\"held\",4]",
+      "P free 4, expected 0",
+      "P/jude undefined, expected [\"held\",4]"
+     ]
+    },
+    {
+     "step": 6,
+     "action": "ines take_offer O 4",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"take_offer\",\"outcome\":\"request_changed\",\"bookerId\":\"7709bb14-1080-442f-aafc-9eb7d3129256\",\"outingId\":\"09ef48a8-f258-4dd7-ae8e-901b1c20e8, expected ok:approved (same as O/ines/auto5)",
+      "O free 4, expected 0",
+      "O/ines undefined, expected [\"approved\",4]",
+      "P free 4, expected 0",
+      "P/jude undefined, expected [\"held\",4]"
+     ]
+    },
+    {
+     "step": 7,
+     "action": "at 240",
+     "why": [
+      "O free 4, expected 0",
+      "O/ines undefined, expected [\"approved\",4]",
+      "P/jude undefined, expected [\"expired\",null]"
+     ]
+    },
+    {
+     "step": 8,
+     "action": "jude take_offer P 4",
+     "why": [
+      "O free 4, expected 0",
+      "O/ines undefined, expected [\"approved\",4]",
+      "P/jude undefined, expected [\"expired\",null]"
+     ]
+    }
+   ],
+   "overlap": [],
+   "match": false,
+   "trace": "2139d898248d0e7d"
+  },
+  {
+   "id": "T02",
+   "title": "A long hold is cut short by the decision deadline",
+   "clock": "ticks",
+   "steps": 9,
+   "misses": [
+    {
+     "step": 1,
+     "action": "ines waitlist O 2",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"waitlist\",\"outcome\":\"request\",\"bookerId\":\"dae3e34f-fad7-4248-a22c-d49176c79825\",\"outingId\":\"66c45b30-fb99-4e8d-ab47-31574f12c802\",\"actio, expected ok:waitlisted (same as O/ines/auto0)",
+      "O/ines undefined, expected [\"waitlisted\",2]"
+     ]
+    },
+    {
+     "step": 2,
+     "action": "jude waitlist P 2",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"waitlist\",\"outcome\":\"request\",\"bookerId\":\"314341c9-7284-43e6-a490-0803826ab8e8\",\"outingId\":\"5a81a20c-5fc3-4732-a0bf-ce208435d02b\",\"actio, expected ok:waitlisted (same as P/jude/auto1)",
+      "O/ines undefined, expected [\"waitlisted\",2]",
+      "P/jude undefined, expected [\"waitlisted\",2]"
+     ]
+    },
+    {
+     "step": 3,
+     "action": "at 400",
+     "why": [
+      "O/ines undefined, expected [\"waitlisted\",2]",
+      "P/jude undefined, expected [\"waitlisted\",2]"
+     ]
+    },
+    {
+     "step": 4,
+     "action": "hana offer O ines 2",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"offer\",\"outcome\":\"request_changed\",\"bookerId\":\"dae3e34f-fad7-4248-a22c-d49176c79825\",\"outingId\":\"66c45b30-fb99-4e8d-ab47-31574f12c802\",\", expected ok:held (same as O/hana/auto3)",
+      "O free 3, expected 1",
+      "O/ines undefined, expected [\"held\",2]",
+      "P/jude undefined, expected [\"waitlisted\",2]"
+     ]
+    },
+    {
+     "step": 5,
+     "action": "hugo offer P jude 2",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"offer\",\"outcome\":\"request_changed\",\"bookerId\":\"314341c9-7284-43e6-a490-0803826ab8e8\",\"outingId\":\"5a81a20c-5fc3-4732-a0bf-ce208435d02b\",\", expected ok:held (same as P/hugo/auto4)",
+      "O free 3, expected 1",
+      "O/ines undefined, expected [\"held\",2]",
+      "P free 3, expected 1",
+      "P/jude undefined, expected [\"held\",2]"
+     ]
+    },
+    {
+     "step": 6,
+     "action": "at 799.999",
+     "why": [
+      "O free 3, expected 1",
+      "O/ines undefined, expected [\"held\",2]",
+      "P free 3, expected 1",
+      "P/jude undefined, expected [\"held\",2]"
+     ]
+    },
+    {
+     "step": 7,
+     "action": "jude take_offer P 2",
+     "why": [
+      "reply 200 {\"party\":null,\"action\":\"take_offer\",\"outcome\":\"request_changed\",\"bookerId\":\"314341c9-7284-43e6-a490-0803826ab8e8\",\"outingId\":\"5a81a20c-5fc3-4732-a0bf-ce208435d0, expected ok:approved (same as P/jude/auto6)",
+      "O free 3, expected 1",
+      "O/ines undefined, expected [\"held\",2]",
+      "P free 3, expected 1",
+      "P/jude undefined, expected [\"approved\",2]"
+     ]
+    },
+    {
+     "step": 8,
+     "action": "at 800",
+     "why": [
+      "O/ines undefined, expected [\"expired\",null]",
+      "P free 3, expected 1",
+      "P/jude undefined, expected [\"approved\",2]"
+     ]
+    },
+    {
+     "step": 9,
+     "action": "ines take_offer O 2",
+     "why": [
+      "O/ines undefined, expected [\"expired\",null]",
+      "P free 3, expected 1",
+      "P/jude undefined, expected [\"approved\",2]"
+     ]
+    }
+   ],
+   "overlap": [],
+   "match": false,
+   "trace": "b9bd6cd42f2ccb1b"
+  },
+  {
+   "id": "T03",
+   "title": "Reconfirmation ends at the tick and the places pass to a waiting party",
+   "clock": "ticks",
+   "steps": 15,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "0501d19ff066a1c3"
+  },
+  {
+   "id": "T04",
+   "title": "Requests close before approvals do",
+   "clock": "ticks",
+   "steps": 9,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "29c9a877fa928364"
+  },
+  {
+   "id": "T05",
+   "title": "Start and check-in respect their exact edges",
+   "clock": "ticks",
+   "steps": 15,
+   "misses": [
+    {
+     "step": 15,
+     "action": "hana end O",
+     "why": [
+      "O/ines [\"ended\",2], expected [\"checked_in\",2]"
+     ]
+    }
+   ],
+   "overlap": [],
+   "match": false,
+   "trace": "6cb1933f80749e95"
+  },
+  {
+   "id": "T06",
+   "title": "A start without late admission closes the door on waiting requests",
+   "clock": "ticks",
+   "steps": 12,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "17e2667d90cdf26e"
+  },
+  {
+   "id": "T07",
+   "title": "A coordinator grant ends between one tick and the next",
+   "clock": "ticks",
+   "steps": 12,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "674d3e79e98a88e9"
+  },
+  {
+   "id": "T08",
+   "title": "A worker dies after the request commits and its successor has no grant",
+   "clock": "ticks",
+   "steps": 10,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "72a419bf962e7570"
+  },
+  {
+   "id": "T09",
+   "title": "A worker dies before reserving and the next one finishes the job",
+   "clock": "ticks",
+   "steps": 9,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "09602a3ccd0cd46d"
+  },
+  {
+   "id": "T10",
+   "title": "A booked outing leaves the calendar when it is over",
+   "clock": "ticks",
+   "steps": 7,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "b6abf7395aa3c440"
+  },
+  {
+   "id": "T11",
+   "title": "Two nights in a row around local midnight keep their own seats",
+   "clock": "ticks",
+   "steps": 15,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "a3c42917800a9113"
+  }
+ ]
+}
