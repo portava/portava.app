@@ -91,6 +91,13 @@ export async function environment() {
     await all('UPDATE journey_clock.instant SET t=$1',[iso(tick)]);
     now=tick;
   }
+  async function issue(target,race) {
+    const marker=message(server);
+    server.send({issue:target,race});
+    const result=await marker;
+    if (result.failure) throw new Error(result.failure);
+    return result.issued;
+  }
   async function dispatch(interrupt) {
     const marker=message(server);
     server.send({dispatch:true,interrupt});
@@ -150,7 +157,7 @@ export async function environment() {
       await sleep(100);
     }
     await start();
-    return {all,one,send,dispatch,advance,close,overlap,get now(){return now;},
+    return {all,one,send,issue,dispatch,advance,close,overlap,get now(){return now;},
       async restart(tick=now){
         await stop(server,'SIGKILL');
         assert.equal(server.signalCode,'SIGKILL');

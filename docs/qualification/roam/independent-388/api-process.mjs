@@ -53,3 +53,14 @@ process.on('message',async ({dispatch,interrupt})=>{
     process.send({state});
   } catch (e) {process.send({failure:e.message});}
 });
+
+process.on('message',async ({issue,race})=>{
+  if (!issue) return;
+  try {
+    const {issueLastCall}=await import(resolve('src/services/roam/InboxDelivery.ts'));
+    const issued=race
+      ? (await Promise.all([issueLastCall(client,issue),issueLastCall(client)])).flat()
+      : await issueLastCall(client,issue);
+    process.send({issued});
+  } catch (e) {process.send({failure:e.message});}
+});

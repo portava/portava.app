@@ -78,7 +78,15 @@ export function lastCall({env,send,id,read,outings,person,names,params}) {
       return post(actor,path,{action:'open',lane:'last',source,denial,venue},
         r=>({targets:r.cards.map(card=>byId.get(card.outing))}));
     }
-    if (op==='lastcall_issue') throw new Unsupported('No automatic issuance command');
+    if (op==='lastcall_issue' || op==='race_issuers') return async interrupt=>{
+      if (interrupt) throw new Unsupported('No issuance crash point');
+      const ids=await env.issue(id('outing',occ),op==='race_issuers');
+      const issued=ids.map(uid=>{
+        if (!names[uid]) throw new Unsupported('Unknown offer recipient');
+        return names[uid];
+      }).sort();
+      return {outcome:'ok',issued};
+    };
     if (op==='lastcall_dispatch') {
       const job=await named(owner,occ);
       const next=await env.all(`SELECT token FROM roam_delivery_jobs WHERE (channel IS NULL OR channel='app_inbox')

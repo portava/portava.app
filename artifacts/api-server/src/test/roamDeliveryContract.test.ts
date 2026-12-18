@@ -165,3 +165,42 @@ test(
     }
   },
 );
+
+test("inbox polling only opts into automatic issuance explicitly and still drains on issuance failure",
+  { timeout: 5000 }, async () => {
+    const previousChannel = process.env.ROAM_DELIVERY_CHANNEL;
+    const previousAuto = process.env.ROAM_AUTO_LAST_CALL;
+    try {
+      process.env.ROAM_DELIVERY_CHANNEL = "app_inbox";
+      for (const enabled of [false, true]) {
+        if (enabled) process.env.ROAM_AUTO_LAST_CALL = "true";
+        else delete process.env.ROAM_AUTO_LAST_CALL;
+        const calls: unknown[] = [];
+        let finish!: () => void;
+        const claimed = new Promise<void>(resolve => { finish = resolve; });
+        const client = {
+          async rpc(name: string, args: { op?: string }) {
+            if (name === "roam_issue_last_call") {
+              calls.push(args);
+              return { data: null, error: { message: "Unavailable" } };
+            }
+            calls.push(args.op);
+            finish();
+            return { data: { job: null }, error: null };
+          },
+        };
+        _setTestServiceClient(client as unknown as SupabaseClient);
+        const stop = startRoamDeliveryWorker();
+        try {
+          await claimed;
+          assert.deepEqual(calls, enabled ? [{ target_outing: null }, "claim_app_inbox"] : ["claim_app_inbox"]);
+        } finally { stop?.(); }
+      }
+    } finally {
+      _setTestServiceClient(null);
+      if (previousChannel === undefined) delete process.env.ROAM_DELIVERY_CHANNEL;
+      else process.env.ROAM_DELIVERY_CHANNEL = previousChannel;
+      if (previousAuto === undefined) delete process.env.ROAM_AUTO_LAST_CALL;
+      else process.env.ROAM_AUTO_LAST_CALL = previousAuto;
+    }
+  });

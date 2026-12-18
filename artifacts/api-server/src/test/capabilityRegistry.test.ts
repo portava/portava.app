@@ -171,6 +171,7 @@ describe("v2 migration checks on the service client", () => {
     ['4360', ['rpc/publish_safe_return_starts','rpc/start_reviewed_safe_return']],
     ['4361', ['rpc/start_reviewed_safe_return']],
     ['4362', ['notification_dispatch_pending?select=notification_id,notice:notifications!inner(*)','rpc/notification_dispatch_start','rpc/notification_insert_unless_duplicate']],
+    ['4390', ['rpc/roam_issue_last_call']],
     ['4389', ['rpc/roam_calendar']],
     ['4388', ['rpc/roam_upcoming_panel']],
     ['4387', ['rpc/notification_insert_unless_duplicate','push_retry_queue?select=claim_nonce']],
