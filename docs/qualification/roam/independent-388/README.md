@@ -56,7 +56,7 @@ The [assistance mapping](assistance.mjs) writes and reads back separate early an
 
 On December 18 the extended probe passed on PostgreSQL 16.15 with PostgREST 16.8 on release, merged and shared CI with proposal G through 4388. The synthetic case crosses the original outing's end and the backup filing deadline with the API down. Last-call consent alone yields no early cards. Early consent alone exposes the whole denied party of two. The API dies after committing the application but before replying. Status and a repeated filing both report filed, with zero occupied seats. At release the host approves that party. The original token now reports approved and the host sees two occupied seats.
 
-The product uses a ticket and grant as filing and release identities. It has no independent caller key on either operation. A distinct-key challenge cannot be scored from these checks. Missing tap or open flags, ambiguous denials and absent review tokens remain unsupported. Automatic last-call issuance, concurrent assistance, other missing commands and a full mapping review remain open. No frozen case has been submitted and there is no independent score.
+The product uses a ticket and grant as filing and release identities. It has no independent caller key on either operation. A distinct-key challenge cannot be scored from these checks. Missing tap or open flags, ambiguous denials and absent review tokens remain unsupported. Concurrent assistance, other missing commands and a full mapping review remain open. No frozen case has been submitted and there is no independent score.
 
 ## Last-call inbox recovery
 
@@ -68,7 +68,7 @@ The [last-call probe](last-call-probe.mjs) uses a synthetic host, four travelers
 - A process kill after inbox acceptance and before job acknowledgement left one notice. After consent withdrawal and lease expiry, the worker reconciled the acceptance with the same total of one. A kill before settlement followed by withdrawal and lease expiry instead yielded a suppressed job with zero notices.
 - An offer left unsent until its exclusive expiry produced neither a notice nor a successful application. A valid offer held no seats before filing. The two-seat application was pending until host approval. Approval before priority end failed. Approval at priority end and subsequent check-in succeeded.
 
-This is a traveler-initiated panel test. The product has no equivalent automatic issuance command in this path. The mapping explicitly refuses that operation. The probe uses a five-minute application lifetime, protects one walk-up seat until cutoff and sets the issue cap to priority end. Distinct caller keys cannot be evaluated on token-only filing. Stored offer state is recorded verbatim and does not establish the handset's current preview. The results do not qualify an external provider or any of the frozen journeys.
+The original 4388 check used the traveler panel. The extended check below also exercises automatic issuance. The probe uses a five-minute application lifetime, protects one walk-up seat until cutoff and sets the issue cap to priority end. Distinct caller keys cannot be evaluated on token-only filing. Stored offer state is recorded verbatim and does not establish the handset's current preview. The results do not qualify an external provider or any of the frozen journeys.
 
 ## Private calendar
 
@@ -81,3 +81,15 @@ On December 18 the [synthetic calendar probe](calendar-probe.mjs) passed on Post
 - An additional release-only check withdrew sharing at the source. The calendar hid the entry, another save was refused and removal while hidden survived restored sharing.
 
 The focused API checks passed 122 tests, the three mounted mobile suites passed 58, and 43 migration crosswalk tests passed. Production type checks passed on both packages. Test diagnostics stayed at the recorded baselines. The mobile suites used a simulated network. No hosted deployment, physical device or independent score is claimed.
+
+## Automatic last-call issuance
+
+At `c06dc0039`, [migration 4390](../../../../artifacts/api-server/src/migrations/4390_roam_last_call.sql) adds a service-only operation to the [delivery worker](../../../../artifacts/api-server/src/services/roam/InboxDelivery.ts). A poll considers up to 64 eligible denial and grant pairs, ordered by closing time, denial time and identifiers. The worker supplies no recipient list. The operation reuses the eligibility checks for a whole denied party at the same venue, rechecks after acquiring the traveler lock and skips a busy host record. Offer and job commit together. This does not reserve seats. A prior job prevents another automatic issue for that denial.
+
+The worker requires a configured delivery channel and explicit `ROAM_AUTO_LAST_CALL=true`. Issuance is off by default. The database also requires Shared Moments and assisted offers enabled. Public visibility and late consent remain mandatory. An issuance error is logged and existing deliveries still run. The send deadline now applies to new inbox settlement and external authorization. Previously accepted notices can still be reconciled after that deadline. The offer's own expiry continues to govern opening and filing.
+
+Before rollout verify the target receipts through 4390 and refresh the schema cache. Before [rollback](../../../../db/rollback/2026-12-18-4390-roam-last-call-rollback.sql), disable automatic issuance and pause both delivery channels. Roll back 4390 before 4350. Jobs and receipts survive. The restored delivery functions lack the new cutoff, so reconcile outstanding work before any restart.
+
+The [extended synthetic test](last-call-probe.mjs) submits an outing-specific poll and an all-outings poll together. One newly eligible recipient appeared once across both replies. A repeat and the manual panel left one job. Before opening, with early consent alone, with insufficient room after the walk-up reserve, or with an all-routes minimum equal to the remaining time, no new offer was issued. At the exact send deadline a queued notice was suppressed with zero acceptances while its preview remained available for one more minute. The test submits both calls concurrently but does not establish a particular lock acquisition order.
+
+On December 18 the extended check passed after apply, rollback and reapply of 4390 over disposable release, merged and shared CI proposal G histories through 4389 on PostgreSQL 16.15 and PostgREST 16.8. The focused API, capability and scheduler suites passed 157 tests with zero skips. Production type checking passed and test diagnostics stayed at baseline. These checks used the local in-app inbox. No external delivery, hosted installation, throughput test or independent journey score is claimed.
