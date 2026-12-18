@@ -4532,7 +4532,7 @@
         "artifacts/api-server/src/test/db/trailPartyFundingMix.db.test.ts": "c3dbcff0f35760974384fa09082696cbf43f0027",
         "artifacts/api-server/src/test/db/trailWithdrawalFence.db.test.ts": "09297e6561ccbab20ee5e00c7a2b6be228d9c9a3",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/TrailFarePayments.component.test.tsx": "a8b82b918e94ea699f6931638689392764b090c3",
-        "artifacts/api-server/src/test/db/roamRefusedReview.db.test.ts": "b4302fa3c6a6a6a2b70791dc3b8a6d27de75cdb8",
+        "artifacts/api-server/src/test/db/roamRefusedReview.db.test.ts": "f8a0a22a92d05f072fd224278084f9aec4d51118",
         "travel-buddy-standalone/src/features/trips/planning/TripPlanSettingsSheet.tsx": "72964f64fab53f1f64100a6922d298a64f988f18",
         "travel-buddy-standalone/src/components/trip/NeighborhoodMatchSheet.tsx": "6f7420ec421b8651f371d99fbcc69b37cfaabac1",
         "travel-buddy-standalone/src/components/AddToPlanSheet.tsx": "4b5f3e2d70b9b14515224b065563d56378f0b942",
@@ -4688,7 +4688,8 @@
       "review20261218NotificationCutover": "The three new notification test files exercise a legacy inbox, isolated API workers and synthetic delivery on a disposable clone. They register no Trips route and change no booking or membership decision. Mixed-version behavior and the external push provider remain separate qualifications.",
       "review20261218ReportSources": "The six proposal files exercise the Roam rollback and Discovery readers on disposable database copies. The proposed withdrawal hold and the PR 827 event clocks remain outside the release migration directory. The tests do not change a live trip or enable a flag.",
       "review20261218MixedGrants": "151fe9a52 changes test inputs and assertions only. Mixed replay jobs use the checked-out PR 827 SQL to test later grants, client media descriptions, private sequences and Trail policies. Historical media DDL runs inside rolled-back test transactions. A telemetry test distinguishes an expired write from the next valid serve. No live grants, writer or trip behavior changed.",
-      "review20261218TrailAssignments": "59b39c6f3 uses the authenticated administrator and the database assignment for Trail audit and trend diagnostics. The legacy path requires a matching 3486 receipt, absent retention receipts and two missing procedures. The PR 827 SQL under test/db/proposals is a pinned schema reference. The mounted tests exercise two policies on isolated copies. No Trip operation, production grant or retention policy changed."
+      "review20261218TrailAssignments": "59b39c6f3 uses the authenticated administrator and the database assignment for Trail audit and trend diagnostics. The legacy path requires a matching 3486 receipt, absent retention receipts and two missing procedures. The PR 827 SQL under test/db/proposals is a pinned schema reference. The mounted tests exercise two policies on isolated copies. No Trip operation, production grant or retention policy changed.",
+      "review20261218RoamRefusals": "3b56d2bbf extends the Trips group review database test to all four admission refusals, new consent, preserved receipts and host approval. No change to Trips production behavior or census grades."
     },
     {
       "census": "census-map.md",
