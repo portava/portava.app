@@ -18,7 +18,7 @@ The combined branch `codex/rumazi-main-integration-dec17` contains all three del
 
 ## Keep open
 
-- **RAB and Payments owners** should test the remaining service-plan and coordinator writes after the quoted function returns, the deferred Layover guard and the 4306 cash path. Verify quoted accept and confirm over HTTP. Check the intended target and deployment separately. Live rescue stays off. Ranking stays in shadow mode.
+- **RAB and Payments owners** completed the [local deadline follow-up](claude-four-handoffs-dec17.md), including HTTP checks, the deferred Layover guard and cash responses. Target verification, deployment and the separate W7 write boundary check remain open. Live rescue stays off. Ranking stays in shadow mode.
 - **Account deletion** still needs durable reconciliation of unknown removal replies, process loss before the attempt receipt is stored and older undercounts. Real Storage and Auth outcomes remain unverified.
 - **Mobile** still needs physical VoiceOver and TalkBack traversal. Automatic advance while reading, a named pause action, first-item state in reference mode and additional visible actions outside the eleven markers remain separate follow-ups.
 
