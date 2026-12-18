@@ -137,7 +137,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     id: draftIdParam, active: true, publishing: false, version: 0, saved: '',
     ready: !draftIdParam, creationUnconfirmed: false, pending: null as Promise<string | null> | null,
   });
-  const currentDraft = () => draft.current.active && currentDiscoveryScope().epoch === locationAccountEpoch;
+  const currentDraft = useCallback(() => draft.current.active && currentDiscoveryScope().epoch === locationAccountEpoch, [locationAccountEpoch]);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const locationLifetime = useRef({ generation: 0, open: false });
@@ -266,11 +266,6 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === STEPS.length - 1;
 
-  // ── Load draft on mount ─────────────────────────────────────────────────────
-  useEffect(() => {
-    if (draftIdParam) loadDraft(draftIdParam);
-  }, [draftIdParam]);
-
   // ── Compass category hints — debounced on title change ───────────────────────
   useEffect(() => {
     if (compassSuggestTimer.current) clearTimeout(compassSuggestTimer.current);
@@ -290,15 +285,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     };
   }, [title]);
 
-  async function loadDraft(id: string) {
-    const res = await getDraft(id);
-    if (!currentDraft()) return;
-    if (!res.ok || res.data?.id !== id) {
-      setError('Could not load this draft. Reopen it from My Events.');
-      return;
-    }
+  const applyDraft = useCallback((d: EventDraft) => {
     draft.current.ready = true;
-    const d = res.data;
     if (d.title) setTitle(d.title);
     if (d.description) setDescription(d.description);
     if (d.category) setCategory(d.category);
@@ -348,7 +336,19 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     // Step 8 — invite: optional step; skip to preview if already reached tickets.
     // Step 9 — preview: default landing if all prior steps are satisfied.
     setStep('preview');
-  }
+  }, []);
+
+  // ── Load draft on mount ─────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!draftIdParam) return;
+    let active = true;
+    void getDraft(draftIdParam).then(res => {
+      if (!active || !currentDraft()) return;
+      if (res.ok && res.data?.id === draftIdParam) applyDraft(res.data);
+      else setError('Could not load this draft. Reopen it from My Events.');
+    });
+    return () => { active = false; };
+  }, [draftIdParam, currentDraft, applyDraft]);
 
   // ── Autosave ────────────────────────────────────────────────────────────────
   const latestSave = useRef<() => void>(() => {});
