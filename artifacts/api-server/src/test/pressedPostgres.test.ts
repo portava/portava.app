@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertSnapshotFixturesEmpty, reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
+import { assertSnapshotFixturesEmpty, assertSnapshotRestorable, reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
 import { Client } from 'pg';
 import { pressedPostgresServer, pressedPostgresConnection } from "./db/pressedPostgres.js";
 import { pressedMigrationOmissions, executePressedMigrationChain, pressedMigrationSql } from './db/pressedLayoverDb.js';
@@ -99,5 +99,22 @@ test('snapshot preflight refuses delivery rows left behind after profile cleanup
     await assert.rejects(assertSnapshotFixturesEmpty(db), /public\.notifications/);
     await db.exec('DELETE FROM notifications');
     await assertSnapshotFixturesEmpty(db);
+  } finally { await db.close(); }
+});
+
+test('snapshot preflight names a row whose parent is gone, before anything is cleared', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const db = new PGlite();
+  try {
+    await assertSnapshotRestorable(db);
+    await db.exec(`CREATE TABLE booking(id int PRIMARY KEY, day int, UNIQUE(id, day));
+      CREATE TABLE terms(booking_id int CONSTRAINT terms_booking REFERENCES booking);
+      CREATE TABLE "Odd name"(b int, "Day" int, CONSTRAINT odd_pair FOREIGN KEY (b, "Day") REFERENCES booking(id, day));
+      INSERT INTO booking VALUES (1, 5); INSERT INTO terms VALUES (1), (NULL); INSERT INTO "Odd name" VALUES (1, 5), (2, NULL);`);
+    await assertSnapshotRestorable(db);
+    await db.exec("SET session_replication_role=replica; DELETE FROM booking; SET session_replication_role=origin");
+    await assert.rejects(assertSnapshotRestorable(db), /"Odd name" \(odd_pair\), terms \(terms_booking\); finish their cleanup/);
+    await db.exec('DELETE FROM terms WHERE booking_id = 1; DELETE FROM "Odd name" WHERE "Day" = 5');
+    await assertSnapshotRestorable(db);
   } finally { await db.close(); }
 });

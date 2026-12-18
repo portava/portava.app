@@ -58,6 +58,32 @@ export async function assertSnapshotFixturesEmpty(db: {
   }
 }
 
+/** A row whose foreign key points at nothing (a suite that deleted its parents
+ * with constraints off) dumps cleanly and cannot be restored: the database
+ * would stay empty, and every later suite would fail for it. Name it here,
+ * while nothing has been cleared. */
+export async function assertSnapshotRestorable(db: {
+  query(sql: string): Promise<{ rows: { orphans?: unknown; constraint?: unknown }[] }>;
+}) {
+  const checks = (await db.query(`SELECT format('SELECT %L AS "constraint" WHERE EXISTS (SELECT 1 FROM %s c WHERE %s AND NOT EXISTS (SELECT 1 FROM %s p WHERE %s))',
+      k.conrelid::regclass || ' (' || k.conname || ')', k.conrelid::regclass,
+      string_agg(format('c.%I IS NOT NULL', child.attname), ' AND ' ORDER BY key.n), k.confrelid::regclass,
+      string_agg(format('p.%I OPERATOR(%I.%s) c.%I', parent.attname, ns.nspname, op.oprname, child.attname), ' AND ' ORDER BY key.n)) AS orphans
+    FROM pg_constraint k
+    CROSS JOIN LATERAL unnest(k.conkey, k.confkey, k.conpfeqop) WITH ORDINALITY AS key(child, parent, op, n)
+    JOIN pg_attribute child ON child.attrelid = k.conrelid AND child.attnum = key.child
+    JOIN pg_attribute parent ON parent.attrelid = k.confrelid AND parent.attnum = key.parent
+    JOIN pg_operator op ON op.oid = key.op JOIN pg_namespace ns ON ns.oid = op.oprnamespace
+    WHERE k.contype = 'f' AND k.convalidated AND k.conparentid = 0
+    GROUP BY k.oid, k.conrelid, k.conname, k.confrelid ORDER BY k.conrelid::regclass::text, k.conname`)).rows;
+  const orphaned: unknown[] = [];
+  // In batches: one statement over every constraint would plan thousands of relations at once.
+  for (let at = 0; at < checks.length; at += 100) {
+    orphaned.push(...(await db.query(checks.slice(at, at + 100).map(row => row.orphans).join('\nUNION ALL\n'))).rows.map(row => row.constraint));
+  }
+  if (orphaned.length) throw new Error(`Pressed replay refuses a database it could not restore: orphaned rows in ${orphaned.join(', ')}; finish their cleanup first`);
+}
+
 export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?: string) {
   const name = reusableDatabaseName(url);
   const identity = (await db.query(`SELECT current_database() AS name, current_user AS role,
@@ -76,6 +102,7 @@ export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?:
   if (recovery && !recoveryChecksum) throw new Error(`Unfinished pressed recovery; inspect ${marker} before another replay`);
   if (recoveryChecksum && (!recovery || recovery.checksum !== recoveryChecksum || recovery.identity.cluster !== identity.cluster || recovery.identity.name !== name || recovery.baseline !== join(root, 'recovery.dump'))) throw new Error('Explicit recovery does not match the recorded fixture identity and checksum');
   await assertSnapshotFixturesEmpty(db);
+  await assertSnapshotRestorable(db);
   if ((await db.query("SELECT 1 FROM pg_extension WHERE extname='pg_cron'")).rowCount &&
     (await db.query("SELECT current_setting('cron.launch_active_jobs',true) AS value")).rows[0].value !== 'off') throw new Error('Pressed replay requires the disposable scheduler to be disabled');
 
