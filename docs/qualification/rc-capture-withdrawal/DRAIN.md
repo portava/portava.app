@@ -19,6 +19,14 @@ The same API is also the only way to settle an open payment: the capture, the re
 the payment history and the webhooks all go through it. So first stop what opens new
 payments, settle what is open, and only then stop everything.
 
+**No payout runs from step 1 until the new processes of step 6 serve.** The same API processes
+plan and send the monthly payouts (`POST /admin/rent-a-buddy/payouts/plan` and `…/execute`). One
+stopped in the middle leaves a payout whose answer is unknown.
+
+**The applier installs every file that is missing, not only 4385.** 4386 wants older payout
+workers stopped first ([payout recovery](../../../artifacts/api-server/src/scripts/resolve-payout.md)).
+4362 and 4387 have [a rollout of their own](../rc-notification-cutover/README.md#rollout).
+
 At the installation itself everything must be stopped, the review included. A review
 withdrawal that entered the old `trail_review_action_4097` before the installation
 finishes with the old text, without the new check, and the migration cannot see it.
@@ -66,9 +74,22 @@ That is what step 3 finds.
    migration applier (`db:apply-migrations`): it also records the file and its hash in
    `schema_migration_ledger`. After a bare `psql` run the fence is there, but new processes
    keep refusing every hold and capture.
-5. **Start new processes only.** They refuse to claim until they have seen the ledger row
-   for 4385, which they read at most every 30 seconds. Withdrawals, history, releases,
-   refunds and webhooks are not held back by that.
+5. **Check the ledger row, before any process starts:**
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -Atc "SELECT checksum FROM public.schema_migration_ledger WHERE filename='4385_trail_capture_withdrawal_fence.sql'"
+   ```
+
+   It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b`. The preflight
+   does not read this row. Otherwise start nothing yet:
+   - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
+     the applier, which now refuses it (`the withdrawal fence is already installed`). With
+     everything still stopped, run the rollback script below, then step 4 again.
+   - **Nothing is printed, and 4385 is not installed.** Step 4 failed. Read the applier's error.
+   - **Another checksum.** Another version of the file was applied. Find out which one first.
+6. **Start new processes only.** They refuse to claim until they have seen that row, which
+   they read at most every 30 seconds. Withdrawals, history, releases, refunds and webhooks
+   are not held back by that.
 
 ## No old API process after the installation
 
@@ -83,8 +104,18 @@ Two things it still gets wrong, so do not leave one running and do not start one
 
 ## Rolling back
 
-The same steps, with every API process stopped at the end, then
-`db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql`.
+Steps 1 to 3, so that every API process is stopped, then
+`db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql`. Two things differ
+while 4385 is still installed:
+
+- **Step 1: starting new processes closes nothing.** They refuse holds and captures only while
+  4385 is missing. If nothing in front of the API can read the `action`, close the whole
+  `POST …/fare-payments`. That also closes retry and release, so a payment then settles only by
+  its webhook, the payment history, or the hold ending.
+- **Step 2: only payments with a `mark` have to be settled.** Other holds are listed and do not
+  stop the rollback.
+
+About the rollback itself:
 
 - It refuses while a marked capture has no outcome on record, and while the installed
   definitions are not the ones 4385 left.
@@ -94,4 +125,34 @@ The same steps, with every API process stopped at the end, then
   up to 30 seconds. It would still claim on the old definitions, and leave no mark.
 - It brings the defect back. Keep captures stopped until something replaces it: new
   processes started afterwards refuse to claim, because 4385 is missing; **old ones do not**.
+- **Hold migration apply runs** for as long as the rollback has to last. The planner offers
+  4385 again as soon as its ledger row is gone.
 - To install again, go through the steps again. The migration reads the kept marks.
+
+### Together with 4362 and 4387 (notification delivery)
+
+4385 is rolled back with no API process running. The
+[notification rollback](../rc-notification-cutover/README.md#rollback-and-restoration) takes 4362
+and 4387 out together, and first needs an upgraded process to send what still waits. So 4385 goes
+first:
+
+1. Steps 1 to 3, as for any rollback of 4385. Every API process is stopped and the preflight says
+   `ready`.
+2. Roll back 4385. Hold apply runs from here, for as long as either rollback has to last: the
+   planner offers all three files again.
+3. Follow the notification rollback. The dispatcher that it keeps is **one new** API process that
+   gets no traffic at all, webhooks included, with `NOTIFICATION_MAINTENANCE_DISABLED=1`. Without
+   that switch it deletes expired notices every hour, and with them the evidence that the
+   procedure reads. It cannot claim a payment, because 4385 is missing.
+4. Stop that process when nothing waits any more, before the started sends are settled and the
+   script is run. It also runs the push retries, and its other background jobs can store a notice
+   at any time. If the script refuses because one waits, it has changed nothing: start it again.
+
+After that **the API can store no notice, safety alerts included**, until 4362 and 4387 are both
+back. Restoring them through the planner installs 4385 again too, so its own steps apply.
+
+The scripts were run in this order on a throwaway database, with 4387 installed and the notice
+queue filled by hand. 4385 went first. The notification rollback then refused, changing nothing,
+while a notice waited and while a started one was not settled, and went through afterwards. All
+three files could be installed again. No API process took part, so what is said about that process
+is from reading the code. This holds for the migrations up to 4387.
