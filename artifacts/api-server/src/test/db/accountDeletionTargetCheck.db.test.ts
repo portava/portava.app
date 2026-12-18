@@ -33,6 +33,9 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       ['CREATE FUNCTION public.account_deletion_auth_due(text,text) RETURNS int LANGUAGE sql AS $$SELECT 1$$;', 'function account_deletion_auth_due'],
       ['ALTER TABLE public.user_deletion_requests ADD COLUMN auth_check_after timestamptz;', 'column user_deletion_requests.auth_check_after'],
       ["CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations(version text,name text); INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('4366','4366_account_deletion_synthetic');", 'ledger supabase_migrations.schema_migrations'],
+      // The shape the Supabase CLI writes, and one stored under a timestamp.
+      ["CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations(version text,name text); INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('4365','account_deletion_transition');", 'ledger supabase_migrations.schema_migrations'],
+      ["CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations(version text,name text); INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('20261218010101','account_deletion_receipt_recovery');", 'ledger supabase_migrations.schema_migrations'],
     ] as const) {
       const found = check(world);
       assert.deepEqual([found.verdict, found.retired_objects], ['blocked', [object]]);
@@ -41,6 +44,8 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
   it('blocks where the worker itself would refuse, or could never settle', () => {
     const refused = check('CREATE OR REPLACE FUNCTION public.account_deletion_terminal_ready(p_protocol integer) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT false$$;');
     assert.deepEqual([refused.verdict, refused.worker_gate_ready], ['blocked', false]);
+    const silent = check('CREATE OR REPLACE FUNCTION public.account_deletion_terminal_ready(p_protocol integer) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT NULL::boolean$$;');
+    assert.deepEqual([silent.verdict, silent.worker_gate_ready], ['blocked', false]);
     const missing = check('DROP FUNCTION public.account_deletion_terminal_ready(integer) CASCADE;');
     assert.deepEqual([missing.verdict, missing.worker_gate_ready], ['blocked', false]);
     const kept = check(`DO $$ DECLARE c record; BEGIN FOR c IN SELECT conname FROM pg_constraint WHERE conrelid='public.profiles'::regclass AND confrelid='auth.users'::regclass AND contype='f'
@@ -67,6 +72,18 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       from_before_recovery: 1, claimed_and_never_reported_back: 1, claimed_under_a_retired_lease: 1, identity_deletion_dispatched: 1 });
     assert.deepEqual([found.receipts, found.finished_before_outcomes_were_recorded, found.dispatched_and_held_by_a_saved_collection], [18, 1, 0]);
     assert.deepEqual(found.worker_versions, { none: 7, '2026-12-17.2': 1, '2026-12-18.2': 3, '2026-12-18.3': 6, '2026-12-18.10': 1 });
+  });
+  it('trusts a stamp exactly as the worker does', () => {
+    const of = (status: 'failed' | 'completed', worker: string) => check(status === 'failed' ? row('failed', { retry_count: '1', worker_version: `'${worker}'` })
+      : row('completed', { user_id: 'NULL', failure_code: "'auth_delete_confirmed'", worker_version: `'${worker}'` }));
+    const caveats = ['storage-unconfirmed', 'identity-copy-unconfirmed', 'identity-requests-unrecorded', 'identity-requests-unrecorded.storage-unconfirmed'];
+    for (const caveat of caveats) assert.deepEqual(of('failed', `2026-12-18.3+${caveat}`).receipts_needing_review, { failed_with_unconfirmed_copies: 1 }, caveat);
+    for (const stamp of ['2027-01-01.1+new-unknown', '2026-12-18.3+made-up', '2026-12-18.3+a+storage-unconfirmed', '2026-12-18.2+made-up', 'worker']) {
+      assert.deepEqual(of('failed', stamp).receipts_needing_review, { earlier_removals_unknown: 1 }, stamp);
+      assert.equal(of('completed', stamp).finished_before_outcomes_were_recorded, 1, stamp);
+    }
+    assert.deepEqual(of('completed', '2027-01-01.1+storage-unconfirmed.new-unknown').receipts_needing_review, { finished_with_unconfirmed_copies: 1 });
+    assert.equal(of('failed', '2026-12-18.202612181200').verdict, 'clear', 'a long revision number is still a number');
   });
   it('finds open deletions with commitments the service cannot read', () => {
     const found = check(`${row('pending')} INSERT INTO public.trail_party_funding(trip,request,version,generation,payer,currency,planned,valid_until,uncovered)

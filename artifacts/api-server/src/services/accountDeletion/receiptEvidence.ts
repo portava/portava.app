@@ -32,16 +32,15 @@ const CAVEATS_SINCE = [2026, 12, 18, 3] as const;
 
 export interface ReceiptStamp { version: string | null; caveats: ReceiptCaveat[]; recordsCaveats: boolean }
 
-/** An unreadable or unrecognised stamp vouches for nothing. */
+/** An unreadable or unrecognised stamp vouches for nothing. A caveat it does name
+ * still stands: a newer worker may have written another beside it. */
 export function readReceiptStamp(stamp: unknown): ReceiptStamp {
-  const [version, suffix, ...rest] = typeof stamp === 'string' ? stamp.split('+') : [];
+  const [version, ...suffixes] = typeof stamp === 'string' ? stamp.split('+') : [];
   const parts = /^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/.exec(version ?? '')?.slice(1).map(Number);
-  const caveats = (suffix ?? '').split('.').filter(Boolean);
-  if (!version || !parts || rest.length > 0 || caveats.some(name => !RECEIPT_CAVEATS.includes(name as ReceiptCaveat))) {
-    return { version: version || null, caveats: [], recordsCaveats: false };
-  }
+  const named = suffixes.flatMap(suffix => suffix.split('.')), caveats = RECEIPT_CAVEATS.filter(name => named.includes(name));
+  if (!version || !parts || suffixes.length > 1 || named.length !== caveats.length) return { version: version || null, caveats, recordsCaveats: false };
   const order = parts.map((part, index) => part - CAVEATS_SINCE[index]!).find(difference => difference !== 0) ?? 0;
-  return { version, caveats: caveats as ReceiptCaveat[], recordsCaveats: order >= 0 };
+  return { version, caveats, recordsCaveats: order >= 0 };
 }
 
 export interface AttemptEvidence { worker_version?: unknown; retry_count?: unknown; recovery_verified?: unknown; deleted_counts?: unknown }
@@ -54,13 +53,14 @@ export interface AttemptEvidence { worker_version?: unknown; retry_count?: unkno
 export function earlierCounts(row: AttemptEvidence | null | undefined, lastFailure = true): 'recorded' | 'unknown' {
   if (!row) return 'unknown';
   const retries = Number(row.retry_count ?? 0), stamp = readReceiptStamp(row.worker_version);
-  if (stamp.recordsCaveats) return stamp.caveats.includes('earlier-counts-unknown') ? 'unknown' : 'recorded';
+  if (stamp.caveats.includes('earlier-counts-unknown')) return 'unknown';
+  if (stamp.recordsCaveats) return 'recorded';
   // A request from before 4040 may have been partly erased while still pending.
   if (row.recovery_verified === false || !Number.isInteger(retries)) return 'unknown';
   if (!row.worker_version) return retries > 0 ? 'unknown' : 'recorded';
   // One failed attempt is the attempt that wrote the stamp. With more, an earlier
   // one may have been uncounted and its warning was never stored.
-  return stamp.version === COUNTING_WITHOUT_CAVEATS && retries <= (lastFailure ? 1 : 0) ? 'recorded' : 'unknown';
+  return row.worker_version === COUNTING_WITHOUT_CAVEATS && retries <= (lastFailure ? 1 : 0) ? 'recorded' : 'unknown';
 }
 
 /** Whether an attempt that could not record a caveat may have left one behind.

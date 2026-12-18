@@ -2,10 +2,11 @@
 --
 -- Read-only, and the transaction enforces it. It prints one JSON object of
 -- counts and object names: no person, request, token, path or vendor reference.
--- Run it as the database owner, or as a role with BYPASSRLS that can read
+-- Run it as the database owner. Any other role needs BYPASSRLS, USAGE on schema
+-- auth, EXECUTE on both account_deletion_terminal_ready functions, and SELECT on
 -- user_deletion_requests, collections, any migration ledger and the tables under
--- `open_deletions_with_unread_records`. A role that row-level security applies to
--- gets an error, never a count of nothing:
+-- `open_deletions_with_unread_records`. A role without one of them gets an error,
+-- never a count of nothing:
 --   psql "$TARGET_URL" -X -At -v ON_ERROR_STOP=1 -f target-check.sql
 --
 -- `blocked`            a retired scheduler object (4365 or 4366) is present, the
@@ -23,37 +24,41 @@ WITH retired AS (
   SELECT 'column user_deletion_requests.'||a.attname FROM pg_attribute a
     WHERE a.attrelid=to_regclass('public.user_deletion_requests') AND a.attname='auth_check_after' AND NOT a.attisdropped
   UNION ALL
-  -- A ledger may not exist, and naming a missing table fails the whole query.
+  -- A ledger may not exist, and naming a missing table fails the whole query. The
+  -- Supabase CLI keeps the number and the name apart, and the SQL beside them.
   SELECT 'ledger '||ledger.name FROM (VALUES
-      ('public.schema_migration_ledger','SELECT count(*) AS n FROM public.schema_migration_ledger l WHERE to_jsonb(l)::text ~ ''436[56]_account_deletion'''),
-      ('supabase_migrations.schema_migrations','SELECT count(*) AS n FROM supabase_migrations.schema_migrations l WHERE to_jsonb(l)::text ~ ''436[56]_account_deletion''')) AS ledger(name,probe)
+      ('public.schema_migration_ledger','SELECT count(*) AS n FROM public.schema_migration_ledger l WHERE to_jsonb(l)->>''version'' IN (''4365'',''4366'') OR (to_jsonb(l)-''statements'')::text ~ ''(436[56]_account_deletion|account_deletion_transition|account_deletion_receipt_recovery)'''),
+      ('supabase_migrations.schema_migrations','SELECT count(*) AS n FROM supabase_migrations.schema_migrations l WHERE to_jsonb(l)->>''version'' IN (''4365'',''4366'') OR (to_jsonb(l)-''statements'')::text ~ ''(436[56]_account_deletion|account_deletion_transition|account_deletion_receipt_recovery)''')) AS ledger(name,probe)
     WHERE CASE WHEN to_regclass(ledger.name) IS NULL THEN false
       ELSE (xpath('/row/n/text()',query_to_xml(ledger.probe,false,true,'')))[1]::text::bigint>0 END
 ), protocol AS (
-  -- The worker's own gate (4043 and later). A missing function must not fail the query.
-  SELECT CASE WHEN to_regprocedure('public.account_deletion_terminal_ready(integer)') IS NULL THEN false
-      ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_terminal_ready(4) AS ok',false,true,'')))[1]::text='true' END AS ready,
+  -- The worker's own gate (4043 and later). A missing function must not fail the
+  -- query, and no answer is a refusal, as it is to the worker.
+  SELECT COALESCE(CASE WHEN to_regprocedure('public.account_deletion_terminal_ready(integer)') IS NULL THEN false
+      ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_terminal_ready(4) AS ok',false,true,'')))[1]::text='true' END,false) AS ready,
     EXISTS(SELECT 1 FROM pg_constraint WHERE contype='f' AND conrelid=to_regclass('public.profiles') AND confrelid=to_regclass('auth.users')
       AND confdeltype='c' AND convalidated) AS profile_follows
 ), receipt AS (
   -- Columns newer than 2133 are read through jsonb, so an older target still answers.
   SELECT r.status, r.user_id, to_jsonb(r) AS j FROM public.user_deletion_requests r
 ), stamped AS (
-  -- A stamp from 2026-12-18.3 on records what an attempt could not confirm.
-  SELECT status, user_id, j, j->>'worker_version' AS worker, split_part(j->>'worker_version','+',1) AS version, split_part(j->>'worker_version','+',2) AS caveats,
-    COALESCE((regexp_match(split_part(j->>'worker_version','+',1),'^(\d{4})-(\d{2})-(\d{2})\.(\d+)$'))::int[]>=ARRAY[2026,12,18,3],false) AS records_caveats
+  -- A stamp from 2026-12-18.3 on records what an attempt could not confirm. One
+  -- that names anything else vouches for nothing, as readReceiptStamp has it.
+  SELECT status, user_id, j, j->>'worker_version' AS worker, COALESCE(substring(j->>'worker_version' FROM '\+(.*)$'),'') AS caveats,
+    COALESCE((regexp_match(j->>'worker_version','^(\d{4})-(\d{2})-(\d{2})\.(\d+)(?:\+(?:earlier-counts-unknown|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed)(?:\.(?:earlier-counts-unknown|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed))*)?$'))::numeric[]>=ARRAY[2026,12,18,3]::numeric[],false) AS records_caveats
   FROM receipt
 ), classed AS (
   SELECT CASE
       WHEN status='completed' AND j->>'failure_code'='auth_delete_confirmed' AND user_id IS NULL THEN
-        CASE WHEN caveats ~ '(storage|identity)-' THEN 'finished_with_unconfirmed_copies' END
+        CASE WHEN caveats ~ '(storage-unconfirmed|identity-)' THEN 'finished_with_unconfirmed_copies' END
       WHEN status IN ('completed','executed') THEN 'completed_without_confirmed_identity_removal'
       WHEN status='executing' AND j->>'execution_lease_expires_at' IS DISTINCT FROM 'infinity' THEN 'claimed_under_a_retired_lease'
       WHEN status='executing' AND j->>'execution_subject_id' IS NOT NULL THEN 'identity_deletion_dispatched'
       WHEN status='executing' THEN 'claimed_and_never_reported_back'
       WHEN status IN ('pending','failed') AND user_id IS NULL THEN 'person_missing'
       WHEN status IN ('pending','failed') AND COALESCE(j->>'recovery_verified','false')<>'true' THEN 'from_before_recovery'
-      WHEN status='failed' AND (caveats LIKE '%earlier-counts-unknown%' OR NOT records_caveats AND (version IS DISTINCT FROM '2026-12-18.2' OR (j->>'retry_count')::int>1)) THEN 'earlier_removals_unknown'
+      WHEN status='failed' AND (caveats LIKE '%earlier-counts-unknown%' OR NOT records_caveats AND (worker IS DISTINCT FROM '2026-12-18.2' OR (j->>'retry_count')::int>1)) THEN 'earlier_removals_unknown'
+      WHEN status='failed' AND caveats ~ '(storage-unconfirmed|identity-)' THEN 'failed_with_unconfirmed_copies'
       -- The vendor may have been asked already. Check there before any retry.
       WHEN status='failed' AND NOT records_caveats THEN 'failed_without_a_vendor_record'
     END AS needs, worker, status='completed' AND NOT records_caveats AS finished_unrecorded FROM stamped

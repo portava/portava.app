@@ -422,6 +422,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const s = await subject();
     await interrupt(s, { call: 'auth.delete', at: 'before' });
     const [cascade, gate] = [await auth.connect(), await auth.connect()], worker = await take();
+    const own = (await cascade.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
     try {
       // Hold the cascade at the profile: it has the identity and has not reached the receipt.
       await gate.query('BEGIN'); await gate.query('SELECT 1 FROM profiles WHERE id=$1 FOR UPDATE', [s.user]);
@@ -437,7 +438,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     async function waiting(sessions: number) {
       for (let tries = 0; tries < 200; tries++) {
         const [row] = await db.query<Row>(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name LIKE 'erasure-%' AND wait_event_type='Lock'
-          AND (query LIKE '%${s.user}%' OR query LIKE '%${s.request}%' OR query LIKE 'DELETE FROM auth.users%')`);
+          AND (query LIKE '%${s.user}%' OR query LIKE '%${s.request}%' OR pid=${own})`);
         if (row!.n >= sessions) return;
         await new Promise(done => setTimeout(done, 25));
       }
@@ -451,8 +452,9 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const s = await subject();
     await interrupt(s, { call: 'auth.delete', at: 'before' });
     const [cascade, gate] = [await auth.connect(), await auth.connect()], worker = await take();
+    const own = (await cascade.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
     const locks = async () => (await db.query<Row>(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name LIKE 'erasure-%' AND wait_event_type='Lock'
-      AND (query LIKE '%${s.user}%' OR query LIKE '%${s.request}%' OR query LIKE 'DELETE FROM auth.users%')`))[0]!.n as number;
+      AND (query LIKE '%${s.user}%' OR query LIKE '%${s.request}%' OR pid=${own})`))[0]!.n as number;
     try {
       await gate.query('BEGIN'); await gate.query('SELECT 1 FROM user_deletion_requests WHERE recovery_generation=$1 FOR UPDATE', [s.generation]);
       let answered = false;

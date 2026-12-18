@@ -84,9 +84,14 @@ describe('receipt stamp', () => {
     assert.equal(receiptStamp(VERSION, [], { steps: [{ step: 'delete_storage:post-media', ok: true }, { step: 'delete_posts', ok: false }], warnings: ['other'] }), VERSION);
   });
   it('vouches for nothing it does not recognise', () => {
-    for (const stamp of [null, undefined, 7, '', 'worker', '2026-12-18', `${VERSION}+made-up`, `${VERSION}+storage-unconfirmed+x`]) {
+    for (const stamp of [null, undefined, 7, '', 'worker', '2026-12-18', `${VERSION}+`, `${VERSION}+made-up`]) {
       assert.deepEqual([readReceiptStamp(stamp).recordsCaveats, readReceiptStamp(stamp).caveats], [false, []], String(stamp));
     }
+    for (const stamp of [`${VERSION}+storage-unconfirmed+x`, '2027-01-01.1+new-unknown.storage-unconfirmed', 'worker+storage-unconfirmed']) {
+      assert.deepEqual([readReceiptStamp(stamp).recordsCaveats, readReceiptStamp(stamp).caveats], [false, ['storage-unconfirmed']], `${stamp} keeps what it does name`);
+      assert.deepEqual(inheritedCaveats({ worker_version: stamp, retry_count: 1 }), ['earlier-counts-unknown', 'identity-requests-unrecorded', 'storage-unconfirmed']);
+    }
+    assert.equal(earlierCounts({ worker_version: '2026-12-18.2+made-up', retry_count: 1 }), 'unknown');
     for (const [stamp, records] of [['2026-12-18.2', false], ['2026-12-18.10', true], ['2027-01-01.1', true], ['2026-11-30.9', false]] as const) assert.equal(readReceiptStamp(stamp).recordsCaveats, records, stamp);
   });
   it('calls earlier counts recorded only where that is proved', () => {
@@ -342,7 +347,29 @@ describe('deletion report', () => {
     const blind = await read(world(claimed, rows), { fail: ['media_asset_lifecycle_events', 'moderation_actions'] });
     assert.deepEqual([blind.evidence.mediaObjectsUnknown, blind.evidence.identityVendor, blind.reasons.includes('evidence_unreadable')], [null, null, true]);
     const waiting = await read(world({ status: 'failed', retry_count: 1, worker_version: VERSION }, rows));
-    assert.equal(waiting.nextAction, 'review_and_execute'); assert.match(waiting.decisionNeeded!, /got no answer/);
+    assert.equal(waiting.nextAction, 'review_and_execute'); assert.match(waiting.decisionNeeded!, /Whether it was sent, refused or lost is unknown.*who checks with the provider/);
+  });
+  it('asks for a decision on each unknown while it can still be looked up', async () => {
+    const failed = { status: 'failed', retry_count: 1, worker_version: VERSION };
+    const asked = (reference: string, phase: string) => ({ id: reference + phase, target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference, sequence: 1, phase } });
+    const told = async (values: Row, rows: Record<string, Row[]> = {}, options: Parameters<typeof store>[1] = {}) => { const { nextAction, decisionNeeded } = await read(world(values, rows), options); return [nextAction, decisionNeeded ?? '']; };
+    const vendor = /who checks with the provider before/, leftover = /who looks first/;
+    const [next, unanswered] = await told({ ...failed, worker_version: `${VERSION}+identity-copy-unconfirmed` }, { moderation_actions: [asked('vs_1', 'dispatched')] });
+    assert.equal(next, 'review_and_execute'); assert.match(unanswered!, vendor); assert.doesNotMatch(unanswered!, leftover);
+    assert.deepEqual(await told({ ...failed, worker_version: `${VERSION}+identity-copy-unconfirmed` }, { moderation_actions: [asked('vs_1', 'dispatched'), asked('vs_1', 'not_performed')] }), ['review_and_execute', ''], 'the next attempt asks again');
+    const [, objects] = await told({ ...failed, worker_version: `${VERSION}+storage-unconfirmed` });
+    assert.match(objects!, leftover); assert.doesNotMatch(objects!, vendor);
+    for (const version of ['2026-12-18.2', `${VERSION}+identity-requests-unrecorded.storage-unconfirmed`]) {
+      const [, both] = await told({ ...failed, worker_version: version, deleted_counts: { posts: 1 } });
+      assert.match(both!, vendor); assert.match(both!, leftover);
+    }
+    for (const table of ['media_asset_lifecycle_events', 'moderation_actions']) {
+      const [wait, why] = await told(failed, { media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER }] }, { fail: [table] });
+      assert.equal(wait, 'wait_then_refresh', `${table} unreadable is not zero`); assert.match(why!, /nothing is known either way/);
+    }
+    const finished = { status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', deleted_counts: { posts: 1 } };
+    for (const version of ['2026-12-18.2', null]) { const [hold, why] = await told({ ...finished, worker_version: version }); assert.equal(hold, 'hold_for_decision'); assert.match(why!, /kept no record/); }
+    assert.match((await told({ ...finished, worker_version: '2027-01-01.1+new-unknown.storage-unconfirmed' }))[1]!, /never confirmed removed/);
   });
   it('reads no meaning into evidence that went with the identity or was never kept', async () => {
     const gone = (await read(world(dispatched, noProfile), { identity: false })).evidence;
@@ -351,7 +378,7 @@ describe('deletion report', () => {
       assert.equal((await read(world(values))).evidence.identityVendor, null, 'no journal is not a journal of nothing');
     }
     const old = await read(world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: '2026-12-18.2', retry_count: 1, deleted_counts: { posts: 0 } }));
-    assert.deepEqual([old.reasons, old.receipt.deleted.posts, old.nextAction], [['earlier-counts-unknown', 'outcomes_not_recorded'], { value: 0, meaning: 'at_least' }, 'none']);
+    assert.deepEqual([old.reasons, old.receipt.deleted.posts, old.nextAction], [['earlier-counts-unknown', 'outcomes_not_recorded'], { value: 0, meaning: 'at_least' }, 'hold_for_decision']);
   });
   it('separates what refuses, what could not be read and what nobody can read', async () => {
     const buddy = { rent_buddy_profiles: [{ id: 'p', user_id: USER }] }, deny = ['rab_rescue_responses'];

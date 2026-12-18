@@ -42,11 +42,14 @@ const DECISIONS = {
   dispatched: 'The one identity deletion was recorded as dispatched. Whether it was sent is unknown, and the sign-in identity is still there. It is never sent again automatically. The owner has to decide whether an administrator may send it again, and on what proof that the first request is finished.',
   refused: 'The one identity deletion was recorded as dispatched. Whether it was sent is unknown, and the database refuses to remove the identity while the listed records exist. The owner has to decide what happens to those records, and then whether the identity deletion may be sent again.',
   held: 'The listed records cannot be deleted under the current schema. The owner has to decide whether they are erased, kept without the name, or keep the account open. Nothing has to be erased until then.',
-  unread: 'Records that could block this could not be read, so nothing is known either way. Refresh the report before anyone decides.',
+  unread: 'Evidence this rests on could not be read, so nothing is known either way. Refresh the report before anyone decides.',
   forbidden: 'This service is not allowed to read one of the record types that can block a deletion, and asking again will not help. It needs a read grant, or the owner has to decide without it.',
   unchecked: 'The record types under notChecked may hold open fares, trip funding, outings or reservation links. They would disappear with the account, or stay behind without it, and this service cannot read them. Somebody with database access has to look first. The owner has to decide what happens to them.',
-  unanswered: 'The removal of a stored object got no answer. Another attempt finishes only if that object is gone, and never asks again. If it is still stored, the owner has to decide whether an operator may ask again.',
+  unanswered: 'The removal of a stored object was recorded as started, and its absence was never confirmed. Whether it was sent, refused or lost is unknown. Another attempt finishes only if that object is gone, and never asks again. If it is still stored, the owner has to decide whether an operator may ask again.',
+  vendor: 'The identity provider may have been asked to erase its copy, and never confirmed it. Another attempt does not ask again, and what names that copy goes with the account. The owner has to decide who checks with the provider before the deletion finishes.',
+  leftover: 'An earlier attempt could not confirm that every stored object was removed, and no row names them any more. Another attempt cannot find them, and looking is easier while the account exists. The owner has to decide who looks first.',
   copies: 'This deletion finished, and a stored object or an identity provider copy was never confirmed removed. Nobody can tell from here whether one remains. The owner has to decide who checks, and what closes it.',
+  unrecorded: 'This deletion finished on a worker that kept no record of refused object removals or unanswered identity provider requests. Nobody can tell from here whether a copy remains. The owner has to decide whether such receipts are checked or accepted as they are.',
   legacy: 'This receipt predates the confirmed result, and nothing stored proves the identity deletion finished. The owner has to decide whether such receipts are closed by hand after checking the identity provider.',
   unexplained: 'The stored request does not match any state this service writes. Nobody should act on it until someone has read the row.',
 } as const;
@@ -194,12 +197,16 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
     const [nextAction, decisionNeeded] = ((): [DeletionReconciliation['nextAction'], string | null] => {
       switch (phase) {
         case 'cancelled': return ['none', null];
-        case 'completed_confirmed': return stamp.caveats.some(caveat => caveat !== 'earlier-counts-unknown') ? ['hold_for_decision', DECISIONS.copies] : ['none', null];
+        case 'completed_confirmed':
+          if (stamp.caveats.some(caveat => caveat !== 'earlier-counts-unknown')) return ['hold_for_decision', DECISIONS.copies];
+          return unrecorded ? ['hold_for_decision', DECISIONS.unrecorded] : ['none', null];
         case 'pending': case 'failed':
           if (identity === 'unknown') return ['wait_then_refresh', null];
           if (identity === 'absent') return ['hold_for_decision', DECISIONS.unexplained];
           if (held || unread) return [held || unread === ERASURE_HOLD_FORBIDDEN ? 'resolve_hold_then_review' : 'wait_then_refresh', all(held && DECISIONS.held, cannotRead)];
-          return ['review_and_execute', all(notChecked.length > 0 && DECISIONS.unchecked, (mediaObjectsUnknown ?? 0) > 0 && DECISIONS.unanswered)];
+          if (reasons.has('evidence_unreadable')) return ['wait_then_refresh', DECISIONS.unread];
+          return ['review_and_execute', all(notChecked.length > 0 && DECISIONS.unchecked, mediaObjectsUnknown !== 0 && DECISIONS.unanswered,
+            (!vendor || vendor.unknown > 0) && DECISIONS.vendor, (unrecorded || stamp.caveats.includes('storage-unconfirmed')) && DECISIONS.leftover)];
         // Settlement confirms a result that has already happened; it erases nothing.
         case 'dispatched_identity_absent': return ['confirm_result', null];
         case 'dispatched_identity_present': return ['hold_for_decision', all(held ? DECISIONS.refused : DECISIONS.dispatched, cannotRead)];
