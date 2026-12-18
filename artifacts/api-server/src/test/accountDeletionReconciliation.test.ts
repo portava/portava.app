@@ -339,7 +339,7 @@ describe('schema holds', () => {
     assert.match(refused('erasure_hold_not_permitted')!, /Trying again will not help/);
     assert.equal(refused('terminal_dispatch_unverified'), null);
     assert.equal(refused('erasure_held:ledger_records', [{}]), null, 'a later check, after content may be gone');
-    assert.match(refused('erasure_held:open_dispute')!, /: open dispute\. A dispute stops holding the account once it is resolved\. The admin tools can only resolve one on a booking marked disputed.*This attempt erased nothing/);
+    assert.match(refused('erasure_held:open_dispute')!, /: open dispute\. A dispute stops holding the account once it is resolved\. A reported no-show counts as one until it is settled\. The admin tools can only resolve one on a booking marked disputed.*This attempt erased nothing/);
     assert.match(erasureHoldRefusal({ ok: false, steps: [{ step: 'check_erasure_holds', error: 'erasure_held:ledger_records' }, { step: 'finalize_execution_claim', error: 'x' }] })!, /ledger records\..*may still be held\. Read the reconciliation report before another attempt\.$/);
     assert.equal(erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: 'x' }, { step: 'finalize_execution_claim', error: 'x' }] }), null);
   });

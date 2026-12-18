@@ -299,12 +299,12 @@ describe("executeAccountDeletion — full cascade", () => {
     const c = makeClient({
       rows: {
         post_media: [
-          { storage_bucket: "post-media", storage_path: "p/1.jpg", thumbnail_storage_path: "p/1_t.jpg" },
+          { storage_bucket: "post-media", storage_path: `${USER_ID}/p/1.jpg`, thumbnail_storage_path: `${USER_ID}/p/1_t.jpg` },
         ],
         media_assets: [{ id: "33333333-3333-4333-8333-333333333333", owner_user_id: USER_ID, uploader_user_id: null,
           version: 4, media_type: "image", size_bytes: 128, deleted_at: null, updated_at: "2026-10-16T00:00:00.000Z",
           moderation_status: "approved", processing_status: "ready", purge_status: "not_requested",
-          storage_bucket: "post-media", storage_path: "m/2.jpg", thumbnail_path: null }],
+          storage_bucket: "post-media", storage_path: `${USER_ID}/m/2.jpg`, thumbnail_path: null }],
         profiles: [{
           avatar_url: `https://x/storage/v1/object/public/${PROFILE_MEDIA_BUCKET}/avatars/${USER_ID}/av.jpg`,
           cover_photo_url: null,
@@ -331,9 +331,9 @@ describe("executeAccountDeletion — full cascade", () => {
 
     // Storage objects removed, including thumbnails and the profile avatar.
     const removed = c._storageRemoved.flatMap((r) => r.paths);
-    assert.ok(removed.includes("p/1.jpg"));
-    assert.ok(removed.includes("p/1_t.jpg"));
-    assert.ok(removed.includes("m/2.jpg"));
+    assert.ok(removed.includes(`${USER_ID}/p/1.jpg`));
+    assert.ok(removed.includes(`${USER_ID}/p/1_t.jpg`));
+    assert.ok(removed.includes(`${USER_ID}/m/2.jpg`));
     assert.ok(removed.includes(`avatars/${USER_ID}/av.jpg`));
 
     // Auth user removed — this is what drops the email address.
@@ -353,7 +353,7 @@ describe("executeAccountDeletion — full cascade", () => {
 
   it("collects storage paths BEFORE deleting the rows that hold them", async () => {
     const c = makeClient({
-      rows: { post_media: [{ storage_bucket: "post-media", storage_path: "p/1.jpg" }] },
+      rows: { post_media: [{ storage_bucket: "post-media", storage_path: `${USER_ID}/p/1.jpg` }] },
     });
     const out = await executeAccountDeletion(c, USER_ID, { ...PERMANENT_DELETION_TEST_OPTIONS });
 
@@ -400,7 +400,7 @@ describe("executeAccountDeletion — full cascade", () => {
 
   it("does not abort the run when Storage is unavailable", async () => {
     const c = makeClient({
-      rows: { post_media: [{ storage_bucket: "post-media", storage_path: "p/1.jpg" }] },
+      rows: { post_media: [{ storage_bucket: "post-media", storage_path: `${USER_ID}/p/1.jpg` }] },
       storageError: "bucket unavailable",
     });
 

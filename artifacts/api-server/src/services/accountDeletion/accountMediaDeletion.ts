@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { AccountMediaClaim } from './mediaEvents.js';
-import { uploadSiblings } from './accountFiles.js';
+import { namesOwnFiles, unnamedOriginals, uploadSiblings } from './accountFiles.js';
 import { validAssetId } from '../../lib/media/adaptive/types.js';
 import { decodeTranslationArtifact } from '../../lib/media/captions/translationArtifactStore.js';
 import { derivativeSchemaStatus } from '../media/DerivedMediaLifecycleService.js';
@@ -36,9 +36,15 @@ type Options = { signal?: AbortSignal; timeoutMs?: number; operationTimeoutMs?: 
 type EraseOptions = Options & { receipt?: AccountMediaClaim; onVerified?: (removed: number) => void };
 
 function unavailable(): never { throw new Error('Account Media cleanup unconfirmed; retry required'); }
+/** Trying again does not help here: the record has to be corrected first. */
+export const FOREIGN_MEDIA_FILE = 'A media record of this account names a file that is not known to be theirs. The file was kept, and so was the record';
+/** A row may name this person and lead to the file of another: a backfill could
+ * replace the owner of a row that was already there (scripts/backfill-media-assets).
+ * So the file's own path decides, before anything about the row changes. */
 function scopedSource(raw: unknown, userId: string): Source {
   const parsed = sourceSchema.safeParse(raw);
   if (!parsed.success || parsed.data.owner_user_id !== userId && parsed.data.uploader_user_id !== userId) return unavailable();
+  if (!namesOwnFiles(parsed.data, userId)) throw new Error(FOREIGN_MEDIA_FILE);
   return parsed.data;
 }
 function sameIdentity(left: Source, right: Source): boolean {
@@ -110,11 +116,10 @@ function identityFilter<Builder extends { eq(column: string, value: string | num
   return filtered;
 }
 
-/** The upload wrote copies this row does not name. They go while it still names
- * the original, so an attempt that stops here finds them again. The row decides
- * what is removed, so the copies are those of its own path, whoever uploaded it. */
-async function removeUnnamedCopies(sc: SupabaseClient, source: Source): Promise<void> {
-  const copies = uploadSiblings(source.storage_path, source.storage_path.split('/')[0]!).filter(copy => copy !== source.thumbnail_path);
+/** The upload wrote objects this row does not name. They go while it still names
+ * one of them, so an attempt that stops here finds them again. */
+async function removeUnnamedCopies(sc: SupabaseClient, userId: string, source: Source): Promise<void> {
+  const copies = [...uploadSiblings(source.storage_path, userId), ...unnamedOriginals([source.storage_path], userId)].filter(copy => copy !== source.storage_path && copy !== source.thumbnail_path);
   if (source.storage_bucket !== 'post-media' || copies.length === 0) return;
   const removed = await sc.storage.from(source.storage_bucket).remove(copies);
   if (removed.error) unavailable();
@@ -133,7 +138,7 @@ async function eraseSource(sc: SupabaseClient, userId: string, source: Source, t
       || claim.processing_status !== 'removed' || claim.purge_status !== 'pending') unavailable();
   }
   await sourceBarrier(sc, claim, tables);
-  await removeUnnamedCopies(sc, claim);
+  await removeUnnamedCopies(sc, userId, claim);
   await purgeWithdrawnAccountMedia(sc, claim.id, claim.owner_user_id, { ...options, expectedVersion: claim.version });
   const read = await sc.from('media_assets').select(SOURCE_COLUMNS).eq('id', claim.id).maybeSingle();
   if (read.error) unavailable();
@@ -195,5 +200,5 @@ export async function eraseAccountMedia(client: SupabaseClient, userId: string, 
     }
     await assertEmpty(sc, userId);
     return deleted;
-  }, options).catch(unavailable);
+  }, options).catch(error => { if (error instanceof Error && error.message === FOREIGN_MEDIA_FILE) throw error; return unavailable(); });
 }

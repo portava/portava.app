@@ -71,23 +71,23 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  *     hidden_gems.image_url                             → delete_hidden_gems
  *     reviews.photos (text[])                           → delete_reviews
  *
- *   NOT COLLECTED, deliberately:
- *     passport_memories.photo_url — the ROWS are not deleted either. The table
- *     sits in deletionDispositions' UNCLASSIFIED_BACKLOG, which is explicitly
- *     "NOT a decision" and carries no D6 classification, so nothing here has
- *     been authorised to erase it. Deleting the bytes under a row that survives
- *     would manufacture a broken record and pre-empt a ruling nobody has made;
- *     the row's survival is the larger defect and is the thing to fix first.
- *     When it is classified ERASE, add the row delete AND this collection in the
- *     same change — either alone leaves the account half-erased.
- *     highlights.media_url is the same shape: also UNCLASSIFIED_BACKLOG, also
- *     never row-deleted here. Note that a story SAVED to a highlight has its
- *     bytes collected below (delete_stories takes every story regardless of
- *     state), so the surviving highlight row will point at removed bytes until
- *     highlights gets its own fate. That is the backlog entry showing through,
- *     not a regression: erasing a departing user's uploads is the promise, and
- *     retaining their story media to keep a row that should not exist would
- *     invert it.
+ *     highlights, passport_memories, passport_postcards, Buddy profiles and
+ *     reviews, event media, posts and drafts, collections, appeals, albums and
+ *     GIFs in messages, recordings → the cascade from the identity, after the
+ *     named steps — see ACCOUNT_FILE_COLUMNS in accountFiles.ts
+ *
+ *   NOT COLLECTED:
+ *     events.cover_url, trips.cover_url, circles.cover_image_url — the row stays,
+ *     and whether the picture goes is the owner's question. A cover that also has
+ *     a media_assets row goes with that row, and cover_url then leads nowhere.
+ *     moderation_reports.image_url — evidence for a report that stays.
+ *     Files that no row names: a replaced photo, an upload never attached.
+ *
+ *     Every other column is either in accountFiles.ts or has its reason in
+ *     test/helpers/accountFileColumns.ts. The interruption suite reads the live
+ *     schema and fails on a column that is in neither. A path is only ever
+ *     removed if it carries this person's own id; a media_assets row that names
+ *     another file stops the deletion, because its row cannot go without it.
  *
  * ── The four client-supplied columns need guards the server-written ones do not
  * intel_evidence.reference is written by lib/intelEvidenceCapture, which has
@@ -112,9 +112,9 @@ import { enumerateSensingRevocationReach, type SensingRevocationReachOutcome } f
 import { pruneMemoryLineageAfterErasure, recomputeSnapshotsAfterErasure } from "./sensingErasureRecompute.js";
 import { presenceFusion } from "../../presence/fusion/store.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
-import { ownerFromPath } from "../../lib/mediaAccess.js";
+import { fileTargets, isRestored, looksLikeTheirs, objectsOf, plainReference, unnamedOriginals, type FileTargets } from "./accountFiles.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
-import { assertAccountMediaEmpty, eraseAccountMedia } from "./accountMediaDeletion.js";
+import { assertAccountMediaEmpty, eraseAccountMedia, FOREIGN_MEDIA_FILE } from "./accountMediaDeletion.js";
 
 const logger = rootLogger.child({ service: "AccountDeletionService" });
 
@@ -209,12 +209,12 @@ export function storagePathFromPublicUrl(url: string | null | undefined, bucket:
  *     rather than a way to cross-match one bucket's key onto another's remove().
  *   * A reference naming no allowed bucket (an external host, a data URI, a
  *     foreign object store, junk) resolves to "external"/"unresolvable"/"none"
- *     for every bucket and is SKIPPED. Skipping is the correct outcome, not a
- *     miss: those bytes are not ours to delete.
+ *     for every bucket and is SKIPPED: those bytes are not ours to delete. One
+ *     that carries their id all the same is counted, and the outcome says so.
  *   * `..` and an owner mismatch RETURN rather than continue to the next bucket:
  *     the reference matched this bucket and was refused. Falling through would
  *     let a refused reference get a second chance under a different bucket.
- *   * ownerFromPath must equal the user being erased even for columns that
+ *   * The path's owner must equal the user being erased even for columns that
  *     "should" only hold their own media. messages.media_url provably does not
  *     — its write path validates the bucket and not the owner — and on this
  *     path a wrong answer deletes a third party's file.
@@ -222,19 +222,19 @@ export function storagePathFromPublicUrl(url: string | null | undefined, bucket:
 function collectOwnedReference(
   raw: unknown,
   userId: string,
-  targets: Array<{ bucket: string; path: string }>,
+  targets: FileTargets,
 ): boolean {
-  const value = typeof raw === "string" ? raw.trim() : "";
+  const value = typeof raw === "string" ? plainReference(raw.trim()) : "";
   if (!value) return false;
   for (const bucket of REFERENCE_BUCKETS) {
     const ref = resolveStoragePath(value, bucket);
     if (ref.kind !== "path") continue;
-    if (ref.path.includes("..")) return false;
-    if (ownerFromPath(ref.path) !== userId) return false;
-    for (const path of [ref.path, ...(bucket === POST_MEDIA_BUCKET ? uploadSiblings(ref.path, userId) : [])]) targets.push({ bucket, path });
+    const objects = objectsOf(ref.path, userId, bucket);
+    if (typeof objects === "string") { if (objects === "unclear" && looksLikeTheirs(value, userId)) targets.unclear += 1; return false; }
+    for (const path of objects) targets.push({ bucket, path });
     return true;
   }
-  return false;
+  if (looksLikeTheirs(value, userId)) targets.unclear += 1; return false;
 }
 
 async function step(
@@ -574,7 +574,7 @@ async function executeAccountDeletionSteps(
       onVerified: removed => { deletedCounts.media_assets = removed; }, // set on each verified removal, so a failed attempt still reports them
     }));
   if (!mediaOk) {
-    warnings.push("Media cleanup unconfirmed — the account deletion is unfinished; retry is safe");
+    warnings.push(steps.at(-1)?.error === FOREIGN_MEDIA_FILE ? `${FOREIGN_MEDIA_FILE}. Another attempt stops in the same place until the record is corrected` : "Media cleanup unconfirmed — the account deletion is unfinished; retry is safe");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -582,7 +582,7 @@ async function executeAccountDeletionSteps(
   if (!draftUploadsOk) { warnings.push('Draft upload cleanup unconfirmed — the account deletion is unfinished; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
 
   // ── 1. Collect storage paths BEFORE the rows that hold them are deleted ────
-  const storageTargets: Array<{ bucket: string; path: string }> = [];
+  const storageTargets = fileTargets();
 
   const pmPathsOk = await pagedCollectStep(
     steps,
@@ -599,14 +599,14 @@ async function executeAccountDeletionSteps(
         (rows) => {
           for (const row of rows) {
             const bucket = (row.storage_bucket as string) || POST_MEDIA_BUCKET;
-            if (row.storage_path) storageTargets.push({ bucket, path: row.storage_path });
-            if (row.thumbnail_storage_path) storageTargets.push({ bucket, path: row.thumbnail_storage_path });
+            if (row.storage_path) collectRowPath(bucket, row.storage_path, userId, storageTargets);
+            if (row.thumbnail_storage_path) collectRowPath(bucket, row.thumbnail_storage_path, userId, storageTargets);
             // feed_storage_path is the 0208 1500px derivative — a THIRD object per
             // upload, written by POST /media/upload alongside the original and the
             // thumbnail. It was never collected here, so every feed variant a user
             // ever generated survived their deletion in the private post-media
             // bucket. Same table, same row, same query: one more column.
-            if (row.feed_storage_path) storageTargets.push({ bucket, path: row.feed_storage_path }); if (bucket === POST_MEDIA_BUCKET && row.storage_path) for (const sibling of uploadSiblings(row.storage_path, userId)) storageTargets.push({ bucket, path: sibling }); // 2026-10-24: the .thumb/.feed/.poster objects a row may not name (#795's create-path rows name storage_path and at most the poster) — this user's own upload layout only, see uploadSiblings
+            if (row.feed_storage_path) collectRowPath(bucket, row.feed_storage_path, userId, storageTargets);
           }
           // The count this step reports is ROWS read, as it always was.
           return rows.length;
@@ -881,7 +881,7 @@ async function executeAccountDeletionSteps(
   );
 
   // ── 2. Delete the storage objects ─────────────────────────────────────────
-  if (storageTargets.length > 0) {
+  finishCollection(userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
     const byBucket = new Map<string, string[]>(); const seenTargets = new Set<string>(); // 2026-10-24: one object named twice (a post_media row and a media_urls entry for the same upload, mid-#795) is removed once
     for (const t of storageTargets) {
       if (!byBucket.has(t.bucket)) byBucket.set(t.bucket, []);
@@ -889,11 +889,11 @@ async function executeAccountDeletionSteps(
     }
     for (const [bucket, paths] of byBucket) {
       const ok = await step(steps, `delete_storage:${bucket}`, async () => {
-        // Supabase caps remove() batches; chunk to stay well inside it.
+        let refused: unknown; // Supabase caps remove() batches, so this chunks. A refused chunk must not leave the later ones untried.
         for (let i = 0; i < paths.length; i += 100) {
-          must(await sc.storage.from(bucket).remove(paths.slice(i, i + 100)), "storage.remove");
+          try { must(await sc.storage.from(bucket).remove(paths.slice(i, i + 100)), "storage.remove"); } catch (error) { refused ??= error; }
         }
-        return paths.length;
+        if (refused) throw refused; return paths.length;
       });
       if (!ok) warnings.push(`storage objects in ${bucket} may remain`);
     }
@@ -1738,7 +1738,7 @@ async function collectPostUploadReferences(
   userId: string,
   steps: DeletionStepResult[],
   warnings: string[],
-  targets: Array<{ bucket: string; path: string }>,
+  targets: FileTargets,
 ): Promise<boolean> {
   return pagedCollectStep(
     steps,
@@ -1779,22 +1779,22 @@ async function collectNamedFiles(
   userId: string,
   steps: DeletionStepResult[],
   warnings: string[],
-  targets: Array<{ bucket: string; path: string }>,
+  targets: FileTargets,
 ): Promise<void> {
-  for (const { table, by, columns, bare, only } of ACCOUNT_FILE_COLUMNS) {
+  for (const { table, by, columns, read, order = "id", bare, only } of ACCOUNT_FILE_COLUMNS) {
     await pagedCollectStep(steps, warnings, { name: `collect_${table}_file_paths`, subject: table.replaceAll("_", " "), noun: "references" }, (readAll) =>
       readAll(
         () => {
-          const query = sc.from(table).select(columns.join(", ")).eq(by, userId);
-          return (only ? query.in(only[0], only[1]) : query).order("id", { ascending: true });
+          const query = read(sc).eq(by, userId);
+          return (only ? query.in(only[0], only[1]) : query).order(order, { ascending: true });
         },
         (rows) => rows.flatMap((row) => columns.flatMap((column) => textsIn(row?.[column])))
           .filter((text) => collectOwnedReference(bare ? `${bare}/${text}` : text, userId, targets)).length,
       ));
   }
 }
-import { ACCOUNT_FILE_COLUMNS, LASTING_REMOVALS, textsIn, uploadSiblings } from "./accountFiles.js";
-export { uploadSiblings };
+import { ACCOUNT_FILE_COLUMNS, LASTING_REMOVALS, textsIn } from "./accountFiles.js";
+export { uploadSiblings } from "./accountFiles.js";
 
 /** A failed step normally costs nothing: its rows go with the identity. For these
  * few the database only takes the name off, or does nothing, and the text would
@@ -1937,4 +1937,27 @@ async function identityNotYetRemoved(sc: any, requestId: string): Promise<string
   const identity = await sc.rpc('lock_recoverable_account_identity', { p_user: row.execution_subject_id });
   if (identity.error || typeof identity.data !== 'boolean') return unavailable;
   return identity.data ? 'auth_deletion_unsettled' : null;
+}
+
+/** post_media names its files without asking whose they are. 2083 made such rows
+ * from post texts and checked nothing, so a row of theirs can name somebody else's
+ * photo. Only a path that carries their own id is removed. */
+function collectRowPath(bucket: string, path: string, userId: string, targets: FileTargets): void {
+  if (isRestored(path)) return; // removed with its media asset, before this step
+  const objects = objectsOf(path, userId, bucket);
+  if (objects === 'other') targets.others += 1;
+  else if (objects === 'unclear') targets.unclear += 1;
+  else for (const object of objects) targets.push({ bucket, path: object });
+}
+
+/** What only all the names together can tell. A file of somebody else is kept, and
+ * that is all there is to say. A name that looks like theirs and leads nowhere may
+ * leave an object behind, so the receipt carries the mark of a refused removal. */
+function finishCollection(userId: string, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): void {
+  const uploads = targets.filter(({ bucket }) => bucket === POST_MEDIA_BUCKET).map(({ path }) => path);
+  for (const path of unnamedOriginals(uploads, userId)) targets.push({ bucket: POST_MEDIA_BUCKET, path });
+  if (targets.others > 0) warnings.push(`${targets.others} post media name(s) lead to a file of somebody else. Those files were kept`);
+  if (targets.unclear === 0) return;
+  steps.push({ step: 'collect_unclear_paths', ok: false, error: `${targets.unclear} stored file name(s) lead to no object` });
+  warnings.push(`${targets.unclear} stored file name(s) could not be followed — those objects may remain in storage`);
 }

@@ -116,6 +116,22 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const found = check(world);
     assert.deepEqual([found.verdict, found.buddy_owners_with_uncheckable_rescue_hold], ['blocked', 3]);
   });
+  it('counts the rows that name a file whose path is not their person\'s, and only those', () => {
+    const mine = randomUUID(), theirs = randomUUID(), other = randomUUID(), asset = randomUUID();
+    const person = (id: string) => `INSERT INTO auth.users(id,email) VALUES('${id}','${id}@synthetic.invalid'); INSERT INTO profiles(id,handle,name) VALUES('${id}','synth_${id.slice(0, 8)}','SYNTHETIC') ON CONFLICT (id) DO NOTHING;`;
+    // Rows that a restore or an old backfill left are refused to a new writer.
+    const world = (assets: Array<[owner: string, uploader: string, path: string, thumb?: string]>, posts: Array<[path: string, thumb?: string, feed?: string]> = []) => `${person(mine)} ${person(theirs)} SET LOCAL session_replication_role=replica;
+      ${assets.map(([owner, uploader, path, thumb], i) => `INSERT INTO media_assets(id,owner_user_id,uploader_user_id,storage_bucket,storage_path,thumbnail_path,media_type,mime_type,width,height) VALUES('${i ? randomUUID() : asset}','${owner}','${uploader}','post-media','${path}',${thumb ? `'${thumb}'` : 'NULL'},'image','image/jpeg',10,10);`).join('\n')}
+      ${posts.length ? `INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${other}','${mine}','SYNTHETIC','private','active');` : ''}
+      ${posts.map(([path, thumb, feed]) => `INSERT INTO post_media(post_id,user_id,media_type,mime_type,storage_path,thumbnail_storage_path,feed_storage_path) VALUES('${other}','${mine}','image','image/jpeg','${path}',${thumb ? `'${thumb}'` : 'NULL'},${feed ? `'${feed}'` : 'NULL'});`).join('\n')}`;
+    const rows = (...args: Parameters<typeof world>) => { const found = check(world(...args)); return [found.verdict, found.rows_naming_a_file_not_known_to_be_theirs]; };
+    assert.deepEqual(rows([[mine, mine, `_recovered/${asset}/${other}/original.jpg`], [mine, mine, `${mine}/1.jpg`, `${mine}/1.thumb.jpg`], [mine, mine, `stories/${mine}/1.jpg`]],
+      [[`${mine}/1.jpg`, `${mine}/1.thumb.jpg`, `${mine}/1.feed.jpg`], [''], [`covers/${mine}/1.jpg`], [`_recovered/${asset}/${other}/original.jpg`]]), ['clear', {}]);
+    assert.deepEqual(rows([[mine, mine, `${theirs}/1.jpg`], [mine, mine, `${mine}/2.jpg`, `${theirs}/2.thumb.jpg`], [mine, theirs, `${theirs}/3.jpg`], [mine, mine, 'generated-visuals/event/1/hero.webp'],
+      [mine, mine, `_recovered/${other}/${other}/original.jpg`], [mine, mine, `${mine}/../${theirs}/4.jpg`], [mine, mine, `${mine}/5.jpg`], [mine, theirs, `${mine}/6.jpg`]],
+    [[`${theirs}/1.jpg`], [`${mine}/1.jpg`, `${theirs}/1.thumb.jpg`, `${theirs}/1.feed.jpg`], [`${mine}/2.jpg`, undefined, `stories/${theirs}/2.jpg`], [`${mine}/3.jpg`]]),
+    ['review_receipts', { media_records: 7, post_media_rows: 3 }]);
+  });
   it('finds a dispatched deletion that a Saved collection refuses', () => {
     const found = check(`${row('executing', { ...claimed("'infinity'"), execution_subject_id: "'$id'", failure_code: "'auth_delete_dispatched'" })}
       INSERT INTO collections(owner_id,name,is_default) SELECT user_id,'Saved',true FROM user_deletion_requests WHERE status='executing';`);

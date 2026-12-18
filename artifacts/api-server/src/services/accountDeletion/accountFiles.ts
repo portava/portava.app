@@ -4,10 +4,14 @@
  * test/db/accountDeletionInterruption.db.test.ts compares this with the live
  * schema: a new column that can name a file, in a table that goes with the
  * account, fails there until it is listed here or given a reason. */
+import { ownerFromPath } from '../../lib/mediaAccess.js';
 import { posterPathFor } from '../../lib/mediaPosterPath.js';
 
 const GENERAL_UPLOAD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9]{10,16})\.([a-z0-9]{2,5})$/i;
+const COPY = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{10,16})\.(?:thumb|feed|(mp4|mov|webm)\.poster)\.jpg$/i;
 const VIDEO = /^(mp4|mov|webm)$/i;
+/** Every ending POST /media/upload can give an original (lib/mediaProcessing). */
+const ENDINGS = ['jpg', 'png', 'webp', 'heic', 'mp4', 'mov', 'webm'];
 
 /** The objects POST /media/upload writes beside the one it hands out.
  *
@@ -28,25 +32,89 @@ export function uploadSiblings(path: string, userId: string): string[] {
   return [`${base}.thumb.jpg`, `${base}.feed.jpg`, ...(VIDEO.test(m[3]!) ? [posterPathFor(path)] : [])];
 }
 
+/** The uploads of this person that the given paths name only by a copy. A copy does
+ * not say what its original ends in, so every ending an upload can have is tried,
+ * unless another of the paths names the original. */
+export function unnamedOriginals(paths: readonly string[], userId: string): string[] {
+  const named = new Set(paths.filter(path => GENERAL_UPLOAD.test(path)).map(path => path.slice(0, path.lastIndexOf('.')))), found = new Set<string>();
+  for (const path of paths) {
+    const [, base, filmed] = COPY.exec(path) ?? [];
+    if (!base || named.has(base) || ownerFromPath(base) !== userId) continue;
+    for (const original of (filmed ? [filmed] : ENDINGS).map(ending => `${base}.${ending}`)) for (const object of [original, ...uploadSiblings(original, userId)]) found.add(object);
+  }
+  return [...found];
+}
+
+const ownerOf = (path: string): string | null => path.split('/').some(part => part === '.' || part === '..') ? null : ownerFromPath(path);
+
+/** Whose file a stored path names, and what goes with it: the objects to remove if
+ * it is this person's, `other` if the path carries somebody else's id, `unclear` if
+ * it carries nobody's or is malformed. Only the first may be removed. A row of
+ * theirs is no proof: old backfills copied what an app had sent, unchecked. */
+export function objectsOf(path: string, userId: string, bucket: string): string[] | 'other' | 'unclear' {
+  const owner = ownerOf(path);
+  if (owner !== userId) return owner ? 'other' : 'unclear';
+  // A link carries its name encoded, and a stored key may contain a percent sign.
+  let decoded = path; try { decoded = decodeURIComponent(path); } catch { /* it is a key, then */ }
+  return [path, ...(decoded !== path && ownerOf(decoded) === userId ? [decoded] : []), ...(bucket === 'post-media' ? uploadSiblings(path, userId) : [])];
+}
+
+/** A restored file lives under its media asset and names no person (4041). It goes
+ * with that asset, never through another row that names it. */
+export const isRestored = (path: string, assetId?: string): boolean => path.startsWith(assetId ? `_recovered/${assetId}/` : '_recovered/');
+
+/** A media asset can only be let go once its files are gone (4041), so one that
+ * names a file not known to be theirs can be neither skipped nor erased. */
+export const namesOwnFiles = (asset: { id: string; storage_path: string; thumbnail_path?: string | null; storage_bucket?: string }, userId: string): boolean =>
+  [asset.storage_path, asset.thumbnail_path].every(path => path == null || isRestored(path, asset.id) || Array.isArray(objectsOf(path, userId, asset.storage_bucket ?? 'post-media')));
+
+/** The relay, the resized-image address and a leading slash, written the way
+ * lib/storagePath reads a reference. Anything else is returned as it is. */
+export function plainReference(value: string): string {
+  const address = /^(?:https?:\/\/[^/?#]+)?\/+(?:storage\/v1\/render\/image\/(?:public|sign|authenticated)|api\/media\/file)\/+((?:post-media|profile-media)\/[^?#]+)/i.exec(value);
+  return address ? address[1]! : value.replace(/^\/+(?=(?:post-media|profile-media)\/)/, '');
+}
+
+/** Whether a value that led to no file still looks like one of this person's. */
+export const looksLikeTheirs = (value: string, userId: string): boolean => {
+  const text = value.toLowerCase(), id = userId.toLowerCase();
+  return text.includes(id) && (/(?:post|profile)-media|\/storage\/v1\/|\/api\/media\//.test(text) || text.replace(/^\/+/, '').startsWith(`${id}/`));
+};
+
+/** What to remove, and what was seen and left: rows of theirs that name a file of
+ * somebody else, and names that look like theirs and lead to no object. */
+export type FileTargets = Array<{ bucket: string; path: string }> & { others: number; unclear: number };
+export const fileTargets = (): FileTargets => Object.assign([], { others: 0, unclear: 0 });
+
+type FileSource = { table: string; by: string; read: (sc: any) => any; order?: string; bare?: string; only?: readonly [column: string, values: readonly string[]] };
 /** Columns that can name a file, in rows that go with the sign-in identity.
- * `bare`: the column holds a path without its bucket. `only`: the rows worth
- * reading, by one column. */
-export const ACCOUNT_FILE_COLUMNS: ReadonlyArray<{ table: string; by: string; columns: readonly string[]; bare?: string; only?: readonly [column: string, values: readonly string[]] }> = [
+ * `by`: the column that names the person. `read`: written out for each table, so
+ * the scans that read every select in the source can check it. `order`: a unique
+ * column, where there is no id. `bare`: the column holds a path without its bucket.
+ * `only`: the rows worth reading, by one column. */
+const FILE_SOURCES: readonly FileSource[] = [
   // An album and a GIF keep their files inside the message text.
-  { table: 'messages', by: 'sender_id', columns: ['body'], only: ['msg_type', ['media_album', 'gif']] },
-  { table: 'highlights', by: 'owner_id', columns: ['media_url', 'media_thumbnail_url'] },
-  { table: 'passport_memories', by: 'user_id', columns: ['photo_url'] },
-  { table: 'passport_postcards', by: 'user_id', columns: ['media_url'] },
-  { table: 'rent_buddy_profiles', by: 'user_id', columns: ['cover_photo_url', 'gallery_urls', 'intro_video_url'] },
-  { table: 'rent_buddy_reviews', by: 'reviewer_id', columns: ['photos'] },
-  { table: 'event_media', by: 'uploader_id', columns: ['media_url'] },
-  { table: 'event_posts', by: 'author_id', columns: ['media_urls'] },
-  { table: 'event_drafts', by: 'host_id', columns: ['data'] },
-  { table: 'collections', by: 'owner_id', columns: ['cover_url'] },
-  { table: 'appeals', by: 'appellant_id', columns: ['evidence_url'] },
+  { table: 'messages', by: 'sender_id', read: sc => sc.from('messages').select('body'), only: ['msg_type', ['media_album', 'gif']] },
+  { table: 'highlights', by: 'owner_id', read: sc => sc.from('highlights').select('media_url, media_thumbnail_url') },
+  { table: 'passport_memories', by: 'user_id', read: sc => sc.from('passport_memories').select('photo_url') },
+  { table: 'passport_postcards', by: 'user_id', read: sc => sc.from('passport_postcards').select('media_url') },
+  { table: 'rent_buddy_profiles', by: 'user_id', read: sc => sc.from('rent_buddy_profiles').select('cover_photo_url, gallery_urls, intro_video_url') },
+  { table: 'rent_buddy_reviews', by: 'reviewer_id', read: sc => sc.from('rent_buddy_reviews').select('photos') },
+  { table: 'event_media', by: 'uploader_id', read: sc => sc.from('event_media').select('media_url') },
+  { table: 'event_posts', by: 'author_id', read: sc => sc.from('event_posts').select('media_urls') },
+  { table: 'event_drafts', by: 'host_id', read: sc => sc.from('event_drafts').select('data') },
+  { table: 'collections', by: 'owner_id', read: sc => sc.from('collections').select('cover_url') },
+  { table: 'appeals', by: 'appellant_id', read: sc => sc.from('appeals').select('evidence_url') },
+  // The addresses beside the paths. A client may write its own thumbnail_url.
+  { table: 'post_media', by: 'user_id', read: sc => sc.from('post_media').select('public_url, thumbnail_url, feed_url, recovery_snapshot') },
+  // A photo taken out of a memory again is named by the command that added it.
+  { table: 'memory_command_receipts', by: 'actor_user_id', read: sc => sc.from('memory_command_receipts').select('result_json'), order: 'idempotency_key' },
   // The original of a recording that was never published has no other record.
-  { table: 'recording_capture_stamps', by: 'owner_id', columns: ['storage_path'], bare: 'post-media' },
+  { table: 'recording_capture_stamps', by: 'owner_id', read: sc => sc.from('recording_capture_stamps').select('storage_path'), bare: 'post-media' },
 ];
+/** The same, with the names of the columns each one reads. */
+export const ACCOUNT_FILE_COLUMNS: ReadonlyArray<FileSource & { columns: readonly string[] }> = FILE_SOURCES.map(source =>
+  ({ ...source, columns: source.read({ from: () => ({ select: (list: string) => list }) }).split(', ') }));
 
 /** Every text inside a stored value, whatever its shape. The caller decides which
  * of them is a file of this person's; nothing here does. */

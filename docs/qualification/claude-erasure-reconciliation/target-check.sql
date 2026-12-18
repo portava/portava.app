@@ -5,7 +5,8 @@
 -- Run it as the database owner. Any other role needs BYPASSRLS, USAGE on schema
 -- auth, EXECUTE on both account_deletion_terminal_ready functions, and SELECT on
 -- user_deletion_requests, collections, any migration ledger, trip_reservations,
--- rent_buddy_profiles and the tables under `open_deletions_with_unread_records`.
+-- rent_buddy_profiles, media_assets, post_media and the tables under
+-- `open_deletions_with_unread_records`.
 -- A role without one of them gets an error, never a count of nothing:
 --   psql "$TARGET_URL" -X -At -v ON_ERROR_STOP=1 -f target-check.sql
 --
@@ -14,7 +15,8 @@
 --                      remove its profile. Do not run a deletion.
 -- `review_receipts`    the schema is right, and at least one receipt needs a person.
 --                      Open each in GET /admin/deletion-requests/:id/reconciliation.
---                       Includes Buddy owners whose rescue hold cannot be checked.
+--                       Includes Buddy owners whose rescue hold cannot be checked,
+--                      and rows that name a file whose path is not their person's.
 -- `clear`              neither. Check that `receipts` is the number you expect.
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL row_security = off;
@@ -97,11 +99,24 @@ WITH retired AS (
   -- Already dispatched, and refused by the default Saved collection (0071).
   SELECT count(*) AS n FROM receipt r WHERE r.status='executing' AND r.j->>'execution_subject_id' IS NOT NULL
     AND EXISTS(SELECT 1 FROM public.collections c WHERE c.owner_id::text=r.j->>'execution_subject_id' AND c.is_default)
+), named_file AS (
+  -- The worker removes a file only if its path carries the person's own id
+  -- (accountFiles.ts). A media record that names any other holds that account, for
+  -- its owner and its uploader alike. A post_media row only keeps the file.
+  SELECT 'media_records' AS kind, m.id, p.person, f.path, f.path LIKE '\_recovered/'||m.id||'/%' AS with_its_record
+  FROM public.media_assets m CROSS JOIN LATERAL (SELECT m.owner_user_id AS person UNION SELECT m.uploader_user_id) p
+    CROSS JOIN LATERAL (VALUES (m.storage_path),(m.thumbnail_path)) f(path)
+  UNION ALL
+  SELECT 'post_media_rows', m.id, m.user_id, f.path, f.path LIKE '\_recovered/%'
+  FROM public.post_media m CROSS JOIN LATERAL (VALUES (NULLIF(m.storage_path,'')),(NULLIF(m.thumbnail_storage_path,'')),(NULLIF(m.feed_storage_path,''))) f(path)
+), foreign_file AS (
+  SELECT kind, count(DISTINCT id) AS n FROM named_file WHERE path IS NOT NULL AND person IS NOT NULL AND NOT with_its_record AND (path ~ '(^|/)[.][.]?(/|$)'
+    OR split_part(path,'/',CASE WHEN split_part(path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END)<>person::text) GROUP BY kind
 )
 SELECT jsonb_build_object(
   'verdict', CASE WHEN EXISTS(SELECT 1 FROM retired) OR NOT (SELECT ready AND profile_follows FROM protocol) THEN 'blocked'
     WHEN EXISTS(SELECT 1 FROM classed WHERE needs IS NOT NULL) OR EXISTS(SELECT 1 FROM unread WHERE n>0)
-      OR (SELECT n FROM buddy_hold)>0 THEN 'review_receipts' ELSE 'clear' END,
+      OR (SELECT n FROM buddy_hold)>0 OR EXISTS(SELECT 1 FROM foreign_file) THEN 'review_receipts' ELSE 'clear' END,
   'retired_objects', (SELECT COALESCE(jsonb_agg(object ORDER BY object),'[]') FROM retired),
   'worker_gate_ready', (SELECT ready FROM protocol),
   'profile_goes_with_its_identity', (SELECT profile_follows FROM protocol),
@@ -109,6 +124,7 @@ SELECT jsonb_build_object(
   'receipts_needing_review', (SELECT COALESCE(jsonb_object_agg(needs,n),'{}') FROM (SELECT needs,count(*) AS n FROM classed WHERE needs IS NOT NULL GROUP BY needs) c),
   'open_deletions_with_unread_records', (SELECT COALESCE(jsonb_object_agg(name,n),'{}') FROM unread WHERE n>0),
   'buddy_owners_with_uncheckable_rescue_hold', (SELECT n FROM buddy_hold),
+  'rows_naming_a_file_not_known_to_be_theirs', (SELECT COALESCE(jsonb_object_agg(kind,n),'{}') FROM foreign_file),
   'dispatched_and_held_by_a_saved_collection', (SELECT n FROM blocked_identity),
   'worker_versions', (SELECT COALESCE(jsonb_object_agg(version,n),'{}') FROM (SELECT COALESCE(split_part(worker,'+',1),'none') AS version,count(*) AS n FROM classed GROUP BY 1) v)
 );

@@ -25,24 +25,12 @@ import { ACCOUNT_FILE_COLUMNS, LASTING_REMOVALS } from '../../services/accountDe
 import type { DeletionPhase, DeletionReason, DeletionReconciliation, DeletionReconciliationResult } from '../../services/accountDeletion/DeletionReconciliation.js';
 import { erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_RECORDS } from '../../services/accountDeletion/erasureHolds.js';
 import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';
+import { REVIEWED_FILE_COLUMNS } from '../helpers/accountFileColumns.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openErasureProviders, type ErasureProviders } from '../helpers/erasureProviders.js';
 import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
 import type { Stop } from '../helpers/erasureWorker.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
-
-/** Columns whose name sounds like a file, in rows that go with an account. */
-const REVIEWED_FILE_COLUMNS: Record<string, string> = {
-  'media_assets.public_url': 'the address of storage_path on the same row', 'media_assets.thumbnail_url': 'the address of thumbnail_path on the same row',
-  'post_media.public_url': 'the address of storage_path on the same row', 'post_media.feed_url': 'the address of feed_storage_path on the same row',
-  'post_media.thumbnail_url': 'the address of thumbnail_storage_path on the same row',
-  'media_caption_manifests.object_path': 'the canonical cleanup lists and removes the caption folder of each asset', 'media_derivative_jobs.source_path': 'a copy of the storage_path of its asset',
-  'roam_group_uploads.path': 'a copy of the storage_path of its asset', 'roam_outing_media.asset_path': 'a copy of the storage_path of its asset',
-  'telegraph_report_evidence.media_url_snapshot': 'a file of the person who was reported, and goes when they do',
-  'notifications.image_url': 'a picture of somebody else', 'notifications.action_url': 'a link inside the app', 'compass_sense_nudges.action_url': 'a link inside the app',
-  'media_assets.hls_path': 'no code writes it', 'media_assets.subtitle_paths': 'no code writes it', 'compass_media_preload_manifest.url': 'no code writes the table',
-  'media_upload_sessions.completed_url': 'no code writes the table', 'media_upload_chunks.storage_path': 'no code writes the table',
-};
 
 /** A stopped case fails by name instead of holding the whole job. */
 const it = (name: string, run: () => Promise<void>) => test(name, { timeout: 120_000 }, run);
@@ -884,6 +872,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     for (const kind of ['.jpg', '.thumb.jpg', '.feed.jpg']) providers.put(base + kind);
     return `${base}.jpg`; };
   const thread = `WITH t AS (INSERT INTO message_threads(thread_type) VALUES('direct') RETURNING id)`;
+  const postOf = (user: string) => `WITH p AS (INSERT INTO posts(author_id,content,visibility,status) VALUES('${user}','SYNTHETIC','private','active') RETURNING id)`;
   /** One statement for each column that can name a file of theirs. */
   const NAMED: Record<string, (user: string, file: string, other: string) => string> = {
     'stories.media_url': (u, f) => `INSERT INTO stories(owner_id,media_url,media_type) VALUES('${u}','${f}','image')`,
@@ -907,6 +896,12 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     'event_posts.media_urls': (u, f, o) => `WITH e AS (INSERT INTO events(title,host_id) VALUES('SYNTHETIC','${o}') RETURNING id) INSERT INTO event_posts(event_id,author_id,body,media_urls) SELECT id,'${u}','SYNTHETIC',ARRAY['${f}'] FROM e`,
     'event_drafts.data': (u, f) => `INSERT INTO event_drafts(host_id,data) VALUES('${u}','{"title":"SYNTHETIC","cover":{"url":"${f}"}}')`,
     'collections.cover_url': (u, f) => `INSERT INTO collections(owner_id,name,cover_url) VALUES('${u}','SYNTHETIC','${f}')`,
+    'post_media.public_url': (u, f) => `${postOf(u)} INSERT INTO post_media(post_id,user_id,media_type,mime_type,public_url) SELECT id,'${u}','image','image/jpeg','${f}' FROM p`,
+    'post_media.thumbnail_url': (u, f) => `${postOf(u)} INSERT INTO post_media(post_id,user_id,media_type,mime_type,thumbnail_url) SELECT id,'${u}','image','image/jpeg','${f}' FROM p`,
+    'post_media.feed_url': (u, f) => `${postOf(u)} INSERT INTO post_media(post_id,user_id,media_type,mime_type,feed_url) SELECT id,'${u}','image','image/jpeg','${f}' FROM p`,
+    'post_media.recovery_snapshot': (u, f) => `${postOf(u)} INSERT INTO post_media(post_id,user_id,media_type,mime_type,recovery_snapshot) SELECT id,'${u}','image','image/jpeg','{"thumbnail_url":"${f}"}' FROM p`,
+    'memory_command_receipts.result_json': (u, f) => `WITH m AS (INSERT INTO memories(owner_id) VALUES('${u}') RETURNING id), e AS (INSERT INTO memory_domain_events(memory_id,sequence,type,actor_user_id,occurred_at) SELECT id,1,'memory.corrected','${u}',now() FROM m RETURNING event_id,memory_id)
+      INSERT INTO memory_command_receipts(actor_user_id,idempotency_key,command_id,command_type,memory_id,event_id,event_type,result_json) SELECT '${u}','${randomUUID()}',gen_random_uuid(),'ADD_MEDIA',memory_id,event_id,'memory.corrected','{"media_url":"${f}"}' FROM e`,
     'appeals.evidence_url': (u, f) => `INSERT INTO appeals(appellant_id,target_type,target_id,reason,evidence_url) VALUES('${u}','post','${randomUUID()}','SYNTHETIC','${f}')`,
   };
   const keep = async (user: string, file: string) => db.exec(`INSERT INTO media_assets(owner_user_id,uploader_user_id,storage_bucket,storage_path,thumbnail_path,media_type,mime_type,size_bytes,width,height,moderation_status,processing_status)
@@ -934,6 +929,64 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const before = providers.objectsUnder(other);
     assert.equal(ok(await replay(s)), 1);
     assert.deepEqual([providers.objectsUnder(other), before.length], [before, files.length * 3]);
+  });
+  const mediaRecord = (user: string, file: string) => `SELECT storage_path, owner_user_id, deleted_at, purge_status FROM media_assets WHERE storage_path='${file.replace('post-media/', '')}' AND '${user}' IN (owner_user_id,uploader_user_id)`;
+  it('a media record that names the file of somebody else stops the deletion before anything changes', async () => {
+    const s = await subject(), other = await stranger(), theirs = upload(other), mine = upload(s.user);
+    await keep(s.user, theirs); await keep(s.user, mine);
+    const before = await snapshot(s), record = (await db.query<Row>(mediaRecord(s.user, theirs)))[0];
+    for (const outcome of await replay(s)) {
+      assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_held:foreign_media_file']);
+      assert.match(erasureHoldRefusal(outcome)!, /names a file that is not known to be theirs\..* has to be corrected first/);
+    }
+    const found = await report(s);
+    assert.deepEqual([found.nextAction, found.reasons, found.evidence.erasureBegan], ['resolve_hold_then_review', ['held_foreign_media_file', 'records_not_checked'], false]);
+    assert.match(found.decisionNeeded!, /find out whose file it is and correct the record/);
+    assert.deepEqual([await snapshot(s), (await db.query<Row>(mediaRecord(s.user, theirs)))[0], providers.objectsUnder(other).length, providers.objectsUnder(s.user).length >= 3], [before, record, 3, true]);
+    // The correction: the record belongs to whoever the file belongs to.
+    await db.exec(`UPDATE media_assets SET owner_user_id='${other}',uploader_user_id='${other}' WHERE storage_path='${theirs.replace('post-media/', '')}'`);
+    assert.equal(ok(await replay(s)), 1);
+    assert.deepEqual([providers.objectsUnder(s.user), providers.objectsUnder(other).length, (await db.query<Row>(mediaRecord(other, theirs))).length], [[], 3, 1]);
+  });
+  it('a post that names the file of somebody else loses its own files only', async () => {
+    const s = await subject(), other = await stranger(), path = (file: string) => file.replace('post-media/', ''), theirs = upload(other), mine = upload(s.user), post = randomUUID();
+    // 2083 made such rows from post texts. A new writer is refused.
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${post}','${s.user}','SYNTHETIC','private','active');
+      INSERT INTO post_media(post_id,user_id,media_type,mime_type,storage_path,thumbnail_storage_path,feed_storage_path) VALUES
+        ('${post}','${s.user}','image','image/jpeg','${path(theirs)}','${path(theirs).replace('.jpg', '.thumb.jpg')}','${path(theirs).replace('.jpg', '.feed.jpg')}'),
+        ('${post}','${s.user}','image','image/jpeg','${path(mine)}',NULL,NULL)`);
+    const outcomes = await replay(s), done = outcomes.find(outcome => outcome.ok)!;
+    assert.equal(ok(outcomes), 1);
+    assert.deepEqual([providers.objectsUnder(s.user), providers.objectsUnder(other).length], [[], 3]);
+    assert.deepEqual(done.warnings.filter(text => /somebody else/.test(text)), ['3 post media name(s) lead to a file of somebody else. Those files were kept']);
+    assert.doesNotMatch(String((await receipt(s)).worker_version), /storage-unconfirmed/, 'nothing of theirs was left');
+  });
+  it('a name that looks like theirs and leads nowhere marks the receipt', async () => {
+    const s = await subject(); await db.exec(NAMED['reviews.photos']!(s.user, `post-media/${s.user}%2F1700000000000.jpg`, ''));
+    const outcomes = await replay(s), done = outcomes.find(outcome => outcome.ok)!;
+    assert.deepEqual([ok(outcomes), done.steps.find(step => !step.ok)], [1, { step: 'collect_unclear_paths', ok: false, error: '1 stored file name(s) lead to no object' }]);
+    assert.equal((await receipt(s)).worker_version, `${DELETION_WORKER_VERSION}+storage-unconfirmed`);
+  });
+  it('more named files than one page holds all go', async () => {
+    const s = await subject(), count = 1_203, files = Array.from({ length: count }, (_, i) => `post-media/memories/${s.user}/${i}.jpg`);
+    // Each file is flushed to disk, in the process that also answers for Storage:
+    // let it answer the cases running beside this one.
+    for (const [i, file] of files.entries()) { providers.put(file); if (i % 10 === 0) await new Promise(setImmediate); }
+    await db.exec(`INSERT INTO appeals(appellant_id,target_type,target_id,reason,evidence_url) SELECT '${s.user}','post',gen_random_uuid(),'SYNTHETIC','post-media/memories/${s.user}/'||i||'.jpg' FROM generate_series(0,${count - 1}) i`);
+    const outcomes = await replay(s), done = outcomes.find(outcome => outcome.ok)!;
+    assert.deepEqual([ok(outcomes), done.steps.find(step => step.step === 'collect_appeals_file_paths')!.count, providers.objectsUnder(s.user)], [1, count, []]);
+  });
+  it('open reports against the person are named, and do not stop the deletion', async () => {
+    const s = await subject(), other = await stranger(), reports = (status: string, modern: string) => `
+      INSERT INTO reports(reporter_id,target_type,target_id,reason_code,status) VALUES('${other}','user','${s.user}','other','${status}');
+      INSERT INTO moderation_reports(reporter_id,subject_type,subject_id,subject_user_id,category,status) VALUES('${other}','user','${s.user}','${s.user}','other','${modern}');`;
+    await db.exec(reports('resolved', 'dismissed') + reports('dismissed', 'actioned'));
+    assert.deepEqual([(await report(s)).evidence.openReports, (await report(s)).reasons.includes('open_reports')], [0, false]);
+    await db.exec(reports('open', 'open') + reports('in_review', 'reviewing'));
+    const found = await report(s);
+    assert.deepEqual([found.nextAction, found.reasons, found.evidence.openReports], ['review_and_execute', ['open_reports', 'records_not_checked'], 4]);
+    assert.match(found.decisionNeeded!, /Reports about this person are still open/);
+    assert.equal(ok(await replay(s)), 1);
   });
   it('a profile photo, a cover and a recording nobody published go too', async () => {
     const s = await subject(), recording = randomUUID(), named = [`profile-media/avatars/${s.user}/${randomUUID()}.jpg`, `profile-media/covers/${s.user}/cover.jpg`, `post-media/${s.user}/capture-stamps/${recording}.mp4`, `post-media/memories/${s.user}/1.jpg`];
@@ -965,16 +1018,18 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     for (const outcome of await replay(s)) assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_held:open_dispute']);
     assert.deepEqual([await snapshot(s), (await report(s)).nextAction], [before, 'resolve_hold_then_review']);
   });
-  it('every column that can name a file, in a table that goes with the account, is collected or has a reason', async () => {
-    const found = (await db.query<Row>(`${GONE_TABLES} SELECT g.rel::regclass::text||'.'||a.attname AS key FROM gone g JOIN pg_attribute a ON a.attrelid=g.rel AND a.attnum>0 AND NOT a.attisdropped JOIN pg_class c ON c.oid=g.rel AND c.relnamespace='public'::regnamespace
-      WHERE a.atttypid IN ('text'::regtype,'text[]'::regtype,'varchar'::regtype,'jsonb'::regtype) AND a.attname ~ '(url|urls|path|paths|photo|photos|image|images|avatar|thumbnail|poster|video|audio|selfie|attachment|attachments|media|media_url_snapshot)$' ORDER BY 1`)).map(row => String(row.key));
+  it('every column that can hold the name of a file is collected or has a reason', async () => {
+    const found = (await db.query<Row>(`${GONE_TABLES}, loose AS (SELECT DISTINCT c.conrelid AS rel FROM pg_constraint c WHERE c.contype='f' AND c.confdeltype IN ('n','d') AND c.confrelid IN ('auth.users'::regclass,'public.profiles'::regclass))
+      SELECT DISTINCT a.attrelid::regclass::text||'.'||a.attname AS key FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid AND c.relnamespace='public'::regnamespace
+      WHERE a.attrelid IN (SELECT rel FROM gone UNION SELECT rel FROM loose) AND a.attnum>0 AND NOT a.attisdropped AND (a.atttypid IN ('jsonb'::regtype,'json'::regtype,'jsonb[]'::regtype) OR a.atttypid IN ('text'::regtype,'text[]'::regtype,'varchar'::regtype)
+        AND a.attname ~ '(^|_)(url|uri|path|file|photo|image|avatar|thumbnail|poster|video|audio|selfie|attachment|media|ref|reference|key|object|cover|icon|logo|picture|artwork|banner|src)s?(_snapshot)?$') ORDER BY 1`)).map(row => String(row.key));
     const byHand = ['stories.media_url', 'messages.media_url', 'messages.media_thumbnail_url', 'hidden_gems.image_url', 'reviews.photos', 'memory_items.media_url', 'profiles.avatar_url', 'profiles.cover_photo_url',
       'posts.media_urls', 'posts.media_thumbnail_url', 'post_media.storage_path', 'post_media.feed_storage_path', 'post_media.thumbnail_storage_path', 'media_assets.storage_path', 'media_assets.thumbnail_path', 'composer_upload_intents.storage_paths'];
-    const collected = new Set([...byHand, ...ACCOUNT_FILE_COLUMNS.flatMap(({ table, columns }) => columns.map(column => `${table}.${column}`))]);
-    const reviewed: Record<string, string> = REVIEWED_FILE_COLUMNS;
-    assert.deepEqual(ACCOUNT_FILE_COLUMNS.flatMap(({ table, columns }) => columns.map(column => `${table}.${column}`)).filter(key => !(key in NAMED) && key !== 'recording_capture_stamps.storage_path'), [], 'the cases above run on every one of them');
-    assert.deepEqual(found.filter(key => !collected.has(key) && !(key in reviewed)), [], 'a new column that can name a file has to be collected, or given a reason');
-    assert.deepEqual(Object.keys(reviewed).filter(key => collected.has(key) || !found.includes(key)), [], 'a reviewed column no longer needs a reason');
+    const listed = ACCOUNT_FILE_COLUMNS.flatMap(({ table, columns }) => columns.map(column => `${table}.${column}`)), collected = new Set([...byHand, ...listed]);
+    assert.ok(found.length > 300, `the schema was read (${found.length})`);
+    assert.deepEqual(listed.filter(key => !(key in NAMED) && key !== 'recording_capture_stamps.storage_path'), [], 'the cases above run on every one of them');
+    assert.deepEqual(found.filter(key => !collected.has(key) && !(key in REVIEWED_FILE_COLUMNS)), [], 'a new column that can name a file has to be collected, or given a reason');
+    assert.deepEqual(Object.keys(REVIEWED_FILE_COLUMNS).filter(key => collected.has(key) || !found.includes(key)), [], 'a reviewed column no longer needs a reason');
   });
   it('the removals that must succeed are exactly those whose rows the identity would leave behind', async () => {
     const account = await h.requested(), worker = h.worker(account.user);

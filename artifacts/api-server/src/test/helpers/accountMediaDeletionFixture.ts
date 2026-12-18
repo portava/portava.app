@@ -12,9 +12,10 @@ export type Row = Record<string, any>;
 export type Operation = { table: string; action: string; filters: [string, string, unknown][]; values?: Row; paths?: string[]; columns?: string };
 export type Reply = { data: any; error: unknown };
 
+/** An upload goes into the folder of whoever sends it, so that is whose path it has. */
 export function source(owner = accountId, uploader: string | null = accountId): Row {
-  return { id: assetId, owner_user_id: owner, uploader_user_id: uploader, storage_bucket: 'post-media', storage_path: `${owner}/original.mp4`,
-    thumbnail_path: `${owner}/thumb.jpg`, version: 4, media_type: 'video', moderation_status: 'approved', processing_status: 'ready',
+  return { id: assetId, owner_user_id: owner, uploader_user_id: uploader, storage_bucket: 'post-media', storage_path: `${uploader ?? owner}/original.mp4`,
+    thumbnail_path: `${uploader ?? owner}/thumb.jpg`, version: 4, media_type: 'video', moderation_status: 'approved', processing_status: 'ready',
     deleted_at: null, purge_status: 'not_requested', updated_at: timestamp, size_bytes: 128, duration_ms: 2000 };
 }
 
