@@ -1,8 +1,8 @@
--- Rollback for rab_answer_write_deadline.sql (RAB-05). Drops exactly the four functions it
--- creates; no table, row or other function is touched.
--- ORDER: deploy the API WITHOUT the RAB-05 route patch first (the patched routes call
--- these functions and answer 500 update_failed / db_error, writing nothing, when they are
--- missing), then run this file.
+-- Drops exactly the four functions 4372 creates. No table, row, receipt or other
+-- function is touched, and answers already recorded stand.
+-- ORDER: first deploy an API whose Accept, Decline and Suggest do not call these
+-- functions. A caller left behind is refused and writes nothing. Then run this file
+-- and remove 4372 from the target's migration ledger, so a later apply is not skipped.
 BEGIN;
 DROP FUNCTION IF EXISTS public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text);
 DROP FUNCTION IF EXISTS public.rab_answer_open_request(uuid, uuid, uuid, uuid, text, text);

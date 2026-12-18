@@ -77,6 +77,7 @@ describe(
         "4208_rab_rescue_meetup",
         "4259_rab_buddy_quote_revisions",
         "4306_rab_prestart_cash_search",
+        "4373_rab_quote_write_deadline",
       ]) {
         await query(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
       }

@@ -1,9 +1,7 @@
 -- RAB-05 · The Buddy answer window is decided at the write, by PostgreSQL's clock.
 --
--- MIGRATION NUMBER: UNASSIGNED. Codex owns migration numbering. Install this file as
--- artifacts/api-server/src/migrations/<NNNN>_rab_answer_write_deadline.sql only after
--- Codex assigns <NNNN> against the final combined tree (see the delivery README).
--- Rollback: rab_answer_write_deadline.rollback.sql (drops exactly what this creates).
+-- Install before the API that calls these functions. Quoted answers are repaired
+-- separately, in their own owner, by 4373. Rollback: scripts/rollback/4372_*.sql.
 --
 -- WHY. POST /rent-a-buddy/bookings/:id/accept, /decline and /suggest checked the
 -- answer window with a JavaScript timestamp taken before they sent the write. A write
