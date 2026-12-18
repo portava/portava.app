@@ -419,6 +419,8 @@ export interface PassportStamp {
   verification?: StampVerification;
   /** AI-generated universal stamp artwork image URL (from the stamp definition). */
   universalArtworkUrl?: string;
+  /** Same-version catalog rendition, valid only while full matches the definition. */
+  chipArtwork?: { full: string; thumb: string };
   /**
    * Source city name for city-kind stamps (from the v2 pipeline).
    * Destination grouping matches on this when present, so display labels

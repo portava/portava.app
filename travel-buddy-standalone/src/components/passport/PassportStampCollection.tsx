@@ -79,15 +79,19 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
   // attempt (`attempt`), so a failure of old artwork (including one delivered
   // late) can never hide newer artwork, and a changed source is tried afresh
   // while an unchanged failed one is not retried on every render.
-  const artUri = stamp.universalArtworkUrl || undefined;
-  const [art, setArt] = useState({ uri: artUri, attempt: 0, failed: false });
-  if (art.uri !== artUri) {
-    setArt({ uri: artUri, attempt: art.attempt + 1, failed: false });
+  const full = stamp.universalArtworkUrl || undefined;
+  const thumb = stamp.chipArtwork && stamp.chipArtwork.full === full
+    ? stamp.chipArtwork.thumb : undefined;
+  const [art, setArt] = useState({ full, thumb, attempt: 0, failures: 0 });
+  if (art.full !== full || art.thumb !== thumb) {
+    setArt({ full, thumb, attempt: art.attempt + 1, failures: 0 });
   }
+  const artUri = thumb && art.failures === 0 ? thumb : full;
   const attempt = art.attempt;
   const onArtError = () =>
-    setArt((cur) => (cur.attempt === attempt ? { ...cur, failed: true } : cur));
-  const showArt = !!artUri && art.uri === artUri && !art.failed;
+    setArt((cur) => (cur.attempt === attempt
+      ? { ...cur, attempt: attempt + 1, failures: cur.failures + 1 } : cur));
+  const showArt = !!artUri && art.failures < (thumb ? 2 : 1);
   const verification = stampVerification(stamp);
   const handlePress = () => {
     // §32 stamp_viewed — ids/enums only, never the stamp label text.
@@ -104,6 +108,7 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
       {showArt ? (
         <View style={[ch.artArea, { backgroundColor: accent, padding: 0 }]}>
           <Image
+            key={attempt}
             source={{ uri: artUri }}
             style={ch.artImage}
             resizeMode="cover"

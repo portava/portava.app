@@ -3,6 +3,7 @@
  * definition artwork changes in place after an earlier load failure.
  */
 import React from 'react';
+import { mapStamp, toLegacyStamp } from '../../../services/passportStampMappers.ts';
 import { render, screen, act, fireEvent } from '@testing-library/react-native';
 import { setPassportTelemetrySink, resetPassportTelemetrySink, type PassportTelemetryEvent } from '../../../features/passport/passportTelemetry.ts';
 import { PassportStampCollection } from '../PassportStampCollection.tsx';
@@ -141,4 +142,41 @@ describe('PassportStampCollection — artwork changes in place', () => {
       resetPassportTelemetrySink();
     }
   });
+});
+
+const mapped = (fields: Record<string, unknown>) => toLegacyStamp(mapStamp({
+  id: 's1', earned_at: '2026-01-02T00:00:00Z',
+  definition: { name: 'Da Nang', universal_artwork_url: A },
+  ...fields,
+}));
+
+it('uses a matching thumbnail, then the definition once, then the placeholder', async () => {
+  const item = mapped({ activeArtworkUrl: A, thumbnailUrl: B });
+  const view = await render(ui([item]));
+  expect(uris()).toEqual([B]);
+  const old = images()[0];
+  await fail(old);
+  expect(uris()).toEqual([A]);
+  await fail(old);
+  expect(uris()).toEqual([A]);
+  await fail(images()[0]);
+  expect(uris()).toEqual([]);
+  await view.rerender(ui([mapped({ activeArtworkUrl: A, thumbnailUrl: B + '?new' })]));
+  expect(uris()).toEqual([B + '?new']);
+  await fail(old);
+  expect(uris()).toEqual([B + '?new']);
+});
+
+it('keeps definition art when version, signature, or source pairing differs', async () => {
+  const view = await render(ui([mapped({ activeArtworkUrl: B, thumbnailUrl: B + '?small' })]));
+  expect(uris()).toEqual([A]);
+  for (const fields of [
+    { activeArtworkUrl: A + '?v=2', thumbnailUrl: B },
+    { activeArtworkUrl: A, thumbnail_url: B },
+    { activeArtworkUrl: A, thumbnailUrl: 'unsigned/path' },
+    { thumbnailUrl: B },
+  ]) {
+    await view.rerender(ui([mapped(fields)]));
+    expect(uris()).toEqual([A]);
+  }
 });

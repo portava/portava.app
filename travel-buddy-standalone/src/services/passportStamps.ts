@@ -47,6 +47,8 @@ export interface PassportStampNew {
   activeArtworkUrl: string | null;
   /** Thumbnail (≈256px) for small render targets — null when no premium composited version */
   thumbnailUrl?: string | null;
+  /** Same-version catalog rendition, valid only while full matches the definition. */
+  chipArtwork?: { full: string; thumb: string };
 }
 
 export interface PassportMemory {
