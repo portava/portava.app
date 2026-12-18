@@ -80,6 +80,25 @@ it('notification cancellation aborts this job and removes its native listener', 
     assert.equal(lifetime.signal.aborted, true); assert.equal(n.listeners.size, 0);
   } finally { lifetime.dispose(); }
 });
+it('on React Native, whose AbortController drops the reason, only a user cancel is stored natively', async () => {
+  const Native = globalThis.AbortController;
+  // Same shape as the abort-controller package React Native installs.
+  globalThis.AbortController = class extends Native { override abort() { super.abort(); } };
+  try {
+    for (const by of ['user', 'session', 'disposed'] as const) {
+      const { lifetime, change } = ownerFixture(); const n = nativeFixture(); const calls: string[] = [];
+      n.native.cancelOwnerAsync = async (key) => { calls.push(`cancel ${key}`); };
+      n.native.clearAsync = async (key) => { calls.push(`clear ${key}`); };
+      await androidUploadTasks(n.native, lifetime, 'https://storage.example');
+      if (by === 'user') lifetime.cancel(); else if (by === 'session') change(); else lifetime.dispose();
+      assert.notEqual(lifetime.signal.reason, by, 'the fixture must drop the reason');
+      assert.equal(lifetime.endedBy(), by);
+      assert.deepEqual(calls, [`${by === 'user' ? 'cancel' : 'clear'} ${lifetime.key}`]);
+      lifetime.dispose();
+      assert.equal(lifetime.endedBy(), by, 'the first end wins');
+    }
+  } finally { globalThis.AbortController = Native; }
+});
 function deps(overrides: Partial<PipelineDeps> = {}): PipelineDeps {
   return {
     createShell: async () => ({ ok: true, data: { id: 'post' } }), reserveSlot: async () => ({ ok: true, data: { mediaId: 'media', uploadUrl: 'signed' } }),

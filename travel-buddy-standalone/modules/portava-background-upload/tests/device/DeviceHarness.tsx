@@ -144,7 +144,7 @@ const cases: Array<[string, () => Promise<unknown>]> = [
     await until(() => upload.state.sent > 0, 15_000, 'no progress event reached JavaScript');
     await host('tap-cancel', {});
     await until(() => lifetime.signal.aborted, 10_000, 'JavaScript never heard about the tap');
-    check(lifetime.signal.reason === 'user', `abort reason ${String(lifetime.signal.reason)}`);
+    check(lifetime.endedBy() === 'user', `ended by ${String(lifetime.endedBy())}`);
     check((await upload.done).error, 'the cancelled upload resolved');
     check(await native!.wasCancelledAsync(lifetime.key), 'the tap was not stored');
   }],
@@ -153,12 +153,19 @@ const cases: Array<[string, () => Promise<unknown>]> = [
     const name = `slow-home-${run}`;
     const upload = await start(await transport(lifetime), name);
     await until(() => upload.state.sent > 0, 15_000, 'no progress event reached JavaScript');
-    await host('home', {});
+    // React Native pauses JS timers (and so fetch) in the background. The driver
+    // therefore presses Home after answering, watches Storage accept the object
+    // while the app is away, and only then brings the app back.
+    const seen: string[] = [];
+    const watch = AppState.addEventListener('change', (state) => { seen.push(state); });
+    await host('home', { name });
     const before = upload.state.sent;
     const result = await upload.done;
+    await until(() => AppState.currentState === 'active' && seen.includes('background'), 60_000, `app states ${seen.join()}`);
+    watch.remove();
     check(result.status === 200, `got ${result.status} ${result.error}`);
     check(before < PART, 'the upload was already finished when Home was pressed');
-    check(AppState.currentState === 'background', `app state was ${AppState.currentState}`);
+    check((await host<{ background: boolean }>('finished-away', { name })).background, 'Storage did not receive it while the app was away');
     check((await verify(name, 0, PART)).matches, 'stored bytes differ');
     lifetime.dispose();
     return { sentBeforeHome: before };

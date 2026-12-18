@@ -31,6 +31,8 @@ const storage = async (path, init = {}) => {
   return response;
 };
 const incomplete = new Set();
+/** Object name → whether the app was on screen ('front') or not ('away') when Storage accepted it. */
+const accepted = new Map();
 const results = [];
 let finish;
 const finished = new Promise((resolve) => { finish = resolve; });
@@ -77,7 +79,17 @@ const harness = {
     return { aborted: incomplete.has(name) };
   },
   async 'tap-cancel'() { await tapCancel(); return {}; },
-  async home() { adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'); await sleep(1000); return {}; },
+  async home({ name }) {
+    void (async () => {
+      await sleep(500);
+      adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+      for (let i = 0; i < 600 && !accepted.has(name); i++) await sleep(100);
+      await sleep(1000);
+      adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+    })().catch((error) => log(`home: ${error.message}`));
+    return {};
+  },
+  async 'finished-away'({ name }) { return { background: accepted.get(name) === 'away' }; },
   async result(result) { results.push(result); log(`${result.ok ? 'PASS' : 'FAIL'} ${result.name} (${result.ms} ms) ${JSON.stringify(result.detail ?? null)}`); return {}; },
   async done(summary) { finish(summary); return {}; },
 };
@@ -96,14 +108,22 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
   const name = url.pathname.split('/').pop();
   const { host: _host, ...headers } = req.headers;
   const upstream = http.request(new URL(req.url, STORAGE), { method: req.method, headers }, (answer) => {
-    log(`storage answered ${answer.statusCode} for ${name}`);
+    let where = '';
+    if (answer.statusCode === 200) {
+      where = /topResumedActivity=.*com\.passporttravelbuddy\.app/.test(adb('shell', 'dumpsys', 'activity', 'activities')) ? 'front' : 'away';
+      accepted.set(name, where);
+    }
+    log(`storage answered ${answer.statusCode} for ${name} ${where}`);
     res.writeHead(answer.statusCode, answer.headers); answer.pipe(res);
   });
   upstream.on('error', () => res.destroy());
   res.on('close', () => { if (!req.complete) { incomplete.add(name); upstream.destroy(); } });
+  let wake = () => {};
+  upstream.on('drain', () => wake());
+  upstream.on('close', () => wake());
   try {
     for await (const chunk of req) {
-      if (!upstream.write(chunk)) await new Promise((resolve) => { upstream.once('drain', resolve); upstream.once('close', resolve); });
+      if (!upstream.write(chunk) && !upstream.destroyed) await new Promise((resolve) => { wake = resolve; });
       // "slow-" objects take about 25 s for 4 MiB, long enough to act on mid-transfer.
       if (name.startsWith('slow-')) await sleep(Math.ceil((chunk.length / (4 * 1024 * 1024)) * 25_000));
     }
