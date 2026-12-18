@@ -43,6 +43,11 @@ if [[ $arm == *+* ]]; then
 fi
 pg_ctl -D "$work/base" -m fast -w stop >/dev/null
 
+# Only a completed mixed replay supplies additional SQL to the release planner.
+unset CROSSWALK_PR827_MIGRATIONS
+if [[ "$tree" == release && "${arm%%+*}" != release ]]; then
+  export CROSSWALK_PR827_MIGRATIONS="$root/pr827/artifacts/api-server/src/migrations"
+fi
 first=postconditionAmendments.db.test.ts
 if [ "$tree" = release ]; then
   mapfile -t files < <(cd "$api/src/test/db" && ls ./*.db.test.ts | sed 's#^\./##' | grep -vxF "$first")

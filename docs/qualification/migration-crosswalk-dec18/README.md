@@ -9,7 +9,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 - **The two histories apply together.** All seven orders apply through 4387 on local PostgreSQL 16 and 17 servers. GitHub Actions has confirmed them through 4385 on PostgreSQL 16 and 17 so far. The seventh order separately tests the planner’s handling of 4383.
 - **One real schema conflict.** Release 4383 gives the server role back four privileges that PR 827 removes on purpose. Which side wins depends only on whether 4383 runs after the PR 827 files. On shared CI it would, so PR 827's protection would be lost. The release branch's planner now refuses that, using this comparison's first results.
 - **The planner refuses three situations, and all are right.** It refuses shared CI's 68 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
-- **Each branch's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail there, and pass on PR 827 alone. At least 14 release tests fail there too, and pass on a clean release. That second number comes from local runs of eight of the 257 release suite files. No job that runs all the release suites has finished yet, on any order. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
+- **Each branch's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail there, and pass on PR 827 alone. The earlier run found 14 release failures. The [reconciled suites](#release-replay-after-reconciliation) isolate the remaining grant conflict in those tests. No job that runs all the release suites has finished yet, on any order. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
 - **There is no SQL rollback for the whole set.** The 68 pending files share 67 rollback scripts because 4362 and 4387 roll back together. Running all 67 on the paused disposable database left 261 catalog differences and 41 receipts. A restore is the only complete way back. [The ordered plan is below](#rollback).
 - **The ledger check and `certify:migrations` stay red on shared CI until PR 827's files are in the tree.** Applying the 68 files does not fix either. [Details below](#what-keeps-the-ledger-check-red).
@@ -55,7 +55,7 @@ D1 belongs to whoever owns Discovery retention and creator rates. D6 belongs to 
 
 ### Release tests that fail on a mixed database
 
-I ran the eight release suites named here on local PostgreSQL 17 copies of `release`, `shared-ci`, `pr827-first` and `shared-ci` with proposals A, C, D, E and F. All eight pass on the clean release: 101 tests, none skipped. On each mixed copy the same 14 tests fail, in seven of the files. Finding N16 covers them. GitHub Actions has confirmed only the two `postconditionAmendments` failures on `shared-ci`, in run 50268675663.
+Before reconciliation I ran the eight release suites named here on local PostgreSQL 17 copies of `release`, `shared-ci`, `pr827-first` and `shared-ci` with proposals A, C, D, E and F. All eight pass on the clean release: 101 tests, none skipped. On each mixed copy the same 14 tests fail, in seven of the files. Finding N16 covers them. GitHub Actions has confirmed only the two `postconditionAmendments` failures on `shared-ci`, in run 50268675663.
 
 | Suite file | Failures | Cause |
 | --- | --- | --- |
@@ -66,6 +66,12 @@ I ran the eight release suites named here on local PostgreSQL 17 copies of `rele
 With proposal A, two more fail because of D1: `serviceGrantRepair` and one more check in `discoveryRlsExplicitPolicies`. Both expect 4383's grants.
 
 PR 827 already changed all seven files with a cause above. With its versions (except `postconditionAmendments`, which stayed release's), and its four entries in `postconditionAmendments.ts` added to release's list, every one of those 14 tests passes on a mixed database. Three other checks then fail. `discoveryRlsExplicitPolicies` needs a hand merge, because PR 827's version does not know release's 4355. The entry for 3376, and that suite's check that the server role cannot read `discovery_shadow_serves`, are right only if PR 827's limits stand (D1).
+
+### Release replay after reconciliation
+
+The [runner](run-suites.sh) now passes the PR 827 migration directory to the release tests only after a mixed replay succeeds. The production planner checks the SQL digests when reasserting the historical media and private helper rules. The tests preserve the original media attachment checks on release, require the restricted author edits on mixed copies and check migration 4355's refusal of saves to pending places on both. The expected permissions come from the selected replay history.
+
+On PostgreSQL 16.15, all 71 amendment tests passed on release, merged, PR 827 first and shared-ci-g. The merged and shared-ci-g copies previously failed five each. The six related suites passed 47 of 47 on shared-ci-g. On merged, 46 passed and R6 refused the restored raw read. The earlier N16 exceptions have been removed from the suite runner. Each listed D1 failure still counts as a failure. The checks do not settle the rollout decision.
 
 The other 17 suite files that PR 827 changed and both trees have need the API packages and have not run on a mixed database, so the list in [known-suite-failures.csv](known-suite-failures.csv) may grow.
 
@@ -232,7 +238,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | F10 | Release shows trip crew a route that PR 827's SQL and owner decision 9 keep private. | Decision D4. |
 | F12 | Approving a studio edition leaves the tour route on the old package. | Decision D5. |
 | N6 | Release's database refuses a host's active bookings when their hours overlap, set-up time included. A booking with no start time counts as at least 24 hours. PR 827's database has no such rule; its server compares hours only when a host accepts. | Decision D6. |
-| N16 | The mixed database still breaks release tests for media grants and other branch-specific behavior. | Reconcile the six shared test files against the chosen policy. The release planner now checks PR 827’s recorded successors. |
+| N16 | The earlier release tests assumed a single history for media grants, sequences and Trail policies. | The reconciled checks now use the replay history. Run the remaining suites and settle D1. |
 | N20 | With 4387 applied, PR 827's server and the one on `main` cannot store any notice, safety alerts included, or retry a push. | Run only the merged server on such a database, with release's way of storing notices and PR 827's consent checks added to it. Stop the old retry workers first. |
 | N21 | 4082 fixes a payout's amount once its 23 hours start. Release corrects the amount just before it sends. On a database with both, a payout whose amount has changed is never sent. | Decide under D3: allow a new amount while nothing has been sent, or cancel the payout and plan it again. |
 | F21 | Release accepts mentions that PR 827's trigger then refuses, so they vanish without notice. | Keep PR 827's tagging rule and its error mapping in `routes/tags.ts`. |
