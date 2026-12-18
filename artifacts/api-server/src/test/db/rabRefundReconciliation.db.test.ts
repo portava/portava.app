@@ -483,6 +483,7 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     assert.equal(await state(), "released", "nothing was ever asked");
     await open(true);
     assert.equal(await state(), "reconcile");
+    assert.equal(await w.one("SELECT public.rab_claim_rescue_finance()"), null, "the sweep takes only a closed rescue: the payer may still correct the card");
     await w.db.query("UPDATE public.rent_buddy_booking_payments SET provider_cancel_owed=false WHERE booking_id=$1", [b.booking]);
     assert.equal(await state(), "reconcile", "recorded before its cancellation was owed");
     const [first] = await attempts();

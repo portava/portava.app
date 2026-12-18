@@ -46,6 +46,28 @@ const ask = (trigger: RefundTrigger = "cancelled_before_service", amountMinor?: 
 /** The payer's card form, still open on an old attempt. It talks to the provider, not to this server. */
 const lateConfirm = async (p: BookingPaymentRecord) => (await deps.provider.confirmPaymentIntent({ idempotencyKey: `late:${p.id}:${fake.control.webhooks.pending().length}`, intent: handle(p), paymentMethodRef: "fake_pm_late", returnUrl: null })).status;
 const refundsAtProvider = () => [...store.refunds.values()].filter((r) => r.refundRef).map((r) => ({ payment: r.bookingPaymentId, amount: r.amountMinor }));
+/** Every call of one kind that reached the provider, by the intent it was about. */
+const asked = (operation: "cancelPaymentIntent" | "refundPayment") => {
+  const real = deps.provider, calls: string[] = [];
+  deps = { ...deps, provider: { ...real, [operation]: async (req: { intent: { intentRef: string } }) => { calls.push(req.intent.intentRef); return (real[operation] as (r: unknown) => unknown)(req); } } as PaymentProvider };
+  return calls;
+};
+/** The provider makes the refund of this attempt, and its answer is lost on the way. */
+const loseRefundAnswer = (of: BookingPaymentRecord) => {
+  const real = deps.provider;
+  let lost = false;
+  deps = { ...deps, provider: { ...real, refundPayment: async (req) => {
+    const r = await real.refundPayment(req);
+    if (lost || req.intent.intentRef !== of.intentRef) return r;
+    lost = true;
+    return { status: "unavailable", provider: "fake", reason: "provider_unreachable", detail: "the answer was lost (stub)" } as unknown as typeof r;
+  } } };
+};
+/** What each attempt's refunds and journal entries say: nothing of one may be counted for the other. */
+const settled = (p: BookingPaymentRecord) => {
+  const refunds = [...store.refunds.values()].filter((x) => x.bookingPaymentId === p.id), entries = [...ledger.postings.keys()].filter((k) => k.includes(p.id));
+  return { state: row(p).state, refunded: row(p).amountRefundedMinor, refunds: refunds.map((x) => [x.state, x.refundRef !== null]), entries: entries.length };
+};
 const down = (n = 1) => { for (let i = 0; i < n; i++) fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable"); };
 /** Nobody here was told that a payment is over. */
 const saysNothingIsCancelled = (r: SliceOutcome) => {
@@ -142,6 +164,28 @@ describe("one attempt", () => {
     assert.equal(await atProvider(p), "canceled");
   });
 
+  for (const check of [false, true]) it(`the payer corrects the card in the sheet that is still open${check ? ", and the bank checks once more" : ""}: the same attempt is paid, and nothing here ends it first`, async () => {
+    const p = await failedAtTheBank();
+    assert.equal(row(p).providerCancelOwed, true);
+    const ended = asked("cancelPaymentIntent");
+    // Events of the failure can come again, and so can the look at what is owed. None of it ends the attempt.
+    const again = late; late = []; for (const d of again) await processPaymentWebhook(deps, d);
+    if (check) {
+      fake.control.script.requireActionOnNextConfirm();
+      assert.equal(await lateConfirm(p), "requires_action");
+      await deliver();
+      assert.deepEqual([row(p).state, ended], ["failed", []], "not paid yet, and left alone");
+      fake.control.completePayerAction(p.intentRef!, "authenticated");
+    } else assert.equal(await lateConfirm(p), "ok");
+    await deliver();
+    const { state, amountCapturedMinor, providerCancelOwed } = row(p);
+    assert.deepEqual([{ state, amountCapturedMinor, providerCancelOwed }, bookingStatus(), ended], [{ state: "succeeded", amountCapturedMinor: 4400, providerCancelOwed: false }, "captured", []]);
+    assert.equal(ledger.balance("user_payable", partyIdFor(BUDDY), "USD"), -3600);
+    const next = await checkout();
+    assert.ok(next.httpStatus >= 300, JSON.stringify(next));
+    assert.deepEqual([attempts().length, ended], [1, []], "paid: no other attempt, and none ended");
+  });
+
   it("refused while the bank was checking: the provider repeats that refusal, and the attempt is ended all the same", async () => {
     const p = await failedAtTheBank();
     // The first request met a payment being processed. Its refusal is what the key answers from then on.
@@ -227,6 +271,36 @@ describe("two attempts, nothing captured", () => {
     saysNothingIsCancelled(r);
   });
 
+  for (const heard of [true, false]) it(`one is captured while the other is being ended${heard ? "" : ", and its event is late"}: not called cancelled, and asking again refunds it once`, async () => {
+    const [first, second] = await twoAttempts(), real = deps.provider;
+    deps = { ...deps, provider: { ...real, cancelPaymentIntent: async (req) => {
+      const r = await real.cancelPaymentIntent(req);
+      if (req.intent.intentRef === first.intentRef) { assert.equal(await lateConfirm(second), "ok"); if (heard) await deliver(); }
+      return r;
+    } } };
+    const r = await ask();
+    assert.equal(r.httpStatus, 409, JSON.stringify(r.body));
+    saysNothingIsCancelled(r);
+    deps = { ...deps, provider: real };
+    await deliver();
+    assert.equal(bookingStatus(), "captured");
+    assert.equal((await ask()).httpStatus, 202);
+    await deliver();
+    assert.deepEqual([refundsAtProvider(), bookingStatus()], [[{ payment: second.id, amount: 4400 }], "refunded"]);
+  });
+
+  it("another attempt is captured after the last one was ended, before the answer: not called cancelled", async () => {
+    const p = await failedAtTheBank(), list = store.listPaymentsForBooking.bind(store);
+    let lists = 0;
+    deps = { ...deps, store: { ...store, listPaymentsForBooking: async (id) => {
+      if (++lists === 2) store.payments.set("new", { ...row(p), id: "new", attemptNo: 2, idempotencyKey: "another", intentRef: "fake_pi_other", intentState: "succeeded", state: "succeeded", amountCapturedMinor: 4400, providerCancelOwed: false });
+      return list(id);
+    } } };
+    const r = await ask();
+    assert.deepEqual([lists, r.httpStatus, r.body["error"]], [2, 409, "payment_reconciling"], JSON.stringify(r.body));
+    saysNothingIsCancelled(r);
+  });
+
   it("asked twice at once: one answer, every intent ended, nothing booked", async () => {
     const [first, second] = await twoAttempts();
     const both = await Promise.all([ask(), ask()]);
@@ -295,6 +369,45 @@ describe("two attempts, one or both captured", () => {
     assert.equal(bookingStatus(), "refunded");
     assert.equal(ledger.balance("processor_clearing", null, "USD"), 0);
     assert.equal(refundsAtProvider().length, 2);
+  });
+
+  for (const lostOne of ["first", "second", "both"] as const) it(`both captured, and the provider's answer is lost for ${lostOne}: each refund is settled by its own report, and asking again sends nothing twice`, async () => {
+    const [first, second] = await paidAndOpen();
+    assert.equal(await lateConfirm(second), "ok");
+    await deliver();
+    if (lostOne !== "second") loseRefundAnswer(first);
+    if (lostOne !== "first") loseRefundAnswer(second);
+    const r = await ask();
+    assert.ok(r.httpStatus >= 300, JSON.stringify(r.body));
+    assert.doesNotMatch(String(r.body["message"]), /nothing was refunded|not charged/i);
+    const keys = [...store.refunds.values()].map((x) => x.idempotencyKey);
+    assert.deepEqual([keys.length, new Set(keys).size], [2, 2], "a refund of its own for each charge");
+    // Only the first one's events: the other is still as unanswered as it was.
+    const before = settled(second);
+    await deliver(first);
+    assert.deepEqual([settled(first).state, settled(first).refunds, settled(second)], ["refunded", [["succeeded", true]], before]);
+    assert.notEqual(bookingStatus(), "refunded");
+    await ask();
+    await deliver();
+    await ask();
+    await deliver();
+    const own = { state: "refunded", refunded: 4400, refunds: [["succeeded", true]] };
+    assert.deepEqual([first, second].map((p) => { const { entries, ...rest } = settled(p); assert.equal(entries, 2, "its capture and its refund"); return rest; }), [own, own]);
+    assert.deepEqual([bookingStatus(), ledger.balance("processor_clearing", null, "USD"), ledger.balance("user_payable", partyIdFor(BUDDY), "USD")], ["refunded", 0, 0]);
+  });
+
+  it("captured late and asked for twice at once: each charge is refunded once", async () => {
+    const [first, second] = await paidAndOpen();
+    assert.equal(await lateConfirm(second), "ok");
+    await deliver();
+    const sent = asked("refundPayment");
+    const both = await Promise.all([ask(), ask()]);
+    for (const r of both) assert.doesNotMatch(String(r.body["message"]), /nothing was refunded|not charged/i, JSON.stringify(r.body));
+    await deliver();
+    await ask();
+    await deliver();
+    assert.deepEqual([[...sent].sort(), [settled(first), settled(second)].map((x) => [x.state, x.refunded, x.entries])], [[first.intentRef, second.intentRef].sort(), [["refunded", 4400, 2], ["refunded", 4400, 2]]]);
+    assert.deepEqual([bookingStatus(), ledger.balance("processor_clearing", null, "USD")], ["refunded", 0]);
   });
 
   it("both captured and one refund refused: the answer does not say that nothing was refunded", async () => {

@@ -50,3 +50,19 @@ export async function endAttempt(
   if (r.value.intentRef === p.intentRef && r.value.state === "canceled" && r.value.amountCapturedMinor === 0) return { ended: true };
   return { ended: false, answered: true, retriable: false, reason: r.value.state };
 }
+
+/**
+ * End every one of a booking's payments that can still be captured, and record each that ended. Returns those that did not
+ * end, with why: while there is one, money can still be taken. It refunds nothing and leaves the booking as it is, so a
+ * caller that says "cancelled" reads the payments once more first (refunds.ts).
+ */
+export async function endOpenAttempts(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[], reason: CancelReason): Promise<ReadonlyArray<Extract<Ending, { ended: false }>>> {
+  const left: Array<Extract<Ending, { ended: false }>> = [];
+  for (const p of payments.filter(mayStillBeTaken)) {
+    const r = await endAttempt(deps, p, reason);
+    if (!r.ended) { left.push(r); continue; }
+    const w = await deps.store.updatePayment(p.id, { state: "canceled", providerCancelOwed: false, intentState: "canceled", updatedAt: deps.now().toISOString() });
+    if (!w.ok) left.push({ ended: false, answered: false, retriable: true, reason: "store_unavailable" });
+  }
+  return left;
+}

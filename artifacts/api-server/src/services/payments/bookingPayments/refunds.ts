@@ -39,7 +39,7 @@ import type { CancelReason, RefundReason, UnavailableReason } from "../PaymentPr
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { refundFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
-import { endAttempt, mayStillBeTaken } from "./openAttempts.js";
+import { endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
 import { feeReturnKey } from "./paymentWrite.js";
 import { payoutMayHaveLeft } from "./payouts.js";
 import { attemptOf, lastAttempts, refundDecidedMinor } from "./refundAttempts.js";
@@ -347,7 +347,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   const answer = answerForAll(charges, answers);
   if (!everything || answer.httpStatus >= 300) return answer;
   // The money is on its way back. Another attempt must not take it again.
-  const left = await endAll(deps, ps.value.filter(mayStillBeTaken), CANCEL_REASON[req.trigger]);
+  const left = await endOpenAttempts(deps, ps.value, CANCEL_REASON[req.trigger]);
   if (left.length === 0) return answer;
   return outcome(202, { ...answer.body, openPayments: left.length, message: `${String(answer.body["message"])} ${STILL_OPEN}` });
 }
@@ -368,18 +368,6 @@ function answerForAll(charges: readonly BookingPaymentRecord[], answers: readonl
   return outcome(refused.httpStatus, { ...refused.body, refunds, message: "This booking was paid more than once. One payment is being refunded. Another could not be refunded yet. Please ask again or contact support." });
 }
 
-/** End each attempt at the provider and record it. The ones that are still open, with why. */
-async function endAll(deps: PaymentSliceDeps, open: readonly BookingPaymentRecord[], reason: CancelReason): Promise<Array<{ readonly answered: boolean; readonly retriable: boolean; readonly reason: string }>> {
-  const left = [];
-  for (const p of open) {
-    const r = await endAttempt(deps, p, reason);
-    if (!r.ended) { left.push(r); continue; }
-    const w = await deps.store.updatePayment(p.id, { state: "canceled", providerCancelOwed: false, intentState: "canceled", updatedAt: deps.now().toISOString() });
-    if (!w.ok) left.push({ answered: false, retriable: true, reason: "store_unavailable" });
-  }
-  return left;
-}
-
 /** Nothing to give back: end what could still be captured. "Cancelled" is said only once no attempt is left that can be. */
 async function cancelOpenAttempts(deps: PaymentSliceDeps, booking: BookingForPayment, payments: readonly BookingPaymentRecord[], trigger: RefundTrigger): Promise<SliceOutcome> {
   const open = payments.filter(mayStillBeTaken);
@@ -390,7 +378,7 @@ async function cancelOpenAttempts(deps: PaymentSliceDeps, booking: BookingForPay
       : taken.length > 0 ? "This booking's payment is disputed with the payer's bank, and the dispute decides it. Nothing was refunded."
       : "No payment was taken for this booking.");
   }
-  const left = await endAll(deps, open, CANCEL_REASON[trigger]);
+  const left = await endOpenAttempts(deps, payments, CANCEL_REASON[trigger]);
   if (left.length > 0) {
     const unsure = left.find((l) => !l.answered);
     return unsure
