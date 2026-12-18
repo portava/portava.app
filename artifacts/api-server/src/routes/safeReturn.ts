@@ -57,7 +57,7 @@ import {
   sendMissedCheckIn,
   notifyTrustedCircle,
   notifyHost,
-  notifyTripCrew,
+  notifyTripCrew, CHECKED_IN,
   alertFellShort,
   type AlertOutcome,
 } from "../services/safeReturn/SafeReturnNotificationService";
@@ -869,7 +869,7 @@ router.post("/me/safe-return/sessions/:id/trigger-missed", async (req, res) => {
       }
       outcomes.trustedCircle = await notifyTrustedCircle(db, session, contacts, !contactsRead.ok);
       // Mark contacts as notified — only the ones an alert was attempted for.
-      const stamps = await Promise.all(contacts.map((c) => markContactNotified(db, c.id)));
+      const stamps = await Promise.all((outcomes.trustedCircle.reason === CHECKED_IN.reason ? [] : contacts).map((c) => markContactNotified(db, c.id)));
       if (stamps.some((r) => !r.ok)) {
         req.log.error({ sessionId: session.id }, "safe-return escalation: notified_at not stamped for every contact");
       }
@@ -1049,7 +1049,7 @@ router.post("/me/safe-return/sessions/:id/live-share/stop", async (req, res) => 
 
 router.get(
   "/safe-return/live-share/:shareId",
-  requireSafeReturnRecipient,
+  (_req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); next(); }, requireSafeReturnRecipient,
   async (req, res) => {
     const { db, callerUserId } = (req as any).safeReturnRecipient as {
       db: NonNullable<ReturnType<typeof getServiceClient>>;

@@ -47,7 +47,7 @@
  * registers it and calls `serveMapProjection` below, so the two paths cannot
  * serve two projections.
  */
-import { Router, type Request, type Response } from "express";
+import { Router, type Request, type Response } from "express"; import type { SupabaseClient } from "@supabase/supabase-js"; import { fetchBlockedSet } from "../../../lib/blocks.js"; import { isAcceptedStatus } from "../../../domain/trips/invariants/tripMembership.js";
 
 import { requireUser, requireTripMember, sendError } from "../../../lib/http.js";
 import { getServiceClient } from "../../../lib/supabase.js";
@@ -413,10 +413,10 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
       safetyPoints = unread("safe_return_sessions could not be read");
       safetyLogisticsReading = "not assembled: the safety half could not be read";
     } else {
-      const points: MapPoint[] = [];
+      const points: MapPoint[] = []; const visible = await safeReturnOwnersVisibleTo(sc, tripId, user.id, (srs ?? []) as any[]);
       for (const srow of (srs ?? []) as any[]) {
         const own = String(srow.user_id) === user.id;
-        if (!own && srow.notify_trip_crew_enabled !== true) continue;   // §17.4: theirs to share, not the map's
+        if (!own && (srow.notify_trip_crew_enabled !== true || !visible?.has(String(srow.user_id)))) continue;   // §17.4: theirs to share, not the map's
         const c = srow.plan_item_id ? planPoints.get(String(srow.plan_item_id)) : undefined;
         if (!c) continue;                                                // no public plan point: not a map object
         points.push({
@@ -425,7 +425,10 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
         });
       }
       const gate = await tripOperationalProjectionsGate(sc);
-      if (!gate.enabled) {
+      if (!visible) {
+        safetyPoints = unread("whose Safe Return may be shown could not be read");
+        safetyLogisticsReading = "not assembled: the trip roster or block state could not be read";
+      } else if (!gate.enabled) {
         safetyPoints = ok(points);
         safetyLogisticsReading = `safety points only; transport endpoints not read: ${describeOperationalGate(gate)}`;
       } else {
@@ -510,3 +513,23 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
 }
 
 export default router;
+
+/**
+ * Whose shared Safe Return this viewer may be shown: people on the trip NOW, with
+ * no block either way. The session keeps its trip_id when its owner leaves, so
+ * the session alone cannot answer. `null` = unreadable, and the layer says so.
+ * Nothing is read when nobody else shares one.
+ */
+async function safeReturnOwnersVisibleTo(sc: SupabaseClient, tripId: string, viewerId: string, sessions: any[]): Promise<Set<string> | null> {
+  const others = new Set(sessions.filter((s) => s.notify_trip_crew_enabled === true && String(s.user_id) !== viewerId).map((s) => String(s.user_id)));
+  if (others.size === 0) return others;
+  const [trip, roster, blocked] = await Promise.all([
+    sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
+    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", [...others]),
+    fetchBlockedSet(sc, viewerId),
+  ]);
+  if (trip.error || roster.error || !Array.isArray(roster.data) || !blocked) return null;
+  const crew = new Set(roster.data.filter((m: any) => m.role !== "invited" && isAcceptedStatus(m)).map((m: any) => String(m.user_id)));
+  if (trip.data?.owner_id) crew.add(String(trip.data.owner_id));
+  return new Set([...others].filter((id) => crew.has(id) && !blocked.has(id)));
+}

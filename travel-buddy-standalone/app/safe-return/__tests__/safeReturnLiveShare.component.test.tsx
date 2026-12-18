@@ -72,6 +72,19 @@ test('an active share: the sharer, the approximate area and the countdown', asyn
   expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/safe-return\/live-share\/share-1$/);
 });
 
+test('an area from days ago is labelled as not live; a current one carries no label', async () => {
+  const at = (ms: number, areaFreshness: string) => reply(200, { ok: true, share: {
+    shareId: 'share-1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Lisbon, Portugal', areaStatus: 'known',
+    areaObservedAt: new Date(Date.now() - ms).toISOString(), areaFreshness, expiresAt: null, secondsRemaining: null,
+  } });
+  fetchMock.mockReturnValueOnce(at(3 * 86_400_000, 'LAST_KNOWN')).mockReturnValueOnce(at(0, 'LIVE'));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  expect(await view.findByText('Last seen here 3 days ago · not a live location')).toBeTruthy();
+  await fireEvent.press(view.getByLabelText('Refresh'));
+  await waitFor(() => expect(view.queryByTestId('live-share-area-age')).toBeNull());
+  expect(view.getByText('Lisbon, Portugal')).toBeTruthy();
+});
+
 test('503 is Retry — never "ended"; Retry reads again', async () => {
   fetchMock.mockReturnValueOnce(reply(503, { error: 'degraded_unavailable', message: 'This live share could not be loaded. Please try again.', retryable: true }));
   const view = await render(<SafeReturnLiveShareScreen />);

@@ -20,7 +20,7 @@ import {
   sendMissedCheckIn,
   notifyTrustedCircle,
   notifyHost,
-  notifyTripCrew,
+  notifyTripCrew, CHECKED_IN,
   alertFellShort,
   type AlertOutcome,
 } from "../services/safeReturn/SafeReturnNotificationService";
@@ -138,8 +138,8 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
             "processExpiredSessions: contacts unreadable — cannot say who should have been alerted",
           );
         }
-        record("trustedCircle", await notifyTrustedCircle(db, missed, contacts, !contactsRead.ok));
-        const stamps = await Promise.all(contacts.map((c) => markContactNotified(db, c.id)));
+        const tcOutcome = await notifyTrustedCircle(db, missed, contacts, !contactsRead.ok); record("trustedCircle", tcOutcome);
+        const stamps = await Promise.all((tcOutcome.reason === CHECKED_IN.reason ? [] : contacts).map((c) => markContactNotified(db, c.id)));
         if (stamps.some((r) => !r.ok)) {
           logger.error({ sessionId: missed.id }, "processExpiredSessions: notified_at not stamped for every contact");
         }
