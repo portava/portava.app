@@ -10,7 +10,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 - **The one schema conflict is settled.** Release 4383 gave the server role back four privileges that PR 827 removes on purpose, wherever it ran after PR 827's files. It is now left out of every order. The four stay removed, and the final checks of 4059 and 4075 pass on every mixed order. Neither check was changed.
 - **No running release feature needs the four privileges.** Two other things need attention before a merge: an admin page that needs a fifth privilege, and deletion code that nobody starts yet. [Both are described here](#decision-d1-the-four-server-permissions). I gave no access back for either.
 - **The planner accepts shared CI's 70 remaining files,** and records 4383 as left out. It still refuses a merged checkout on a fresh database, because two pending files share prefix 4075 and two share 4076 (D2). `check:migration-prefixes` refuses those too. It would also refuse 4383 again if its entry were ever removed.
-- **Some tests of each branch fail on a mixed database. D1 causes none of them now.** Of the 26 tests that only PR 827 has, 2 fail there instead of 5, and both wait for D6. Of release's tests, 11 in five files fail there, because of 4047, 4050, 4054 and 4055. I have run 45 of release's 257 database suite files on the current set. No hosted job has finished all 257 yet. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
+- **Some tests of each branch fail on a mixed database. D1 causes none of them now.** Of the 26 tests that only PR 827 has, 2 fail there instead of 5, and both wait for D6. Of release's tests, 12 in six files fail there, because of 4047, 4050, 4054, 4055 and 4067. All 257 of release's database suite files now have a result on a clean release and on `shared-ci`, partly from GitHub Actions and partly from my own computer. One test in them can never finish. No single hosted job has finished all 257 yet, [because of that test and a fault in these jobs](#what-stopped-the-next-hosted-run). [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
 - **There is no SQL rollback for the whole set.** The 70 pending files share 69 rollback scripts because 4362 and 4387 roll back together. Running all 69 on the paused disposable database left 272 catalog differences and 41 receipts. A restore is the only complete way back. [The ordered plan is below](#rollback).
 - **The ledger check and `certify:migrations` stay red on shared CI until PR 827's files are in the tree.** Applying the 70 files does not fix either. [Details below](#what-keeps-the-ledger-check-red).
@@ -65,7 +65,7 @@ The following counts include 4390. The hosted runs listed below identify their o
 Both branches' database suites are meant to run on the clean orders, on `shared-ci` and on `pr827-first`. What has run so far:
 
 - **PR 827's suites.** The 11 files that only PR 827 has. All 26 tests pass on PR 827 alone, and 24 pass on `shared-ci` and on `pr827-first`. I ran them on local PostgreSQL 17.11, through 4390. [GitHub Actions ran them](https://github.com/portava/portava.app/actions/runs/50277212864) before D1 was decided.
-- **Release's suites.** No hosted job has completed on any order, the clean release included. I ran 45 of the 257 files on a clean release, on `shared-ci` and on the control, and 18 of them on `pr827-first`. One hosted job got through 228 files on `pr827-first` before its 90-minute limit, [described below](#the-hosted-job-that-was-cut-off).
+- **Release's suites.** No hosted job has completed on any order, the clean release included. The [last hosted run](#what-stopped-the-next-hosted-run) reported 241 of the 257 files on a clean release and on `shared-ci+cdef`, 177 on `shared-ci` and on `pr827-first`, and 113 on the control. I then ran the missing files for the clean release and for `shared-ci` locally, so those two have a result for every file. An [earlier job](#the-hosted-job-that-was-cut-off) got through 228 files on `pr827-first`.
 - **The 24 suite files PR 827 changed that both trees have.** Release's versions of seven of them now cover both histories. PR 827's versions have not run on a mixed database.
 
 ### PR 827 tests that fail on a mixed database
@@ -102,7 +102,7 @@ The mounted API suites `rabLifecycleTransitions.test.ts` and `rentABuddy.test.ts
 
 ### Release tests that fail on a mixed database
 
-On a mixed database the [runner](run-suites.sh) tells the tests where PR 827's migrations are, so they expect what the replayed history should give. Through 4390, on local PostgreSQL 17.11:
+On a mixed database the [runner](run-suites.sh) tells the tests where PR 827's migrations are, so they expect what the replayed history should give. My first local runs, through 4390 on PostgreSQL 17.11, covered the files that looked most exposed:
 
 | Database | Files | Passed | Failed |
 | --- | --- | --- | --- |
@@ -111,7 +111,7 @@ On a mixed database the [runner](run-suites.sh) tells the tests where PR 827's m
 | `pr827-first` | 18 | 524 | 11 |
 | `shared-ci-4383`, the control | 45 | 757 | 14: the same 11, and the 3 that check D1 |
 
-The 11 failures on a mixed database are the same on all three orders, so D1 causes none of them:
+The remaining files added one more failure, W3a in `notificationCutover`. The 12 failures are the same on all three mixed orders, so D1 causes none of them:
 
 | Failures | Suite | Cause |
 | --- | --- | --- |
@@ -119,6 +119,7 @@ The 11 failures on a mixed database are the same on all three orders, so D1 caus
 | 4 | `discoveryOutcomeMeasurement` B2, B3 and B5, `discoveryTrailOpen` W1 | 4055 refuses their rows as private viewing |
 | 2 | `postMediaModerationDesign3909` | 4047 stops direct inserts into `post_media` |
 | 1 | `discoveryVerifyPhase03` P2 | 4050 refuses a tag the recipient does not allow |
+| 1 | `notificationCutover` W3a | 4067 withholds a "you were tagged" notice when the tag does not exist. The test stores such a notice without a tag, so the route answers 503 |
 
 Finding N16 says how to reconcile them. [known-suite-failures.csv](known-suite-failures.csv) lists them, and each still counts as a failure.
 
@@ -138,7 +139,7 @@ On PostgreSQL 16.15, all 71 amendment tests passed on release, merged, PR 827 fi
 
 ### The hosted job that was cut off
 
-[The release suites on `pr827-first`](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073811) ran on `5705d5a7f`, before the suites were reconciled. The job reached its limit of 90 minutes with 228 of 257 files reported: 2,416 tests passed and 97 failed. The limit is now three hours. No clean release job has finished to compare with, so this sorts the 97 by their own messages:
+[The release suites on `pr827-first`](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073811) ran on `5705d5a7f`, before the suites were reconciled. The job reached its limit of 90 minutes with 228 of 257 files reported: 2,416 tests passed and 97 failed. I raised the limit to three hours, which did not help: [time was not the cause](#what-stopped-the-next-hosted-run). No clean release job has finished to compare with, so this sorts the 97 by their own messages:
 
 | Failures | Suites | Cause |
 | --- | --- | --- |
@@ -152,6 +153,39 @@ On PostgreSQL 16.15, all 71 amendment tests passed on release, merged, PR 827 fi
 | 2 | `rentBuddyBookingsWriteBoundary`, `postcardCanonicalLifecycle` | Not established: a row security refusal, and a queue timeout |
 
 So 12 failures in six more suites come from PR 827's migrations. The one in `trailsModeration` is fixed, and the other 11 are [the ones above](#release-tests-that-fail-on-a-mixed-database). [PR 854](https://github.com/portava/portava.app/pull/854) traced the 69 to rows that `rabPlanWriteDeadline` left behind, and fixes that. No hosted run has confirmed it yet.
+
+### What stopped the next hosted run
+
+[Run 50362054567](https://github.com/portava/portava.app/actions/runs/50362054567) tested `eee51478b`. PR 827's suites finished and gave the expected results. All five release jobs were cancelled at their three-hour limit. Two things stopped them, and neither is a migration order or one of the four privileges:
+
+- **A test that can never finish.** `trailCompetingFunds` C4 takes the trip's claim lock, withdraws an approval while it holds the lock, and lets go only afterwards. Since 4385 a withdrawal waits for that same lock, so the test waits for itself, on a clean release too. The fault is in the test, not in 4385. Its seven other tests pass. The 16 files behind it on the same server never ran.
+- **Servers that did not start.** The disposable servers use ports 54340 to 54344. Linux also gives such ports to outgoing connections, which is the likely reason that up to two servers per job could not open theirs. Their logs were not kept, so this is not proven. The earlier "second server did not start" failures fit the same cause.
+
+The jobs now reserve their ports, print the server's log if it does not start, and give each file its own process with a limit of 20 minutes. Each file also gets a fresh copy of the replayed database. Until now the files on one server shared a database, and a suite that restores the schema changed the results of the files behind it (N24).
+
+I ran the files that never reported on local PostgreSQL 16.15, at `85e1e0191`: 16 for the clean release and 80 for `shared-ci`. Together with the hosted results, this is every file once:
+
+| Database | Files | Passed | Failed | Not finished |
+| --- | --- | --- | --- | --- |
+| clean release | 257 | 2,841 | 3 | 2 |
+| `shared-ci` | 257 | 2,848 | 13 | 2 |
+
+The two that do not finish are C4 above and V5 below. These are all the failures, with those of `shared-ci+cdef`:
+
+| Failure | Where | Cause |
+| --- | --- | --- |
+| The 12 above | every mixed order | PR 827's migrations |
+| `rabAppointmentBridge`, one test | `shared-ci+cdef` only | Proposal E refuses the payout that the test inserts. It is in the list of known failures |
+| `rentBuddyBookingsWriteBoundary` WH | clean release and `shared-ci+cdef` | My own fault in `eee51478b`, described above. Fixed in `66eab4cd1` |
+| `bookingOwnerBuddy`, the test through the mounted route | every order | The test expects "queued for retry". `20a200819` changed the message to "retry requested" |
+| `tripInviteResponse`, "refuses legacy cancel after an organizer transfer while waiting" | once, on the clean release | The test reads a child process's output when the process ends, which can be before all of it has arrived. It passed on `shared-ci+cdef` |
+| `trailCompetingFunds` C4 | every order | Described above |
+
+Four more files failed in my first local run on `shared-ci`, and none of it came from PR 827. An earlier suite had restored the schema from a dump, so `tripContinuity` could not delete its trips (N24). The people it left behind then stopped `tripsDoorsAuthorizationPressed` and `visualAcceptance`. On a database with the original key order all three pass. `postcardCanonicalLifecycle` missed three limits of a fraction of a second while the computer was busy, and passed all 313 tests when I repeated it.
+
+The last three rows and one unfinished test belong to the release branch, and I changed none of them. The unfinished one is `trailPaidChangeTerms` V5, "renaming the trip leaves unpaid approvals usable", which its authors marked as still to do. These jobs count a test that did not run as an error. So the release suites stay red, on a clean release too, until C4, the `bookingOwnerBuddy` message and V5 are settled.
+
+The release branch's own CI does not show any of this. Its third database job hangs earlier, in `bookingOwnerBuddy`. A helper there accepts only `127.0.0.1` while CI uses `localhost`, so its server ends at once, and the cleanup then waits for that end a second time. The job is cancelled after 40 minutes on every run, and the files behind it, `trailCompetingFunds` among them, are not tested.
 
 ### How each order is replayed
 
@@ -300,7 +334,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 
 ## The findings that matter most
 
-[findings.csv](findings.csv) lists 62 findings: 3 high, 15 medium and 44 low. Its last column says how each was checked. The high and medium ones are here.
+[findings.csv](findings.csv) lists 63 findings: 3 high, 15 medium and 45 low. Its last column says how each was checked. The high and medium ones are here.
 
 | | What goes wrong | What a merge must do |
 | --- | --- | --- |
@@ -317,7 +351,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | F10 | Release shows trip crew a route that PR 827's SQL and owner decision 9 keep private. | Decision D4. |
 | F12 | Approving a studio edition leaves the tour route on the old package. | Decision D5. |
 | N6 | Release's database refuses a host's active bookings when their hours overlap, set-up time included. A booking with no start time counts as at least 24 hours. PR 827's database has no such rule; its server compares hours only when a host accepts. | Decision D6. |
-| N16 | The earlier release tests assumed a single history for media grants, sequences and Trail policies. | The reconciled checks now use the replay history. Run the remaining suites. |
+| N16 | The earlier release tests assumed a single history for media grants, sequences and Trail policies. | The reconciled checks now use the replay history. Twelve tests in six suites [still need it](#release-tests-that-fail-on-a-mixed-database). |
 | N20 | With 4387 applied, PR 827's server and the one on `main` cannot store any notice, safety alerts included, or retry a push. | Run only the merged server on such a database, with release's way of storing notices and PR 827's consent checks added to it. Stop the old retry workers first. |
 | N21 | 4082 fixes a payout's amount once its 23 hours start. Release corrects the amount just before it sends. On a database with both, a payout whose amount has changed is never sent. | Decide under D3: allow a new amount while nothing has been sent, or cancel the payout and plan it again. |
 | F21 | Release accepts mentions that PR 827's trigger then refuses, so they vanish without notice. | Keep PR 827's tagging rule and its error mapping in `routes/tags.ts`. |
@@ -516,7 +550,7 @@ This plan and the rest of this report were reviewed before they were first publi
 
 ## What is not established
 
-- How the release suites do on any mixed database as a whole. Only 45 of the 257 files have a full, current result on `shared-ci`, and 18 on `pr827-first`.
+- How the release suites do in one complete hosted run. On a clean release and on `shared-ci` every file has a result, but from two places and two PostgreSQL 16 builds. On `pr827-first` 80 files have none. The changed suite jobs have not run in GitHub Actions yet.
 - The live state of any shared target. Grants, triggers, function bodies and row counts there must be read with the verifier by someone with access.
 - Who applied the 53 files to shared CI, and whether servers from both branches run against one database.
 - Behaviour with real data. The rows here are synthetic and few.
@@ -583,5 +617,8 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | [50278635491](https://github.com/portava/portava.app/actions/runs/50278635491) | `5969a1b71`, through 4385 | Failed on PostgreSQL 17 in the same step: a second server did not start. The seven orders and the restore passed. The server's own log was not kept, so the cause is not proven. Too many servers running at once is the likely one. The workflow now stops the three that no later step reads, and prints the log if a server does not start |
 | [50307635779](https://github.com/portava/portava.app/actions/runs/50307635779) | `cf3aba34f`, through 4390 | Passed on PostgreSQL 16 and 17, before D1. All seven orders applied and matched the evidence of that commit. `shared-ci-g`, the order without 4383, applied 241 files. All 70 rollback steps ran and left 272 catalog differences and 41 receipts. The restores matched 25,507 facts on 16 and 25,505 on 17 |
 | [50277212864](https://github.com/portava/portava.app/actions/runs/50277212864) | `5705d5a7f`, through 4385 | Failed. The four jobs with PR 827's suites finished. They pass on PR 827 alone. They fail the five listed tests on `pr827-first` and on `shared-ci`, and two of them on `shared-ci` with the proposals. All four release suite jobs were [cut off at their 90-minute limit](#the-hosted-job-that-was-cut-off), the clean release included |
+
+| [50362054567](https://github.com/portava/portava.app/actions/runs/50362054567) | `eee51478b`, through 4390 | The suites after D1. PR 827's suites finished: 26 of 26 on PR 827 alone, and 24 with the two D6 failures on the three mixed orders. All five release jobs were [cut off at three hours](#what-stopped-the-next-hosted-run) |
+| [50373281903](https://github.com/portava/portava.app/actions/runs/50373281903) | `ea0690e76`, through 4390 | Passed on PostgreSQL 16 and 17 with 4383 left out: all seven orders, the comparisons, the target check, the rollback rehearsal and the restore |
 
 The [evidence notes](evidence/README.md) say where each recorded file comes from.

@@ -95,6 +95,9 @@ jobs:
           wait $!
           echo "/usr/lib/postgresql/$PG/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # Linux also gives these ports to outgoing connections. One that is still closing stops a server from starting.
+      - name: Keep the ports of the disposable servers free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54330-54399
       # Seven clusters, each from its own initdb. No arm copies another's database.
       - name: Replay all seven orders, each on its own new cluster
         shell: bash

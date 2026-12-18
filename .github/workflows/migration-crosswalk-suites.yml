@@ -27,7 +27,7 @@ jobs:
   suites:
     name: ${{ matrix.tree }} suites on ${{ matrix.arm }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 180 # at 90 the release suites were cut off with 29 of 257 files still to run
+    timeout-minutes: 180 # run-suites.sh limits each file, so one that hangs cannot use this up
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +59,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      # Linux also gives these ports to outgoing connections. One that is still closing stops a server from starting.
+      - name: Keep the ports of the disposable servers free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54330-54399
       - name: Install PostgreSQL 16, PostgREST and the API workspace
         shell: bash
         env:

@@ -2,9 +2,12 @@
 # run-suites.sh <arm>[+<proposal letters>] <release|pr827> [shards]
 # Builds one replayed database, clones the stopped cluster once per shard and runs
 # that tree's database suites against the clones. Suites stay serial within a
-# shard, as scripts/local-db/run-tests.sh requires, and every arm uses the same
-# split, so arms can be compared test by test. "shared-ci+d" applies proposals/d-*.sql
-# to this disposable database first. Writes $OUT/suites/<tree>/<arm>/.
+# shard, as scripts/local-db/run-tests.sh requires. Each file gets a fresh copy of
+# the replayed database: some suites restore the schema from a dump, which changes
+# the order of its foreign keys and with it the result of suites that run later.
+# Every arm uses the same split, so arms can be compared test by test.
+# "shared-ci+d" applies proposals/d-*.sql to this disposable database first.
+# Writes $OUT/suites/<tree>/<arm>/.
 set -Eeuo pipefail
 # Exit 3 means "only listed failures", and psql also ends 3 on an SQL error. Whatever stops
 # this script before the suites are judged must end 1 and say so.
@@ -26,7 +29,15 @@ opts="-c shared_preload_libraries=pg_cron -c cron.launch_active_jobs=off -c max_
 # The cron launcher stays connected to its database. Several suites copy portava_local
 # with CREATE DATABASE ... TEMPLATE, which that connection blocks, so it moves to
 # "postgres" once the migrations have run (as scripts/local-db/prepare-ci-template.sh does).
-start() { mkdir -p "$1.sock"; pg_ctl -D "$1" -l "$1.log" -w start -o "-h 127.0.0.1 -p $2 -k $1.sock -c cron.database_name=$3 $opts" >/dev/null; }
+start() {
+  mkdir -p "$1.sock"
+  pg_ctl -D "$1" -l "$1.log" -w start -o "-h 127.0.0.1 -p $2 -k $1.sock -c cron.database_name=$3 $opts" >/dev/null || {
+    echo "::error::the server on port $2 did not start: $(tail -n 5 "$1.log" | tr '\n' ' ')"; return 1
+  }
+}
+# A file that never ends would take every file behind it along. The slowest one needs about eight minutes.
+# The limit comes from outside, because --test-timeout fails the test and leaves its process running.
+file_limit=20m
 
 initdb -U postgres -D "$work/base" --auth=trust --locale=C.UTF-8 -E UTF8 >/dev/null
 start "$work/base" 54340 portava_local
@@ -72,18 +83,21 @@ for ((s = 0; s < shards; s++)); do
     PORTAVA_TEST_CLUSTER_ID=$(psql -X -At "$LOCAL_DB_URL" -c 'SELECT system_identifier FROM pg_control_system()'); export PORTAVA_TEST_CLUSTER_ID
     export SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy LOCAL_DB_WORK="$work/t$s" TMPDIR="$work/t$s"
     mkdir -p "$TMPDIR"; cd "$api"
+    admin() { psql -X -q -v ON_ERROR_STOP=1 "${LOCAL_DB_URL%/*}/postgres" "$@"; }
+    admin -c 'ALTER DATABASE portava_local RENAME TO crosswalk_base'
     status=0
     run() {
-      # Keep collecting other shards, but propagate the exit and missing output.
-      local code=0
-      node --import tsx/esm --test --test-concurrency=1 --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$1" "${@:2}" || code=$?
-      echo "$code" > "${1%.jsonl}.exit"
-      [[ "$code" == 0 ]] || status=1
-      [[ -s "$1" ]] || status=1
+      # A copy does not take the database's own settings along; up.sh sets this one.
+      admin -c 'DROP DATABASE IF EXISTS portava_local WITH (FORCE)' -c 'CREATE DATABASE portava_local TEMPLATE crosswalk_base STRATEGY FILE_COPY' \
+        -c 'ALTER DATABASE portava_local SET search_path = "$user", public, extensions'
+      # Keep collecting other files, but propagate the exit and missing output.
+      local code=0 to="$out/${1%.db.test.ts}"
+      timeout -k 30 "$file_limit" node --import tsx/esm --test --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$to.jsonl" "src/test/db/$1" || code=$?
+      echo "$code" > "$to.exit"
+      [[ "$code" == 0 && -s "$to.jsonl" ]] || status=1
     }
-    if [ "$s" = 0 ] && [ -n "$first" ]; then run "$out/first.jsonl" "src/test/db/$first"; fi
-    mine=(); for ((i = s; i < ${#files[@]}; i += shards)); do mine+=("src/test/db/${files[$i]}"); done
-    [ ${#mine[@]} -eq 0 ] || run "$out/shard-$s.jsonl" "${mine[@]}"
+    if [ "$s" = 0 ] && [ -n "$first" ]; then run "$first"; fi
+    for ((i = s; i < ${#files[@]}; i += shards)); do run "${files[$i]}"; done
     exit "$status"
   ) > "$out/shard-$s.log" 2>&1 & pids+=($!)
 done

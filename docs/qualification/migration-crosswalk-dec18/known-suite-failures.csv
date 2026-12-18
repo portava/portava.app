@@ -16,6 +16,7 @@ release,shared-ci,discoveryVerifyExplain.db.test.ts,"X0. the flag rows were neve
 release,shared-ci,discoveryVerifyPhase03.db.test.ts,"P2. what holds: parties-only reads of a pending tag, no client promotion of it, and no anonymous insert",N16,Recipient does not allow tagging
 release,shared-ci,postMediaModerationDesign3909.db.test.ts,M3 — a rejected key is in the ledger and cannot be re-attached; a fresh key is admitted as pending,N16,permission denied for table post_media
 release,shared-ci,postMediaModerationDesign3909.db.test.ts,a client upload waiting behind cancellation cannot resurrect draft media,N16,the upload must wait on the cancellation lock
+release,shared-ci,notificationCutover.db.test.ts,W3a in-app writes still use the two-argument writer without starting dispatch,N16,503 !== 200
 release,pr827-first,discoveryOutcomeMeasurement.db.test.ts,"B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing",N16,private viewing telemetry cannot be written here
 release,pr827-first,discoveryOutcomeMeasurement.db.test.ts,"B3. the reports' read returns what was written, on the real schema — the outcome event reached by id",N16,Expected values to be strictly equal: 0 !== 3
 release,pr827-first,discoveryOutcomeMeasurement.db.test.ts,B5. both report scripts run end to end against the database they are given,N16,read the suite's rows
@@ -27,6 +28,7 @@ release,pr827-first,discoveryVerifyExplain.db.test.ts,"X0. the flag rows were ne
 release,pr827-first,discoveryVerifyPhase03.db.test.ts,"P2. what holds: parties-only reads of a pending tag, no client promotion of it, and no anonymous insert",N16,Recipient does not allow tagging
 release,pr827-first,postMediaModerationDesign3909.db.test.ts,M3 — a rejected key is in the ledger and cannot be re-attached; a fresh key is admitted as pending,N16,permission denied for table post_media
 release,pr827-first,postMediaModerationDesign3909.db.test.ts,a client upload waiting behind cancellation cannot resurrect draft media,N16,the upload must wait on the cancellation lock
+release,pr827-first,notificationCutover.db.test.ts,W3a in-app writes still use the two-argument writer without starting dispatch,N16,503 !== 200
 release,shared-ci-4383,discoveryOutcomeMeasurement.db.test.ts,"B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing",N16,private viewing telemetry cannot be written here
 release,shared-ci-4383,discoveryOutcomeMeasurement.db.test.ts,"B3. the reports' read returns what was written, on the real schema — the outcome event reached by id",N16,Expected values to be strictly equal: 0 !== 3
 release,shared-ci-4383,discoveryOutcomeMeasurement.db.test.ts,B5. both report scripts run end to end against the database they are given,N16,read the suite's rows
@@ -41,6 +43,7 @@ release,shared-ci-4383,postMediaModerationDesign3909.db.test.ts,M3 — a rejecte
 release,shared-ci-4383,postMediaModerationDesign3909.db.test.ts,a client upload waiting behind cancellation cannot resurrect draft media,N16,the upload must wait on the cancellation lock
 release,shared-ci-4383,serviceGrantRepair.db.test.ts,"the server role holds all four privileges on the release history, and none beside PR 827's limits",N7,Expected values to be strictly deep-equal
 release,shared-ci-4383,serviceGrantRepair.db.test.ts,4383 repairs the CI grant gaps and leaves the existing ACLs intact on replay,N7,missing grants mask 0
+release,shared-ci-4383,notificationCutover.db.test.ts,W3a in-app writes still use the two-argument writer without starting dispatch,N16,503 !== 200
 release,shared-ci+cdef,discoveryOutcomeMeasurement.db.test.ts,"B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing",N16,private viewing telemetry cannot be written here
 release,shared-ci+cdef,discoveryOutcomeMeasurement.db.test.ts,"B3. the reports' read returns what was written, on the real schema — the outcome event reached by id",N16,Expected values to be strictly equal: 0 !== 3
 release,shared-ci+cdef,discoveryOutcomeMeasurement.db.test.ts,B5. both report scripts run end to end against the database they are given,N16,read the suite's rows
@@ -52,3 +55,5 @@ release,shared-ci+cdef,discoveryVerifyExplain.db.test.ts,"X0. the flag rows were
 release,shared-ci+cdef,discoveryVerifyPhase03.db.test.ts,"P2. what holds: parties-only reads of a pending tag, no client promotion of it, and no anonymous insert",N16,Recipient does not allow tagging
 release,shared-ci+cdef,postMediaModerationDesign3909.db.test.ts,M3 — a rejected key is in the ledger and cannot be re-attached; a fresh key is admitted as pending,N16,permission denied for table post_media
 release,shared-ci+cdef,postMediaModerationDesign3909.db.test.ts,a client upload waiting behind cancellation cannot resurrect draft media,N16,the upload must wait on the cancellation lock
+release,shared-ci+cdef,notificationCutover.db.test.ts,W3a in-app writes still use the two-argument writer without starting dispatch,N16,503 !== 200
+release,shared-ci+cdef,rabAppointmentBridge.db.test.ts,projects a real RAB receipt through the Trips kernel and reuses its plan item on recovery,F28,segment_settlement_review
