@@ -76,6 +76,7 @@ export interface CollectionItem {
   entityType: EntityType;
   entityId: string;
   placeId?: string | null;
+  hashtagSlug?: string | null;
   savedAt: string;
   title: string | null;
   coverUrl: string | null;

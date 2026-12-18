@@ -338,6 +338,47 @@ describe('GET /hashtags/:slug', () => {
     assert.equal(typeof body.isFollowing, 'boolean');
   });
 
+  it('opens a saved tag without rewriting its display name or accepting an old UUID as a new slug', async () => {
+    const id = 'dddddddd-1111-4444-8888-000000000001';
+    store.hashtags.push({ id, slug: 'trending', name: 'City lights', is_blocked: false });
+    const before = structuredClone(store.hashtags);
+    const open = await request(server, 'GET', `/api/hashtags/trending/by-id/${id}`, { token: 'tok' });
+    assert.equal(open.status, 200);
+    assert.equal(open.body.id, id);
+    assert.equal(open.body.name, 'City lights');
+    for (const path of [id, `lost/by-id/${id}`, `trending/by-id/${id.slice(0, -1)}2`]) {
+      assert.equal((await request(server, 'GET', '/api/hashtags/' + path, { token: 'tok' })).status, 404);
+    }
+    assert.deepEqual(store.hashtags, before);
+  });
+
+  it('binds feed and actions to the reviewed tag across slug reuse, blocking and deletion', async () => {
+    const id = 'dddddddd-1111-4444-8888-000000000003';
+    const row = { id, slug: 'foodwalk', name: 'Food Walk', is_blocked: false };
+    store.hashtags.push(row);
+    const call = (method: string, suffix: string) => request(server, method, `/api/hashtags/foodwalk/by-id/${id}${suffix}`,
+      { token: 'tok', body: suffix === '/report' ? { reason: 'spam' } : undefined });
+    const operations = [['GET', ''], ['GET', '/feed'], ['POST', '/follow'], ['DELETE', '/follow'], ['POST', '/report']] as const;
+    for (const [method, suffix] of operations) {
+      assert.equal((await call(method, suffix)).status, suffix === '/report' ? 201 : 200, method + suffix);
+    }
+    const withdrawn = async () => {
+      const before = structuredClone(store);
+      for (const [method, suffix] of operations) {
+        assert.equal((await call(method, suffix)).status, 404, method + suffix);
+      }
+      assert.deepEqual(store, before);
+    };
+    row.is_blocked = true;
+    await withdrawn();
+    row.is_blocked = false;
+    row.slug = 'renamed';
+    store.hashtags.push({ ...row, slug: 'foodwalk', id: 'dddddddd-1111-4444-8888-000000000004' });
+    await withdrawn();
+    store.hashtags.pop();
+    await withdrawn();
+  });
+
   it('upsert-on-read: auto-creates a new hashtag record when slug is unseen', async () => {
     const { status, body } = await request(server, 'GET', '/api/hashtags/brandnewslug', { token: 'tok' });
     assert.equal(status, 200);
@@ -472,6 +513,11 @@ describe('GET /hashtags/:slug/feed', () => {
   });
 
   it('scope=city filters by city', async () => {
+    for (const scope of ['city', 'nearby']) {
+      const unscoped = await request(server, 'GET', `/api/hashtags/travel/feed?scope=${scope}&city=%20`, { token: 'tok' });
+      assert.equal(unscoped.status, 400);
+      assert.equal(unscoped.body.items, undefined);
+    }
     const { status, body } = await request(server, 'GET', '/api/hashtags/travel/feed?scope=city&city=NYC', { token: 'tok' });
     assert.equal(status, 200);
     assert.equal(body.scope, 'city');

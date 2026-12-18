@@ -6,7 +6,7 @@
  *
  * Scope filter: Global | Current City | Nearby
  */
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, FlatList, StyleSheet, ActivityIndicator, ScrollView, Alert,
 } from 'react-native';
@@ -15,12 +15,13 @@ import { CachedImage } from '../../src/components/CachedImage';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Hash, MapPin, Calendar, Users, Map, Plane, Flag,
+  ArrowLeft, Hash, MapPin, Calendar, Users, Plane, Flag,
 } from 'lucide-react-native';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { SaveButton } from '../../src/components/SaveButton';
 import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
 import {
-  getHashtag, getHashtagFeed, followHashtag, unfollowHashtag, reportHashtag,
+  getHashtag, getHashtagFeed, followHashtag, unfollowHashtag, reportHashtag, savedHashtagTarget,
   type HashtagMeta, type FeedItem, type FeedTab, type FeedScope,
   type FeedPostItem, type FeedUserItem, type FeedEventItem,
   type FeedPlaceItem, type FeedCircleItem, type FeedTripItem,
@@ -201,7 +202,20 @@ function FeedRow({ item }: { item: FeedItem }) {
 // ── Main screen ────────────────────────────────────────────────────────────────
 
 export default function HashtagFeedScreen() {
-  const { slug } = useLocalSearchParams<{ slug: string }>();
+  const { slug, savedHashtagId } = useLocalSearchParams<{ slug: string; savedHashtagId?: string }>();
+  const viewer = usePrivateSurfaceKey();
+  return <HashtagForViewer key={JSON.stringify([viewer, slug, savedHashtagId])} slug={slug} savedId={savedHashtagId} />;
+}
+
+function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string }) {
+  const target = React.useMemo(() => savedId === undefined
+    ? (typeof slug === 'string' && slug ? slug : null)
+    : savedHashtagTarget(slug, savedId), [slug, savedId]);
+  const visit = useRef(0);
+  const feedGeneration = useRef(0);
+  const pagePending = useRef(false);
+  const followPending = useRef(false);
+  const reportPending = useRef(false); // two open dialogs must not send two reports
   const insets = useSafeAreaInsets();
   const { locationState } = useLocationContext();
   const navBarScrollHandler = useNavBarScrollHandler();
@@ -223,44 +237,77 @@ export default function HashtagFeedScreen() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  useEffect(() => {
-    if (!slug) return;
-    setMetaLoading(true);
-    getHashtag(slug).then((res) => {
+  usePrivateFocusEffect(useCallback(() => {
+    const current = ++visit.current;
+    setMetaLoading(!!target);
+    setUnavailable(!target);
+    if (target) void getHashtag(target).then((res) => {
+      if (current !== visit.current) return;
       setMetaLoading(false);
-      if (res.ok && res.data) {
+      if (res.ok && res.data && (typeof target === 'string' ||
+          (res.data.id === target.id && res.data.slug === target.slug))) {
         setMeta(res.data);
         setFollowing(res.data.isFollowing);
       } else {
         setUnavailable(true);
       }
     });
-  }, [slug]);
+    return () => {
+      ++visit.current;
+      ++feedGeneration.current;
+      followPending.current = reportPending.current = false;
+      setFollowBusy(false);
+      setReportBusy(false);
+      setMeta(null);
+      setItems([]);
+      setMetaLoading(true);
+    };
+  }, [target]));
 
   const loadFeed = useCallback(
     async (tab: FeedTab, sc: FeedScope, before?: string | null) => {
-      if (!slug) return;
+      if (!target || (before && pagePending.current)) return;
+      const generation = before ? feedGeneration.current : ++feedGeneration.current;
+      pagePending.current = !!before;
       if (before) {
         setLoadingMore(true);
       } else {
         setFeedLoading(true);
+        setLoadingMore(false);
+        setHasMore(false);
         setFeedError(null);
       }
       // Pass city for scoped requests — locationState.place.city comes from GPS or manual selection.
       const city = (sc === 'city' || sc === 'nearby') ? (locationState.place.city ?? null) : null;
-      const res = await getHashtagFeed(slug, tab, sc, city, before ?? null);
+      if (sc !== 'global' && !city?.trim()) {
+        pagePending.current = false;
+        setFeedLoading(false);
+        setLoadingMore(false);
+        setFeedError('Choose a city or switch to Global.');
+        return;
+      }
+      const res = await getHashtagFeed(target, tab, sc, city, before ?? null);
+      if (generation !== feedGeneration.current) return;
+      pagePending.current = false;
+      if (res.status === 404) {
+        setUnavailable(true);
+        setItems([]);
+        setMeta(null);
+        return;
+      }
       if (before) {
         setLoadingMore(false);
       } else {
         setFeedLoading(false);
       }
-      if (res.ok && res.data) {
-        if (before) {
-          setItems((prev) => [...prev, ...res.data!.items]);
-        } else {
-          setItems(res.data.items);
-        }
-        setHasMore(res.data.hasMore);
+      if (res.ok && res.data && res.data.tab === tab && res.data.scope === sc) {
+        const rows = res.data.items;
+        setItems(prev => {
+          const merged = new Map<string, FeedItem>();
+          for (const item of before ? [...prev, ...rows] : rows) merged.set(`${item.type}:${item.id}`, item);
+          return [...merged.values()];
+        });
+        setHasMore(res.data.hasMore && !!res.data.nextCursor && res.data.nextCursor !== before);
         // Use the backend-provided cursor (oldest usage row's created_at).
         // This works across all tabs — post/people/places/circles/trips/events —
         // because the cursor comes from hashtag_usage.created_at, not the entity.
@@ -269,7 +316,7 @@ export default function HashtagFeedScreen() {
         setFeedError(res.error ?? 'Failed to load feed');
       }
     },
-    [slug, locationState.place.city],
+    [target, locationState.place.city],
   );
 
   useEffect(() => {
@@ -280,23 +327,27 @@ export default function HashtagFeedScreen() {
   }, [meta, activeTab, scope, loadFeed]);
 
   async function handleReport() {
-    if (reportBusy || !slug) return;
+    if (reportBusy || !target) return;
+    const current = visit.current;
     Alert.alert(
       `Report #${slug}`,
       'Why are you reporting this hashtag?',
       [
-        { text: 'Spam', onPress: () => submitReport('spam') },
-        { text: 'Misleading', onPress: () => submitReport('misleading') },
-        { text: 'Abusive content', onPress: () => submitReport('abusive') },
+        { text: 'Spam', onPress: () => submitReport('spam', current) },
+        { text: 'Misleading', onPress: () => submitReport('misleading', current) },
+        { text: 'Abusive content', onPress: () => submitReport('abusive', current) },
         { text: 'Cancel', style: 'cancel' },
       ],
     );
   }
 
-  async function submitReport(reason: HashtagReportReason) {
-    if (!slug) return;
+  async function submitReport(reason: HashtagReportReason, current: number) {
+    if (!target || current !== visit.current || reportPending.current) return;
+    reportPending.current = true;
     setReportBusy(true);
-    const res = await reportHashtag(slug, reason);
+    const res = await reportHashtag(target, reason);
+    if (current !== visit.current) return;
+    reportPending.current = false;
     setReportBusy(false);
     if (res.ok) {
       Alert.alert('Reported', 'Thank you — your report has been submitted.');
@@ -306,17 +357,15 @@ export default function HashtagFeedScreen() {
   }
 
   async function handleFollow() {
-    if (followBusy || !slug) return;
+    if (!target || followPending.current) return;
+    const current = visit.current;
+    followPending.current = true;
     setFollowBusy(true);
-    const res = following ? await unfollowHashtag(slug) : await followHashtag(slug);
-    if (res.ok) {
-      setFollowing((v) => !v);
-      setMeta((prev) =>
-        prev
-          ? { ...prev, usageCount: prev.usageCount }
-          : prev,
-      );
-    }
+    const res = following ? await unfollowHashtag(target) : await followHashtag(target);
+    if (current !== visit.current) return;
+    followPending.current = false;
+    if (res.ok && res.data?.ok) setFollowing(res.data.following);
+    else Alert.alert('Could not update follow', res.error ?? 'Please try again.');
     setFollowBusy(false);
   }
 
@@ -371,7 +420,10 @@ export default function HashtagFeedScreen() {
         </View>
         <Pressable
           style={[s.followBtn, following && s.followBtnActive]}
-          onPress={handleFollow}
+          onPress={() => { void handleFollow(); }}
+          accessibilityRole="button"
+          accessibilityLabel={following ? 'Following' : 'Follow'}
+          accessibilityState={{ selected: following, busy: followBusy, disabled: followBusy }}
           disabled={followBusy}
         >
           {followBusy
@@ -382,7 +434,11 @@ export default function HashtagFeedScreen() {
           }
         </Pressable>
         {meta && <SaveButton entityType="hashtag" entityId={meta.id} size={18} />}
-        <Pressable onPress={handleReport} hitSlop={10} disabled={reportBusy} style={s.reportBtn}>
+        <Pressable
+          onPress={handleReport} hitSlop={10} disabled={reportBusy} style={s.reportBtn}
+          accessibilityRole="button" accessibilityLabel="Report hashtag"
+          accessibilityState={{ disabled: reportBusy, busy: reportBusy }}
+        >
           <Flag size={18} color={color.haze} />
         </Pressable>
       </View>
@@ -398,6 +454,8 @@ export default function HashtagFeedScreen() {
           <Pressable
             key={key}
             style={[s.scopePill, scope === key && s.scopePillActive]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: scope === key }}
             onPress={() => setScope(key)}
           >
             <Text style={[s.scopePillText, scope === key && s.scopePillTextActive]}>
@@ -418,6 +476,8 @@ export default function HashtagFeedScreen() {
           <Pressable
             key={key}
             style={[s.tab, activeTab === key && s.tabActive]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === key }}
             onPress={() => setActiveTab(key)}
           >
             <Text style={[s.tabText, activeTab === key && s.tabTextActive]}>{label}</Text>

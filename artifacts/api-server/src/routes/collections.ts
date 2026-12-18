@@ -473,7 +473,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
     byType[row.entity_type].push(row.entity_id as string);
   }
 
-  const previewMap: Record<string, { title: string; coverUrl: string | null; placeId?: string }> = {};
+  const previewMap: Record<string, { title: string; coverUrl: string | null; placeId?: string; hashtagSlug?: string }> = {};
 
   // Resolve each type
   await Promise.all(
@@ -627,12 +627,16 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
             previewMap[`${type}:${r.id}`] = { title: r.title ?? "Memory", coverUrl: null };
           }
         } else if (type === "hashtag") {
-          const { data } = await sc
+          const { data, error } = await sc
             .from("hashtags")
-            .select("id, name, slug")
-            .in("id", ids);
-          for (const r of (data ?? []) as any[]) {
-            previewMap[`${type}:${r.id}`] = { title: `#${r.slug ?? r.name}`, coverUrl: null };
+            .select("id, slug")
+            .in("id", ids)
+            .eq("is_blocked", false);
+          if (error) throw error;
+          for (const r of data ?? []) {
+            // Same canonical grammar as TaggingService. Never derive a destination from a display name.
+            if (typeof r.slug !== "string" || !/^[a-z0-9]{2,64}$/.test(r.slug)) continue;
+            previewMap[`${type}:${r.id}`] = { title: `#${r.slug}`, hashtagSlug: r.slug, coverUrl: null };
           }
         } else if (type === "place") {
           const places = await collectionPlacePreviews(sc, user.id, ids);
@@ -678,6 +682,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
       entityId:   row.entity_id as string,
       savedAt:    row.saved_at as string,
       title:      previewMap[`${row.entity_type}:${row.entity_id}`]?.title ?? null,
+      ...(row.entity_type === "hashtag" ? { hashtagSlug: previewMap[`hashtag:${row.entity_id}`]?.hashtagSlug ?? null } : {}),
       ...(row.entity_type === "place" ? { placeId: previewMap[`place:${row.entity_id}`]?.placeId ?? null } : {}),
       coverUrl:   previewMap[`${row.entity_type}:${row.entity_id}`]?.coverUrl ?? null,
     })),

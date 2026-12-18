@@ -6,6 +6,7 @@
  * The Saved places entry includes Discovery and map wishlist bookmarks.
  */
 import React, { useState, useCallback, useRef } from 'react';
+import { savedHashtagTarget } from '../src/services/hashtag';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, FlatList, StyleSheet,
@@ -60,7 +61,10 @@ function routeForItem(item: CollectionItem): string | null {
     // uuid params to the canonical handle via its UuidHandleRedirect fallback.
     case 'profile':   return `/u/${item.entityId}`;
     case 'place':     return `/place/${encodeURIComponent(item.placeId ?? item.entityId)}`;
-    case 'hashtag':   return `/hashtag/${item.title?.startsWith('#') ? item.title.slice(1) : item.entityId}`;
+    case 'hashtag': {
+      const tag = savedHashtagTarget(item.hashtagSlug, item.entityId);
+      return tag ? `/hashtag/${tag.slug}?savedHashtagId=${tag.id}` : null;
+    }
     case 'memory':    return `/memory/${encodeURIComponent(item.entityId)}`;
     case 'gem':       return `/gems/${encodeURIComponent(item.entityId)}`;
     case 'highlight': return `/highlights/${encodeURIComponent(item.entityId)}`;
@@ -151,6 +155,7 @@ function PlaceThumb({ coverUrl }: { coverUrl: string | null }) {
 function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrganize: (item: CollectionItem) => void }) {
   const dest = routeForItem(item);
   const isPlace = item.entityType === 'place';
+  const title = item.entityType === 'hashtag' ? (dest ? `#${item.hashtagSlug}` : null) : item.title;
   const inner = (
     <View style={s.itemRow}>
       {isPlace ? (
@@ -162,7 +167,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
       )}
       <View style={s.itemBody}>
         <Text style={s.itemTitle} numberOfLines={1}>
-          {item.title ?? item.entityId.slice(0, 8)}
+          {title ?? (item.entityType === 'hashtag' ? 'Hashtag unavailable' : item.entityId.slice(0, 8))}
         </Text>
         <Text style={s.itemMeta}>{isPlace ? 'Place' : item.entityType}</Text>
       </View>
@@ -177,7 +182,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
           {inner}
         </Pressable>
       ) : <View style={{ flex: 1 }}>{inner}</View>}
-      <Pressable onPress={() => onOrganize(item)} style={s.actionBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${item.title ?? 'item'} to collection`}>
+      <Pressable onPress={() => onOrganize(item)} style={s.actionBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${title ?? 'item'} to collection`}>
         <FolderPlus size={20} color={color.deep} />
       </Pressable>
     </View>

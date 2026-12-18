@@ -139,6 +139,28 @@ describe('Collection management', () => {
     expect(screen.getByText('No collections yet')).toBeTruthy();
   });
 
+  it('routes only a current hashtag projection and never turns a missing preview into a slug', async () => {
+    mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    const entityId = 'dddddddd-1111-4444-8888-000000000001';
+    const tag = { ...item('tag'), entityType: 'hashtag', entityId, title: '#stale' };
+    mockItems.mockResolvedValue({ ok: true, hasMore: false, nextCursor: null, items: [
+      { ...tag, hashtagSlug: 'foodwalk' },
+      { ...tag, id: 'withheld', hashtagSlug: null },
+      { ...tag, id: 'legacy', title: null },
+      { ...tag, id: 'bad', hashtagSlug: 'wrong/path' },
+    ] });
+    await render(<SavedScreen />);
+    await fireEvent.press(await screen.findByText('Food'));
+    const unavailable = await screen.findAllByText('Hashtag unavailable');
+    expect(unavailable).toHaveLength(3);
+    expect(screen.queryByText('#stale')).toBeNull();
+    for (const label of unavailable) await fireEvent.press(label);
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('#foodwalk'));
+    expect(router.push).toHaveBeenCalledWith(`/hashtag/foodwalk?savedHashtagId=${entityId}`);
+    expect(screen.getAllByLabelText('Add item to collection')).toHaveLength(3);
+  });
+
   it('locks the pagination cursor and merges overlapping pages without duplicate rows', async () => {
     mockRead.mockResolvedValue({ ok: true, data: [COL] });
     const more = deferred<Page>();
