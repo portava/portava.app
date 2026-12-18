@@ -41,6 +41,23 @@ describe('changedFields', () => {
     );
   });
 
+  it('clears a removed cover and its preview metadata without changing the event', () => {
+    const withCover = { ...initial, coverUrl: 'old.jpg', coverMediaType: 'image' };
+    assert.deepEqual(changedFields({ ...initial, coverUrl: undefined, coverMediaType: undefined }, withCover), {
+      coverUrl: null, coverMediaType: null, coverImageWidth: null, coverImageHeight: null,
+    });
+    assert.deepEqual(changedFields({ ...initial, title: 'Revised' }, withCover), { title: 'Revised' });
+  });
+
+  it('replaces dimensions with the new media even when the original summary omitted them', () => {
+    const before = { ...initial, coverUrl: 'old.jpg', coverMediaType: 'image' };
+    const video = { coverUrl: 'new.mp4', coverMediaType: 'video' };
+    assert.deepEqual(changedFields(video, before), { ...video, coverImageWidth: null, coverImageHeight: null });
+    const photo = { coverUrl: 'new.jpg', coverMediaType: 'image', coverImageWidth: 800, coverImageHeight: 420 };
+    assert.deepEqual(changedFields(photo, before), photo);
+    assert.deepEqual(changedFields(before, before), {});
+  });
+
   it('leaves an emptied required field alone', () => {
     assert.deepEqual(changedFields({ ...initial, startsAt: undefined }, initial), {});
   });
