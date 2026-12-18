@@ -15,3 +15,14 @@ This source-level conflict affects every input set. No pass or failure is assign
 One tick equals one minute from 2035-01-01 UTC. Symbolic intent keys have a stable UUID encoding independent of request terms. Real UUIDs pass through. Bind the original reviewed identifiers before the first send. The admission module contains the refusal table. Keep unfamiliar errors verbatim. The host view retains queue order. Traveler details use the owner's own receipt. The adapter cannot infer replay from repeated input, a next action from a reference answer, or occupied seats from an inactive listing's forced zero remaining count.
 
 The translation modules are incomplete. The database and HTTP runner, assistance, calendar, concurrent commands and process interruption still need implementation and verification before scoring.
+
+## Installed function probe at 094e99012
+
+The disposable PostgreSQL 16 replay returned the following for a party of two with four seats available. Both hosts accepted a cohost through the invitation flow. Both guest reads returned canRequest true.
+
+| Outing | Matching city card | Request |
+| --- | --- | --- |
+| Started ten minutes ago | Yes | pending |
+| Starts in sixty minutes | No | review_selection_again |
+
+The probe failed its pre-start requirement. It used separate synthetic outings and the installed RPCs. It did not consume the 88 frozen journeys. [Public Live Plans](../public-journey.md) describes a started-only city picker. Establish the intended ordinary public pre-start discovery path before changing that picker or scoring these journeys.

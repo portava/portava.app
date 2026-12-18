@@ -92,3 +92,11 @@ Integrated e2b7985b1 unchanged at 8d040e8eb. Manifest SHA-256 d7248d08cf571f6c59
 Integrated [booking recovery](booking-recovery/README.md) at 377d9f67b and [payout receipts](rc-dispute-receipts/README.md) at 7f78cb6aa. The booking branch reports 35 local database cases across three suites. Hosted verification of those suites and both new payout suites on the combined tree remains open. Registration currently accounts for 2,541 files, with 2,508 registered and 33 existing allowlisted omissions. All 13 census freshness checks, eight acknowledgement tests and the documentation citation check passed locally.
 
 Two additional payout cases failed before d31ff218a. A simulated worker paused during the dispatch marker write and made a provider call at the 23-hour cutoff or after a clock reversal. The worker now checks the original marker age immediately before dispatch and leaves an uncertain payout reserved for reconciliation. Both cases then made zero calls. All 218 focused payment checks passed using fake dependencies. No live provider, deployment or grant change was involved. The funding decision for an unbooked payout after dispute loss remains open.
+
+### PostgreSQL 16 local replay at 094e99012
+
+The first isolated runtime included vector. Migration 3982 then applied and the stale exception check stopped the run. A second clean database using the CI extension set restored 388 baseline tables and applied 799 of 802 migrations. The existing exceptions were 2490 (MAINTAIN), 2970 (missing stamp definitions) and 3982 (vector). None applied on retry. No exception file was changed.
+
+The three bookingOwner suites, notificationCutover, rabLostDisputeReconciliation and rabPayoutReceipts passed 83/83 with no skips. The local gateway was PostgREST 16.6. Hosted CI uses 16.8. The first run required terminating the test gateway after the final notification assertion. After bounding shutdown, all 23 notification tests completed unattended in 8.1 seconds.
+
+The tests reproduce unresolved behavior. A sign-out that never reached the server left both addresses eligible. Two successful Expo registrations left one address. Losing a provider reply after acceptance resulted in two deliveries. An old writer arriving last or a request reaching an unguarded writer after rollback can still duplicate a notice. A passing reproduction does not clear rollout.
