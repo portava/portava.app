@@ -90,31 +90,43 @@ let mockTripState = 'ready';
 // NOTE: the private preview has separate rendering tests. Here only the enclosing exit is under test.
 jest.mock('../../../src/components/privacy/PrivateTripCard', () => ({ PrivateTripCard: () => null }));
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
+// The real useTrip delivers a new read as hook state. The compiled screen skips a
+// re-render with unchanged props, so tests must deliver it the same way.
+const mockTripReaders = new Set<() => void>();
+const deliverTripRead = () => act(async () => { mockTripReaders.forEach(notify => notify()); });
 // NOTE: intentional stub — not under test here; only reload spy and trip shape matter.
 jest.mock('../../../src/hooks/useBackend', () => ({
-  useTrip: () => ({
-    data: mockTripState !== 'ready' ? null : {
-      id: 'trip-abc',
-      title: 'Readiness Test Trip',
-      destinationCity: 'Tokyo',
-      destinationCountry: 'Japan',
-      neighborhoods: [],
-      startDate: '2026-09-01',
-      endDate: '2026-09-10',
-      status: 'planning',
-      visibility: 'public',
-      travelStyle: 'balanced',
-      openToMeet: true,
-      ownerId: 'u1',
-      coverUrl: null,
-      coverMediaType: null,
-      progress: 0,
-      tripNotes: null,
-    },
-    loading: mockTripState === 'loading',
-    error: mockTripState === 'unavailable' ? 'offline' : null,
-    reload: mockReloadTrip,
-  }),
+  useTrip: () => {
+    const { useEffect, useReducer } = require('react');
+    const [, notify] = useReducer((n: number) => n + 1, 0);
+    useEffect(() => {
+      mockTripReaders.add(notify);
+      return () => { mockTripReaders.delete(notify); };
+    }, []);
+    return {
+      data: mockTripState !== 'ready' ? null : {
+        id: 'trip-abc',
+        title: 'Readiness Test Trip',
+        destinationCity: 'Tokyo',
+        destinationCountry: 'Japan',
+        neighborhoods: [],
+        startDate: '2026-09-01',
+        endDate: '2026-09-10',
+        status: 'planning',
+        visibility: 'public',
+        travelStyle: 'balanced',
+        openToMeet: true,
+        ownerId: 'u1',
+        coverUrl: null,
+        coverMediaType: null,
+        progress: 0,
+        tripNotes: null,
+      },
+      loading: mockTripState === 'loading',
+      error: mockTripState === 'unavailable' ? 'offline' : null,
+      reload: mockReloadTrip,
+    };
+  },
   usePendingTripInvites: () => ({ invites: [] }),
 }));
 
@@ -304,7 +316,7 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
   });
 
   it('requests fresh readiness on consecutive pulls and discards the slower reply', async () => {
-    const view = await render(<TripDetail />);
+    await render(<TripDetail />);
     let finish!: (value: object) => void;
     mockFetchTripReadiness.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
       .mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
@@ -316,8 +328,8 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
 
     // A later, unrelated trip reload must not inherit a settled pull.
     mockTripState = 'loading';
-    try { await view.rerender(<TripDetail />); } finally { mockTripState = 'ready'; }
-    await view.rerender(<TripDetail />);
+    try { await deliverTripRead(); } finally { mockTripState = 'ready'; }
+    await deliverTripRead();
     expect(mockFetchTripReadiness.mock.calls.slice(3)).toEqual([['trip-abc', false]]);
     expect(screen.queryByTestId('trip-readiness-unavailable')).toBeNull();
   });
@@ -328,15 +340,15 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
     const summary = { score: 60, explanation: { headline: 'Previous assessment', byCategory: [] },
       categories: {}, criticalItems: [], items: [] };
     mockFetchTripReadiness.mockResolvedValueOnce({ state: 'ok', summary });
-    const view = await render(<TripDetail />);
+    await render(<TripDetail />);
     expect(header().readinessHeadline).toBe(summary.explanation.headline);
 
     // useTrip removes the detail and card while a saved trip is re-read.
     mockTripState = 'loading';
-    try { await view.rerender(<TripDetail />); } finally { mockTripState = 'ready'; }
+    try { await deliverTripRead(); } finally { mockTripState = 'ready'; }
     let finish!: (value: object) => void;
     mockFetchTripReadiness.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    await view.rerender(<TripDetail />);
+    await deliverTripRead();
     expect(header().readinessHeadline).toBeNull();
     await act(async () => { finish({ state: 'off' }); });
 
@@ -344,7 +356,7 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
     try { await act(async () => { await getOnRefresh()!(); }); } finally { mockTripState = 'ready'; }
     expect(screen.queryByTestId('trip-detail-scroll')).toBeNull();
     mockFetchTripReadiness.mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
-    await view.rerender(<TripDetail />);
+    await deliverTripRead();
     expect(mockFetchTripReadiness.mock.calls).toEqual([['trip-abc', false], ['trip-abc', false], ['trip-abc', true]]);
     expect(header().progress).toBeNull();
     expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
