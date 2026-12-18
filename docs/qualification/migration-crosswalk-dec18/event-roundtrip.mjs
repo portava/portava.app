@@ -5,13 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { MIGRATIONS_DIR, checksumOf, listMigrationFiles, runPlan } from '../../../scripts/src/apply-migrations.ts';
+import { localDatabase } from './local-database.mjs';
 
-const url = new URL(process.env.LOCAL_DB_URL);
-assert.equal(url.hostname, '127.0.0.1');
-assert.equal(url.username, 'postgres');
-assert.equal(url.pathname, '/crosswalk');
-assert.ok(url.port && !url.search && !url.password && !url.hash);
-const server = 'postgresql://postgres@127.0.0.1:' + url.port + '/';
+const { user, port, database: source } = localDatabase();
+assert.deepEqual([user, source], ['postgres', 'crosswalk']);
+const server = 'postgresql://postgres@127.0.0.1:' + port + '/';
 const clone = 'evt_' + randomUUID().replaceAll('-', '');
 function sql(input, database = clone, flags = []) {
   const r = spawnSync('psql', ['-XqAt', '-v', 'ON_ERROR_STOP=1', ...flags, server + database], {

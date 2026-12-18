@@ -65,12 +65,16 @@ test('a job with a listed failure is not a pass, and a partial job is never expl
   assert.ok(verdict.problems.includes('no test passed'));
 });
 
+const unfinished = (text, dir) => [
+  ...(text.match(/@@\w*|\bTODO\b|\bTBD\b/g) ?? []).map((m) => `placeholder ${m}`),
+  ...[...text.matchAll(/\]\((?!https?:|#)([^)#\s]+)[^)]*\)/g)].filter(([, link]) => !existsSync(join(dir, link))).map(([, link]) => `broken link ${link}`),
+];
+
 test('the report has no unfilled placeholder and every local link works', () => {
-  for (const f of ['README.md', 'evidence/README.md', 'findings.csv']) {
-    const text = readFileSync(join(HERE, f), 'utf8');
-    assert.doesNotMatch(text, /@@|\bTODO\b|\bTBD\b/, f);
-    for (const [, link] of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)[^)]*\)/g)) assert.ok(existsSync(join(HERE, dirname(f), link)), `${f} links to ${link}`);
-  }
+  for (const f of ['README.md', 'evidence/README.md', 'findings.csv']) assert.deepEqual(unfinished(readFileSync(join(HERE, f), 'utf8'), join(HERE, dirname(f))), [], f);
+  // The same check on a report that is not finished.
+  assert.deepEqual(unfinished('A backup of @@SIZE@@ and @@. [One](README.md) [two](no-such-file.csv) [web](https://example.com/x) TBD', HERE),
+    ['placeholder @@SIZE@@', 'placeholder @@', 'placeholder TBD', 'broken link no-such-file.csv']);
 });
 
 test('every finding named by the list of known failures exists', () => {

@@ -26,6 +26,9 @@ export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:54340/portava_local"
 LOCAL_DB_TO=4044 LOCAL_DB_WORK="$work/up" bash "$root/artifacts/api-server/scripts/local-db/up.sh" | tail -n 1
 CROSSWALK_FIXTURE=off node "$here/replay.mjs" "${arm%%+*}" --pr827 "$root/pr827/artifacts/api-server/src/migrations" --out "$work/replay" --must-complete
 psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c 'DROP EVENT TRIGGER crosswalk_ddl' -c 'DROP EVENT TRIGGER crosswalk_drop' -c 'DROP SCHEMA crosswalk CASCADE' 2>/dev/null
+# The suites are written for up.sh, which records no receipts. The replay's own receipts
+# would fail a suite that checks it left none behind, even on a clean release.
+psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c "DELETE FROM public.schema_migration_ledger WHERE notes LIKE 'disposable %replay%' OR notes LIKE 'ORDER_OVERRIDES.json skip%'"
 if [[ $arm == *+* ]]; then
   letters=${arm#*+}
   for ((i = 0; i < ${#letters}; i++)); do psql -X -q -v ON_ERROR_STOP=1 -1 "$LOCAL_DB_URL" -f "$here"/proposals/"${letters:i:1}"-*.sql; done

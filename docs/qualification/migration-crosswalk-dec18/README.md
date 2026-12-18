@@ -9,10 +9,10 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 - **The two histories apply together.** The six original orders applied through 4385 on PostgreSQL 16 and 17 in GitHub Actions. The seventh order separately tests the planner’s handling of 4383.
 - **One real schema conflict.** Release 4383 gives the server role back four privileges that PR 827 removes on purpose. Which side wins depends only on whether 4383 runs after the PR 827 files. On shared CI it would, so PR 827's protection would be lost. The release branch's planner now refuses that, using this comparison's first results.
 - **The planner refuses three situations, and all are right.** It refuses shared CI's 66 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
-- **PR 827's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail in `pr827-first` and `shared-ci`, and pass on PR 827 alone. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
+- **Each branch's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail there, and pass on PR 827 alone. At least 14 release tests fail there too, and pass on a clean release. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
 - **There is no SQL rollback for the whole set.** Nine of the 66 pending files have no rollback file, and others refuse until their writers are paused. Running the rest does not bring back the earlier state. A restore is the only complete way back. [The ordered plan is below](#rollback).
-- **The ledger check stays red on shared CI until PR 827's files are in the tree.** Applying the 66 files does not fix it. [Details below](#what-keeps-the-ledger-check-red).
+- **The ledger check and `certify:migrations` stay red on shared CI until PR 827's files are in the tree.** Applying the 66 files does not fix either. [Details below](#what-keeps-the-ledger-check-red).
 - **Do not apply the 66 pending files to shared CI yet.** Decisions D1 to D3 below come first. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
 
 ## What ran
@@ -42,6 +42,22 @@ Each passes on PR 827 alone and fails in `pr827-first` and `shared-ci`, the two 
 | `verifiedTourUse` | three tour bookings for one host on one day are accepted | `rab_active_booking_no_overlap` from 4200 and 4202 refuses the second | D6, finding N6 |
 
 D1 belongs to whoever owns Discovery retention and creator rates. D6 belongs to the Rent a Buddy product owner. I changed none of these tests.
+
+### Release tests that fail on a mixed database
+
+I ran the eight release suites named here on local copies of `release`, `shared-ci`, `pr827-first` and `shared-ci` with proposals A, C, D, E and F. All eight pass on the clean release. On each mixed copy the same 14 tests fail, in seven of the files. Finding N16 covers them:
+
+| Suite file | Failures | Cause |
+| --- | --- | --- |
+| `placeCopiesClientColumnGrants`, `postconditionAmendments`, `postMediaWriteBoundary`, `postsClientColumnGrants`, `postsReleaseTimingColumns` | 12 | 4047 lets signed-in people read `caption` and `alt_text` and lets authors edit them, and it stops direct inserts into `post_media` |
+| `clientSequencePrivileges` | 1 | Two PR 827 sequences are closed to the server role on purpose |
+| `discoveryRlsExplicitPolicies` | 1 | 4052 adds a policy on `content_trails` that the suite does not know |
+
+With proposal A, two more fail because of D1: `serviceGrantRepair` and one more check in `discoveryRlsExplicitPolicies`. Both expect 4383's grants.
+
+PR 827 already changed all seven files with a cause above. With its versions, and its four entries in `postconditionAmendments.ts` added to release's list, every one of those 14 tests passes on a mixed database, with two limits. `discoveryRlsExplicitPolicies` needs a hand merge, because PR 827's version does not know release's 4355. The entry for 3376 is right only if PR 827's limits stand (D1).
+
+The other 17 suite files that both sides changed need the API packages and have not run on a mixed database, so the list in [known-suite-failures.csv](known-suite-failures.csv) may grow.
 
 Each order starts from its own new cluster, and the job stops if the starting points differ. The repository's planner decides what is pending, in which order, and writes each receipt. After every file the job fingerprints tables, columns, constraints, indexes, functions, triggers and whether each is enabled, policies, row security, views, enums and all grants. It records rows and ledger entries separately.
 
@@ -109,6 +125,21 @@ The behaviour checks reproduced all three in every order that holds both histori
 
 On disposable PostgreSQL 16 through 4385 these checks passed inside rolled-back transactions for release-first, PR 827-first and merged filename order, plus a shared CI copy after the rollback rehearsal. Hosted replay runs them before rollback on each mixed order. No proposal was deployed. An original 4082 backfill equal to creation time remains ambiguous. Reconcile those records before switching servers.
 
+### Allocation, lost disputes and commission
+
+These checks post real ledger transactions inside rolled-back transactions on the six orders. The four mixed orders gave the same answers.
+
+| Case | Clean release | Mixed database |
+| --- | --- | --- |
+| Release books a capture for a booking on PR 827's cumulative allocation | booked | Refused: `Booking requires a v2 allocation transition` (F34) |
+| A full loss of 2,000 after a capture of 2,000 with a 200 fee | host -200, platform 200 | The same. The allocation record does not move, and release reports no open finding |
+| A loss of 500, then a refund of 1,000 | host 400, platform 100 | The same, with the refund allocated once |
+| Held commission is earned, then the dispute is lost | does not apply | The platform keeps the 200 and the host owes 200 (N17) |
+| The dispute is lost, then the traveler confirms | does not apply | The 200 stays in reserve and nothing can release it (N17) |
+| The dispute is won | does not apply | The commission is earned if release's worker handled the webhook, and never if PR 827's did (N17) |
+
+So the two ledgers work together as long as one server writes PR 827's allocation keys and release's dispute evidence. All three of PR 827's switches for this are off everywhere the checks ran.
+
 ## Order dependencies
 
 1. **4383 against 4053, 4059, 4075 and 4076.** Whichever runs last decides four `service_role` privileges: SELECT on `discovery_admin_audit_events`, `recommendations` and `discovery_shadow_serves`, and INSERT on `creator_rule_versions`. In `pr827-first`, `shared-ci` and `merged`, 4383 ran last and gave them back. In `release-first` it ran first, and they stayed removed. On a clean release 4383 changes nothing.
@@ -154,7 +185,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 
 ## The findings that matter most
 
-[findings.csv](findings.csv) lists 54 findings: 3 high, 12 medium and 39 low. Its last column says how each was checked. The high and medium ones are here.
+[findings.csv](findings.csv) lists 56 findings: 3 high, 13 medium and 40 low. Its last column says how each was checked. The high and medium ones are here.
 
 | | What goes wrong | What a merge must do |
 | --- | --- | --- |
@@ -170,6 +201,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | F10 | Release shows trip crew a route that PR 827's SQL and owner decision 9 keep private. | Decision D4. |
 | F12 | Approving a studio edition leaves the tour route on the old package. | Decision D5. |
 | N6 | Release's database refuses a host's active bookings when their hours overlap, set-up time included. A booking with no start time counts as at least 24 hours. PR 827's database has no such rule; its server compares hours only when a host accepts. | Decision D6. |
+| N16 | Release's database tests and its list of replaced final checks do not know PR 827's migrations. | Merge both sides of the 24 suite files and of `postconditionAmendments.ts`. Never take either version whole. |
 | F21 | Release accepts mentions that PR 827's trigger then refuses, so they vanish without notice. | Keep PR 827's tagging rule and its error mapping in `routes/tags.ts`. |
 | F22 | Merging both caption features as written would draw links on the wrong characters and expose a withheld handle. | Redact first, then shift the saved ranges by the same amount. |
 
@@ -189,7 +221,7 @@ I have not chosen any of these.
 ## Forward-only reconciliation
 
 1. Stop if [verify-target.sql](verify-target.sql) prints STOP for anything other than the known D1 grant conflict.
-2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and shared CI still has exactly 66 pending files. Keep every existing ledger row. `check:migration-prefixes` then fails on the 4075 and 4076 pairs. Under D2, either record both exact pairs in `DOCUMENTED_COLLISIONS` (`src/scripts/checkMigrationPrefixes.ts`) and in `docs/migrations.md`, or renumber only the two release files. Never rename a PR 827 file, because its receipt is recorded under that name.
+2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and shared CI still has exactly 66 pending files. Keep every existing ledger row. `check:migration-prefixes` then fails on the 4075 and 4076 pairs. Under D2, either record both exact pairs in `DOCUMENTED_COLLISIONS` (`src/scripts/checkMigrationPrefixes.ts`) and in `docs/migrations.md`, or renumber only the two release files. Never rename a PR 827 file, because its receipt is recorded under that name. The same change must merge the 24 database suite files both sides changed, with `historicalPostMediaGrants.ts`, and add PR 827's entries to `postconditionAmendments.ts` (N16). Otherwise certification fails on the first mixed database.
 3. Merge the server code under D3 before any server from either branch runs against a database that holds both histories.
 4. Settle D1. Proposal G is one entry in `ORDER_OVERRIDES.json` and needs no migration number. With it the planner accepts shared CI's other 65 files. The same change must update the five tests in `scripts/src/migration-order-overrides.test.ts` that fix the list at four entries, and describe the entry in `docs/migrations.md`. The `_rule` text in `ORDER_OVERRIDES.json` does not allow a skip for a policy choice, so its owner must agree to the exception first. Proposals A to F are SQL. Any that are adopted need new numbers, taken from the latest migration inventory, and must sort after the latest release migration.
 5. Replay `shared-ci` and the order chosen in D2 again with those changes included. The scripts here accept a release tree that already holds PR 827's files or proposal G.
@@ -201,6 +233,16 @@ The merged server has to go live together with the release files. Four of them (
 `check:migration-ledger` fails while any recorded file is missing from the tree. Shared CI records 53 such files, so the check stays red after all 66 pending files are applied. `certify:migrations` runs that check first, so it fails too.
 
 Step 2 above is the way forward: add the 53 files from `6417cb3cc` with the same names and bytes. Their recorded checksums already match that commit. Do not delete, edit or re-mark the 53 receipts, and do not relax the check.
+
+The files alone are not enough for `certify:migrations --all-ledger`. Its last stage runs every migration's final check again, and each branch lists the checks that a later migration of its own replaced. I ran all of them on every order with each list, and ignored checks that already fail on a clean order:
+
+| List used | Checks that fail only on a mixed database |
+| --- | --- |
+| Release's | 3363 and 3365, because of 4047. Also 4059 and 4075 where 4383 ran last, or 3376 where it ran first |
+| PR 827's | 2401, 2402 and the Trip command count, because of release's later files. Also 4059 and 4075 where 4383 ran last |
+| Both together | Only 4059 and 4075, where 4383 ran last. That is D1. None in `release-first` or with proposal G |
+
+[final-checks.csv](evidence/final-checks.csv) has every message.
 
 | Proposal | What it does | Tested result |
 | --- | --- | --- |
@@ -226,11 +268,11 @@ F touches the same marks as release's payout window, so decide it together with 
 psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f docs/qualification/migration-crosswalk-dec18/verify-target.sql
 ```
 
-It opens one read-only transaction with a 60 second limit, prints no row contents and rolls back. The last line starts with `RESULT` and says `STOP`, `REVIEW` or `OK`. `psql` exits 0 for OK or REVIEW, and 3 for STOP or an SQL error. Any other exit code means the check did not run. Continue only on exit 0 with a `RESULT` line, or on exit 3 when every STOP line is explained.
+It opens one read-only transaction with a 60 second limit, prints no row contents and rolls back. The last line starts with `RESULT` and says `STOP`, `REVIEW` or `OK`. `psql` exits 0 for OK or REVIEW, and 3 for STOP or an SQL error. Any other exit code means the check did not run. Anything the role may not see or ask is a STOP, including rows and feature flags hidden by row security. Continue only on exit 0 with a `RESULT` line, or on exit 3 when every STOP line is explained.
 
 A function can be replaced several times within one history. The check therefore expects the body that belongs to the last group of files recorded on the target. It has run only on disposable databases. On the replay that matches shared CI today it prints STOP five times: once for each D1 privilege, and once for a synthetic payout that the two servers read differently.
 
-Three things test the check itself. It must not report a new STOP after a correct apply, with or without proposal G. It must catch six changes made to that database, each undone afterwards: an altered receipt, an unknown receipt, a disabled trigger, a changed function body, a changed grant and a switched-on flag. And each row count must rise when [verifier-rows.sql](verifier-rows.sql) plants the problem it looks for. The planted rows have also been tried on a small local database, where every count rose and returned to normal.
+Three things test the check itself. It must not report a new STOP after a correct apply, with or without proposal G. It must catch six changes made to that database, each undone afterwards: an altered receipt, an unknown receipt, a disabled trigger, a changed function body, a changed grant and a switched-on flag. It must stop for a role that may read the receipts but not the rows. And each row count must rise when [verifier-rows.sql](verifier-rows.sql) plants the problem it looks for. The planted rows have also been tried on a small local database, where every count rose and returned to normal.
 
 **Stop, and apply nothing, when:**
 
@@ -243,7 +285,8 @@ Three things test the check itself. It must not report a new STOP after a correc
 - a disputed payment has no evidence, or an unsent payout counts as possibly sent for one branch's server and as never sent for the other
 - bookings carry PR 827 commission terms, or host-trip requests are pending, while a release-only server is in use
 - a readiness function answers false
-- the role running the check cannot see the ledger, or the transaction is not read only
+- the role running the check cannot see the ledger, the feature flags or a row count, or cannot call a readiness function
+- the transaction is not read only
 
 It accepts proposal G: 4383 recorded as `backfill` counts as left out, not as applied. It does not know proposals A or B. If one is adopted, its result prints as a privilege mismatch until the new file is added to the privilege rule in `make-verifier.mjs` and the check is generated again.
 
@@ -331,13 +374,13 @@ A rerun on a changed set is meant to fail the first time, because the committed 
 2. If the change is right, copy the CSV files and `verify-target.sql` from the `crosswalk-summary-pg16` artifact over the committed ones.
 3. Run the command again, because the first run tested the old verifier. Both replay jobs and the release suites on the clean order must then pass. A suite job with an entry in [known-suite-failures.csv](known-suite-failures.csv) stays red, and so does the final suite comparison. In those jobs, check that the log has no `::error::` line.
 
-The replay rejects an unknown, drifted or unproven receipt for the two input trees. The six controlled changes must produce their specific stop reasons and the original verdict must return after undo. Expected findings about the mixed permissions and payout fixture remain visible.
+The replay rejects an unknown, drifted or unproven receipt for the two input trees. The six controlled changes and the limited role must produce their specific stop reasons and the original verdict must return after undo. Expected findings about the mixed permissions and payout fixture remain visible.
 
-A suite job fails when a suite file is missing or reports nothing, when a test is skipped, when the runner stops without naming a failure, and on any failed test. A failure listed in [known-suite-failures.csv](known-suite-failures.csv) still leaves the job red, but prints no `::error::` line. An entry there that no longer fails is an error. Nothing in that list is waived. Each entry names the finding or decision that explains it.
+A suite job fails when a suite file is missing or reports nothing, when a test is skipped, when the runner stops without naming a failure, and on any failed test. It also fails when the replay underneath did not finish. A failure listed in [known-suite-failures.csv](known-suite-failures.csv) still leaves the job red, but prints no `::error::` line. An entry there that no longer fails is an error. Nothing in that list is waived. Each entry names the finding or decision that explains it. The job check and the final comparison use the same rules and the same list. Both end with 0 when everything passed, 3 when only listed failures remain, and 1 for anything else.
 
 Earlier versions of these jobs could pass with failed suites inside. [Run 50263372673](https://github.com/portava/portava.app/actions/runs/50263372673) is an example: two of its green jobs hold five failed tests each.
 
-The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and the [suites workflow](../../../.github/workflows/migration-crosswalk-suites.yml) use no secrets, and the scripts refuse any database that is not on the same machine.
+The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and the [suites workflow](../../../.github/workflows/migration-crosswalk-suites.yml) use no secrets. The scripts accept only `postgresql://<user>@127.0.0.1:<port>/<database>` with nothing added, and they ignore every `PG*` variable, because either can send `psql` to another server.
 
 | File | Purpose |
 | --- | --- |
@@ -347,7 +390,11 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `verifier-rows.sql`, `verifier-evidence.mjs` | Test the target check itself |
 | `function-checks.sql`, `prepare-plan-copy.sh` | Give the plan-only schema differ a separate copy it can read |
 | `compare.mjs`, `plan-merged-tree.mjs` | Three-way comparison, and the planner's answer for a merged tree |
-| `run-suites.sh`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
+| `local-database.mjs` | The only way a script here may open a database |
+| `recheck-postconditions.mjs` | Run every migration's own final check again at the end, with each branch's list of replaced checks |
+| `event-roundtrip.mjs` | Roll back and reapply the seven event migrations on a clone |
+| `*.test.mjs` | Tests for the scripts, the target check's controls and this report |
+| `run-suites.sh`, `suite-results.mjs`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
 | `make-verifier.mjs`, `verify-target.sql` | Generate the target check. CI fails if the committed copy is stale |
 | `payout-clock-check.sql` | Test proposal F |
 | `rehearse-rollback.mjs`, `data-snapshot.mjs` | Run the repository's rollback files on a disposable replay, then restore a backup and compare it |
