@@ -23,6 +23,9 @@ The roadmap's open line about "resuming a stale offer on two devices" describes 
 - `src/test/rentBuddyTestingModeWiring.test.ts`: 6 new cases failed on the base and pass now.
 - `app/(rent-a-buddy)/__tests__/buddyOfferQueues.component.test.tsx`: 25 mounted cases. Of the first 23, 22 failed on the base screens; the other is a control for normal checkout.
 - Removing the answer lock, the visit check, the newest-read check or the account key each makes a test fail.
+- Every server suite naming Rent a Buddy (97 files): 2,062 tests, 2,053 pass. The 9 failures also occur without this branch, in `p2LaneAConsentPreconditions`, `profileRoleNotSelfWritable`, `rabLifecycleTransitions` and `stateMachineWriters`. The last two concern booking writers in `routes/rentABuddy.ts`, not offers.
+- Every related mounted suite (120 files): 876 of 877 tests pass. One checkout test timed out under load and passes alone. 15 Discovery suites could not load in this setup; the one rechecked without this branch fails the same way inside Expo's startup code.
+- Server and mobile type checks pass, and neither test type check is above its baseline.
 
 `rentABuddyDtoConsolidation.test.ts` used an offer deadline of September 1, 2026, which has passed, so the row now correctly reads as expired. Its fixture date moved to 2099.
 
