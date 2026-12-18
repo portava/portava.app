@@ -12,7 +12,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 - **Each branch's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail there, and pass on PR 827 alone. At least 14 release tests fail there too, and pass on a clean release. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
 - **There is no SQL rollback for the whole set.** Four of the 66 pending files have no rollback file, and others refuse until their writers are paused. Running the rest does not bring back the earlier state. A restore is the only complete way back. [The ordered plan is below](#rollback).
-- **The ledger check and `certify:migrations` stay red on shared CI until PR 827's files are in the tree.** Applying the 66 files does not fix either. [Details below](#what-keeps-the-ledger-check-red).
+- **The ledger check and `certify:migrations` stay red on shared CI until PR 827's files are in the tree.** Applying the 66 files does not fix either, and certification would then also fail on nine checks of release's own files (N18). [Details below](#what-keeps-the-ledger-check-red).
 - **Do not apply the 66 pending files to shared CI yet.** Decisions D1 to D3 below come first. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
 
 ## What ran
@@ -189,7 +189,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 
 ## The findings that matter most
 
-[findings.csv](findings.csv) lists 56 findings: 3 high, 13 medium and 40 low. Its last column says how each was checked. The high and medium ones are here.
+[findings.csv](findings.csv) lists 57 findings: 3 high, 14 medium and 40 low. Its last column says how each was checked. The high and medium ones are here.
 
 | | What goes wrong | What a merge must do |
 | --- | --- | --- |
@@ -206,6 +206,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | F12 | Approving a studio edition leaves the tour route on the old package. | Decision D5. |
 | N6 | Release's database refuses a host's active bookings when their hours overlap, set-up time included. A booking with no start time counts as at least 24 hours. PR 827's database has no such rule; its server compares hours only when a host accepts. | Decision D6. |
 | N16 | Release's database tests and its list of replaced final checks do not know PR 827's migrations. | Merge both sides of the 24 suite files and of `postconditionAmendments.ts`. Never take either version whole. |
+| N18 | Certification fails nine checks of release's own files right after they are applied, with or without PR 827. | Retag the eight before-checks `$pre$` while no lasting database has those files, or declare them in `postconditionAmendments.ts`. |
 | F21 | Release accepts mentions that PR 827's trigger then refuses, so they vanish without notice. | Keep PR 827's tagging rule and its error mapping in `routes/tags.ts`. |
 | F22 | Merging both caption features as written would draw links on the wrong characters and expose a withheld handle. | Redact first, then shift the saved ranges by the same amount. |
 
@@ -242,9 +243,11 @@ The files alone are not enough for `certify:migrations --all-ledger`. Its last s
 
 | List used | Checks that fail only on a mixed database |
 | --- | --- |
-| Release's | 3363 and 3365, because of 4047. Also 4059 and 4075 where 4383 ran last, or 3376 where it ran first |
+| Release's | 3363 and 3365, because of 4047. Also 4059 and 4075 where 4383 ran last, or 3376 where it ran first or was left out |
 | PR 827's | 2401, 2402 and the Trip command count, because of release's later files. Also 4059 and 4075 where 4383 ran last |
 | Both together | Only 4059 and 4075, where 4383 ran last. That is D1. None in `release-first` or with proposal G |
+
+That is the whole ledger. After an ordinary apply, certification covers only the files just applied. For the 66 files it runs 29 checks, and nine fail in eight files: 4323 (twice), 4336, 4341, 4364, 4373, 4374, 4376 and 4384. The same nine fail on a clean release, so this is not about PR 827. Eight of them test the state before their own file runs, but do not carry the `$pre$` tag that tells certification to skip them. The other is the final check of 4323, whose function 4330, 4334, 4343 and 4363 rewrote. The files themselves did their work. Finding N18 has the two ways to settle it.
 
 [final-checks.csv](evidence/final-checks.csv) has every message.
 
@@ -396,7 +399,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `compare.mjs`, `plan-merged-tree.mjs` | Three-way comparison, and the planner's answer for a merged tree |
 | `local-database.mjs` | The only way a script here may open a database |
 | `recheck-postconditions.mjs` | Run every migration's own final check again at the end, with each branch's list of replaced checks |
-| `event-roundtrip.mjs` | Roll back and reapply the seven event migrations on a clone |
+| `event-roundtrip.mjs` | Roll back or pause eleven event, Memory, postcard and group call migrations on a clone, then bring them back |
 | `*.test.mjs` | Tests for the scripts, the target check's controls and this report |
 | `run-suites.sh`, `suite-results.mjs`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
 | `make-verifier.mjs`, `verify-target.sql` | Generate the target check. CI fails if the committed copy is stale |
@@ -410,7 +413,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | [50255175040](https://github.com/portava/portava.app/actions/runs/50255175040/job/155000768462) | release, December 18 | The shared evidence this work started from: 53 recorded files missing from the tree, 65 pending |
 | [50268675530](https://github.com/portava/portava.app/actions/runs/50268675530) | `0d7dd44cb`, through 4384 | All six orders applied on PostgreSQL 16 and 17, and the restore matched. The jobs are red because no evidence had been recorded yet and the schema differ gave no plan |
 | [50274838957](https://github.com/portava/portava.app/actions/runs/50274838957) | `c88363d32`, through 4385 | On PostgreSQL 16 and 17 all six orders applied and matched the recorded evidence, and the target check came out unchanged. On 17 the schema plan, the rollback rehearsal and the restore also passed: 57 rollback scripts ran, 282 facts did not return, and the restore matched all 25,503 facts and 1,071 receipts. On 16 these last steps were still running when this was written |
-| [50277011546](https://github.com/portava/portava.app/actions/runs/50277011546) | `5705d5a7f`, through 4385 | Pending. Seven orders, with proposal G and the planted rows in the target check |
-| [50277212864](https://github.com/portava/portava.app/actions/runs/50277212864) | `5705d5a7f`, through 4385 | Pending. Both branches' database suites |
+| [50277011546](https://github.com/portava/portava.app/actions/runs/50277011546) | `5705d5a7f`, through 4385 | Not finished when this was written. Seven orders, with proposal G and the planted rows in the target check |
+| [50277212864](https://github.com/portava/portava.app/actions/runs/50277212864) | `5705d5a7f`, through 4385 | Not finished when this was written. Two of eight suite jobs had ended, both red. PR 827's suites fail the five listed tests on `pr827-first` and two of them on `shared-ci` with the proposals |
 
 The [evidence notes](evidence/README.md) say where each recorded file comes from.

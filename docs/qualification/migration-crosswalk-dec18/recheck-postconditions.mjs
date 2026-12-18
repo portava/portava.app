@@ -6,6 +6,8 @@
 // keeps a list of checks that a later migration replaced on purpose
 // (src/scripts/lib/postconditionAmendments.ts), so the checks run three times: with
 // release's list, with PR 827's, and with release's plus the entries only PR 827 has.
+// It then repeats the run certification makes right after an apply, which covers only the
+// files that one apply recorded: here, the files of the last step of the order.
 // Every check runs in a transaction that is rolled back.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -40,8 +42,13 @@ const declarations = new Map(trees.merged.map((f) => [f, supersededPostcondition
 const hasOne = (f) => onDisk.has(f) && postconditionBlocks(sqlOf(f)).length > 0;
 const rerun = (files) => planPostconditionRerun(files, applied, declarations, hasOne);
 
-function recheck(amendments) {
-  const plan = rerun(scope);
+const steps = psql(`SELECT notes, filename FROM public.schema_migration_ledger WHERE notes LIKE 'disposable crosswalk replay %' ORDER BY filename COLLATE "C";`).split('\n').filter(Boolean).map((l) => l.split('|'));
+const lastStep = steps.map(([notes]) => notes).sort().at(-1);
+const lastApply = steps.filter(([notes, f]) => notes === lastStep && applied.has(f)).map(([, f]) => f);
+if (!lastApply.length) throw new Error('the ledger names no file applied by the last step');
+
+function recheck(amendments, files = scope) {
+  const plan = rerun(files);
   const amended = planPostconditionAmendments({ files: plan.run, applied, amendments, sqlOf, resolveSuperseded: (f) => rerun([f]).run[0] ?? f });
   const blocks = amended.blocks.filter((b) => isAssertionOnlyDoBlock(b.text));
   const out = psql(blocks.map((b, i) => `BEGIN;\n${b.text}\n\\echo @@${i} :ERROR :LAST_ERROR_MESSAGE\nROLLBACK;\n\\set LAST_ERROR_MESSAGE ''`).join('\n'));
@@ -51,11 +58,11 @@ function recheck(amendments) {
   return { run: blocks.length, refused: [...amended.refused, ...plan.refused.map((r) => `${r.by} supersedes ${r.file} without a check of its own`)], failed: failed.map(({ check, message }) => ({ check, message })) };
 }
 
-const report = { arm, files: scope.length, onlyInPr827List: only827.map(block), lists: { release: recheck(ofRelease), pr827: recheck(of827), both: recheck([...ofRelease, ...only827]) } };
+const report = { arm, files: scope.length, onlyInPr827List: only827.map(block), lists: { release: recheck(ofRelease), pr827: recheck(of827), both: recheck([...ofRelease, ...only827]) }, lastApply: { files: lastApply.length, ...recheck(ofRelease, lastApply) } };
 const out = join(resolve(opt('out')), arm);
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'postconditions.json'), JSON.stringify(report, null, 1));
-for (const [list, r] of Object.entries(report.lists)) {
+for (const [list, r] of [...Object.entries(report.lists), [`release, last ${lastApply.length} files`, report.lastApply]]) {
   console.log(`${arm}, ${list} list: ${r.run} checks, ${r.failed.length} failed, ${r.refused.length} refused`);
   for (const f of r.failed) console.log(`  ${f.check}  ${f.message.slice(0, 260)}`);
   for (const f of r.refused) console.log(`  refused: ${f.slice(0, 260)}`);

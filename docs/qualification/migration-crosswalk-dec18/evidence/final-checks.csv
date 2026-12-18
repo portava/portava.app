@@ -1,0 +1,75 @@
+order,files checked,list of replaced checks,failing check,message
+pr827-first,whole ledger,release,3363_place_copies_client_column_grants.sql:179,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text."
+pr827-first,whole ledger,release,3365_post_media_write_boundary.sql:195,"POSTCONDITION FAILED (3365): authenticated can write server-owned post_media column(s): caption:UPDATE, alt_text:UPDATE."
+pr827-first,whole ledger,release,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+pr827-first,whole ledger,release,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+pr827-first,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+pr827-first,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+pr827-first,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+pr827-first,whole ledger,pr827,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+pr827-first,whole ledger,pr827,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+pr827-first,whole ledger,both,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+pr827-first,whole ledger,both,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+shared-ci,whole ledger,release,3363_place_copies_client_column_grants.sql:179,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text."
+shared-ci,whole ledger,release,3365_post_media_write_boundary.sql:195,"POSTCONDITION FAILED (3365): authenticated can write server-owned post_media column(s): caption:UPDATE, alt_text:UPDATE."
+shared-ci,whole ledger,release,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+shared-ci,whole ledger,release,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+shared-ci,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+shared-ci,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+shared-ci,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+shared-ci,whole ledger,pr827,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+shared-ci,whole ledger,pr827,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+shared-ci,whole ledger,both,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+shared-ci,whole ledger,both,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+release-first,whole ledger,release,3363_place_copies_client_column_grants.sql:179,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text."
+release-first,whole ledger,release,3365_post_media_write_boundary.sql:195,"POSTCONDITION FAILED (3365): authenticated can write server-owned post_media column(s): caption:UPDATE, alt_text:UPDATE."
+release-first,whole ledger,release,3376_discovery_recommendations_per_request.sql:298,POSTCONDITION FAILED (3376): service_role cannot INSERT and SELECT recommendations.
+release-first,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+release-first,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+release-first,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+release-first,whole ledger,both,none,
+merged,whole ledger,release,3363_place_copies_client_column_grants.sql:179,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text."
+merged,whole ledger,release,3365_post_media_write_boundary.sql:195,"POSTCONDITION FAILED (3365): authenticated can write server-owned post_media column(s): caption:UPDATE, alt_text:UPDATE."
+merged,whole ledger,release,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+merged,whole ledger,release,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+merged,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+merged,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+merged,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+merged,whole ledger,pr827,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+merged,whole ledger,pr827,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+merged,whole ledger,both,4059_discovery_request_event_retention.sql:144,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+merged,whole ledger,both,4075_discovery_shadow_event_retention.sql:117,Unexpected local shadow retention privileges
+shared-ci-g,whole ledger,release,3363_place_copies_client_column_grants.sql:179,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text."
+shared-ci-g,whole ledger,release,3365_post_media_write_boundary.sql:195,"POSTCONDITION FAILED (3365): authenticated can write server-owned post_media column(s): caption:UPDATE, alt_text:UPDATE."
+shared-ci-g,whole ledger,release,3376_discovery_recommendations_per_request.sql:298,POSTCONDITION FAILED (3376): service_role cannot INSERT and SELECT recommendations.
+shared-ci-g,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+shared-ci-g,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+shared-ci-g,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+shared-ci-g,whole ledger,both,none,
+release,last apply (184),release,4323_roam_coordinator_expiry.sql:4,Unexpected Roam coordinator definition
+release,last apply (184),release,4323_roam_coordinator_expiry.sql:77,Roam coordinator body or permissions changed
+release,last apply (184),release,4336_event_menu_audience.sql:32,"Unexpected event menu owner event_menu_legacy_list(uuid,uuid,text,uuid,text,uuid[])"
+release,last apply (184),release,4341_event_menu_qualified_signals.sql:4,"Unexpected event evidence owner publish_event_menu(text,uuid,uuid,uuid,jsonb)"
+release,last apply (184),release,4364_event_offer_withdrawal_notices.sql:5,Unexpected installed definition for public.event_withdraw_excess_offers()
+release,last apply (184),release,4373_rab_quote_write_deadline.sql:18,Unexpected installed definition for public.rab_quote_action
+release,last apply (184),release,4374_rab_outer_write_deadline.sql:24,"Unexpected installed definition for public.rab_plan_accept(uuid,uuid,text,jsonb)"
+release,last apply (184),release,4376_account_media_progress.sql:5,4376 requires the 4370 partial receipt contract
+release,last apply (184),release,4384_roam_refused_review_retry.sql:6,4384 requires the original 4330 review index
+shared-ci,last apply (66),release,4323_roam_coordinator_expiry.sql:4,Unexpected Roam coordinator definition
+shared-ci,last apply (66),release,4323_roam_coordinator_expiry.sql:77,Roam coordinator body or permissions changed
+shared-ci,last apply (66),release,4336_event_menu_audience.sql:32,"Unexpected event menu owner event_menu_legacy_list(uuid,uuid,text,uuid,text,uuid[])"
+shared-ci,last apply (66),release,4341_event_menu_qualified_signals.sql:4,"Unexpected event evidence owner publish_event_menu(text,uuid,uuid,uuid,jsonb)"
+shared-ci,last apply (66),release,4364_event_offer_withdrawal_notices.sql:5,Unexpected installed definition for public.event_withdraw_excess_offers()
+shared-ci,last apply (66),release,4373_rab_quote_write_deadline.sql:18,Unexpected installed definition for public.rab_quote_action
+shared-ci,last apply (66),release,4374_rab_outer_write_deadline.sql:24,"Unexpected installed definition for public.rab_plan_accept(uuid,uuid,text,jsonb)"
+shared-ci,last apply (66),release,4376_account_media_progress.sql:5,4376 requires the 4370 partial receipt contract
+shared-ci,last apply (66),release,4384_roam_refused_review_retry.sql:6,4384 requires the original 4330 review index
+shared-ci-g,last apply (65),release,4323_roam_coordinator_expiry.sql:4,Unexpected Roam coordinator definition
+shared-ci-g,last apply (65),release,4323_roam_coordinator_expiry.sql:77,Roam coordinator body or permissions changed
+shared-ci-g,last apply (65),release,4336_event_menu_audience.sql:32,"Unexpected event menu owner event_menu_legacy_list(uuid,uuid,text,uuid,text,uuid[])"
+shared-ci-g,last apply (65),release,4341_event_menu_qualified_signals.sql:4,"Unexpected event evidence owner publish_event_menu(text,uuid,uuid,uuid,jsonb)"
+shared-ci-g,last apply (65),release,4364_event_offer_withdrawal_notices.sql:5,Unexpected installed definition for public.event_withdraw_excess_offers()
+shared-ci-g,last apply (65),release,4373_rab_quote_write_deadline.sql:18,Unexpected installed definition for public.rab_quote_action
+shared-ci-g,last apply (65),release,4374_rab_outer_write_deadline.sql:24,"Unexpected installed definition for public.rab_plan_accept(uuid,uuid,text,jsonb)"
+shared-ci-g,last apply (65),release,4376_account_media_progress.sql:5,4376 requires the 4370 partial receipt contract
+shared-ci-g,last apply (65),release,4384_roam_refused_review_retry.sql:6,4384 requires the original 4330 review index

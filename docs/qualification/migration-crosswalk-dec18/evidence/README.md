@@ -45,6 +45,7 @@ The [4337 rollback](../../../../db/rollback/2026-12-18-4337-event-admission-roll
 The fresh shared CI rehearsal applied 237 files. With 4337 included, 58 scripts ran, none refused and eight were missing. The [report](rollback.csv) shows zero residual facts for both 4337 and 4357. Overall 268 catalog differences and 47 receipts remained. Backup restoration matched 25,505 facts, 35 populated tables and 1,072 receipts. No shared database was changed.
 
 On the same checkout, all 391 API and documentation checks passed with zero skips using `node --import tsx/esm --test --test-concurrency=2 src/test/{docCitations,eventAdmissionAuthority,eventWaitlist*,eventsWaitlist*}.test.ts`. The local rehearsal of prepare-plan-copy.sh restored the function-dependent constraints after the event clone closed. Both the original database and its plan copy returned the original constraint definitions.
+
 ## Memory, postcard and group call recovery
 
 On the PostgreSQL 16.15 release clone through 4385 the [rehearsal](../event-roundtrip.mjs) tested four more migrations before the seven event migrations. Each pause setting records an operator assertion. Stop callers and disable automated applies before setting it. Confirm the two memory signatures were absent before installation. The scripts cannot tell whether an identical function once existed outside the migration ledger.
@@ -60,3 +61,11 @@ Attempts without a pause, with an absent receipt or with an unexpected anonymous
 
 
 The shared CI simulation used the 5771e157c migration set plus these four rollback scripts. All 62 available scripts ran, with four absent. The two memory functions left zero residual facts. Postcards retained 19 and group calls retained eight by design. Across all migrations, 259 catalog facts differed and 45 applied receipts remained. Backup restoration matched every one of 25,505 catalog facts, 35 populated tables and 1,072 receipts. See [the ordered results](rollback.csv).
+
+## Final checks, money checks and release suites on mixed databases
+
+These were produced on a local PostgreSQL 17.11 server through 4385, with the release migrations at 5771e157c, which are unchanged at 14e2bbb4d, and PR 827 at 6417cb3cc. The local server has a stand-in for pg_cron. Nothing here has run in GitHub Actions yet. The replay workflow now repeats the first two and compares them with these files.
+
+- [final-checks.csv](final-checks.csv) comes from [recheck-postconditions.mjs](../recheck-postconditions.mjs) on all seven orders. It ran between 841 and 873 final checks on each order, once with each branch's list of replaced checks and once with both. The database refused none of them. Between 22 and 37 fail in every run, including on a clean order. Some need rows or an extension that the replay base lacks. Others check something that a later file replaced and that the list does not name. The `whole ledger` rows leave out every check that already fails on a clean order, so a check that fails there for one reason and on a mixed database for another would not show. The `last apply` rows repeat the run that certification makes after an apply, which covers only the files just applied, and list every failure.
+- [behaviour.csv](behaviour.csv) has seven new rows for allocation, lost disputes and held commission. The 36 earlier rows gave the same answers again.
+- The 44 new entries in [known-suite-failures.csv](../known-suite-failures.csv) come from eight release suites run on copies of `release`, `shared-ci`, `pr827-first` and `shared-ci` with proposals A, C, D, E and F. The replay's own receipts were removed from the copies first, because one suite checks that it left none behind.

@@ -185,15 +185,21 @@ const probeRows = answers((a) => `probes-${last[a]}.json`).filter((r) => new Set
 const checkRows = answers(() => 'scenarios.json');
 // Each migration's own final check, run again at the end (recheck-postconditions.mjs). A check that
 // already fails on either clean order is not caused by combining them, so only the others are listed.
-const finalChecks = Object.fromEntries([...ARMS, G].filter((a) => existsSync(join(IN, a, 'postconditions.json'))).map((a) => [a, json(a, 'postconditions.json').lists]));
-const alone = new Set(['release', 'pr827'].flatMap((a) => (finalChecks[a]?.[a].failed ?? []).map((r) => r.check)));
-const finalRows = [...HYBRIDS, G].flatMap((a) => Object.entries(finalChecks[a] ?? {}).flatMap(([list, r]) => {
-  const rows = [...r.failed.filter((f) => !alone.has(f.check)).map((f) => [a, list, f.check, f.message]), ...r.refused.map((m) => [a, list, 'refused', m])];
-  return rows.length ? rows : [[a, list, 'none', '']];
-}));
+// Certification after an apply covers only the files of that apply. For the three orders that end
+// with release files, as a real apply would, every failure in that smaller run is listed.
+const finalChecks = Object.fromEntries([...ARMS, G].filter((a) => existsSync(join(IN, a, 'postconditions.json'))).map((a) => [a, json(a, 'postconditions.json')]));
+const alone = new Set(['release', 'pr827'].flatMap((a) => (finalChecks[a]?.lists[a].failed ?? []).map((r) => r.check)));
+const listed = (a, files, list, { failed, refused }) => {
+  const rows = [...failed.map((f) => [a, files, list, f.check, f.message]), ...refused.map((m) => [a, files, list, 'refused', m])];
+  return rows.length ? rows : [[a, files, list, 'none', '']];
+};
+const finalRows = [
+  ...[...HYBRIDS, G].flatMap((a) => Object.entries(finalChecks[a]?.lists ?? {}).flatMap(([list, r]) => listed(a, 'whole ledger', list, { ...r, failed: r.failed.filter((f) => !alone.has(f.check)) }))),
+  ...['release', 'shared-ci', G].filter((a) => finalChecks[a]).flatMap((a) => listed(a, `last apply (${finalChecks[a].lastApply.files})`, 'release', finalChecks[a].lastApply)),
+];
 writeFileSync(join(OUT, 'readiness.csv'), csv([['probe', ...ARMS], ...probeRows]));
 writeFileSync(join(OUT, 'behaviour.csv'), csv([['check', ...ARMS], ...checkRows]));
-writeFileSync(join(OUT, 'final-checks.csv'), csv([['order', 'list of replaced checks', 'check that fails only when the histories are combined', 'message'], ...finalRows]));
+writeFileSync(join(OUT, 'final-checks.csv'), csv([['order', 'files checked', 'list of replaced checks', 'failing check', 'message'], ...finalRows]));
 writeFileSync(join(OUT, 'summary.json'), JSON.stringify({ summary, stages: Object.fromEntries(ARMS.map((a) => [a, { server: result[a].server, completed: result[a].completed, stages: result[a].stages.map(({ pending, orphaned, ...s }) => ({ ...s, pending: pending.length, orphaned: orphaned.length })) }])), versusRelease, ledger }, null, 1));
 writeFileSync(join(OUT, 'overlaps.json'), JSON.stringify(real, null, 1));
 writeFileSync(join(OUT, 'overlaps.csv'), csv([['hybrid order', 'kind', 'object', 'result', 'release files', 'PR 827 files', 'files that changed it in the hybrid'], ...real.map((d) => [d.arm, d.kind, d.key, d.verdict, d.release.join(' '), d.pr827.join(' '), d.applied.join(' ')])]));
@@ -215,7 +221,7 @@ for (const a of Object.keys(result)) {
   for (const s of result[a].stages) if (s.applied !== s.pending.length || s.drifted.length || (s.alteredReceipts ?? []).length) problems.push(`${a} stage ${s.stage}: applied ${s.applied} of ${s.pending.length}, ${s.drifted.length} drifted, ${(s.alteredReceipts ?? []).length} receipts altered`);
   if (result[a].fixtureRefused?.length) problems.push(`${a}: ${result[a].fixtureRefused.length} fixture rows were refused`);
   if (!existsSync(join(IN, a, 'scenarios.json'))) problems.push(`${a}: the behaviour checks did not run`);
-  if (!finalChecks[a]?.both?.run) problems.push(`${a}: the final checks did not run again`);
+  if (!finalChecks[a]?.lists.both?.run || !finalChecks[a].lastApply?.run) problems.push(`${a}: the final checks did not run again`);
 }
 for (const a of [...HYBRIDS, G]) { const p = existsSync(join(IN, a, 'proposals.json')) ? json(a, 'proposals.json') : {}; if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
 { const a = Object.entries(existsSync(join(IN, 'release', 'proposals.json')) ? json('release', 'proposals.json') : {}).find(([f]) => f.startsWith('a-'))?.[1];

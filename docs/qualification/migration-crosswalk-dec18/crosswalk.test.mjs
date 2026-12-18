@@ -66,7 +66,7 @@ test('a job with a listed failure is not a pass, and a partial job is never expl
 });
 
 const unfinished = (text, dir) => [
-  ...(text.match(/@@\w*|\bTODO\b|\bTBD\b/g) ?? []).map((m) => `placeholder ${m}`),
+  ...(text.match(/@@(?:\w+@@)?|\bTODO\b|\bTBD\b/g) ?? []).map((m) => `placeholder ${m}`),
   ...[...text.matchAll(/\]\((?!https?:|#)([^)#\s]+)[^)]*\)/g)].filter(([, link]) => !existsSync(join(dir, link))).map(([, link]) => `broken link ${link}`),
 ];
 
