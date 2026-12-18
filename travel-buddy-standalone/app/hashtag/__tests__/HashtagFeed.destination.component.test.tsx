@@ -183,3 +183,43 @@ it('rejects a report from a retired screen and binds a fresh report to its saved
   await act(async () => { current(); });
   expect(calls().at(-1)).toEqual(['POST', path + '/report']);
 });
+
+it('retries a temporary metadata and then feed failure on the exact saved tag without exposing failed data', async () => {
+  const failed = () => reply({}, 503);
+  transport.mockResolvedValueOnce(failed()).mockResolvedValueOnce(reply(meta))
+    .mockResolvedValueOnce(failed()).mockResolvedValueOnce(empty());
+  await render(<HashtagFeedScreen />);
+  await screen.findByText('Could not load this hashtag');
+  expect(screen.queryByText('It may have been removed or blocked.')).toBeNull();
+  expect(screen.queryByText('Follow')).toBeNull();
+  expect(calls()).toEqual([['GET', path]]);
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('#foodwalk');
+  await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+  await screen.findByText('No recent content yet');
+  const feed = path + '/feed?tab=recent&scope=global&limit=20';
+  expect(calls()).toEqual([['GET', path], ['GET', path], ['GET', feed], ['GET', feed]]);
+  const messages = jest.mocked(console.warn).mock.calls;
+  expect(messages.map(([label, payload]) => [label, JSON.parse(payload)])).toEqual([
+    ['[service-error]', { operation: 'hashtag.request', status: 503 }],
+    ['[service-error]', { operation: 'hashtag.request', status: 503 }],
+  ]);
+  jest.mocked(console.warn).mockClear();
+});
+
+it('retires the retry and all actions if the saved tag is withdrawn before retry', async () => {
+  transport.mockResolvedValueOnce(reply({}, 503)).mockResolvedValueOnce(reply({}, 404));
+  await render(<HashtagFeedScreen />);
+  await screen.findByText('Could not load this hashtag');
+  const warnings = jest.mocked(console.warn);
+  expect(warnings.mock.calls.map(([label, payload]) => [label, JSON.parse(payload)])).toEqual([
+    ['[service-error]', { operation: 'hashtag.request', status: 503 }],
+  ]);
+  warnings.mockClear();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('This hashtag is unavailable');
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(screen.queryByText('Follow')).toBeNull();
+  expect(calls()).toEqual([['GET', path], ['GET', path]]);
+  expect(console.warn).toHaveBeenCalledTimes(1);
+});
