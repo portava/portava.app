@@ -601,7 +601,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
 
   const Header = (
     <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+      <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
         <ArrowLeft size={20} color={palette.recvText} />
       </Pressable>
       <View style={[styles.headerIconBadge, type === 'circle' && { backgroundColor: palette.recvText }]}>
@@ -638,7 +638,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <Pressable
           hitSlop={8}
           style={styles.headerIconBtn}
-          onPress={() => setShowTranslationSheet(true)}
+          onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel="Translation settings"
         >
           <Languages size={18} color={autoTranslate ? palette.operational : palette.mute} />
         </Pressable>
@@ -923,7 +923,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                 : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
             </Text>
           </View>
-          <Pressable onPress={mediaPicker.clearMedia} hitSlop={8}>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -984,7 +984,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           <>
             <Pressable
               style={styles.composeIconBtn}
-              onPress={() => setShowMediaPickerSheet(true)}
+              onPress={() => setShowMediaPickerSheet(true)} accessibilityRole="button" accessibilityLabel="Attach media"
               hitSlop={6}
             >
               <Paperclip size={18} color={mediaPicker.media ? palette.operational : palette.mute} />
