@@ -184,7 +184,7 @@ router.post('/me/notifications/read-all', async (req, res) => {
   const category = req.body?.category as string | undefined;
   const count = await svc.markAllRead(user.id, category);
   if (count == null) { sendError(res, 'db_error', 'Could not mark notifications read'); return; }
-  void realtimeSvc.emitUnreadUpdate(user.id);
+  void realtimeSvc.emitUnreadUpdate(user.id, { readAllChanged: count > 0 });
   res.json({ marked: count });
 });
 

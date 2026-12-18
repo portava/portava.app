@@ -56,7 +56,7 @@ export function useNotifications(params: ListNotificationsParams = {}) {
   const scope = useNotificationScope(JSON.stringify(params));
   const [state, update] = useNotificationState(scope, INITIAL);
   const page = useMemo(() => ({
-    seq: 0, offset: 0, nextCursor: undefined as string | null | undefined, busy: false, pending: new Set<string>(), rows: EMPTY, total: 0,
+    seq: 0, offset: 0, nextCursor: undefined as string | null | undefined, busy: false, continuing: false, dismissals: 0, pending: new Set<string>(), rows: EMPTY, total: 0,
   }), [scope]);
 
   const load = useCallback(async (more = false, silent = false) => {
@@ -67,12 +67,23 @@ export function useNotifications(params: ListNotificationsParams = {}) {
     const seq = ++page.seq;
     const offset = more ? page.offset : 0;
     page.busy = true;
+    page.continuing = more;
     update(prev => ({ ...prev, loading: !more && !silent, loadingMore: more,
       loadFailure: silent ? prev.loadFailure : null, error: silent ? prev.error : null }));
     const cursor = more ? page.nextCursor ?? undefined : undefined;
-    const res = await listNotifications({ ...params, limit, offset, cursor }).catch(() => null);
+    const read = () => listNotifications({ ...params, limit, offset, cursor }).catch(() => null);
+    let before = page.dismissals;
+    let res = await read();
     if (!scope.isCurrent() || seq !== page.seq) return;
-    page.busy = false;
+    // A dismissal can retire a row in the held response or change its total.
+    // Repeat the same cursor once, even when several receipts arrived together.
+    if (cursor && before !== page.dismissals) {
+      before = page.dismissals;
+      res = await read();
+      if (!scope.isCurrent() || seq !== page.seq) return;
+      if (before !== page.dismissals) res = null; // leave explicit retry at this cut
+    }
+    page.busy = page.continuing = false;
     if (res?.ok && res.data) {
       const rows = new Map((more ? page.rows : EMPTY).map(n => [n.id, n]));
       for (const item of res.data.notifications) rows.set(item.id, item);
@@ -103,10 +114,20 @@ export function useNotifications(params: ListNotificationsParams = {}) {
     });
     const changed = subscribeNotificationChanges(change => {
       if (!scope.isCurrent()) return;
-      if (change.kind === 'dismiss') {
-        page.rows = page.rows.filter(n => n.id !== change.id);
-        const rows = page.rows;
-        update(prev => ({ ...prev, rows }));
+      if (change.kind === 'dismiss' && change.id) {
+        page.dismissals++;
+        const rows = page.rows.filter(n => n.id !== change.id);
+        if (rows.length < page.rows.length) {
+          page.rows = rows;
+          const total = page.total = Math.max(0, page.total - 1);
+          update(prev => ({ ...prev, rows, total }));
+        }
+        // A time/ID cursor survives removal of the boundary. Keep loaded rows
+        // and the scroll position. Offset clients and held first reads restart.
+        if (page.nextCursor !== undefined && (!page.busy || page.continuing)) {
+          if (!rows.length && page.nextCursor) void load(true);
+          return;
+        }
       }
       refresh();
     });
@@ -231,6 +252,11 @@ export function useNotificationStream() {
     let stopped = false;
     let delay = STREAM_RECONNECT_BASE_MS;
     const seen = new Set<string>();
+    const remember = (id: string) => {
+      seen.add(id);
+      if (seen.size > 128) seen.delete(seen.values().next().value!);
+    };
+    let missed = false;
     const connect = async () => {
       if (stopped || !scope.isCurrent()) return;
       const owner = captureMessagingOwnerRequest();
@@ -252,10 +278,19 @@ export function useNotificationStream() {
         xhr = null;
         const wait = nextStreamReconnectDelay(delay, status);
         if (wait == null) { denyNotifications(owner); return; }
+        missed = true;
         delay = grownReconnectDelay(wait);
         timer = setTimeout(connect, wait);
       };
+      // A failed stream can miss an entire burst. Reconcile once after
+      // successful reconnection, without duplicating the initial inbox fetch.
+      const recover = () => {
+        if (!missed || !current() || socket.status !== 200) return;
+        missed = false;
+        notifyInboxChange({kind: 'refresh'});
+      };
       socket.onprogress = () => {
+        recover();
         if (!current() || socket.status >= 400) return;
         const text = socket.responseText;
         if (text.length > parsed) delay = STREAM_RECONNECT_BASE_MS;
@@ -274,19 +309,23 @@ export function useNotificationStream() {
             if (name === 'notification.created') {
               const item = createdNotification(data, owner.ownerId);
               if (!item || seen.has(item.id)) continue;
-              seen.add(item.id);
-              if (seen.size > 128) seen.delete(seen.values().next().value!);
+              remember(item.id);
               showNotificationToast(item);
               emitNotificationEvent(item);
-            } else if (name === 'unread_count.updated') {
+            } else if (name === 'unread_count.updated' || name === 'inbox.invalidated') {
               notifyInboxChange({kind: 'refresh'});
             } else if (typeof data?.id === 'string' && (name === 'notification.read' || name === 'notification.dismissed')) {
+              // An older creation can arrive after another device's receipt.
+              remember(data.id);
               notifyInboxChange({kind: name === 'notification.read' ? 'read' : 'dismiss', id: data.id});
             }
           } catch { /* malformed frame */ }
         }
       };
-      socket.onreadystatechange = () => { if (socket.readyState === 4) finish(socket.status); };
+      socket.onreadystatechange = () => {
+        if (socket.readyState === 4) finish(socket.status);
+        else if (socket.readyState >= 2) recover();
+      };
       socket.onerror = () => finish(socket.status || 0);
       try { socket.send(); } catch { finish(0); }
     };
