@@ -36,6 +36,10 @@ fi
 echo "$tree suites on $arm: $(( ${#files[@]} + $([ -n "$first" ] && echo 1 || echo 0) )) files, $shards shards"
 
 [[ "$shards" =~ ^[1-9][0-9]*$ && ${#files[@]} -gt 0 ]] || exit 2
+# Capture the expected files before launching any workers. A missing shard can
+# otherwise disappear from all three histories without changing their totals.
+printf '%s\n' "${files[@]}" > "$out/expected.txt"
+if [ -n "$first" ]; then printf '%s\n' "$first" >> "$out/expected.txt"; fi
 pids=()
 for ((s = 0; s < shards; s++)); do
   (
