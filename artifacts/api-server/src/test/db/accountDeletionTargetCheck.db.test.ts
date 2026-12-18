@@ -68,9 +68,9 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       row('executing', claimed("'infinity'")), row('executing', claimed("now()+interval '1 hour'")), row('executing', dispatched),
     ].join('\n'));
     assert.equal(found.verdict, 'review_receipts');
-    assert.deepEqual(found.receipts_needing_review, { completed_without_confirmed_identity_removal: 1, earlier_removals_unknown: 4, failed_without_a_vendor_record: 1, finished_with_unconfirmed_copies: 2,
+    assert.deepEqual(found.receipts_needing_review, { completed_without_confirmed_identity_removal: 1, earlier_removals_unknown: 4, failed_without_a_vendor_record: 1, finished_with_unconfirmed_copies: 2, finished_before_outcomes_were_recorded: 1,
       from_before_recovery: 1, claimed_and_never_reported_back: 1, claimed_under_a_retired_lease: 1, identity_deletion_dispatched: 1 });
-    assert.deepEqual([found.receipts, found.finished_before_outcomes_were_recorded, found.dispatched_and_held_by_a_saved_collection], [18, 1, 0]);
+    assert.deepEqual([found.receipts, found.dispatched_and_held_by_a_saved_collection], [18, 0]);
     assert.deepEqual(found.worker_versions, { none: 7, '2026-12-17.2': 1, '2026-12-18.2': 3, '2026-12-18.3': 6, '2026-12-18.10': 1 });
   });
   it('trusts a stamp exactly as the worker does', () => {
@@ -80,7 +80,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     for (const caveat of caveats) assert.deepEqual(of('failed', `2026-12-18.3+${caveat}`).receipts_needing_review, { failed_with_unconfirmed_copies: 1 }, caveat);
     for (const stamp of ['2027-01-01.1+new-unknown', '2026-12-18.3+made-up', '2026-12-18.3+a+storage-unconfirmed', '2026-12-18.2+made-up', 'worker']) {
       assert.deepEqual(of('failed', stamp).receipts_needing_review, { earlier_removals_unknown: 1 }, stamp);
-      assert.equal(of('completed', stamp).finished_before_outcomes_were_recorded, 1, stamp);
+      assert.deepEqual(of('completed', stamp).receipts_needing_review, { [stamp.includes('storage-unconfirmed') ? 'finished_with_unconfirmed_copies' : 'finished_before_outcomes_were_recorded']: 1 }, stamp);
     }
     assert.deepEqual(of('completed', '2027-01-01.1+storage-unconfirmed.new-unknown').receipts_needing_review, { finished_with_unconfirmed_copies: 1 });
     assert.equal(of('failed', '2026-12-18.202612181200').verdict, 'clear', 'a long revision number is still a number');

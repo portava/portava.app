@@ -421,7 +421,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   it('settling during the cascade waits for it instead of cancelling it', async () => {
     const s = await subject();
     await interrupt(s, { call: 'auth.delete', at: 'before' });
-    const [cascade, gate] = [await auth.connect(), await auth.connect()], worker = await take();
+    const [cascade, gate] = [await auth.connect(), await auth.connect()], worker = await take(); let met = false;
     const own = (await cascade.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
     try {
       // Hold the cascade at the profile: it has the identity and has not reached the receipt.
@@ -433,7 +433,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       await gate.query('ROLLBACK');
       assert.equal(await removed, 'deleted', 'the identity deletion is never the deadlock victim');
       assert.equal((await settled)!.ok, true);
-    } finally { cascade.release(); gate.release(); give(worker); }
+      met = true;
+    } finally { cascade.release(!met); gate.release(!met); if (met) give(worker); }
     assert.equal((await receipt(s)).status, 'completed');
     async function waiting(sessions: number) {
       for (let tries = 0; tries < 200; tries++) {
@@ -451,7 +452,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     // would take the receipt, wait for the identity, and cancel the cascade.
     const s = await subject();
     await interrupt(s, { call: 'auth.delete', at: 'before' });
-    const [cascade, gate] = [await auth.connect(), await auth.connect()], worker = await take();
+    const [cascade, gate] = [await auth.connect(), await auth.connect()], worker = await take(); let met = false;
     const own = (await cascade.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
     const locks = async () => (await db.query<Row>(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name LIKE 'erasure-%' AND wait_event_type='Lock'
       AND (query LIKE '%${s.user}%' OR query LIKE '%${s.request}%' OR pid=${own})`))[0]!.n as number;
@@ -460,12 +461,14 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       let answered = false;
       const settled = worker.run<ReconciliationOutcome>('reconcile', [s.request, s.opts]).result.finally(() => { answered = true; });
       for (let tries = 0; !answered && tries < 200 && await locks() < 1; tries++) await new Promise(done => setTimeout(done, 25));
+      assert.ok(answered || await locks() > 0, 'settlement neither answered nor queued');
       const queued = answered ? 0 : 1, removed = cascade.query('DELETE FROM auth.users WHERE id=$1', [s.user]).then(() => 'deleted', error => String(error.code));
       for (let tries = 0; tries < 200 && await locks() < queued + 1; tries++) await new Promise(done => setTimeout(done, 25));
       await gate.query('ROLLBACK');
       assert.equal(await removed, 'deleted', 'the identity deletion is never the deadlock victim');
       assert.deepEqual(await settled, { ok: false, error: 'auth_deletion_unsettled' });
-    } finally { cascade.release(); gate.release(); give(worker); }
+      met = true;
+    } finally { cascade.release(!met); gate.release(!met); if (met) give(worker); }
     assert.equal(ok(await confirm(s, 1)), 1); assert.equal((await receipt(s)).status, 'completed');
   });
 

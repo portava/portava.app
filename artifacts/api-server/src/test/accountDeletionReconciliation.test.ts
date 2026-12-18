@@ -193,10 +193,19 @@ describe('identity vendor journal', () => {
       const error = await requestProviderDeletionForUser(db.client, USER, () => provider, identityRedactionJournal(db.client, USER, claim, unrecorded)).then(() => null, (reason: unknown) => reason);
       return { asked, keep: mustKeepReferences(error), refs: unresolvedReferences(error), recorded: phases(db.rows.moderation_actions ?? []) };
     };
+    const askTwo = async () => {
+      const options: Parameters<typeof store>[1] = {}, db = store({ identity_verifications: ['vs_a', 'vs_b'].map(reference => ({ id: reference, user_id: USER, provider: 'stripe', provider_verification_ref: reference })) }, options), asked: string[] = [];
+      const journal = identityRedactionJournal(db.client, USER, claim);
+      const once: typeof journal.once = (target, send) => { options.refuseWrites = target.reference === 'vs_a'; return journal.once(target, send); };
+      const provider = { name: 'stripe', requestProviderDeletion: async (reference: string) => { asked.push(reference); throw new Error('synthetic 503'); } } as any;
+      const error = await requestProviderDeletionForUser(db.client, USER, () => provider, { ...journal, once }).then(() => null, (reason: unknown) => reason);
+      return { asked, keep: mustKeepReferences(error), refs: unresolvedReferences(error) };
+    };
     assert.deepEqual(await ask({}), { asked: ['vs_kept'], keep: false, refs: [], recorded: ['1:dispatched', '1:accepted'] }, 'two rows with one reference ask once');
     assert.deepEqual(await ask({ fail: ['identity_verifications'] }), { asked: [], keep: true, refs: [], recorded: [] });
     assert.deepEqual(await ask({ fail: ['moderation_actions'] }), { asked: [], keep: true, refs: [], recorded: [] });
     assert.deepEqual(await ask({ refuseWrites: true }), { asked: [], keep: true, refs: ['vs_kept'], recorded: [] });
+    assert.deepEqual(await askTwo(), { asked: ['vs_b'], keep: true, refs: ['vs_a', 'vs_b'] }, 'a later failure does not release the row that only names the first');
     assert.deepEqual(await ask({}, true), { asked: [], keep: false, refs: ['vs_kept'], recorded: ['1:dispatched'] }, 'an earlier attempt may have asked: recorded as possibly sent, and left for a person');
   });
   it('asks only the vendor that issued a reference, and may ask later whatever was never sent', async () => {
@@ -238,9 +247,12 @@ describe('schema holds', () => {
     const reports = Array.from({ length: 450 }, (_, index) => ({ id: `r${String(index).padStart(4, '0')}`, reporter_id: USER }));
     assert.equal(await accountErasureHold(store({ reports, report_evidence: [{ id: 'e', report_id: 'r0449' }] }).client, USER), 'erasure_held:report_evidence');
   });
-  it('calls an account with more rows than it will read unreadable, never clear', async () => {
-    const reports = Array.from({ length: 10_001 }, (_, index) => ({ id: `r${String(index).padStart(5, '0')}`, reporter_id: USER }));
-    assert.equal(await accountErasureHold(store({ reports }).client, USER), 'erasure_hold_unreadable');
+  it('reads every row however many there are, and refuses a page that does not move on', async () => {
+    const reports = Array.from({ length: 10_401 }, (_, index) => ({ id: `r${String(index).padStart(5, '0')}`, reporter_id: USER }));
+    assert.equal(await accountErasureHold(store({ reports }).client, USER), null);
+    assert.equal(await accountErasureHold(store({ reports, report_evidence: [{ id: 'e', report_id: 'r10400' }] }).client, USER), 'erasure_held:report_evidence');
+    const { client } = store({ reports }), stuck = { ...client, from: (table: string) => { const query = client.from(table); query.gt = () => query; return query; } };
+    assert.equal(await accountErasureHold(stuck, USER), 'erasure_hold_unreadable');
   });
   it('lets a plan for the whole crew lose its subgroup', async () => {
     const rows = { trip_subgroups: [{ id: 'g', created_by: USER }], trip_plan_items: [{ id: 'i', subgroup_id: 'g', plan_scope: 'all_crew' }] };
@@ -391,17 +403,21 @@ describe('deletion report', () => {
     assert.deepEqual([notChecked, reasons], [Object.keys(UNCHECKED_RECORDS), ['records_not_checked']]); assert.match(decisionNeeded!, /open fares/);
   });
   it('carries no token, person, path or vendor reference', async () => {
-    const found = JSON.stringify(await read(world(claimed, { ...fence, moderation_actions: [
+    const report = await read(world(claimed, { ...fence, media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER }], moderation_actions: [
       { id: '1', target_user_id: USER, action_type: 'account_permanent_deletion_authorized', created_at: '2026-12-02T00:00:00Z', metadata: { deletion_request_id: REQUEST, execution_token: TOKEN } },
       { id: '2', target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference: 'vs_private', sequence: 1, phase: 'dispatched' } }],
-      media_asset_lifecycle_events: [{ id: '1', media_asset_id: 'm', actor_user_id: USER, event_type: 'purge_object_started', details: { path: 'private/path' } }] })));
-    assert.match(found, /"currentStartedAt":"2026-12-02T00:00:00Z"/);
+      media_asset_lifecycle_events: [{ id: '1', media_asset_id: 'm', actor_user_id: USER, event_type: 'purge_object_started', details: { path: 'private/path' } }] }));
+    const found = JSON.stringify(report);
+    assert.deepEqual([report.evidence.mediaObjectsUnknown, report.evidence.identityVendor?.unknown, report.attempts.currentStartedAt], [1, 1, '2026-12-02T00:00:00Z'], 'every private value was read');
     for (const secret of [TOKEN, USER, ADMIN, 'vs_private', 'private/path']) assert.ok(!found.includes(secret), secret);
   });
   it('never mixes two states, and tells a newer cycle apart from a missing one', async () => {
-    const rows = world(claimed);
-    const moving = store(rows, { onRead: table => { if (table === 'media_event_erasure_fences') rows.user_deletion_requests[0]!.status = 'failed'; } });
-    assert.equal((await readDeletionReconciliation(moving.client, REQUEST)).kind, 'changing');
+    // The second change keeps the status: the identity deletion is dispatched mid-read.
+    for (const change of [{ status: 'failed' }, { execution_subject_id: USER }]) {
+      const rows = world(claimed);
+      const moving = store(rows, { onRead: table => { if (table === 'media_event_erasure_fences') Object.assign(rows.user_deletion_requests[0]!, change); } });
+      assert.equal((await readDeletionReconciliation(moving.client, REQUEST)).kind, 'changing', Object.keys(change)[0]);
+    }
     assert.equal((await readDeletionReconciliation(store(world()).client, REQUEST, TOKEN)).kind, 'moved_on');
     assert.equal((await readDeletionReconciliation(store({}).client, REQUEST)).kind, 'not_found');
     assert.equal((await readDeletionReconciliation(store(world(), { fail: ['user_deletion_requests'] }).client, REQUEST)).kind, 'unavailable');

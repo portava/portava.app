@@ -4,9 +4,9 @@
 -- counts and object names: no person, request, token, path or vendor reference.
 -- Run it as the database owner. Any other role needs BYPASSRLS, USAGE on schema
 -- auth, EXECUTE on both account_deletion_terminal_ready functions, and SELECT on
--- user_deletion_requests, collections, any migration ledger and the tables under
--- `open_deletions_with_unread_records`. A role without one of them gets an error,
--- never a count of nothing:
+-- user_deletion_requests, collections, any migration ledger, trip_reservations,
+-- rent_buddy_profiles and the tables under `open_deletions_with_unread_records`.
+-- A role without one of them gets an error, never a count of nothing:
 --   psql "$TARGET_URL" -X -At -v ON_ERROR_STOP=1 -f target-check.sql
 --
 -- `blocked`            a retired scheduler object (4365 or 4366) is present, the
@@ -50,7 +50,7 @@ WITH retired AS (
 ), classed AS (
   SELECT CASE
       WHEN status='completed' AND j->>'failure_code'='auth_delete_confirmed' AND user_id IS NULL THEN
-        CASE WHEN caveats ~ '(storage-unconfirmed|identity-)' THEN 'finished_with_unconfirmed_copies' END
+        CASE WHEN caveats ~ '(storage-unconfirmed|identity-)' THEN 'finished_with_unconfirmed_copies' WHEN NOT records_caveats THEN 'finished_before_outcomes_were_recorded' END
       WHEN status IN ('completed','executed') THEN 'completed_without_confirmed_identity_removal'
       WHEN status='executing' AND j->>'execution_lease_expires_at' IS DISTINCT FROM 'infinity' THEN 'claimed_under_a_retired_lease'
       WHEN status='executing' AND j->>'execution_subject_id' IS NOT NULL THEN 'identity_deletion_dispatched'
@@ -61,7 +61,7 @@ WITH retired AS (
       WHEN status='failed' AND caveats ~ '(storage-unconfirmed|identity-)' THEN 'failed_with_unconfirmed_copies'
       -- The vendor may have been asked already. Check there before any retry.
       WHEN status='failed' AND NOT records_caveats THEN 'failed_without_a_vendor_record'
-    END AS needs, worker, status='completed' AND NOT records_caveats AS finished_unrecorded FROM stamped
+    END AS needs, worker FROM stamped
 ), unread AS (
   -- Commitments the service role cannot read, held by somebody with an open deletion.
   SELECT name, (xpath('/row/n/text()',query_to_xml(format('SELECT count(DISTINCT r.user_id) AS n FROM public.user_deletion_requests r JOIN %s x ON %s
@@ -85,7 +85,6 @@ SELECT jsonb_build_object(
   'profile_goes_with_its_identity', (SELECT profile_follows FROM protocol),
   'receipts', (SELECT count(*) FROM receipt),
   'receipts_needing_review', (SELECT COALESCE(jsonb_object_agg(needs,n),'{}') FROM (SELECT needs,count(*) AS n FROM classed WHERE needs IS NOT NULL GROUP BY needs) c),
-  'finished_before_outcomes_were_recorded', (SELECT count(*) FROM classed WHERE finished_unrecorded),
   'open_deletions_with_unread_records', (SELECT COALESCE(jsonb_object_agg(name,n),'{}') FROM unread WHERE n>0),
   'dispatched_and_held_by_a_saved_collection', (SELECT n FROM blocked_identity),
   'worker_versions', (SELECT COALESCE(jsonb_object_agg(version,n),'{}') FROM (SELECT COALESCE(split_part(worker,'+',1),'none') AS version,count(*) AS n FROM classed GROUP BY 1) v)

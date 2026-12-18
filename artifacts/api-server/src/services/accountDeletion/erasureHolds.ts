@@ -71,7 +71,7 @@ export const UNCHECKED_RECORDS = { trail_fares: 'trail_fare_instructions', trail
   roam_parties: 'roam_parties', roam_trip_links: 'roam_trip_links', trip_reservation_links: 'trip_reservation_links' } as const;
 export type UncheckedRecord = keyof typeof UNCHECKED_RECORDS;
 
-const PAGE = 200, MAX_PAGES = 50;
+const PAGE = 200;
 /** A database from before a feature existed holds nothing for it. */
 export const isAbsentTable = (error: any): boolean => ['42P01', 'PGRST205'].includes(error?.code);
 class HoldUnreadable extends Error { constructor(readonly table: string, readonly sqlstate: string) { super('hold unreadable'); } }
@@ -84,18 +84,18 @@ async function rowsOf(table: string, query: PromiseLike<{ data: unknown; error: 
   return data;
 }
 
-/** Ids of the rows that belong to an account, a page at a time. */
+/** Ids of the rows that belong to an account, a page at a time, however many. */
 export async function* ownedIds(sc: any, table: string, by: string, userId: string): AsyncGenerator<string[]> {
   let after: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
+  for (;;) {
     let query = sc.from(table).select('id').eq(by, userId).order('id', { ascending: true }).limit(PAGE);
     if (after) query = query.gt('id', after);
     const rows = await rowsOf(table, query);
     if (rows.length > 0) yield rows.map(({ id }) => id);
     if (rows.length < PAGE) return;
+    if (rows.at(-1).id === after) throw unreadable(table, { code: 'the same page twice' });
     after = rows.at(-1).id;
   }
-  throw unreadable(table, { code: 'too many rows' });
 }
 
 async function isHeld(sc: any, userId: string, { owned, by, references }: typeof REFUSING_REFERENCES[number]): Promise<boolean> {

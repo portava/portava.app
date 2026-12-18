@@ -95,7 +95,9 @@ it("another traveller's booking stops a Buddy's deletion before anything is eras
   const r = await h.requested(), other = (await db.seedUser(`before-after-${randomUUID().slice(0, 6)}`)).id;
   await db.exec(`INSERT INTO rent_buddy_profiles(user_id,city) VALUES('${r.user}','SYNTHETIC');
     INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,booking_date,duration_h,city,category,status) SELECT id,'${other}',current_date,1,'SYNTHETIC','local_guide','completed' FROM rent_buddy_profiles WHERE user_id='${r.user}'`);
-  assert.equal((await execute(r)).ok, false); await untouched(r);
+  const refused = await execute(r);
+  assert.equal(refused.ok, false); await untouched(r);
+  assert.ok(refused.steps.some((step: any) => !step.ok && /rent_a_buddy_records/.test(step.error ?? '')), 'refused for the booking, not for a table it could not read');
 });
 it('an account with the default Saved collection can be deleted', async () => {
   const r = await h.requested();
