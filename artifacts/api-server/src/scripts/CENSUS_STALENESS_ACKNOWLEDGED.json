@@ -3574,6 +3574,7 @@
     },
     {
       "census": "census-trips.md",
+      "review20261218DeletionRecovery": "Adds one database suite for interrupted account deletion, in scope only by its src/test/db directory. It exercises the account receipt owners. No Trips code, rule or cited line changed.",
       "review20261217RABPlanDeadlines": "The added local RAB test covers late coordinator execution, plan decisions, Layover and the cash response. Trip membership, invitation permissions and trip receipts are unchanged.",
       "review20261217SelectedMentions": "Current event and place links are attached after the existing Pulse post read. Trip membership, eligibility and expiry remain unchanged.",
       "review20261217pulseBuddyRequest": "RAB-05 changes only the labels and secondary actions of Buddy request cards in routes/pulse.ts. No Trips context, trust read or access rule in that file changed, and no cited line moved. The one file added here is a Rent-a-Buddy quote deadline suite under src/test/db, in scope only by directory. NO ROW MOVES.",
@@ -4233,6 +4234,7 @@
         "artifacts/api-server/src/test/db/postcardCanonicalLifecycle.db.test.ts",
         "artifacts/api-server/src/test/db/postcardCaptureUpload.db.test.ts",
         "artifacts/api-server/src/test/db/accountRecovery.db.test.ts",
+        "artifacts/api-server/src/test/db/accountDeletionRecovery.db.test.ts",
         "artifacts/api-server/src/test/db/memoryFieldConflicts.db.test.ts",
         "artifacts/api-server/src/services/routeOptimizer.ts",
         "artifacts/api-server/src/test/memoryKernelTransactionLive.test.ts",

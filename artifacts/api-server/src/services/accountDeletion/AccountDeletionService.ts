@@ -493,12 +493,12 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   let claim: { requestId: string; token: string };
   try {
     const { data, error } = await sc.rpc('claim_account_permanent_deletion', { p_actor: opts.actorId, p_user: userId, p_generation: opts.generation, p_token: token, p_reason: opts.reason, p_protocol: 1 });
-    if (error || data?.ok !== true || typeof data.requestId !== 'string' || data.token !== token) return refused(String(error?.message ?? data?.error ?? 'Deletion authorization unavailable'));
-    claim = data;
-  } catch { return refused('Deletion authorization could not be confirmed; reconcile the request before retrying'); }
+    if (!error && data?.ok === false) return refused(String(data.error ?? 'Deletion authorization unavailable'));
+    if (error || data?.ok !== true || typeof data.requestId !== 'string' || data.token !== token) return refused(await releaseUnstartedClaim(sc, userId, token, opts)); claim = data;
+  } catch { return refused(await releaseUnstartedClaim(sc, userId, token, opts)); }
   // Never release an uncertain execution for automatic retry. A thrown operation
   // leaves its existing claim visible for reconciliation, and recovery closed.
-  const outcome = await executeAccountDeletionSteps(sc, userId, opts, token, claim.requestId);
+  const outcome = await executeAccountDeletionSteps(sc, userId, opts, token, claim.requestId, await uncountedAttemptWarnings(sc, claim.requestId));
   try {
     // A confirmed pre-dispatch failure and its partial counts must commit
     // together. A prepared or uncertain Auth dispatch stays held by 4043.
@@ -550,11 +550,11 @@ async function executeAccountDeletionSteps(
   userId: string,
   opts: ExecuteOptions,
   executionToken?: string,
-  deletionRequestId?: string,
+  deletionRequestId?: string, warnings: string[] = [],
 ): Promise<DeletionOutcome> {
   const executedAt = new Date().toISOString();
+  // `warnings` starts with what is already known about an earlier attempt.
   const steps: DeletionStepResult[] = [];
-  const warnings: string[] = [];
   const tombstonedCounts: Record<string, number> = {};
   const deletedCounts: Record<string, number> = {};
   const receipt = opts.contentOnly ? undefined : {
@@ -1799,3 +1799,47 @@ import { posterPathFor } from "../../lib/mediaPosterPath.js";
 // verifying) — so neither waits out a cached admission here; another instance
 // sees both within the cache's 30s bound. Appended at the foot so no cited line moves.
 import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
+
+// ── Claims and receipts left by an attempt that never reported (2026-12-18) ──
+// Appended at the foot so no cited line moves.
+
+/** The earlier attempt ended before any worker recorded its counts: either it
+ * predates the partial receipt writer, or the request is a legacy one whose old
+ * executor could erase while still pending (4040). `{}` there means unknown. */
+function hasUncountedAttempt(row: any): boolean {
+  return !row?.worker_version && (Number(row?.retry_count ?? 0) > 0 || row?.recovery_verified === false);
+}
+const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified';
+
+async function uncountedAttemptWarnings(sc: any, requestId: string): Promise<string[]> {
+  let unknown = true;
+  try {
+    const { data, error } = await sc.from('user_deletion_requests').select(CLAIM_EVIDENCE).eq('deletion_request_id', requestId).maybeSingle();
+    unknown = !!error || !data || hasUncountedAttempt(data);
+  } catch { /* unreadable evidence is unknown, never zero */ }
+  return unknown ? ['Removals made by an earlier attempt are unknown; the receipt totals cover recorded attempts only'] : [];
+}
+
+/** The claim's reply was lost or malformed. If the claim committed, the request
+ * would stay `executing` under a token only this call ever held, with nothing
+ * erased and no way to retry. This call has started no work and will start none,
+ * so the row carrying its own token can be returned to a retryable state by the
+ * existing finish owner. It never proceeds to erase on an unconfirmed claim, and
+ * any doubt here leaves the claim held. */
+async function releaseUnstartedClaim(sc: any, userId: string, token: string, opts: ExecuteOptions): Promise<string> {
+  const held = 'Deletion authorization could not be confirmed; reconcile the request before retrying';
+  try {
+    const { data: row, error } = await sc.from('user_deletion_requests').select(CLAIM_EVIDENCE).eq('user_id', userId).eq('execution_token', token).maybeSingle();
+    if (error || !row) return held;
+    const released = await sc.rpc('finish_account_deletion_attempt', {
+      p_request: row.deletion_request_id, p_token: token, p_success: false,
+      // Stamping a worker version would hide that an earlier attempt is uncounted.
+      ...(!hasUncountedAttempt(row) && {
+        p_actor: opts.actorId, p_generation: opts.generation, p_deleted: {}, p_tombstoned: {},
+        p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
+      }),
+    });
+    return !released.error && released.data === true
+      ? 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt' : held;
+  } catch { return held; }
+}

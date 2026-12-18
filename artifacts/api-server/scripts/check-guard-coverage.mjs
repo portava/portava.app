@@ -1563,6 +1563,12 @@ const EXEMPT = [
     reason: 'The test child checks NODE_ENV, parent IPC, a loopback-only fixture URL and a synthetic api-N key ' +
       'before loading the server. Its parent builds a fresh environment. This exemption is limited to that fixture.',
   },
+  {
+    file: 'src/test/helpers/accountDeletionInterruption.ts',
+    reason: 'createClient("http://deletion-worker.invalid", "synthetic") with an injected fetch that hands every ' +
+      'request to the disposable database client its caller opened; Auth and Storage are replaced in memory. It reads ' +
+      'no environment. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch is removed or the URL changes.',
+  },
 
   // Registered (CI-run) unit tests with a REAL createClient that cannot dial —
   // pinnedTestEnv because CI invokes them through the test script. Importing
