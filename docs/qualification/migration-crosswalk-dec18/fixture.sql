@@ -6,10 +6,12 @@
 -- row: users
 INSERT INTO auth.users(id,email) VALUES
  ('00000000-0000-4000-a000-00000000000a','host@local.test'),('00000000-0000-4000-a000-00000000000b','traveler@local.test'),
- ('00000000-0000-4000-a000-00000000000c','optout@local.test'),('00000000-0000-4000-a000-00000000000d','staff@local.test');
+ ('00000000-0000-4000-a000-00000000000c','optout@local.test'),('00000000-0000-4000-a000-00000000000d','staff@local.test'),
+ ('00000000-0000-4000-a000-00000000000e','author@local.test');
 INSERT INTO public.profiles(id,handle,name,tag_permission) VALUES
  ('00000000-0000-4000-a000-00000000000a','cw_host','Host','anyone'),('00000000-0000-4000-a000-00000000000b','cw_traveler','Traveler','anyone'),
- ('00000000-0000-4000-a000-00000000000c','cw_optout','Optout','nobody'),('00000000-0000-4000-a000-00000000000d','cw_staff','Staff','interacted');
+ ('00000000-0000-4000-a000-00000000000c','cw_optout','Optout','nobody'),('00000000-0000-4000-a000-00000000000d','cw_staff','Staff','interacted'),
+ ('00000000-0000-4000-a000-00000000000e','cw_author','Author','anyone');
 -- row: rank events (4055 deletes trail_open)
 INSERT INTO public.rank_events(id,user_id,item_id,surface,event_type,outcome) VALUES
  ('00000000-0000-4000-b000-000000000001','00000000-0000-4000-a000-00000000000b','trail/cw-1','discovery','trail_open','analytics'),
@@ -41,6 +43,11 @@ INSERT INTO public.notifications(id,user_id,actor_id,category,event_type,title,b
  ('00000000-0000-4000-b500-000000000004','00000000-0000-4000-a000-00000000000c','00000000-0000-4000-a000-00000000000a','pulse','pulse.user_tagged','Host mentioned you','no tag row','post','00000000-0000-4000-b400-000000000001','{}'),
  ('00000000-0000-4000-b500-000000000005','00000000-0000-4000-a000-00000000000b',NULL,'trips','digest.trips','Trips','You were tagged in a Memory',NULL,NULL,'{}'),
  ('00000000-0000-4000-b500-000000000006','00000000-0000-4000-a000-00000000000b',NULL,'pulse','digest.pulse','Pulse','Host mentioned you and 2 more',NULL,NULL,'{}');
+-- row: a mention whose author later deletes their account (4071)
+INSERT INTO public.tags(source_type,source_id,tagger_id,tagged_user_id,status) VALUES
+ ('post','00000000-0000-4000-b400-000000000005','00000000-0000-4000-a000-00000000000e','00000000-0000-4000-a000-00000000000b','approved');
+INSERT INTO public.notifications(id,user_id,actor_id,category,event_type,title,body,source_type,source_id,metadata) VALUES
+ ('00000000-0000-4000-b500-000000000007','00000000-0000-4000-a000-00000000000b','00000000-0000-4000-a000-00000000000e','pulse','pulse.user_tagged','Author mentioned you','cw-del','post','00000000-0000-4000-b400-000000000005','{}');
 -- row: host profile and package (4044, 4222)
 INSERT INTO public.rent_buddy_profiles(id,user_id,city,status,average_rating,review_count) VALUES ('00000000-0000-4000-b600-000000000001','00000000-0000-4000-a000-00000000000a','Da Nang','active',5,2);
 INSERT INTO public.rent_buddy_packages(id,buddy_id,title,category,duration_h,price_usd,city,admin_review_status) VALUES ('00000000-0000-4000-b700-000000000001','00000000-0000-4000-b600-000000000001','Fixture walk','food',2,20,'Da Nang','approved');
