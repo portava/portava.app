@@ -85,6 +85,12 @@ To reproduce the foreground check, start the retained simulator project with `CI
 
 The public-circle mapping is an application design choice. It uses current circle ownership, makes publishing opt-in, and requires each shared post to pass its own audience rules. Home uses the existing Wall ordering when a complete set of authorized Roam scoring facts is unavailable. The eight-post native comparison exercised the complete-facts path. The larger Home check exercised session membership, withdrawal and paging.
 
+## Watch and Gems private hides
+
+At `40d51ec19` and combined `48c269519`, the [existing menu](../../../travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx) now distinguishes a post from a Gem even when they share an ID. The [API](../../../artifacts/api-server/src/routes/mediaFeed.ts) still uses the private post hide and returns a session-only acknowledgement for a Gem. Both actions wait for the matching receipt, preserve retry on failure and leave moderation separate. Roll out the API first. An older handler can ignore the new source field.
+
+The [mounted cases](../../../travel-buddy-standalone/src/components/media/__tests__/MediaPreferences.component.test.tsx) cover delayed pages, retries, account changes, filtering and cursor recovery. [Local results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/roam-media-preferences-dec17/README.md) include 31 API checks and 32 combined mobile tests. Both actions on both sources passed through the local app service and Express. The other viewer retained the post. The existing Grid trace matched all 644 samples and 527 events. Count that comparison once. Check visible credit after a change of item, offline image reuse and physical-device scrolling separately.
+
 ## Release checklist against the master
 
 | Master area | Responsible owner | Implementation and evidence | Open requirement and status |
