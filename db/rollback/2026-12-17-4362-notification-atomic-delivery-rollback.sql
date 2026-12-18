@@ -13,7 +13,10 @@
 --      docs/qualification/rc-notification-cutover/reconcile-started-deliveries.sql,
 --      then retire the row by its claim;
 --   3. another session is inside the guarded writer right now: producers are
---      not quiesced.
+--      not quiesced;
+--   4. this role cannot see what other sessions are running, so check 3 cannot
+--      be made. SET rollback_4362.accept_uninspected_sessions = 'on' first to
+--      proceed on other evidence that producers are stopped.
 --
 -- 4362's row in schema_migration_ledger is removed with its writers, as the
 -- 4347 and 4364 rollbacks remove theirs. Three consequences, all intended:
@@ -72,7 +75,13 @@ BEGIN
             HINT = 'Producers are not quiesced. Stop intake, let in-flight requests finish, then run this again.';
   END IF;
   IF v_hidden > 0 THEN
-    RAISE WARNING 'rollback 4362: % other session(s) could not be inspected; writer quiescence is unverified', v_hidden;
+    IF coalesce(current_setting('rollback_4362.accept_uninspected_sessions', true), '') = 'on' THEN
+      RAISE WARNING 'rollback 4362: % other session(s) could not be inspected; writer quiescence is unverified', v_hidden;
+    ELSE
+      RAISE EXCEPTION 'rollback 4362 refused: % other session(s) cannot be inspected by this role', v_hidden
+        USING ERRCODE = '55000',
+              HINT = 'Run this as a role that can read pg_stat_activity for every session (pg_read_all_stats). If producers are known by other means to be stopped, run SET rollback_4362.accept_uninspected_sessions = ''on''; in this session first.';
+    END IF;
   END IF;
 END
 $preflight$;

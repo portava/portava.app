@@ -415,6 +415,12 @@ export class NotificationRouter {
         );
       }
 
+      if (pushResult.sent === 0 && pushResult.errors.length > 0) {
+        await this.logAttempt(notification.id, userId, 'push', 'failed', 'provider rejected all push messages', {
+          tokenCount: tokens.length,
+        });
+        return;
+      }
       await this.logAttempt(notification.id, userId, 'push', 'sent', undefined, {
         tokenCount: tokens.length,
       });

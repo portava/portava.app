@@ -302,7 +302,7 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
     });
     if (!w.ok) return w.conflict ? "payout changed concurrently" : "payout write failed";
   }
-  return (await settlePayout(deps, payout.id)) ?? (newer ? "applied" : "stale");
+  return (await settlePayout(deps, payout.id))?.detail ?? (newer ? "applied" : "stale");
 }
 
 /**

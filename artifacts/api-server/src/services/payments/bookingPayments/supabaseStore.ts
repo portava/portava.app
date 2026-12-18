@@ -488,7 +488,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       const q = sc.from("rent_buddy_monthly_payouts").update(payoutRow({ ...patch, id: undefined })).eq("id", id).in("state", [...from]);
       // The dispatch marker is compared in the same UPDATE: zero rows = the state or the marker moved first.
       const marked = !expect ? q : expect.failureCode === null ? q.is("failure_code", null) : q.eq("failure_code", expect.failureCode);
-      return touched(marked.select("id"), true);
+      return touched((expect?.updatedAt === undefined ? marked : marked.eq("updated_at", expect.updatedAt)).select("id"), true);
     },
 
     async recordWebhookEvent(provider, eventId, meta) {

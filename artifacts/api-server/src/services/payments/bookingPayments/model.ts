@@ -313,10 +313,10 @@ export interface BookingPaymentStore {
   findPayoutByKey(idempotencyKey: string): Promise<Read<MonthlyPayoutRecord | null>>;
   /**
    * Compare-and-swap: updates only when the current state is one of `from` and, with `expect`, the dispatch marker
-   * (`failureCode`) is still the one read. One statement, so a hold and a dispatch cannot both win. `conflict: true`
-   * when either no longer holds.
+   * (`failureCode`), and `updatedAt` where it is given, are still the ones read. One statement, so a hold and a dispatch
+   * cannot both win. `conflict: true` when any no longer holds.
    */
-  transitionPayout(id: string, from: readonly MonthlyPayoutState[], patch: Partial<MonthlyPayoutRecord>, expect?: { readonly failureCode: string | null }): Promise<Write>;
+  transitionPayout(id: string, from: readonly MonthlyPayoutState[], patch: Partial<MonthlyPayoutRecord>, expect?: { readonly failureCode: string | null; readonly updatedAt?: string }): Promise<Write>;
 
   /** Record that an event arrived. Idempotent per (provider, eventId). */
   recordWebhookEvent(provider: string, eventId: string, meta: { endpoint: string; type: string; occurredAt: string }): Promise<Read<WebhookEventReceipt>>;

@@ -106,8 +106,12 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     const plan = await worker.call("buddy", "plan", [{ minimumByCurrency: { USD: 100 } }, period], later);
     const [line] = plan.body.report;
     assert.deepEqual([line.result, line.amountMinor], ["planned", 3600]);
+    // A replay can contain older payouts. Follow the exact plan and check that
+    // executing it and refusing a refund leave every other payout unchanged.
+    const others = () => w.all("SELECT to_jsonb(p) FROM public.rent_buddy_monthly_payouts p WHERE id<>$1 ORDER BY id", [line.payoutId]);
+    const before = await others();
     await worker.call("buddy", "execute", [[line.payoutId]], later);
-    const payout = async () => (await w.all("SELECT state, amount_minor::int AS minor, payout_ref FROM public.rent_buddy_monthly_payouts"));
+    const payout = () => w.all("SELECT state, amount_minor::int AS minor, payout_ref FROM public.rent_buddy_monthly_payouts WHERE id=$1", [line.payoutId]);
     const ref = String((await payout())[0]!.payout_ref);
     for (let n = 0; n < 5 && (await payout())[0]!.state !== "paid"; n++) { w.processor.control.advancePayout(ref); await w.deliver(worker); }
     const sent = { payout: await payout(), processor: w.processor.control.balances(), books: await w.buddyBooks() };
@@ -130,6 +134,7 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     assert.equal((await worker.call("webhook", w.processor.control.webhooks.redeliver(events.at(-1)!))).httpStatus, 503, "and again");
     assert.deepEqual({ payout: await payout(), books: await w.buddyBooks() }, { payout: sent.payout, books: sent.books });
     assert.deepEqual(await shown(maya), agreed(3600, 0));
+    assert.deepEqual(await others(), before);
   });
 
   it("E5 a lost dispute takes back the whole charge, and the Buddy sees the shortfall", async () => {
@@ -165,7 +170,9 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
       contradicted: await shows(`UPDATE public.rent_buddy_booking_payments SET disputes=jsonb_set(disputes, ${entry}||ARRAY['reconcile'], '{"state":"won","amountMinor":4400,"currency":"USD","updatedAt":"2026-12-16T09:00:00Z","reason":"outcome_changed"}') WHERE ${payment}`),
       anotherOpen: await shows(`UPDATE public.rent_buddy_booking_payments SET disputes=disputes||'{"dp_other":{"accepted":{"state":"needs_response","amountMinor":1,"currency":"USD","updatedAt":"2026-12-16T09:00:00Z"},"reconcile":null}}' WHERE ${payment}`),
       noEvidence: await shows(`ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_dispute_state; UPDATE public.rent_buddy_booking_payments SET disputes='{}' WHERE ${payment}`),
-    }, { notBooked: [4400, "issuer_dispute"], otherAmount: [0, "issuer_dispute"], contradicted: [0, "issuer_dispute"], anotherOpen: [0, "issuer_dispute"], noEvidence: [0, "issuer_dispute"] });
+      reversed: await shows(`INSERT INTO public.payment_transactions SELECT (jsonb_populate_record(t, jsonb_build_object('id', gen_random_uuid(), 'kind', 'reversal', 'idempotency_key', 'fixture', 'reverses_transaction_id', t.id))).*
+        FROM public.payment_transactions t WHERE t.kind='chargeback' AND t.cause_id='${maya.booking}'`),
+    }, { reversed: [4400, "issuer_dispute"], notBooked: [4400, "issuer_dispute"], otherAmount: [0, "issuer_dispute"], contradicted: [0, "issuer_dispute"], anotherOpen: [0, "issuer_dispute"], noEvidence: [0, "issuer_dispute"] });
     assert.deepEqual(await says(), [0, "returned_by_issuer", "decision_required"]);
 
     await apply("rab_lost_dispute_receipt.rollback.sql");
