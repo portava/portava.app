@@ -1,0 +1,31 @@
+J22  Only a host or cohost decides; a traveler cannot approve themself
+scoring: scored   tags: authority, party-ownership   requirements: R-16
+
+   1. t=10  A request @O1 party=1 checkpoint=1 [intent a1]
+      -> ok | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:1:pending
+   2. t=11  B request @O1 party=1 checkpoint=1 [intent b1]
+      -> ok | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:1:pending B:1:pending
+   3. t=20  A approve @O1 target="A" [intent x1]
+      -> rejected:not_permitted
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:1:pending B:1:pending
+   4. t=21  stranger approve @O1 target="A" [intent x2]
+      -> rejected:not_permitted
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:1:pending B:1:pending
+   5. t=22  cohost approve @O1 target="A" [intent k1]
+      -> ok | approved for 1
+      O1 upcoming/open rev 1 seats 1/4 free 3 | pending [B] waitlist [] | A:1:approved(1 seats) B:1:pending
+      calendar A@O1:confirmed
+   6. t=23  A decline @O1 target="B" [intent x3]
+      -> rejected:not_permitted
+      O1 upcoming/open rev 1 seats 1/4 free 3 | pending [B] waitlist [] | A:1:approved(1 seats) B:1:pending
+      calendar A@O1:confirmed
+   7. t=24  host decline @O1 target="B" [intent h1]
+      -> ok | declined for 1
+      O1 upcoming/open rev 1 seats 1/4 free 3 | pending [] waitlist [] | A:1:approved(1 seats) B:1:declined
+      calendar A@O1:confirmed
+   8. t=25  A pause @O1
+      -> rejected:not_permitted
+      O1 upcoming/open rev 1 seats 1/4 free 3 | pending [] waitlist [] | A:1:approved(1 seats) B:1:declined
+      calendar A@O1:confirmed
