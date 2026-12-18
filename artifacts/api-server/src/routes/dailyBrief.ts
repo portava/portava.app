@@ -965,7 +965,8 @@ router.post("/trips/:tripId/daily-brief/refresh", async (req, res) => {
 
   const verdict = await resolveContext(client, user.id, tripId);
   if (verdict.access !== "full") {
-    res.status(200).json({ access: verdict.access, brief: null });
+    // Keep refresh consistent with GET so a failed read can be retried without claiming membership ended.
+    res.status(200).json({ access: verdict.access, denialReason: verdict.denialReason ?? "not_member", brief: null });
     return;
   }
 

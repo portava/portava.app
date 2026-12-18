@@ -561,6 +561,23 @@ describe('access', () => {
     expect(ui.getByText('Old Town walk')).toBeTruthy();
   });
 
+  it('a refresh can retry unreadable membership and still retire a confirmed refusal', async () => {
+    const held = hold();
+    const ui = await render(<DailyBriefCard tripId={TRIP} />);
+    await asks(held, 1);
+    await held[0].answer(named('Private'));
+    await fireEvent.press(ui.getByTestId('daily-brief-refresh'));
+    await asks(held, 2);
+    await held[1].answer(UNREADABLE);
+    expect(ui.getByTestId('daily-brief-note').props.children).toMatch(/Couldn't confirm your trip access/);
+    expect(ui.getByText('Private')).toBeTruthy();
+    await fireEvent.press(ui.getByTestId('daily-brief-refresh'));
+    await asks(held, 3);
+    await held[2].answer(DENIED);
+    expect(ui.queryByText('Private')).toBeNull();
+    expect(ui.queryByTestId('daily-brief-action-view_plan')).toBeNull();
+  });
+
   it('refusal, unreadable membership and a network failure stay three different things', async () => {
     const held = hold();
     const ui = await render(<DailyBriefCard tripId={TRIP} />);
