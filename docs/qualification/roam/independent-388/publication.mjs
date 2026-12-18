@@ -28,14 +28,18 @@ export async function publish(o, params, { send, id, handle }) {
   }
 }
 
-export async function reviewedCard(cmd,o,{send,id}) {
+export async function reviewedCard(cmd,o,{send,id,now}) {
+  if (!Number.isSafeInteger(now)) throw new Unsupported('Missing review tick');
+  const scheduled = now < o.start;
+  const route = scheduled ? '/roam/upcoming-plans' : '/roam/live-plans';
   const placeId = id('venue',o.venue);
-  const result = await send(cmd.actor,'/roam/live-plans',{
+  const result = await send(cmd.actor,route,{
     opened:true,city:o.city,party:cmd.party,placeId,
   });
   const card = result.status === 200 && result.body?.cards?.find(c =>
     c.id === id('outing',o.id) && c.venue === placeId && c.party === cmd.party &&
-    c.checkpoint === cmd.checkpoint);
+    c.checkpoint === cmd.checkpoint && Boolean(c.upcoming) === scheduled &&
+    Boolean(c.waitlist) === (cmd.op === 'join_waitlist'));
   if (!card?.card) throw new Unsupported('No matching public card for ' + o.id);
   return card.card;
 }
