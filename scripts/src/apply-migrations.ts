@@ -1388,6 +1388,39 @@ export async function runPlan(
   return outcomes;
 }
 
+/**
+ * RELEASE HOLD: no pending file reaches a database that holds PR 827's history until a person
+ * lifts this on purpose.
+ *
+ * live-db.yml runs the real apply on every push to main, every day and on request, with no backup
+ * and with writers running. While 4383 was pending, serviceGrantConflicts() happened to refuse
+ * every batch there. Owner decision D1 leaves 4383 out, so that refusal can no longer fire, and
+ * this says openly what it did by accident. Decisions D2 and D3 are still open.
+ *
+ * TO LIFT IT, follow "Before applying" in docs/qualification/migration-crosswalk-dec18/README.md:
+ * remove this function, its call in main() and its tests in a commit of their own, apply from a
+ * checkout of that commit, and merge the commit only after the checks that follow the apply.
+ * There is deliberately no flag or variable for it, because a workflow could set one.
+ *
+ * A database without PR 827's files is not held. 4044 is the first of them and each run applies in
+ * order, so it marks a partial history too. The other names are those of serviceGrantConflicts().
+ * Numbers alone would not do: the release has its own 4075 and 4076.
+ */
+export function releaseHold(pending: readonly string[], ledger: readonly Pick<LedgerRow, "filename">[]): string | null {
+  if (pending.length === 0) return null;
+  const history = new Set([...pending, ...ledger.map((row) => row.filename)]);
+  const marks = [
+    "4044_rent_buddy_package_itineraries.sql",
+    ...serviceGrantConflicts(["4383_restore_service_grants.sql"], [...history].map((filename) => ({ filename }))),
+  ].filter((filename) => history.has(filename));
+  if (marks.length === 0) return null;
+  return (
+    `RELEASE HOLD. Nothing was written. This database or this batch holds PR 827's history (${marks.join(", ")}), and ` +
+    `${pending.length} file(s) are pending. They must not be applied before owner decisions D2 and D3 are settled, writers are ` +
+    "stopped and a backup was restored and compared. To lift the hold, see \"Before applying\" in docs/qualification/migration-crosswalk-dec18/README.md."
+  );
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // REPORTING
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1751,6 +1784,13 @@ async function main(): Promise<never> {
       "::error::apply-migrations: 4383 would restore direct privileges withdrawn by " +
       conflicts.join(", ") + ". Reconcile the access policy and migration history before applying this batch. See docs/qualification/ci-ledger-dec18.md.",
     );
+    process.exit(1);
+  }
+
+  // The same place, for the same reason: also before the skip receipts.
+  const hold = releaseHold(plan.pending, ledger);
+  if (hold !== null) {
+    console.error(`::error::apply-migrations: ${hold}`);
     process.exit(1);
   }
 

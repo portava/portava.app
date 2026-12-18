@@ -39,6 +39,7 @@ import {
   orderMigrations,
   parseOrderOverrides,
   planApply,
+  releaseHold,
   serviceGrantConflicts,
   readOrderOverrides,
   usesConcurrently,
@@ -625,5 +626,69 @@ describe("4383 and the PR 827 service privilege withdrawals", () => {
     assert.ok(release.includes("4075_distribution_stats_classify_enum.sql"));
     assert.ok(release.includes("4076_place_contributor_stamp_tiers.sql"));
     assert.deepEqual(serviceGrantConflicts(release, []), []);
+  });
+});
+
+describe("the release hold on databases with PR 827's history", () => {
+  const marks = [
+    "4044_rent_buddy_package_itineraries.sql",
+    "4053_trail_audit_minimization.sql",
+    "4059_discovery_request_event_retention.sql",
+    "4075_discovery_shadow_event_retention.sql",
+    "4076_creator_booking_rate_publication.sql",
+  ];
+  const files = listMigrationFiles().filter((f) => !marks.includes(f));
+  const row = (filename: string, checksum = "backfill", applied_by = "backfill") => ({ filename, checksum, applied_by });
+
+  it("holds any pending file where one of them is recorded or pending, and nothing else", () => {
+    for (const mark of marks) {
+      assert.match(releaseHold(["4390_roam_last_call.sql"], [row(mark)])!, new RegExp(`RELEASE HOLD\\. Nothing was written\\..*${mark}.*1 file`));
+      assert.ok(releaseHold([mark, "4390_roam_last_call.sql"], []), "a merged tree on a fresh database is held too");
+      assert.equal(releaseHold([], [row(mark)]), null, "nothing pending, nothing to hold");
+    }
+    assert.equal(releaseHold(files, []), null, "a fresh database built from the release alone");
+    assert.equal(releaseHold(["4390_roam_last_call.sql"], files.map((f) => row(f))), null, "release's own 4075 and 4076 are not PR 827's");
+  });
+
+  // The whole program, with its connection replaced. The replacement answers the ledger read and
+  // reports every other statement, and the project and token do not exist.
+  const run = (ledger: LedgerRow[], ...args: string[]) => {
+    const stub = `globalThis.fetch = async (url, init) => {
+      const sql = JSON.parse(init.body).query;
+      console.log('SENT ' + sql.slice(0, 60).replace(/\\s+/g, ' '));
+      return new Response(sql.startsWith('select filename, checksum, applied_by from') ? ${JSON.stringify(JSON.stringify(ledger))} : '[]', { status: 200 });
+    };`;
+    const r = spawnSync(process.execPath, ["--import", "tsx/esm", "--import", `data:text/javascript,${encodeURIComponent(stub)}`, join(HERE, "apply-migrations.ts"), ...args], {
+      cwd: resolve(HERE, ".."), encoding: "utf8", maxBuffer: 1 << 26,
+      env: {
+        PATH: process.env.PATH, HOME: process.env.HOME, SUPABASE_URL: "https://aaaaaaaaaaaaaaaaaaaa.supabase.co", SUPABASE_PROJECT_TOKEN: "not-a-token",
+        CI_SUPABASE_PROJECT_REF: "aaaaaaaaaaaaaaaaaaaa", KNOWN_PROD_PROJECT_REF: "bbbbbbbbbbbbbbbbbbbb",
+      },
+    });
+    return { status: r.status, text: r.stdout + r.stderr, sent: r.stdout.split("\n").filter((l) => l.startsWith("SENT ")) };
+  };
+  // Shared CI's shape: everything through 4043 applied, PR 827's files recorded, the release files pending.
+  const applied = files.filter((f) => f < "4044").map((f) => row(f, checksumOf(readFileSync(join(MIGRATIONS_DIR, f), "utf8")), "ci"));
+  const shared = [...applied, ...marks.map((f) => row(f, "0".repeat(64), "manual"))];
+
+  it("stops the real run before its first write, and the dry run after the full list", () => {
+    for (const args of [[], ["--dry-run"]]) {
+      const held = run(shared, ...args);
+      assert.equal(held.status, 1, held.text.slice(-2000));
+      assert.match(held.text, /RELEASE HOLD/);
+      assert.equal(held.sent.length, 1, held.sent.join("\n"));
+      assert.match(held.sent[0], /^SENT select filename, checksum, applied_by from /);
+      if (args.length) assert.match(held.text, /Would apply \d+ migration\(s\), IN THIS ORDER:/);
+    }
+  });
+
+  it("lets a database without PR 827's files through, dry and real", () => {
+    const dry = run(applied, "--dry-run");
+    assert.equal(dry.status, 0, dry.text.slice(-2000));
+    assert.equal(dry.sent.length, 1);
+    const real = run(applied);
+    assert.equal(real.status, 0, real.text.slice(-2000));
+    assert.ok(real.sent.some((l) => l.startsWith("SENT INSERT INTO public.schema_migration_ledger")), "the receipt for 4383");
+    assert.ok(real.sent.length > 100, "the connection is the one the planner writes through, so one statement above means no write");
   });
 });

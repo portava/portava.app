@@ -4935,7 +4935,9 @@ below is CI's `postgis/postgis:16-3.4` service container (ci.yml `api-server-loc
    - Where 4383 already ran, the entry undoes nothing. The planner says so, and warns when the four files are
      recorded too. `certify:migrations` fails in stage 3 while one of the four privileges is open.
    - The planner still refuses a batch that would run 4383 beside any of the four files. That guard stays, in
-     case this entry is ever removed.
+     case this entry is ever removed. It cannot fire while the entry is here, so `releaseHold()` now says openly
+     what that refusal did by accident: no pending file reaches a database with PR 827's history until a person
+     lifts the hold. "Before applying" in the README below says when and how.
    - Do not remove the entry to get a privilege back. 4383 would not become pending again. Get a new owner
      decision and write a forward migration with its own number.
    - Evidence: `docs/qualification/migration-crosswalk-dec18/README.md`.

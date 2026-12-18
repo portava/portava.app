@@ -28,7 +28,7 @@ On December 18 the owner decided to keep PR 827's restrictions. Where PR 827's f
 | SELECT on `discovery_shadow_serves` | 4075 | the view `discovery_shadow_serves_visible` |
 | INSERT on `creator_rule_versions` | 4076 | `manage_creator_booking_rate()`, with two signers |
 
-**What changed.** One entry in `ORDER_OVERRIDES.json` leaves 4383 out, because 2093, 2920, 3376 and 3486 already make the same four grants. On a release-only database nothing changes. The first real planner run records 4383 as `backfill` and runs none of it. The planner's own refusal of 4383 beside those four files stays as a second guard. But 4383 is never pending now, so that refusal no longer stops a batch. [It used to keep all pending files off shared CI](#rollback). The final checks of 4059 and 4075 are unchanged.
+**What changed.** One entry in `ORDER_OVERRIDES.json` leaves 4383 out, because 2093, 2920, 3376 and 3486 already make the same four grants. On a release-only database nothing changes. The first real planner run records 4383 as `backfill` and runs none of it. The planner's own refusal of 4383 beside those four files stays as a second guard. But 4383 is never pending now, so that refusal no longer stops a batch. [It used to keep all pending files off shared CI](#rollback), and an explicit hold now does that instead. The final checks of 4059 and 4075 are unchanged.
 
 **Where 4383 has already run beside PR 827's files**, leaving it out does nothing: its receipt stays and the four privileges are open. Such a database needs [proposal A](proposals/a-keep-pr827-boundaries.sql), applied as a new migration. The target check finds this case. It prints one STOP line for each open privilege and names proposal A. No logged run shows 4383 on shared CI, so run the target check there first.
 
@@ -328,7 +328,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | | Decision | Choices |
 | --- | --- | --- |
 | **D1, decided** | Who may read raw expired Discovery rows and Trail audit rows, and publish creator rates alone? | **December 18: PR 827's limits stay.** 4383 is left out of the combined order. [Details and dependencies](#decision-d1-the-four-server-permissions). |
-| D2 | How does a merged tree reach a fresh database? | Apply release from a checkout without the PR 827 files, then PR 827 from the merged checkout. That works today. PR 827 first works too, now that 4383 is left out. Or renumber the release 4075 and 4076, but only after every target's ledger shows they were never applied. Without renumbering, `check:migration-prefixes` needs both pairs recorded (step 2 below). |
+| D2 | How does a merged tree reach a fresh database? | Apply release from a checkout without the PR 827 files, then PR 827 from the merged checkout. That works in the replays, and so does PR 827 first, now that 4383 is left out. The planner holds both until [step 7](#rollback) lifts the hold. Or renumber the release 4075 and 4076, but only after every target's ledger shows they were never applied. Without renumbering, `check:migration-prefixes` needs both pairs recorded (step 2 below). |
 | D3 | Which payment server is the base, and which payout clock? | The evidence supports release's webhook, refund and dispute code as the base, with PR 827's held commission checks, dispute parsing and dispatch claim carried over. If 4082's claim is carried over, the clock is 4082's column, because the claim enforces it and moves `updated_at` on every retry. Release's use of `updated_at` is a choice only without that claim. The claim also needs 4386's balance check. Two more questions follow from 4082's clock. How is a payout that the provider turned away sent or settled once its clock is 23 hours old? And may a payout's amount still change after its clock has started, while nothing was sent, or is the payout cancelled and planned again (N21)? Release has [a procedure](../../../artifacts/api-server/src/scripts/resolve-payout.md) for Finance to settle a payout after 23 hours without an answer. It does not cover payouts that only PR 827's server marked. |
 | D4 | May trip crew see a route inside a Trail? | PR 827's SQL and owner decision 9 say no. Release's server says yes. |
 | D5 | Which store holds the approved tour route? | `rent_buddy_package_itineraries` (PR 827) or `included_stops` (release studio) |
@@ -445,7 +445,9 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 
 **Before applying**
 
-1. Disable the workflow "CI (live DB)" (`live-db.yml`) before this tree or the merged one reaches `main`. Leaving 4383 out removed the only automatic stop there was: until then the planner refused every batch on shared CI because of 4383, and now it accepts all 70 files. A push to `main`, the daily run at 06:17 UTC and a manual run on `main` each apply every pending file to shared CI, with no backup and with writers running. Enable it again only after step 9 passes. After a restore, keep it disabled until the cause is fixed.
+1. Disable the workflow "CI (live DB)" (`live-db.yml`) before this tree or the merged one reaches `main`. A push to `main`, the daily run at 06:17 UTC and a manual run on `main` each apply every pending file to shared CI, with no backup and with writers running. Enable it again only after step 9 passes. After a restore, keep it disabled until the cause is fixed.
+
+   The planner also holds every batch on a database with PR 827's history (`releaseHold` in `scripts/src/apply-migrations.ts`). It replaces the refusal that depended on 4383, which cannot fire any more because 4383 is left out. The hold is a second line of defence and no reason to skip this step: whoever merges the commit that lifts it opens the way for the next run.
 2. Name the person who may stop the work and the person who may restore. Agree how long writers can stay stopped.
 3. Run the verifier. Continue only if every STOP and REVIEW line is explained. Save its output.
 4. Settle Trail payments that are on their way, as [DRAIN.md](../rc-capture-withdrawal/DRAIN.md) describes. 4385 refuses to apply while one is open, and it is near the end of the batch, so finding out then leaves the other files applied.
@@ -454,13 +456,13 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 
 **While applying**
 
-7. Run the planner without applying, from the merged checkout:
+7. Lift the hold on purpose, once D2 and D3 are settled and steps 1 to 6 are done. On a separate branch of the merged tree, remove `releaseHold`, its call and its tests in one commit, and have it reviewed. Work from a checkout of that commit. Do not merge it before step 9 passes, so that no workflow on `main` runs without the hold. Then run the planner without applying:
 
    ```bash
    pnpm --filter @workspace/scripts run db:apply-migrations:dry-run
    ```
 
-   It needs `SUPABASE_URL`, `SUPABASE_PROJECT_TOKEN` (or `SUPABASE_ACCESS_TOKEN`), `CI_SUPABASE_PROJECT_REF` and `KNOWN_PROD_PROJECT_REF`, and refuses any project except the sanctioned CI one. It must exit 0. On shared CI expect 70 files, with 4383 listed as skipped, plus one for each of B, D and E that is adopted. Then apply. The planner has no option to apply only some of them.
+   It needs `SUPABASE_URL`, `SUPABASE_PROJECT_TOKEN` (or `SUPABASE_ACCESS_TOKEN`), `CI_SUPABASE_PROJECT_REF` and `KNOWN_PROD_PROJECT_REF`, and refuses any project except the sanctioned CI one. It must exit 0. With the hold still in place it prints the same list, says `RELEASE HOLD` and exits 1. On shared CI expect 70 files, with 4383 listed as skipped, plus one for each of B, D and E that is adopted. Then apply. The planner has no option to apply only some of them.
 
    ```bash
    pnpm --filter @workspace/scripts run db:apply-migrations
