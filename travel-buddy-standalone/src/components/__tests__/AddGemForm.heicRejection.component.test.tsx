@@ -11,9 +11,15 @@
  */
 
 import React from 'react';
-import { render, act, waitFor, fireEvent } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
+import { render, act, waitFor, fireEvent, screen } from '@testing-library/react-native';
 import { AddGemForm } from '../media/AddGemForm.tsx';
+import AddGemScreen from '../../../app/media/add-gem.tsx';
 import { submitGem } from '../../services/hiddenGems.ts';
+import type { Place } from '../../lib/location/placeTypes.ts';
+import * as creationAssistance from '../../hooks/useCreationAssistance.ts';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
 
@@ -234,5 +240,269 @@ describe('AddGemForm — HEIC processed=false rejection (integration)', () => {
       // submitGem should have been called
       expect(mockSubmitGem).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+// ── The form's own controls (roadmap item 40) ─────────────────────────────────
+//
+// The real form and the real useMediaComposer. Only the picker sheet, the native
+// media picker, the upload and submitGem are stand-ins; places are synthetic.
+
+const LANTERN: Place = {
+  id: 'row-lantern', canonicalId: '11111111-1111-4111-8111-111111111111', type: 'place',
+  name: 'Lantern Steps', displayName: 'Lantern Steps, Hoi An', city: 'Hoi An', country: 'Vietnam',
+  countryCode: 'VN', region: null, district: 'Old Town', lat: 15.8801, lng: 108.338, timezone: null, source: 'canonical',
+};
+const HARBOUR: Place = {
+  id: 'row-harbour', canonicalId: '22222222-2222-4222-8222-222222222222', type: 'place',
+  name: 'Harbour Lookout', displayName: 'Harbour Lookout, Porto', city: 'Porto', country: 'Portugal',
+  countryCode: 'PT', region: null, district: 'Ribeira', lat: 41.1406, lng: -8.6132, timezone: null, source: 'canonical',
+};
+
+const asset = (name: string) => ({ ...makeHeicAsset(), uri: `file:///test/${name}`, fileName: name, mimeType: 'image/jpeg' });
+const uploaded = (url: string) => ({ ok: true, url, processed: true, width: 10, height: 10, mediaType: 'image/jpeg' });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const press = async (el: ReturnType<typeof screen.getByText>) => { await act(async () => { await fireEvent.press(el); }); };
+const type = async (placeholder: string, text: string) => {
+  await act(async () => { await fireEvent.changeText(screen.getByPlaceholderText(placeholder), text); });
+};
+const NAME = 'e.g. Warung Nasi Campur Bu Oka';
+const CITY = 'e.g. Ubud, Bali';
+const CAPTION = 'Describe what makes this place special…';
+const PICK = 'Take Photo · Choose from Library';
+const NEXT = 'Next — Add place details';
+
+describe('AddGemForm — linked place, media removal and Close', () => {
+  let picker: { visible: boolean; onSelect: (p: Place) => void };
+  let alertSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockUploadMedia.mockReset().mockResolvedValue(uploaded('https://cdn.example.com/gem.jpg'));
+    mockSubmitGem.mockReset().mockResolvedValue({ id: 'gem-1' });
+    mockPickMedia.mockReset().mockResolvedValue([asset('one.jpg')]);
+    // The suite's picker stand-in, observed: is it open, and what it hands back.
+    jest.spyOn(jest.requireMock('../selectors/GlobalPlacePicker.tsx'), 'GlobalPlacePicker')
+      .mockImplementation(((props: typeof picker) => { picker = props; return null; }) as any);
+    alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  async function openDetails(onClose: () => void = jest.fn()) {
+    await render(<AddGemForm onClose={onClose} />);
+    await press(screen.getByText(PICK));
+    await press(screen.getByText(NEXT));
+    expect(screen.getByText('Step 2 of 2 — Place details')).toBeTruthy();
+  }
+  const choose = async (place: Place) => { await act(async () => { picker.onSelect(place); }); };
+  async function fillRest() {
+    await type(CAPTION, 'Quiet at dawn');
+    await press(screen.getByRole('checkbox'));
+  }
+  const publish = async () => { await press(screen.getByText('Publish Gem')); };
+  const payload = (call: number) => mockSubmitGem.mock.calls[call][0];
+
+  it('choosing, changing and clearing the linked place are separate actions, and the choice is named', async () => {
+    await openDetails();
+    expectSeparateAction(button('Search for a place to link'));
+    expect(screen.queryByRole('button', { name: 'Clear linked place' })).toBeNull();
+    await press(button('Search for a place to link'));
+    expect(picker.visible).toBe(true);
+
+    await choose(LANTERN);
+    expect(picker.visible).toBe(false);
+    const change = button('Change linked place, Lantern Steps, Hoi An');
+    expectSeparateAction(change);
+    expectSeparateAction(button('Clear linked place'));
+
+    await press(change);
+    expect(picker.visible).toBe(true);
+    await choose(LANTERN);
+
+    await press(button('Clear linked place'));
+    expect(picker.visible).toBe(false);
+    expect(button('Search for a place to link')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear linked place' })).toBeNull();
+  });
+
+  it('a cleared place leaves nothing of itself in the submission and keeps every typed field', async () => {
+    await openDetails();
+    await type(NAME, 'My steps');
+    await type(CITY, 'My town');
+    await choose(LANTERN); // "Keep mine": the alert is left unanswered, so the text stands
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    await type('e.g. Early morning on weekdays', 'Before eight');
+    await type('Share what you wish you knew before going…', 'Bring water');
+    await fillRest();
+    await press(button('Clear linked place'));
+    expect(screen.getByPlaceholderText(NAME).props.value).toBe('My steps');
+    expect(screen.getByPlaceholderText(CITY).props.value).toBe('My town');
+
+    await publish();
+    expect(mockSubmitGem).toHaveBeenCalledTimes(1);
+    expect(payload(0)).not.toHaveProperty('canonicalPlaceId');
+    expect(payload(0)).toMatchObject({
+      name: 'My steps', city: 'My town', description: 'Quiet at dawn', bestTimeToGo: 'Before eight', safetyNotes: 'Bring water',
+      latitude: undefined, longitude: undefined, country: undefined, neighborhood: undefined,
+    });
+  });
+
+  it('keeps the name and city a linked place filled in when only the link is cleared', async () => {
+    await openDetails();
+    await choose(LANTERN);
+    expect(alertSpy).not.toHaveBeenCalled();
+    await press(button('Clear linked place'));
+    expect(screen.getByPlaceholderText(NAME).props.value).toBe('Lantern Steps');
+    expect(screen.getByPlaceholderText(CITY).props.value).toBe('Hoi An');
+  });
+
+  it('a failed publish can be retried after clearing, without the old place or a second upload', async () => {
+    mockSubmitGem.mockRejectedValueOnce(new Error('Network request failed'));
+    await openDetails();
+    await choose(LANTERN);
+    await fillRest();
+    await publish();
+    expect(payload(0)).toMatchObject({ canonicalPlaceId: LANTERN.canonicalId, latitude: 15.8801, longitude: 108.338, country: 'Vietnam', neighborhood: 'Old Town' });
+    expect(screen.getByText('Network request failed')).toBeTruthy();
+
+    await press(button('Clear linked place'));
+    await publish();
+    expect(mockSubmitGem).toHaveBeenCalledTimes(2);
+    expect(payload(1)).not.toHaveProperty('canonicalPlaceId');
+    expect(payload(1)).toMatchObject({
+      name: 'Lantern Steps', city: 'Hoi An', description: 'Quiet at dawn', imageUrl: 'https://cdn.example.com/gem.jpg',
+      latitude: undefined, longitude: undefined, country: undefined, neighborhood: undefined,
+    });
+    expect(mockUploadMedia).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Your gem is being prepared')).toBeTruthy();
+  });
+
+  it.each([
+    ['Keep mine', 'Lantern Steps', 'Hoi An'],
+    ['Use place name', 'Harbour Lookout', 'Porto'],
+  ])('a different place after clearing sends its own values ("%s")', async (choice, name, city) => {
+    await openDetails();
+    await choose(LANTERN);
+    await press(button('Clear linked place'));
+    await choose(HARBOUR);
+    expect(button('Change linked place, Harbour Lookout, Porto')).toBeTruthy();
+    const [title, , options] = alertSpy.mock.calls[0];
+    expect(title).toBe('Update place details?');
+    await act(async () => { options.find((o: { text: string }) => o.text === choice).onPress?.(); });
+    await fillRest();
+    await publish();
+    expect(payload(0)).toMatchObject({
+      name, city, canonicalPlaceId: HARBOUR.canonicalId, latitude: 41.1406, longitude: -8.6132, country: 'Portugal', neighborhood: 'Ribeira',
+    });
+  });
+
+  it('the linked place cannot change while a publish is in flight, and can afterwards', async () => {
+    let fail!: (e: Error) => void;
+    mockSubmitGem.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    await openDetails();
+    await choose(LANTERN);
+    await fillRest();
+    void fireEvent.press(screen.getByText('Publish Gem')); // not awaited: the publish stays open
+    await waitFor(() => expect(mockSubmitGem).toHaveBeenCalledTimes(1));
+    await press(button('Clear linked place'));
+    await press(button(/^Change linked place/));
+    expect(picker.visible).toBe(false);
+    expect(button('Change linked place, Lantern Steps, Hoi An')).toBeTruthy();
+    await act(async () => { fail(new Error('Offline')); });
+    await press(button('Clear linked place'));
+    expect(button('Search for a place to link')).toBeTruthy();
+  });
+
+  it('the duplicate review stays beside the name and stops using the cleared place’s country', async () => {
+    const seen = jest.spyOn(creationAssistance, 'useCreationAssistance').mockReturnValue({
+      duplicates: [{
+        entityId: 'gem-9', entityType: 'hidden_gem', label: 'Lantern Steps (existing)', subtitle: null, reason: null, confidence: 0.9,
+        route: '/gems/gem-9', source: 'canonical',
+        suggestion: { id: 's9', type: 'entity', context: 'hidden_gem_name', label: 'Lantern Steps (existing)', entityType: 'hidden_gem', entityId: 'gem-9', action: { type: 'replace_text', text: '' }, confidence: 0.9, source: 'canonical', policyVersion: 'test' },
+      }],
+      validation: null, loading: false, unavailable: false, structuredValues: [],
+    });
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    await openDetails();
+    await choose(LANTERN);
+    expect(seen.mock.calls.at(-1)![0].draft).toEqual({ city: 'Hoi An', country: 'Vietnam' });
+    await press(button('Clear linked place'));
+    expect(seen.mock.calls.at(-1)![0].draft).toEqual({ city: 'Hoi An', country: null });
+    await press(screen.getByText('Lantern Steps (existing)'));
+    expect(push).toHaveBeenCalledWith('/gems/gem-9');
+    await fillRest();
+    await publish();
+    expect(mockSubmitGem).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['photo', () => asset('first.jpg'), uploaded('https://cdn.example.com/second.jpg')],
+    ['video', () => makeVideoAsset(), uploaded('https://cdn.example.com/second.jpg')],
+  ])('removes the selected %s, leaves the media picker closed and needs new media to go on', async (kind, first, result) => {
+    mockPickMedia.mockResolvedValueOnce([first()]).mockResolvedValueOnce([asset('second.jpg')]);
+    mockUploadMedia.mockResolvedValue(result);
+    await render(<AddGemForm onClose={jest.fn()} />);
+    await press(screen.getByText(PICK));
+    const remove = button(`Remove ${kind}`);
+    expectSeparateAction(remove);
+    await press(remove);
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(mockPickMedia).toHaveBeenCalledTimes(1);
+    await press(screen.getByText(NEXT));
+    expect(screen.getByText('Step 1 of 2 — Select media')).toBeTruthy();
+
+    await press(screen.getByText(PICK));
+    await press(screen.getByText(NEXT));
+    await type(NAME, 'A');
+    await type(CITY, 'B');
+    await fillRest();
+    await publish();
+    expect(mockUploadMedia.mock.calls.map(([a]) => a.uri)).toEqual(['file:///test/second.jpg']);
+    expect(payload(0).imageUrl).toBe('https://cdn.example.com/second.jpg');
+  });
+
+  it('a rejected HEIC photo can be removed and replaced, keeping the details already entered', async () => {
+    mockPickMedia.mockResolvedValueOnce([makeHeicAsset()]).mockResolvedValueOnce([asset('second.jpg')]);
+    mockUploadMedia.mockResolvedValueOnce({ ok: true, url: STORED_URL, processed: false, width: null, height: null, mediaType: 'image/heic' });
+    await openDetails();
+    await choose(LANTERN);
+    await fillRest();
+    await publish();
+    expect(screen.getByText(/This photo format isn't supported/)).toBeTruthy();
+    expect(mockSubmitGem).not.toHaveBeenCalled();
+    await press(screen.getByText('← Back'));
+    await press(button('Remove photo'));
+    await press(screen.getByText(PICK));
+    await press(screen.getByText(NEXT));
+    expect(screen.queryByText(/This photo format isn't supported/)).toBeNull();
+    await publish();
+    expect(payload(0)).toMatchObject({ name: 'Lantern Steps', description: 'Quiet at dawn', canonicalPlaceId: LANTERN.canonicalId, imageUrl: 'https://cdn.example.com/gem.jpg' });
+  });
+
+  it('Close is its own action on both steps, and Back is not a close', async () => {
+    const onClose = jest.fn();
+    await openDetails(onClose);
+    expectSeparateAction(button('Close Add a Gem'));
+    await press(screen.getByText('← Back'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('Step 1 of 2 — Select media')).toBeTruthy();
+    expectSeparateAction(button('Close Add a Gem'));
+    await press(button('Close Add a Gem'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['goes back', true, 1, 0],
+    ['opens Media when there is nothing to go back to', false, 0, 1],
+  ])('the mounted route %s once, however often Close is pressed', async (_label, canGoBack, backs, replaces) => {
+    // The shared expo-router stand-in has no canGoBack; lend it one for this test.
+    Object.assign(router, { canGoBack: () => canGoBack });
+    const back = jest.spyOn(router, 'back').mockImplementation(() => {});
+    const replace = jest.spyOn(router, 'replace').mockImplementation(() => {});
+    await render(<AddGemScreen />);
+    await press(button('Close Add a Gem'));
+    await press(button('Close Add a Gem'));
+    expect(back).toHaveBeenCalledTimes(backs);
+    expect(replace).toHaveBeenCalledTimes(replaces);
+    Reflect.deleteProperty(router, 'canGoBack');
   });
 });
