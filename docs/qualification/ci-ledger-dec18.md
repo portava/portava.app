@@ -31,7 +31,7 @@ For authenticated users the job reports no INSERT columns on post_media and only
 
 ## Release hold for 4383 on mixed histories
 
-The [PostgreSQL 16](https://github.com/portava/portava.app/actions/runs/50261446962/job/155020889239) and [PostgreSQL 17](https://github.com/portava/portava.app/actions/runs/50261446962/job/155020889741) job logs agree on eight conflicting outcomes, four per mixed order. The migration tree acda00a8183ab906fea566e0690ea4f34cedd337 is identical at dbdc76758 and release 6b60c992b. The standalone branches applied 183 and 53 files respectively after their common history. Each mixed replay completed 236. Completion here means that SQL ran. All four prior service-role withdrawals were reversed in both mixed histories. The PostgreSQL 17 comparison CSV attributes each reversal to 4383.
+The [PostgreSQL 16](https://github.com/portava/portava.app/actions/runs/50261446962/job/155020889239) and [PostgreSQL 17](https://github.com/portava/portava.app/actions/runs/50261446962/job/155020889741) job logs agree on eight conflicting outcomes, four per mixed order. The migration tree acda00a8183ab906fea566e0690ea4f34cedd337 is identical at dbdc76758 and release 6b60c992b. The standalone branches applied 183 and 53 files respectively after their common history. Each mixed replay completed 236. Completion here means that SQL ran. All four prior service-role withdrawals were reversed in both mixed histories. The two comparison CSVs were byte-identical and attribute each reversal to 4383. None of the eight replays reported an altered prior receipt, ambiguous plan or checksum drift. Each initial stage still reported 381 unproven entries.
 
 | PR 827 withdrawal | Direct access restored by 4383 | Intended path in PR 827 |
 | --- | --- | --- |
