@@ -4478,7 +4478,7 @@
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
         "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "ad02be23f83bd3a9e91f009bfad9444279f6d481",
-        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "da257c741cb6b135e6ca0ce118f6e5172dab9519",
+        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "b42a8231a1f4962c7c1354d9145dd07753e42768",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "7e3d148ec7bc34d5a5b6b45041867f1f3188e038",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "8eab8a160d95c5c693f8771b670e6c16c367b6af",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts": "3b471a1d2a4ebe7202902a7ae9a4dc339bea47d4",
@@ -4693,7 +4693,8 @@
       "review20261218TrailAssignments": "59b39c6f3 uses the authenticated administrator and the database assignment for Trail audit and trend diagnostics. The legacy path requires a matching 3486 receipt, absent retention receipts and two missing procedures. The PR 827 SQL under test/db/proposals is a pinned schema reference. The mounted tests exercise two policies on isolated copies. No Trip operation, production grant or retention policy changed.",
       "review20261218RoamRefusals": "3b56d2bbf extends the Trips group review database test to all four admission refusals, new consent, preserved receipts and host approval. No change to Trips production behavior or census grades.",
       "review20261218TrailHold": "5459702da and 343b89e3f exercise changed splits, interrupted capture and cancellation, and hide unavailable hold and capture actions. The reviewed test changes cover synthetic processor behavior and mounted controls. No deployment or census regrade.",
-      "review20261218RefundAnswers": "82c8c40e1 adds lost and conflicting provider replies to the refund and payout worker tests. The owner report ages unresolved requests from creation. The two counted files exercise these behaviors with disposable payment records. No Trips regrade or deployment."
+      "review20261218RefundAnswers": "82c8c40e1 adds lost and conflicting provider replies to the refund and payout worker tests. The owner report ages unresolved requests from creation. The two counted files exercise these behaviors with disposable payment records. No Trips regrade or deployment.",
+      "review20261218BuddyPreflight": "b95617e8c adds two rollback-only database tests for the read-only deletion report. They distinguish a missing rescue response read from an empty result. No trip reservation, worker, retention rule or deployed grant changes."
     },
     {
       "census": "census-map.md",
