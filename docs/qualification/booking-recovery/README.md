@@ -26,7 +26,17 @@ Two executable booking owners remain outside the P5 release and mixed replacemen
 | Members acting for themselves | A booker's own submit, a host's approve or move, a traveler's own confirm, a buddy's accept, withdraw or release. | `roam_trip_action`, `roam_admission_command`, `rab_quote_action` | None | They write the same ledgers under the same keys as the coordinators. Their replays are part of the suites here. |
 | Buddy request sweeper | Offer expiry, rescue refunds, the traveler's trip entry for a confirmed appointment. | `startBuddyRequestSweeper` | Itself | Refunds belong to Payments (Task 1, existing refund suites). The trip entry is covered here: applied once, then idle. |
 
-Event waitlist seat offers (`startEventWaitlistSweeper`) are a seat owner in Events, outside the Trips dispatch section this item belongs to. They have their own `eventWaitlist*` and `eventsWaitlist*` suites and were not exercised here.
+### What was counted as a booking owner
+
+The assignment does not define "booking provider". Roadmap 167 sits in the Trips dispatch section, so an owner was exercised here when it issues a reservation, confirmation or seat **on someone's behalf under a stored approval**, where a late or repeated execution has to be fenced. Three neighbours were inventoried and left out on that rule:
+
+| Candidate | Counted | Why |
+| --- | --- | --- |
+| Event seats and waitlist offers (`startEventWaitlistSweeper`, `event_waitlist`) | Inventoried, not exercised | A seat owner in Events with no coordinator, delegation or Trips dispatch. It has its own `eventWaitlist*` and `eventsWaitlist*` suites. |
+| Layover booking links (`layover_buddy_create_booking`, `layover_buddy_booking_links`) | Inventoried, not exercised | The traveler's own Buddy request, created with its certified layover context in one call from an authenticated route. No worker or coordinator acts later on a stored approval. Its behaviour after a lost reply was not examined. |
+| Rescue refunds (`rab_claim_rescue_finance` in the Buddy request sweeper) | Inventoried, not exercised | A money movement, owned by Payments and Task 1, with existing refund suites. |
+
+No test here asserts anything about a paid booking: nothing reads or expects a Trail withdrawal, a capture or a capture-started marker. Those contracts belong to Task 1.
 
 ### Readers that consume existing confirmations
 
@@ -160,9 +170,10 @@ Revert the commit. It removes six files under `artifacts/api-server/src/test/db/
 - **The grants report on real rows.** It has only seen synthetic links.
 - **A provisioned coordinator.** No environment has a row in `roam_trip_coordinators` or a coordinator contract, so neither owner has run end to end with real credentials, the real route, real HTTP or the real push delivery after a confirmation.
 - **Devices.** Reopening a named link after a lost response or process death on a phone, and the booker's view of a fenced or `needs_review` dispatch.
-- **Outside this item.** Disputes, live payment behaviour and the combined migration chain remain with their owners. Event waitlist offers were inventoried, not exercised.
+- **Outside this item.** Disputes, live payment behaviour and the combined migration chain remain with their owners. Event waitlist offers, Layover booking links and rescue refunds were inventoried, not exercised.
 
 ## For integration
 
 - No migration number was claimed and no shared Payments code was touched, so there is nothing to coordinate with Task 1 beyond the inventory row above.
-- `scripts/local-db/run-tests.sh` was left alone. Codex can add the three suites to `REQUIRED_DB_SUITES` at integration if they should be a named gate.
+- `scripts/local-db/run-tests.sh`, its pins and the census acknowledgement file were left alone. The suite names, for Codex to register if they should be a named gate: `src/test/db/bookingOwnerRoam.db.test.ts`, `src/test/db/bookingOwnerBuddy.db.test.ts`, `src/test/db/bookingOwnerLegacyGrants.db.test.ts`.
+- No test required a change to `roam_admission_command`, `roam_coordinate`, `trail_mixed_claim` or any other owner. The Roam evaluation does not need to be rerun for this change.
