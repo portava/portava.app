@@ -6455,7 +6455,7 @@ dispatched at `artifacts/api-server/src/routes/memories.ts:523#commandType: "CRE
 
 ### §AA.3 Tests seen red, and mutations
 
-`travel-buddy-standalone/app/memory/__tests__/memoryCreate.hubEntry.component.test.tsx:200#it('the hub entry opens a create form`
+`travel-buddy-standalone/app/memory/__tests__/memoryCreate.hubEntry.component.test.tsx:203#it('the hub entry opens a create form`
 and three siblings drive the hub, then the screen the hub pushed, through the
 real service module with only `fetch` faked. **4/4 red** against `8f1a6d6cb`
 (the first three on the forever-spinner, the fourth on the missing redirect),

@@ -32,15 +32,20 @@ jest.mock('../../../src/hooks/useBottomInset', () => ({
   ...jest.requireActual('../../../src/hooks/useBottomInset'),
   useStickyBarInset: () => ({ inset: 100, onBarLayout: () => {} }), useBottomInset: () => 100, usePlainBottomInset: () => 100,
 }));
-jest.mock('../../../src/hooks/useRequireAdmin', () => ({ useRequireAdmin: () => false }));
+jest.mock('../../../src/hooks/useRequireAdmin', () => ({
+  ...jest.requireActual('../../../src/hooks/useRequireAdmin'),
+  useRequireAdmin: () => false,
+}));
 // NOTE: intentional stub — the real pickers are full modals; each confirms one fixed value.
 jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({
+  ...jest.requireActual('../../../src/components/selectors/GlobalCalendarPicker'),
   GlobalCalendarPicker: ({ visible, onConfirm }: { visible: boolean; onConfirm: (v: string) => void }) => {
     const { createElement } = require('react'), { Pressable } = require('react-native');
     return visible ? createElement(Pressable, { testID: 'pick-date', onPress: () => onConfirm('2099-06-01') }) : null;
   },
 }));
 jest.mock('../../../src/components/selectors/GlobalTimePicker', () => ({
+  ...jest.requireActual('../../../src/components/selectors/GlobalTimePicker'),
   GlobalTimePicker: ({ visible, onChange }: { visible: boolean; onChange: (v: string) => void }) => {
     const { createElement } = require('react'), { Pressable } = require('react-native');
     return visible ? createElement(Pressable, { testID: 'pick-time', onPress: () => onChange('10:00') }) : null;
