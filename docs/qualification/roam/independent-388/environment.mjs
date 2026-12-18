@@ -91,6 +91,17 @@ export async function environment() {
     await all('UPDATE journey_clock.instant SET t=$1',[iso(tick)]);
     now=tick;
   }
+  async function dispatch(interrupt) {
+    const marker=message(server);
+    server.send({dispatch:true,interrupt});
+    const result=await marker;
+    if (result.failure) throw new Error(result.failure);
+    if (!interrupt) return result.state;
+    assert.equal(result.interrupted,interrupt,'Worker did not reach provider transaction');
+    await stop(server,'SIGKILL');
+    assert.equal(server.signalCode,'SIGKILL');
+    await start();
+  }
   async function send(actor,path,body,interrupt) {
     assert.match(path,/^\/roam\//);
     const marker = interrupt && message(server);
@@ -139,7 +150,7 @@ export async function environment() {
       await sleep(100);
     }
     await start();
-    return {all,one,send,advance,close,overlap,get now(){return now;},
+    return {all,one,send,dispatch,advance,close,overlap,get now(){return now;},
       async restart(tick=now){
         await stop(server,'SIGKILL');
         assert.equal(server.signalCode,'SIGKILL');

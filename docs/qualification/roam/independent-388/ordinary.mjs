@@ -1,3 +1,4 @@
+import { lastCall } from './last-call.mjs';
 import { assistance } from './assistance.mjs';
 import { Unsupported, admission, actionReply, wireKey } from './admission.mjs';
 import { publish, reviewedCard } from './publication.mjs';
@@ -46,7 +47,11 @@ export async function ordinary(env,fixture,params) {
   }
   const assisted=assistance({send,id,read,outings,all:env.all});
   await assisted.setup(fixture.people);
+  const late=lastCall({env,send,id,read,outings,person,names,params});
+  await late.setup();
   async function prepare(cmd) {
+    const delivery=await late.prepare(cmd);
+    if (delivery) return delivery;
     const recovery=await assisted.prepare(cmd);
     if (recovery) return recovery;
     const o=outings.get(cmd.occ);
@@ -85,7 +90,7 @@ export async function ordinary(env,fixture,params) {
         if (state) parties[o.id][actor]=state;
       }
     }
-    return {occurrences,parties,calendar:unavailable,backups:await assisted.backups(),offers:unavailable};
+    return {occurrences,parties,calendar:unavailable,backups:await assisted.backups(),offers:await late.offers()};
   }
   return {observe,prepare,command:async cmd=>(await prepare(cmd))(),
     async concurrent(cmds) {

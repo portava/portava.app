@@ -31,3 +31,25 @@ const server = app.listen(0,'127.0.0.1');
 await once(server,'listening');
 process.send({base:'http://127.0.0.1:'+server.address().port+'/api'});
 process.on('disconnect',()=>process.exit(0));
+
+// IPC only. Run one real inbox job. The interruption points bracket the
+// provider transaction, before the worker can acknowledge its outcome.
+process.on('message',async ({dispatch,interrupt})=>{
+  if (!dispatch) return;
+  try {
+    const {dispatchRoamOffer}=await import(resolve('src/services/roam/AssistedDelivery.ts'));
+    const {inboxDelivery}=await import(resolve('src/services/roam/InboxDelivery.ts'));
+    const provider=inboxDelivery(client);
+    const pause=()=>new Promise(()=>process.send({interrupted:interrupt}));
+    const state=await dispatchRoamOffer(client,{
+      lookup:provider.lookup,
+      async settle(...args) {
+        if (interrupt==='before') return pause();
+        const result=await provider.settle(...args);
+        if (interrupt==='after') return pause();
+        return result;
+      },
+    },'app_inbox');
+    process.send({state});
+  } catch (e) {process.send({failure:e.message});}
+});

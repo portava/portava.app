@@ -88,7 +88,7 @@ jobs:
           export PORTAVA_TEST_CLUSTER_ID="$(cat evidence/cluster.txt)"
           cd artifacts/api-server
           node --import tsx/esm "$probe/card-probe.mjs" "$GITHUB_WORKSPACE/evidence/public-card-probe.json"
-      - name: Exercise ordinary admission across real API process deaths on a disposable clone
+      - name: Exercise admission, backups and inbox recovery on disposable clones
         if: ${{ !cancelled() && steps.template.outcome == 'success' }}
         env:
           LOCAL_DB_URL: postgresql://postgres@127.0.0.1:54329/portava_local
@@ -99,6 +99,7 @@ jobs:
           cd artifacts/api-server
           node --import tsx/esm ../../docs/qualification/roam/independent-388/ordinary-probe.mjs \
             2>&1 | tee "$GITHUB_WORKSPACE/evidence/ordinary-http.log"
+          node --import tsx/esm ../../docs/qualification/roam/independent-388/last-call-probe.mjs |& tee "$GITHUB_WORKSPACE/evidence/last-call-http.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
