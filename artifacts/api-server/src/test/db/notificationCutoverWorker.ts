@@ -1,0 +1,150 @@
+/**
+ * One API process for notificationCutover.db.test.ts. Not a test file.
+ *
+ * It mounts the real notifications router over the real supabase-js client and
+ * a real PostgREST gateway, so every read and write is the product's own. It
+ * holds nothing durable: killing it is a genuine worker death, and only
+ * committed rows and the sink's own records survive.
+ *
+ * What it can stand for (argv[2], JSON):
+ *   writer  "guarded"    the current writer: notification_insert_unless_duplicate.
+ *           "unguarded"  an API process from before 4362. Its duplicate read is
+ *                        the same code; the guarded call is answered "function
+ *                        not found" before it reaches the gateway, which leaves
+ *                        the plain insert and the inline route that process had.
+ *   inbox   "cursor"     the current GET /me/notifications.
+ *           "offset"     the list from before the cursor walk
+ *                        (fixtures/legacyNotificationInbox.ts).
+ *
+ * The parent steers it over IPC:
+ *   { arm: point, mode }   one-shot, at the next request of that kind:
+ *       hold         stop BEFORE the request, say { at: point }, wait for { release: point }
+ *       lose-reply   let the request finish, then fail as a dropped reply
+ *       die-before   say { at: point } and SIGKILL before the request
+ *       die-after    let the request finish, say { at: point } and SIGKILL
+ *   { release: point }
+ * Points: guarded-store, plain-store, claim, retire, preferences, receipt, push.
+ */
+import { readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import express from "express";
+import { createClient } from "@supabase/supabase-js";
+import { _setTestClient } from "../../lib/http.ts";
+import { _setTestFetch } from "../../lib/push.ts";
+import { PushRetryQueue, _setTestNow } from "../../lib/pushRetryQueue.ts";
+import notifications from "../../routes/notifications.ts";
+import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.ts";
+import { legacyInboxRouter } from "./fixtures/legacyNotificationInbox.ts";
+
+interface Config {
+  label: string;
+  gateway: string;
+  serviceKey: string;
+  sink: string;
+  sessions: string;
+  writer: "guarded" | "unguarded";
+  inbox: "cursor" | "offset";
+}
+type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
+
+const cfg = JSON.parse(process.argv[2] ?? "null") as Config;
+if (!process.send || !cfg?.gateway?.startsWith("http://127.0.0.1:") || !cfg.sink?.startsWith("http://127.0.0.1:")) {
+  throw new Error("notificationCutoverWorker runs only under its local suite");
+}
+const say = (message: object) => new Promise<void>((done) => process.send!(message, () => done()));
+
+const armed = new Map<string, Mode>();
+const held = new Map<string, () => void>();
+process.on("message", (message: { arm?: string; mode?: Mode; release?: string }) => {
+  if (message.arm && message.mode) armed.set(message.arm, message.mode);
+  if (message.release) { held.get(message.release)?.(); held.delete(message.release); }
+});
+
+/** Runs one outgoing request under whatever the parent armed for its point. */
+async function steered(point: string | null, send: () => Promise<Response>): Promise<Response> {
+  const mode = point ? armed.get(point) : undefined;
+  if (!point || !mode) return send();
+  armed.delete(point);
+  if (mode === "hold") {
+    const released = new Promise<void>((resolve) => held.set(point, resolve));
+    await say({ at: point });
+    await released;
+    return send();
+  }
+  if (mode === "die-before") {
+    await say({ at: point });
+    process.kill(process.pid, "SIGKILL");
+    return new Promise<Response>(() => {});
+  }
+  const response = await send();
+  await response.arrayBuffer();
+  await say({ at: point });
+  if (mode === "die-after") {
+    process.kill(process.pid, "SIGKILL");
+    return new Promise<Response>(() => {});
+  }
+  throw new TypeError("fetch failed"); // lose-reply: the database kept it, the caller never heard
+}
+
+function pointOf(method: string, path: string, body: string): string | null {
+  if (method === "POST" && path === "/rpc/notification_insert_unless_duplicate") return "guarded-store";
+  if (method === "POST" && path === "/notifications") return "plain-store";
+  if (method === "POST" && path === "/rpc/notification_dispatch_start") return "claim";
+  if (method === "DELETE" && path === "/notification_dispatch_pending") return "retire";
+  if (method === "GET" && path === "/notification_preferences") return "preferences";
+  if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";
+  return null;
+}
+
+const gatewayFetch: typeof fetch = async (input, init) => {
+  const url = new URL(String(input instanceof Request ? input.url : input).replace("/rest/v1/", "/"));
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (cfg.writer === "unguarded" && url.pathname === "/rpc/notification_insert_unless_duplicate") {
+    return new Response(JSON.stringify({
+      code: "PGRST202", details: null, hint: null,
+      message: "Could not find the function public.notification_insert_unless_duplicate in the schema cache",
+    }), { status: 404, headers: { "content-type": "application/json" } });
+  }
+  return steered(pointOf(method, url.pathname, typeof init?.body === "string" ? init.body : ""), () => fetch(url, init));
+};
+
+const client = createClient(cfg.gateway, cfg.serviceKey, {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: gatewayFetch },
+});
+// The suite's Auth: one file both workers read on every check, so a session
+// ended there is ended for each of them at once.
+client.auth.getUser = (async (token?: string) => {
+  const sessions = JSON.parse(readFileSync(cfg.sessions, "utf8")) as Record<string, string>;
+  const id = token ? sessions[token] : undefined;
+  return { data: { user: id ? { id, app_metadata: {}, user_metadata: {} } : null }, error: null };
+}) as typeof client.auth.getUser;
+_setTestClient(client, true);
+
+// Expo's endpoint is replaced by the suite's sink, which keeps what it accepted.
+_setTestFetch(((_expo: unknown, init?: RequestInit) => steered("push", () => fetch(`${cfg.sink}/push`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-worker": cfg.label },
+  body: init?.body as string,
+}))) as typeof fetch);
+
+const app = express();
+app.use(express.json());
+app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); next(); });
+app.post("/__control/recover", async (_req, res) => {
+  try { await recoverNotificationDispatches(client); res.json({ ok: true }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+});
+app.post("/__control/retry", async (req, res) => {
+  const at = typeof req.body?.now === "string" ? req.body.now : null;
+  _setTestNow(at ? () => at : null);
+  try { await new PushRetryQueue(client).processQueue(); res.json({ ok: true }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+  finally { _setTestNow(null); }
+});
+if (cfg.inbox === "offset") app.use("/api", legacyInboxRouter());
+app.use("/api", notifications);
+
+const server = app.listen(0, "127.0.0.1", () => {
+  void say({ ready: (server.address() as AddressInfo).port });
+});
