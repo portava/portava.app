@@ -1272,6 +1272,7 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
   const reasonSchema = z.object({
     reason: z.string().min(1).max(100),
     notes: z.string().max(500).optional(),
+    sourceType: z.enum(["post", "gem"]).optional(),
   });
   const parsed = reasonSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -1285,12 +1286,20 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
     return;
   }
 
-  // Detect media kind without access-control filtering (reporter may be blocked)
-  const { data: gemRow } = await sc
-    .from("hidden_gems")
-    .select("id, status")
-    .eq("id", id)
-    .maybeSingle();
+  // Preferences on a typed item cannot fall through to a different source.
+  // Legacy callers keep Gem-first resolution. Moderation has its own dispatch.
+  const source = intent === "preference" ? parsed.data.sourceType : undefined;
+  const { data: gemRow, error: gemError } = source === "post"
+    ? { data: null, error: null }
+    : await sc.from("hidden_gems").select("id, status").eq("id", id).maybeSingle();
+  if (intent === "preference" && gemError) {
+    sendError(res, "degraded_unavailable", "Could not check this item. Please try again.");
+    return;
+  }
+  if (source === "gem" && !gemRow) {
+    sendError(res, "not_found", "Media item not found");
+    return;
+  }
 
   if (gemRow) {
     if (intent === "preference") {
@@ -1313,12 +1322,16 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { data: postRow } = await sc
+  const { data: postRow, error: postError } = await sc
     .from("posts")
     .select("id, status")
     .eq("id", id)
     .maybeSingle();
 
+  if (intent === "preference" && postError) {
+    sendError(res, "degraded_unavailable", "Could not check this post. Please try again.");
+    return;
+  }
   if (!postRow) { sendError(res, "not_found", "Media item not found"); return; }
 
   if (intent === "gem_place_mismatch") {

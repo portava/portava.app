@@ -9,12 +9,13 @@
  * base URL on all platforms.
  */
 
+import { useVisibleMedia } from '../stores/mediaStore.ts';
 import { useState, useCallback, useRef, useLayoutEffect } from 'react';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, ANONYMOUS_VIEWER } from '../services/discoveryViewerScope.ts';
 import { clearViewerContext } from '../lib/viewerContext.ts';
-import { fetchGridFeed } from '../services/mediaFeed.ts';
+import { fetchGridFeed, trackMediaWindow } from '../services/mediaFeed.ts';
 import type { MediaGridItem, GridFilter } from '../types/media.ts';
 
 /** Viewer coordinates used when filter=nearby is active. */
@@ -133,23 +134,11 @@ export function useGridFeed(): GridFeedState {
       pending.current = null;
 
       if (result.ok && result.data) {
-        const { items, nextCursor } = result.data;
-        // Only a current, successfully checked page can advance the cursor.
-        // A retry must use the original cursor until then.
-        const added = items.filter(item => {
-          if (s.seenIds.has(item.id)) return false;
-          s.seenIds.add(item.id);
-          return true;
-        });
-        const repeated = !!nextCursor && s.issuedCursors.has(nextCursor);
-        if (nextCursor) s.issuedCursors.add(nextCursor);
+        const { added, ...page } = trackMediaWindow(s, result.data.items, result.data.nextCursor);
         slotRef.current = {
-          ...s,
+          ...s, ...page,
           items: added.length ? s.items.concat(added) : s.items,
-          nextCursor: repeated ? null : nextCursor,
-          manual: added.length === 0,
           loading: false,
-          error: repeated ? 'Refresh posts to continue.' : null,
         };
       } else {
         const reset = result.errorKind === 'auth' || result.errorKind === 'eligibility';
@@ -202,10 +191,11 @@ export function useGridFeed(): GridFeedState {
     if (!slot.error && !slot.manual) await continuePage();
   }, [slot, continuePage]);
 
+  const visible = useVisibleMedia('post', slot.items);
   return {
     filter,
     setFilter,
-    items: slot.items,
+    items: visible,
     loading: slot.loading,
     error: slot.error,
     loadFeed,

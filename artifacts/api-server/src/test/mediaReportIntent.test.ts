@@ -240,6 +240,54 @@ describe("POST /media/:id/report — viewer preference", () => {
     assert.equal(hide.opts?.ignoreDuplicates, true);
   });
 
+  it("uses the selected post even if a Gem has the same ID", async () => {
+    const both = makeClient({ posts: [POST_ROW], hidden_gems: [{ ...GEM_ROW, id: POST_ID }] });
+    const res = await post(both, POST_ID, { reason: "hide_from_feed", sourceType: "post" });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.store, "post_hides");
+    assert.deepEqual(both._upserted.map((r: any) => r.row), [{ user_id: VIEWER_ID, post_id: POST_ID }]);
+    const gem = await post(both, POST_ID, { reason: "not_interested", sourceType: "gem" });
+    assert.equal(gem.body.store, "none");
+    assert.equal(both._upserted.length, 1);
+    assert.equal(both._inserted.length + both._updated.length, 0);
+  });
+
+  it("never converts a missing or unreadable Gem into a hide on a post", async () => {
+    const single = makeClient({ posts: [POST_ROW] });
+    const res = await post(single, POST_ID, { reason: "hide_from_feed", sourceType: "gem" });
+    assert.equal(res.status, 404);
+    const original = single.from;
+    single.from = (table: string) => {
+      const q = original(table);
+      if (table === "hidden_gems") q.maybeSingle = async () => ({ data: null, error: { message: "fixture unavailable" } });
+      return q;
+    };
+    for (const sourceType of ["gem", undefined]) {
+      const unread = await post(single, POST_ID, { reason: "not_interested", sourceType });
+      assert.equal(unread.status, 503);
+    }
+    assert.equal(single._upserted.length + single._inserted.length + single._updated.length, 0);
+  });
+
+  it("does not treat an unread post as absent or persist a preference", async () => {
+    const single = makeClient({ posts: [POST_ROW] });
+    const original = single.from;
+    single.from = (table: string) => {
+      const q = original(table);
+      if (table === "posts") q.maybeSingle = async () => ({ data: null, error: { message: "fixture unavailable" } });
+      return q;
+    };
+    const res = await post(single, POST_ID, { reason: "hide_from_feed", sourceType: "post" });
+    assert.equal(res.status, 503);
+    assert.equal(single._upserted.length + single._inserted.length, 0);
+  });
+
+  it("refuses an unknown preference source before any write", async () => {
+    const res = await post(client, POST_ID, { reason: "hide_from_feed", sourceType: "story" });
+    assert.equal(res.status, 400);
+    assert.equal(client._upserted.length + client._inserted.length, 0);
+  });
+
   it("a preference on a GEM files nothing and never moves report_count", async () => {
     const gemClient = makeClient({ hidden_gems: [GEM_ROW], hidden_gem_reports: [] });
     const res = await post(gemClient, GEM_ID, { reason: "not_interested" });

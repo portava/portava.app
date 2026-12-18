@@ -11,10 +11,11 @@
  * base URL on all platforms.
  */
 
+import { useVisibleMedia } from '../stores/mediaStore.ts';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { newClientEventId } from '../services/clientEventId.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { fetchWatchFeed } from '../services/mediaFeed.ts';
+import { fetchWatchFeed, trackMediaWindow } from '../services/mediaFeed.ts';
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import type { MediaFeedItem, WatchFeedType } from '../types/media.ts';
 
@@ -25,6 +26,9 @@ interface FeedSlot {
   planning?: PlanningChoice;
   items: MediaFeedItem[];
   nextCursor: string | null;
+  issuedCursors: Set<string>;
+  seenIds: Set<string>;
+  manual: boolean;
   sessionId: string;
   loading: boolean;
   error: string | null;
@@ -35,6 +39,9 @@ interface FeedSlot {
 const newSlot = (sessionId: string): FeedSlot => ({
   items: [],
   nextCursor: null,
+  issuedCursors: new Set(),
+  seenIds: new Set(),
+  manual: false,
   sessionId,
   loading: false,
   error: null,
@@ -62,6 +69,9 @@ export interface WatchFeedState {
 
   /** Load the first page (or refresh). */
   loadFeed: () => Promise<void>;
+  /** A filtered window or failed append requires a deliberate continuation. */
+  continuePage?: () => Promise<void>;
+  manual: boolean;
   /** Append the next page. */
   loadMore: () => Promise<void>;
 
@@ -88,6 +98,7 @@ export function useWatchFeed(): WatchFeedState {
   const [, bumpVersion] = useState(0);
   const rerender = useCallback(() => bumpVersion((v) => v + 1), []);
 
+  const change = useRef(0);
   const slot = slotsRef.current[feedType];
 
   // ── Fetch helper ────────────────────────────────────────────────────────────
@@ -117,21 +128,25 @@ export function useWatchFeed(): WatchFeedState {
       // isCurrent also retires an answer for a replaced session (planning city change).
       if (!isCurrent()) return;
       if (result.ok && result.data) {
-        const data = result.data;
+        const { added, ...page } = trackMediaWindow(s, result.data.items, result.data.nextCursor);
+        const latest = slotsRef.current[type];
         slotsRef.current[type] = {
-          ...slotsRef.current[type],
-          items: cursor
-            ? [...slotsRef.current[type].items, ...data.items]
-            : data.items,
-          nextCursor: data.nextCursor,
-          // Adopt server-assigned sessionId on first load.
-          sessionId: data.sessionId || slotsRef.current[type].sessionId,
+          ...latest, ...page,
+          items: added.length ? latest.items.concat(added) : latest.items,
           loading: false,
-          error: null,
         };
       } else {
+        if (result.errorKind === 'auth' || result.errorKind === 'eligibility') {
+          // Neither retained tab is evidence of continuing access. Rotate
+          // both sessions to fence any response still arriving for the other.
+          change.current++;
+          const retired = () => ({ ...newSlot(genSessionId()), error: 'Could not verify these posts.' });
+          slotsRef.current = { for_you: retired(), following: retired() };
+        }
+        const latest = slotsRef.current[type];
         slotsRef.current[type] = {
-          ...slotsRef.current[type],
+          ...latest,
+          nextCursor: result.errorKind === 'cursor' ? null : latest.nextCursor,
           loading: false,
           error: result.message ?? 'Failed to load feed',
         };
@@ -142,7 +157,6 @@ export function useWatchFeed(): WatchFeedState {
     [rerender],
   );
 
-  const change = useRef(0);
   useEffect(() => () => { change.current++; }, []);
   const selectPlanningCity = useCallback(async (city:string|null,trip?:string) => {
     const revision=++change.current;
@@ -180,7 +194,7 @@ export function useWatchFeed(): WatchFeedState {
     (t: WatchFeedType) => {
       setFeedTypeState(t);
       // Load immediately on first visit to a feed type.
-      if (slotsRef.current[t].items.length === 0 && !slotsRef.current[t].loading) {
+      if (slotsRef.current[t].items.length === 0 && !slotsRef.current[t].loading && !slotsRef.current[t].nextCursor) {
         if (!slotsRef.current[t].planning) slotsRef.current[t] = newSlot(genSessionId());
         rerender();
         fetchPage(t, null);
@@ -198,11 +212,17 @@ export function useWatchFeed(): WatchFeedState {
     await fetchPage(feedType, null);
   }, [feedType, fetchPage, rerender]);
 
+  const continuePage = useCallback(async () => {
+    const latest = slotsRef.current[feedType];
+    if (slot.sessionId !== latest.sessionId || slot.nextCursor !== latest.nextCursor ||
+        !latest.nextCursor || latest.loading) return;
+    await fetchPage(feedType, latest.nextCursor);
+  }, [feedType, fetchPage, slot.sessionId, slot.nextCursor]);
+
   const loadMore = useCallback(async () => {
-    const s = slotsRef.current[feedType];
-    if (!s.nextCursor || s.loading) return;
-    await fetchPage(feedType, s.nextCursor);
-  }, [feedType, fetchPage]);
+    const latest = slotsRef.current[feedType];
+    if (!latest.manual && !latest.error) await continuePage();
+  }, [feedType, continuePage]);
 
   const setActiveIndex = useCallback(
     (idx: number) => {
@@ -233,18 +253,21 @@ export function useWatchFeed(): WatchFeedState {
     [rerender],
   );
 
+  const visible = useVisibleMedia('post', slot.items);
   return {
     planning, selectPlanningCity,
     feedType,
     setFeedType,
-    items: slot.items,
+    items: visible,
     sessionId: slot.sessionId,
     loading: slot.loading,
     error: slot.error,
-    activeIndex: slot.activeIndex,
+    activeIndex: Math.max(0, Math.min(slot.activeIndex, visible.length - 1)),
     setActiveIndex,
     loadFeed,
     loadMore,
+    manual: slot.manual,
+    continuePage: slot.nextCursor ? continuePage : undefined,
     setItemCommentCount,
   };
 }

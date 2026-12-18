@@ -17,6 +17,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   FlatList,
+  Pressable,
   Image,
   Text,
   ActivityIndicator,
@@ -24,6 +25,7 @@ import {
   useWindowDimensions,
   Platform,
 } from 'react-native';
+import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
 import { getCurrentGps } from '../../services/location.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, type as t } from '../../theme/tokens.ts';
@@ -93,6 +95,7 @@ function GemsFeedForViewer({
   const [moreMenuItemId, setMoreMenuItemId] = useState<string | null>(null);
   const [whyThisItemId, setWhyThisItemId] = useState<string | null>(null);
 
+  const [owner] = useState(captureObservedOwnerSnapshot);
   const gemsState = getGemsModeState();
 
   // ── Filter state (synced to store) ────────────────────────────────────────
@@ -117,6 +120,7 @@ function GemsFeedForViewer({
     setNearMeLoading(true);
     try {
       const gps = await getCurrentGps();
+      if (!owner?.isCurrent()) return;
       if (!gps.granted || gps.lat == null || gps.lng == null) {
         // Permission denied or GPS failed — revert to "All"
         setAreaMode('all');
@@ -126,12 +130,13 @@ function GemsFeedForViewer({
       setUserLat(gps.lat);
       setUserLng(gps.lng);
     } catch {
+      if (!owner?.isCurrent()) return;
       setAreaMode('all');
       setGemsModeState({ areaMode: 'all' });
     } finally {
-      setNearMeLoading(false);
+      if (owner?.isCurrent()) setNearMeLoading(false);
     }
-  }, [setGemsModeState]);
+  }, [owner, setGemsModeState]);
 
   // ── Resolve area-specific params ──────────────────────────────────────────
   const resolvedCity = areaMode === 'this_city' ? (activeCity ?? undefined) : undefined;
@@ -140,7 +145,7 @@ function GemsFeedForViewer({
   const resolvedLng = areaMode === 'near_me' ? userLng : null;
 
   // ── Feed data ─────────────────────────────────────────────────────────────
-  const { items, loading, loadingMore, error, errorKind, hasMore, refresh, loadMore } = useGemsFeed({
+  const { items, loading, loadingMore, error, errorKind, hasMore, manual, refresh, loadMore } = useGemsFeed({
     areaMode,
     category,
     tripId: resolvedTripId,
@@ -180,10 +185,10 @@ function GemsFeedForViewer({
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
   const onViewableItemsChanged = useCallback(({ viewableItems }: any) => {
     const first = viewableItems[0];
-    if (first) {
+    if (owner?.isCurrent() && first) {
       setGemsModeState({ activeItemId: first.item.id });
     }
-  }, [setGemsModeState]);
+  }, [owner, setGemsModeState]);
 
   // ── More-menu and Why This? resolution ───────────────────────────────────
   const moreMenuItem = items.find((i) => i.id === moreMenuItemId) ?? null;
@@ -223,21 +228,31 @@ function GemsFeedForViewer({
 
   const keyExtractor = useCallback((item: GemsFeedItem) => item.id, []);
 
+  const showAction = !loading && !loadingMore && errorKind !== 'unauthenticated'
+    && (!!error || (hasMore && (manual || items.length === 0)));
+  const actionLabel = errorKind === 'refresh' ? 'Refresh Gems' : error ? 'Retry' : 'Show more Gems';
+  const renderAction = useCallback(() => showAction ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={actionLabel}
+      onPress={hasMore ? loadMore : refresh} style={styles.next}>
+      <Text style={styles.emptyTitle}>{actionLabel}</Text>
+    </Pressable>
+  ) : null, [showAction, actionLabel, hasMore, loadMore, refresh]);
+
   const renderFooter = useCallback(() => {
-    if (!loadingMore) return null;
+    if (!items.length || (!loadingMore && !showAction)) return null;
     return (
       <View style={[styles.footerLoader, { width: screenWidth, height: screenHeight }]}>
-        <ActivityIndicator size="large" color={color.onInk} />
+        {loadingMore ? <ActivityIndicator size="large" color={color.onInk} /> : renderAction()}
       </View>
     );
-  }, [loadingMore, screenWidth, screenHeight]);
+  }, [items.length, loadingMore, showAction, renderAction, screenWidth, screenHeight]);
 
   // ── Empty / error states ──────────────────────────────────────────────────
   const renderEmpty = useCallback(() => {
     if (loading) return null;
     return (
       <View style={[styles.emptyState, { width: screenWidth, height: screenHeight }]}>
-        {error ? (
+        {loadingMore ? <ActivityIndicator size="large" color={color.onInk} /> : error ? (
           <>
             {/* Never render the server's own message. It is diagnostic text —
                 the gems tab used to explain itself to users with "Missing or
@@ -249,10 +264,10 @@ function GemsFeedForViewer({
             <Text style={styles.emptyBody}>
               {errorKind === 'unauthenticated'
                 ? 'Gems are shared by travellers you can follow once you have an account.'
-                : 'Something went wrong. Pull down to try again.'}
+                : 'Try loading this page again.'}
             </Text>
           </>
-        ) : (
+        ) : hasMore ? <Text style={styles.emptyTitle}>No Gems in this batch</Text> : (
           <>
             <Text style={styles.emptyTitle}>No gems here yet</Text>
             <Text style={styles.emptyBody}>
@@ -260,9 +275,10 @@ function GemsFeedForViewer({
             </Text>
           </>
         )}
+        {renderAction()}
       </View>
     );
-  }, [loading, error, errorKind, screenWidth, screenHeight]);
+  }, [loading, loadingMore, hasMore, error, errorKind, renderAction, screenWidth, screenHeight]);
 
   // ── Layout ────────────────────────────────────────────────────────────────
   return (
@@ -287,7 +303,7 @@ function GemsFeedForViewer({
             offset: screenHeight * index,
             index,
           })}
-          onEndReached={hasMore ? loadMore : undefined}
+          onEndReached={items.length && hasMore && !manual && !error ? loadMore : undefined}
           onEndReachedThreshold={0.5}
           ListFooterComponent={renderFooter}
           ListEmptyComponent={renderEmpty}
@@ -342,6 +358,7 @@ function GemsFeedForViewer({
           moreMenuItem.creator?.id === currentUserId
         }
         isGems={true}
+        gemId={moreMenuItem?.gemId}
         onWhyThis={() => {
           setMoreMenuItemId(null);
           setWhyThisItemId(moreMenuItemId);
@@ -399,6 +416,7 @@ const styles = StyleSheet.create({
     gap: space.sm,
     backgroundColor: color.ink,
   },
+  next: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: 24, borderColor: color.onInk, borderWidth: 1 },
   emptyTitle: {
     ...t.heading,
     color: color.onInk,

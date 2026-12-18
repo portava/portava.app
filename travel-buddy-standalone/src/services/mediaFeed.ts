@@ -146,6 +146,7 @@ interface ServerFeedItem {
 }
 
 interface ServerFeedPage {
+  failedSources?: string[];
   items: ServerFeedItem[];
   nextCursor: string | null;
   sessionId: string;
@@ -240,8 +241,44 @@ function isNetworkError(e: unknown): boolean {
 export interface FeedServiceResult {
   ok: boolean;
   data: WatchFeedPage | null;
-  errorKind?: 'network' | 'auth' | 'server' | 'unknown';
+  errorKind?: GridFeedServiceResult['errorKind'];
   message?: string;
+}
+
+// Keep one cursor history per feed session. Call only after verifying the
+// response owner. Empty and overlapping batches wait for explicit continuation.
+export function trackMediaWindow<T extends { id: string }>(
+  history: { seenIds: Set<string>; issuedCursors: Set<string> },
+  items: T[], cursor: string | null,
+) {
+  const added = items.filter(item => {
+    if (history.seenIds.has(item.id)) return false;
+    history.seenIds.add(item.id);
+    return true;
+  });
+  const repeated = !!cursor && history.issuedCursors.has(cursor);
+  if (cursor) history.issuedCursors.add(cursor);
+  return { added, nextCursor: repeated ? null : cursor, manual: added.length === 0,
+    error: repeated ? 'Refresh posts to continue.' : null };
+}
+
+// Watch also names unavailable optional counts and ranking inputs. Retain
+// those nullable fields, but do not display unchecked audience or hide data.
+const watchGates = new Set(['blocks', 'profiles', 'user_mutes', 'post_hides', 'post_destination_references', 'user_follows']);
+
+function checkMediaWindow(
+  body: { sessionId: string; nextCursor: string | null; failedSources?: string[] },
+  sessionId: string | undefined, surface: 'watch' | 'grid',
+): { ok: false; data: null; errorKind: 'eligibility' | 'cursor'; message: string } | undefined {
+  const failed = body.failedSources;
+  if ((sessionId && body.sessionId !== sessionId) ||
+      (failed != null && (!Array.isArray(failed) || failed.some(source =>
+        typeof source !== 'string' || surface === 'grid' || watchGates.has(source))))) {
+    return { ok: false, data: null, errorKind: 'eligibility', message: 'Could not verify these posts.' };
+  }
+  if (body.nextCursor != null && typeof body.nextCursor !== 'string') {
+    return { ok: false, data: null, errorKind: 'cursor', message: 'Refresh posts to continue.' };
+  }
 }
 
 // ── Grid feed service ─────────────────────────────────────────────────────────
@@ -315,15 +352,8 @@ export async function fetchGridFeed(
     const body: { items: MediaGridItem[]; nextCursor: string | null; sessionId: string; failedSources?: string[] } =
       await res.json();
 
-    // Grid names unread eligibility sources even on HTTP 200. An unchecked
-    // mute, hide or block must not surface as an ordinary page or empty result.
-    if ((params.sessionId && body.sessionId !== params.sessionId) ||
-        (body.failedSources != null && (!Array.isArray(body.failedSources) || body.failedSources.length > 0))) {
-      return { ok: false, data: null, errorKind: 'eligibility', message: 'Could not verify these posts.' };
-    }
-    if (body.nextCursor != null && typeof body.nextCursor !== 'string') {
-      return { ok: false, data: null, errorKind: 'cursor', message: 'Refresh posts to continue.' };
-    }
+    const issue = checkMediaWindow(body, params.sessionId, 'grid');
+    if (issue) return issue;
 
     const page: GridFeedPage = {
       items: body.items.map(item => ({
@@ -446,6 +476,10 @@ export async function fetchWatchFeed(
       return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
     }
 
+    if (params.cursor && (res.status === 400 || res.status === 410)) {
+      return { ok: false, data: null, errorKind: 'cursor', message: 'Refresh videos to continue.' };
+    }
+
     if (!res.ok) {
       return {
         ok: false,
@@ -456,6 +490,8 @@ export async function fetchWatchFeed(
     }
 
     const body: ServerFeedPage = await res.json();
+    const issue = checkMediaWindow(body, params.sessionId, 'watch');
+    if (issue) return issue;
 
     const page: WatchFeedPage = {
       items: (body.items ?? []).map(mapServerFeedItem),

@@ -1688,6 +1688,8 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "travel-buddy-standalone/src/features/media/",
     "travel-buddy-standalone/src/components/media/",
     "travel-buddy-standalone/src/hooks/useGridFeed.ts",
+    "travel-buddy-standalone/src/hooks/useWatchFeed.ts",
+    "travel-buddy-standalone/src/hooks/useGemsFeed.ts",
     "travel-buddy-standalone/src/services/mediaFeed.ts",
     "travel-buddy-standalone/src/lib/viewerContext.ts",
     // WIDENED 2026-09-11: cited 126 files, watched 89. Same exclusions as

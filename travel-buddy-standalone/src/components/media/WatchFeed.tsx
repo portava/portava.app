@@ -53,7 +53,7 @@ function EmptyState({
       <Text style={e.title}>{title}</Text>
       {subtitle ? <Text style={e.subtitle}>{subtitle}</Text> : null}
       {action ? (
-        <Pressable onPress={action.onPress} style={e.btn}>
+        <Pressable accessibilityRole="button" accessibilityLabel={action.label} onPress={action.onPress} style={e.btn}>
           <Text style={e.btnText}>{action.label}</Text>
         </Pressable>
       ) : null}
@@ -225,13 +225,21 @@ function WatchFeedForViewer() {
     </View>
   ) : null;
 
-  // ── Item removed (e.g. from more-menu delete/block/hide) ────────────────
-  // Feed will pick this up on next refresh; for now the item stays visible
-  // until the user pulls to refresh. (Full filtering is a follow-up.)
-
   // ── More-menu active item ────────────────────────────────────────────────
   const moreMenuItem = feed.items.find((i) => i.id === moreMenuItemId) ?? null;
   const whyThisItem = feed.items.find((i) => i.id === whyThisItemId) ?? null;
+
+  // A refusal or correction must not reopen sheets when the next read lands.
+  useEffect(() => {
+    const retained = (id: string | null) => id && feed.items.some(item => item.id === id) ? id : null;
+    setCommentItemId(retained);
+    setSaveItemId(retained);
+    setMoreMenuItemId(retained);
+    setWhyThisItemId(retained);
+  }, [feed.items]);
+
+  const pageLabel = feed.error ? (feed.continuePage ? 'Retry' : 'Refresh videos') : 'Show more videos';
+  const requestPage = () => { void (feed.continuePage ?? feed.loadFeed)(); };
 
   // ── Loading state (initial, no items yet) ────────────────────────────────
 
@@ -267,7 +275,7 @@ function WatchFeedForViewer() {
               ? 'Check your connection and try again.'
               : 'We couldn\'t load the feed right now.'
           }
-          action={{ label: 'Retry', onPress: () => feed.loadFeed() }}
+          action={{ label: 'Retry', onPress: requestPage }}
         />
       </View>
     );
@@ -281,12 +289,13 @@ function WatchFeedForViewer() {
         {toggleBar}
         <EmptyState
           icon={<Film size={48} color={color.onInkMute} />}
-          title={
+          action={feed.continuePage ? { label: pageLabel, onPress: requestPage } : undefined}
+          title={feed.continuePage ? 'No videos in this batch' :
             feed.feedType === 'following'
               ? 'No videos yet'
               : 'Nothing here yet'
           }
-          subtitle={
+          subtitle={feed.continuePage ? undefined :
             feed.feedType === 'following'
               ? 'Follow creators to see their videos here.'
               : 'Check back soon for fresh travel content.'
@@ -316,6 +325,14 @@ function WatchFeedForViewer() {
 
       {/* Feed type toggle — floated top-center, below the overlay header */}
       {toggleBar}
+      {!feed.loading && (feed.error || (feed.manual && feed.continuePage)) ? (
+        <View style={[s.continuation, { top: getOverlayHeaderTotalHeight(insets.top) + MODE_SELECTOR_HEIGHT + 112 }]}>
+          {feed.error && <Text accessibilityLiveRegion="polite" style={e.subtitle}>Couldn’t load more videos.</Text>}
+          <Pressable accessibilityRole="button" accessibilityLabel={pageLabel} onPress={requestPage} style={e.btn}>
+            <Text style={e.btnText}>{pageLabel}</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {saveItemId ? <SaveToCollectionSheet
         key={saveItemId}
         visible entityType="post" entityId={saveItemId}
@@ -350,10 +367,7 @@ function WatchFeedForViewer() {
           setMoreMenuItemId(null);
           setWhyThisItemId(moreMenuItemId);
         }}
-        onItemRemoved={() => {
-          setMoreMenuItemId(null);
-          // Item stays in feed until next refresh
-        }}
+        onItemRemoved={() => setMoreMenuItemId(null)}
         onClose={() => setMoreMenuItemId(null)}
       />
 
@@ -383,6 +397,10 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: color.ink,
+  },
+  continuation: {
+    position: 'absolute', alignSelf: 'center', alignItems: 'center',
+    backgroundColor: color.ink, padding: space.sm, borderRadius: 16,
   },
   toggleBar: {
     position: 'absolute', // `top` is inset-aware, set where it is drawn
