@@ -799,3 +799,24 @@ describe("POST /internal/deletion-requests/execute-due", () => {
     const { status } = await post({ 'x-internal-secret': SECRET }); assert.equal(status, 410); assert.equal(access, 0);
   });
 });
+
+describe("claim evidence and incomplete schema", () => {
+  it("refuses before a claim or evidence lookup when protocol 4 is unavailable", async () => {
+    const client = makeClient({ rpcError: "account_deletion_terminal_ready" });
+    const result = await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+    assert.equal(result.ok, false);
+    assert.deepEqual(client._ops.map((op: Op) => op.table), ["rpc:account_deletion_terminal_ready"]);
+    assert.deepEqual(client._authDeleted, []);
+  });
+
+  it("does not release or erase after a lost claim reply and unreadable recovery evidence", async () => {
+    const client = makeClient({ rpcError: "claim_account_permanent_deletion", fail: { "user_deletion_requests.select": "column unavailable" } });
+    const result = await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+    assert.equal(result.ok, false);
+    assert.match(result.steps[0]!.error ?? "", /reconcile/);
+    assert.deepEqual(client._ops.map((op: Op) => op.table), [
+      "rpc:account_deletion_terminal_ready", "rpc:claim_account_permanent_deletion", "user_deletion_requests",
+    ]);
+    assert.deepEqual(client._authDeleted, []);
+  });
+});
