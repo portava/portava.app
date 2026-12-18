@@ -75,7 +75,7 @@ interface Worker {
 }
 interface Page { notifications: Array<{ id: string }>; total: number; nextCursor?: string | null }
 type Read = (query: string, page: number, attempt: number) => Promise<{ status: number; body: Page }>;
-interface SinkRecord { attempt: string; notification: string | null; to: string; worker: string }
+interface SinkRecord { attempt: string; notification: string | null; to: string; worker: string; body?: string }
 
 describe("notification delivery across versions and the 4362 rollback", { skip: !HAVE_DB && "LOCAL_DB_URL not set" }, () => {
   const dir = mkdtempSync(join(tmpdir(), "rc-notification-cutover-"));
@@ -91,6 +91,12 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   let sinkRefusals = 0;
   let sinkRefusalStatus = 503;
   let retryAfter: string | null = null;
+  /** Answers for the next provider requests, in order, before `sinkRefusals` applies: a status, or "drop" (the request arrives and the connection is cut with no reply). */
+  const sinkPlan: Array<number | "drop"> = [];
+  let sinkPort = 0;
+  /** The provider's port stops listening: a connection to it is refused, so no request can have arrived. */
+  const sinkDown = async (): Promise<void> => { sink!.closeAllConnections(); await new Promise<void>((done) => sink!.close(() => done())); };
+  const sinkUp = async (): Promise<void> => { sink!.listen(sinkPort, "127.0.0.1"); await once(sink!, "listening"); };
   let G1: Worker, G2: Worker, U1: Worker, U2: Worker, GRACE: Worker;
 
   // ── the database ────────────────────────────────────────────────────────────
@@ -341,10 +347,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       let body = "";
       req.on("data", (chunk) => { body += chunk; });
       req.on("end", () => {
-        if (sinkRefusals > 0) { sinkRefusals--; res.writeHead(sinkRefusalStatus, retryAfter ? { "Retry-After": retryAfter } : {}).end(); return; }
-        const messages = JSON.parse(body) as Array<{ to: string; data?: { notificationId?: string } }>;
+        const planned = sinkPlan.shift();
+        if (planned === "drop") { req.socket.destroy(); return; }
+        if (planned !== undefined && planned !== 200) { res.writeHead(planned).end(); return; }
+        if (planned === undefined && sinkRefusals > 0) { sinkRefusals--; res.writeHead(sinkRefusalStatus, retryAfter ? { "Retry-After": retryAfter } : {}).end(); return; }
+        const messages = JSON.parse(body) as Array<{ to: string; body?: string; data?: { notificationId?: string } }>;
         const tickets = messages.map((message) => {
-          const record: SinkRecord = { attempt: randomUUID(), notification: message.data?.notificationId ?? null, to: message.to, worker: String(req.headers["x-worker"]) };
+          const record: SinkRecord = { attempt: randomUUID(), notification: message.data?.notificationId ?? null, to: message.to, worker: String(req.headers["x-worker"]), body: message.body };
           const fd = openSync(sinkFile, "a");
           try { writeSync(fd, `${JSON.stringify(record)}\n`); fsyncSync(fd); } finally { closeSync(fd); }
           return { status: "ok", id: record.attempt };
@@ -353,7 +362,8 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       });
     }).listen(0, "127.0.0.1");
     await once(sink, "listening");
-    sinkUrl = `http://127.0.0.1:${(sink.address() as AddressInfo).port}`;
+    sinkPort = (sink.address() as AddressInfo).port;
+    sinkUrl = `http://127.0.0.1:${sinkPort}`;
 
     const port = await freePort();
     const jwtSecret = randomBytes(32).toString("hex");
@@ -1018,6 +1028,147 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       assert.ok(runs > 10 && ended.attempt_count > 10, `asked ${ended.attempt_count} times over the hour, not three`);
       assert.equal(sunk().filter((r) => lost.tokens.includes(r.to)).length, 0);
     } finally { sinkRefusals = 0; }
+  });
+
+  // ── review of ca083d7d5 ───────────────────────────────────────────────────
+  const retryRow = (id: string) => rows<{ status: string; attempt_count: number; last_error: string | null; next_retry_at: string; body: string | null; lost: string | null; unknown: string | null }>(
+    `SELECT status, attempt_count, last_error, next_retry_at, payload->>'body' AS body, payload->>'lostReplies' AS lost, payload->>'outcomeUnknown' AS unknown
+       FROM public.push_retry_queue WHERE user_id='${id}'`)[0]!;
+  const retryQueued = (id: string) => until("the retry to be queued", () =>
+    count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${id}' AND status='queued'`) === 1);
+  /** One pass of the retry worker at the row's due time. */
+  const retryOnce = async (id: string) => {
+    await control(G1, "retry", { now: new Date(Date.parse(retryRow(id).next_retry_at) + 1).toISOString() });
+    return retryRow(id);
+  };
+  const retryUntilDone = async (id: string) => {
+    for (let runs = 1; runs <= 40; runs++) { const row = await retryOnce(id); if (row.status !== "queued") return row; }
+    return assert.fail("the retry never left the queue");
+  };
+  const told = (who: { tokens: string[] }) => sunk().filter((r) => who.tokens.includes(r.to));
+
+  it("S10 a help request that went straight to the router is retried only to somebody who may still get it", async () => {
+    const sender = person("sos_sender");
+    const thread = randomUUID();
+    exec(`INSERT INTO public.message_threads(id, thread_type, title, created_by) VALUES ('${thread}', 'group', 'Synthetic group', '${sender.id}');
+          INSERT INTO public.message_thread_members(thread_id, user_id, role) VALUES ('${thread}', '${sender.id}', 'admin');`);
+    /** A member whose first push the provider refuses; `since` is what changes before the retry runs. */
+    const afterRefusal = async (label: string, since: (memberId: string) => string) => {
+      const member = person(label);
+      exec(`INSERT INTO public.message_thread_members(thread_id, user_id) VALUES ('${thread}', '${member.id}');`);
+      sinkPlan.push(503);
+      // As safetyNotifications.ts stores it: the sender is the actor, the thread is the source, and no audience check runs.
+      await control(G1, "route-direct", { userId: member.id, actorId: sender.id, eventType: "telegraph.sos",
+        params: { actor: "Synthetic sender", signal: "asked for help", threadId: thread }, sourceType: "thread_safety_alert", sourceId: thread });
+      await retryQueued(member.id);
+      const change = since(member.id);
+      if (change) exec(change);
+      const row = await retryUntilDone(member.id);
+      return { state: [row.status, row.last_error], pushes: told(member).length };
+    };
+    try {
+      assert.deepEqual(await afterRefusal("sos_stays", () => ""), { state: ["sent", null], pushes: 1 }, "positive control");
+      assert.deepEqual(await afterRefusal("sos_blocks_sender", (id) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${id}', '${sender.id}');`),
+        { state: ["failed", "recipient may no longer receive this notice"], pushes: 0 }, "the member blocked the sender");
+      assert.deepEqual(await afterRefusal("sos_blocked_by_sender", (id) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${sender.id}', '${id}');`),
+        { state: ["failed", "recipient may no longer receive this notice"], pushes: 0 }, "the sender blocked the member");
+      assert.deepEqual(await afterRefusal("sos_left", (id) => `UPDATE public.message_thread_members SET left_at = now() WHERE thread_id='${thread}' AND user_id='${id}';`),
+        { state: ["failed", "recipient has left the conversation"], pushes: 0 });
+      // Only the account state is left out, because this first dispatch never asked it (S9).
+      assert.deepEqual(await afterRefusal("sos_deactivated", (id) => `UPDATE public.profiles SET account_status='deactivated' WHERE id='${id}';`),
+        { state: ["sent", null], pushes: 1 });
+    } finally { sinkPlan.length = 0; }
+  });
+
+  it("S11 a Safe Return retry leaves the place out for a contact the traveller has blocked since, and still tells them", async () => {
+    const traveller = person("sr_place_traveller");
+    exec(`INSERT INTO public.user_location_state(user_id, city, country) VALUES ('${traveller.id}', 'Hoi An', 'Vietnam');`);
+    const afterRefusal = async (label: string, since: (contactId: string) => string) => {
+      const contact = person(label);
+      const session = randomUUID();
+      exec(`INSERT INTO public.safe_return_sessions(id, user_id, status, timer_end_at, trusted_circle_enabled) VALUES ('${session}', '${traveller.id}', 'missed', now(), true);`);
+      sinkPlan.push(503);
+      await control(G1, "trusted-circle", { travellerId: traveller.id, contactId: contact.id, sessionId: session });
+      await retryQueued(contact.id);
+      assert.match(retryRow(contact.id).body ?? "", /Hoi An, Vietnam/, "the text queued at the first dispatch names the place");
+      const change = since(contact.id);
+      if (change) exec(change);
+      assert.equal((await retryUntilDone(contact.id)).status, "sent");
+      return told(contact).map((r) => r.body ?? "");
+    };
+    try {
+      const kept = await afterRefusal("sr_place_kept", () => "");
+      assert.equal(kept.length, 1);
+      assert.match(kept[0]!, /Hoi An, Vietnam/, "no block: the place is still sent");
+      for (const [label, since] of [
+        ["sr_place_blocked", (id: string) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${traveller.id}', '${id}');`],
+        ["sr_place_blocker", (id: string) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${id}', '${traveller.id}');`],
+      ] as const) {
+        const got = await afterRefusal(label, since);
+        assert.equal(got.length, 1, `${label}: the alert still goes out, once`);
+        assert.doesNotMatch(got[0]!, /Hoi An|Vietnam/, `${label}: without the place`);
+        assert.match(got[0]!, /an unknown area/, label);
+      }
+    } finally { sinkPlan.length = 0; }
+  });
+
+  it("S12 a safety alert through a mixed outage (503, a refused connection, an unreadable registry, a lost reply) is delivered; lost replies keep their own limit", async () => {
+    const alert = (contact: string) => control(G1, "trusted-circle", { travellerId: person("sr_mixed_traveller").id, contactId: contact, sessionId: randomUUID() });
+    try {
+      const contact = person("sr_mixed");
+      sinkPlan.push(503);
+      await alert(contact.id);
+      await retryQueued(contact.id);
+      assert.equal(retryRow(contact.id).attempt_count, 1);
+
+      sinkPlan.push(503);
+      assert.deepEqual([(await retryOnce(contact.id)).status, retryRow(contact.id).attempt_count], ["queued", 2]);
+
+      // The provider's port is closed: nothing can have been accepted, so this is a refusal, not a lost reply.
+      await sinkDown();
+      const refused = await retryOnce(contact.id);
+      await sinkUp();
+      assert.deepEqual([refused.status, refused.attempt_count, refused.lost, refused.unknown], ["queued", 3, null, null],
+        "the third failure does not end a safety alert, and a refused connection is not 'may have been accepted'");
+
+      // The device registry cannot be read: nothing is sent and no attempt is used.
+      exec(`REVOKE SELECT ON public.notification_devices FROM service_role;`);
+      let unread;
+      try { unread = await retryOnce(contact.id); } finally { exec(`GRANT SELECT ON public.notification_devices TO service_role;`); }
+      assert.deepEqual([unread.status, unread.attempt_count, unread.last_error],
+        ["queued", 3, "could not check the notice, its audience or the device registry; nothing sent"]);
+
+      // The request arrives and the connection is cut: one lost reply, counted apart.
+      sinkPlan.push("drop");
+      const lost = await retryOnce(contact.id);
+      assert.deepEqual([lost.status, lost.attempt_count, lost.lost, lost.unknown], ["queued", 4, "1", "true"]);
+
+      sinkPlan.push(503);
+      assert.deepEqual([(await retryOnce(contact.id)).status, retryRow(contact.id).attempt_count], ["queued", 5]);
+
+      const done = await retryOnce(contact.id);
+      assert.deepEqual([done.status, done.attempt_count], ["sent", 6]);
+      assert.equal(told(contact).length, 1, "the contact is told once the provider is back");
+
+      // Three lost replies, with refusals between them, end the alert as unknown: each could be a duplicate.
+      const never = person("sr_mixed_lost");
+      sinkPlan.push("drop");
+      await alert(never.id);
+      await retryQueued(never.id);
+      assert.deepEqual([retryRow(never.id).lost, retryRow(never.id).unknown], ["1", "true"], "the first dispatch's lost reply is the first of three");
+      sinkPlan.push(503, "drop", 503);
+      for (let i = 0; i < 3; i++) assert.equal((await retryOnce(never.id)).status, "queued");
+      sinkPlan.push("drop");
+      const ended = await retryOnce(never.id);
+      assert.deepEqual([ended.status, ended.last_error, ended.attempt_count], ["failed", "outcome unknown: the provider may have accepted this push", 5]);
+      assert.equal(count(`SELECT count(*) FROM public.notification_delivery_attempts a JOIN public.notifications n ON n.id = a.notification_id
+                           WHERE n.user_id='${never.id}' AND a.channel='push' AND a.status='failed' AND a.metadata->>'pushOutcome'='unknown'`), 1,
+        "the attempt says the outcome is unknown, not that nobody was reached");
+    } finally {
+      sinkPlan.length = 0;
+      if (!sink!.listening) await sinkUp();
+      exec(`GRANT SELECT ON public.notification_devices TO service_role;`);
+    }
   });
 
   it("S7 a six-hour Retry-After holds a retry for five minutes, not six hours", async () => {

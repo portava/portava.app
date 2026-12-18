@@ -507,3 +507,34 @@ function statusReadFailure(error: { code?: string } | null): string {
     default: return "read_error";
   }
 }
+
+/**
+ * For a late push retry of a trusted-circle, host or crew alert: the text a
+ * first dispatch would write now for a recipient who must not see the place,
+ * or null when the place may still be shown. The rule is placeReader's block
+ * rule: blocked either way, or blocks unreadable, hides the place. A retry does
+ * not know whether its alert went through the trip, so the trip-membership half
+ * of placeReader is not asked again here. Never throws: when the session cannot
+ * be read the place is hidden and the alert keeps its generic wording.
+ */
+export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId: string, recipientId: string): Promise<{ title: string; body: string } | null> {
+  let travellerId: string | null = null;
+  let timerEndAt: string | null = null;
+  try {
+    const { data, error } = await db.from("safe_return_sessions").select("user_id, timer_end_at").eq("id", sessionId).maybeSingle();
+    if (!error && data) { travellerId = (data as any).user_id ?? null; timerEndAt = (data as any).timer_end_at ?? null; }
+  } catch { /* hidden below */ }
+  if (travellerId) {
+    const blocked = await fetchBlockedSet(db, travellerId);
+    if (blocked && !blocked.has(recipientId)) return null;
+  }
+  const { renderTemplate } = await import("../notifications/NotificationTemplateService.js");
+  const rendered = renderTemplate("safe_return.trusted_circle_alert", {
+    travelerName: travellerId ? await fetchDisplayName(db, travellerId) : "A traveler",
+    area: "an unknown area",
+    missedTime: timerEndAt ? new Date(timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "a scheduled time",
+  });
+  // The template is registered in this repository; without it the queued text is all there is, and it names the place.
+  if (!rendered) throw new Error("safe_return.trusted_circle_alert template missing");
+  return { title: rendered.title, body: rendered.body };
+}

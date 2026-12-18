@@ -90,7 +90,7 @@ export async function sendPushWithRetry(
         userId: r.userId,
         tokens,
         payload,
-        deliveryAttemptId: null, retryAfterMs: result.retryAfterMs, outcomeUnknown: result.outcomeUnknown,
+        deliveryAttemptId: null, retryAfterMs: result.retryAfterMs, outcomeUnknown: result.outcomeUnknown, acceptancePossible: result.acceptancePossible,
         lastError: "transient failure on initial attempt",
       });
     }

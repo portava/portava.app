@@ -298,7 +298,7 @@ async function sendCircleNotifications(
   sc: any,
   recipientIds: string[],
   eventType: string,
-  params: Record<string, string>,
+  params: Record<string, string>, actorId?: string, // actorId is stored on the notice, so that a late push retry can see a block against this person
 ): Promise<void> {
   if (recipientIds.length === 0) return;
   try {
@@ -307,7 +307,7 @@ async function sendCircleNotifications(
     await Promise.all(
       recipientIds.slice(0, 50).map(async (uid) => {
         try {
-          const row = await svc.create({ userId: uid, eventType, params });
+          const row = await svc.create({ userId: uid, eventType, params, ...(actorId ? { actorId } : {}) });
           if (row) await router.route(row);
         } catch (err) { logCircleFanoutFailure(null, err, `circle notification ${eventType}`); }
       }),
@@ -1780,7 +1780,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       if (hostId && hostId !== user.id) {
         await sendCircleNotifications(sc, [hostId], "circle.need_help_host_alert", {
           actor: actorName, contextTitle, contextType: type, contextId: id,
-        });
+        }, user.id);
       } else if (!hostId) {
         req.log?.warn?.(
           { contextType: type, contextId: id, userId: user.id },

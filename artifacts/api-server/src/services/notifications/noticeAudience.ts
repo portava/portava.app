@@ -21,7 +21,10 @@ export interface AudienceNotice {
 /** What the producer said at send time. A retry no longer has it and passes {}. */
 export interface AudienceContext { senderId?: string; tripId?: string }
 
-export async function noticeAudienceAllowed(db: SupabaseClient, notice: AudienceNotice, context: AudienceContext): Promise<boolean> {
+/** `account: false` leaves out the recipient's account state. Blocks and trip membership are always read. */
+export interface AudienceParts { account?: boolean }
+
+export async function noticeAudienceAllowed(db: SupabaseClient, notice: AudienceNotice, context: AudienceContext, parts: AudienceParts = {}): Promise<boolean> {
   const actors = new Set([notice.actorId, context.senderId].filter((id): id is string => !!id));
   const trips = new Set<string>();
   if (context.tripId && (notice.category === "trips" || notice.category === "plans")) trips.add(context.tripId);
@@ -30,7 +33,9 @@ export async function noticeAudienceAllowed(db: SupabaseClient, notice: Audience
     trips.add(notice.sourceId);
   }
   const [account, blocks, membership] = await Promise.all([
-    resolveGateAccountRestriction(db, notice.userId, new Date(), "current"),
+    parts.account === false
+      ? { state: "ok" as const, accountStatus: "active", restriction: { kind: "none" as const } }
+      : resolveGateAccountRestriction(db, notice.userId, new Date(), "current"),
     readBlockExclusions(db, notice.userId, { among: [...actors] }),
     readAcceptedTripIds(db, [...trips], notice.userId, { liveAudience: true }),
   ]);

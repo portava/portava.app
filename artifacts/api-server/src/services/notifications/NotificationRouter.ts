@@ -13,7 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { pushEvidence, sendPushNotification } from "../../lib/push.js";
+import { pushEvidence, pushRetryClass, sendPushNotification } from "../../lib/push.js";
 import { PushRetryQueue } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
@@ -373,11 +373,18 @@ export class NotificationRouter {
           userId,
           tokens:             pushResult.retryTokens ?? (tokens as string[]),
           payload:            pushPayload,
-          audienceChecked, outcomeUnknown: pushResult.outcomeUnknown,
+          audienceChecked, outcomeUnknown: pushResult.outcomeUnknown, acceptancePossible: pushResult.acceptancePossible,
           deliveryAttemptId:  attemptId, retryAfterMs: pushResult.retryAfterMs,
           lastError:          'transient failure on initial attempt',
         });
         if (!queued) throw new UnconfirmedPushRetry('Push retry enqueue unconfirmed');
+        // A send split into several requests can name dead addresses in the requests that were
+        // answered. They are cleared now, not left for a retry that no longer carries them.
+        const deadBeforeRetry = pushResult.errors
+          .filter((e) => e.error === "DeviceNotRegistered" || e.error === "InvalidCredentials").map((e) => e.token);
+        if (deadBeforeRetry.length > 0) {
+          await this.cleanupStaleTokens(userId, deadBeforeRetry, (profile as any)?.expo_push_token ?? null);
+        }
 
         logger.info(
           { notificationId: notification.id, userId },
@@ -429,6 +436,13 @@ export class NotificationRouter {
           pushResult.refusedStatus !== undefined
             ? `push provider refused the request (HTTP ${pushResult.refusedStatus})`
             : 'no address accepted the push', { tokenCount: tokens.length });
+        // No retry follows a 4xx or an all-refused send. For a safety push that is a lost alert.
+        if (pushRetryClass(pushPayload) === "safety") {
+          logger.error(
+            { notificationId: notification.id, userId, refusedStatus: pushResult.refusedStatus },
+            'NotificationRouter: ALARM — a safety push reached nobody on its first dispatch and is not retried',
+          );
+        }
       } else {
         await this.logAttempt(notification.id, userId, 'push', 'sent', undefined, {
           tokenCount: tokens.length, ...pushEvidence(pushResult),

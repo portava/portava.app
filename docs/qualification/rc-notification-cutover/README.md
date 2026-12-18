@@ -40,13 +40,21 @@ repaired in code or in the steps below. The lettered decisions need the owner.
 | A provider reply slower than two minutes was discarded by the claim nonce, never counted, and the push re-sent on every recovery | Repaired: each provider request is abandoned after 20 seconds, which the claim outlives, so the attempt is counted. A worker that dies on every attempt can still repeat: **owner decision C** |
 | `Retry-After` had no upper limit, and a retry was sent for a notice already dismissed, expired or deleted | Repaired: the wait is capped at five minutes (**owner decision D** is the number), and a retry reads its notice first |
 | A late retry checked nothing again: after push had been switched off for two days, an incoming-call push went to someone who had since blocked the caller | Repaired in two steps. A retry asks the same account, block and trip-membership readers as the first dispatch, and every retry has a useful time (**owner decision E**). That alone did not cover the call: a call notice stored no caller, so the block reader had nobody to look up. `deliverIncomingCallPush` now stores the caller as the notice's actor |
-| The retry was stricter than the first dispatch. Safe Return, calls and about 40 other producers hand a notice straight to the router, which asks no audience check, so their retry could refuse somebody the first dispatch reached | Repaired for safety pushes: the retry asks the audience check only when the first dispatch asked it (the internal send path marks the queued row). Every other retry still asks it. S9 runs the real `notifyTrustedCircle` |
-| A safety alert was lost after three attempts, about 20 seconds, when the provider refused | Repaired for definite refusals (429, 5xx): a safety push is asked again with growing waits (5, 15, 30, 60, 120 seconds, then every 300) until its useful time ends, and ending that way logs an alarm. When no reply came at all it is still three attempts: **owner decision G** |
-| A failed read of the notice or its audience used up one of the three attempts | Repaired: the row goes back without counting. Its useful time ends a row that can never be read |
+| The retry was stricter than the first dispatch. Safe Return, calls and about 40 other producers hand a notice straight to the router, which asks no audience check, so their retry could refuse somebody the first dispatch reached | Repaired for safety pushes, and narrowed after the review of `ca083d7d5`: a retry leaves out only the account-state part of the check, and only when the first dispatch did not ask it (the internal send path marks the queued row). Blocks in both directions against the stored actor, and trip membership, are read on every retry. Every other retry asks the whole check. S9 runs the real `notifyTrustedCircle` |
+| A safety retry skipped the block check when the first dispatch went straight to the router: a conversation's help request (`telegraph.sos`) or a circle's need-help alert was retried to somebody who had since blocked the sender, or been blocked | Repaired (previous row). The need-help alert stored no sender, so `sendCircleNotifications` now stores the person asking as the notice's actor. S10 |
+| A Safe Return retry sent the text written at the first dispatch, place included, to a contact the traveller had blocked since | Repaired: the retry reads the traveller from `safe_return_sessions` and, for a block in either direction or an unreadable session or block list, sends the alert with "an unknown area", as `placeReader` does on a first dispatch. The alert itself still goes out. S11 |
+| A help request was retried to somebody who had left the conversation | Repaired: the retry reads the current membership of the source thread. S10 |
+| A safety alert was lost after three attempts, about 20 seconds, when the provider refused | Repaired for definite refusals (429, 503, a connection that was never made): a safety push is asked again with growing waits (5, 15, 30, 60, 120 seconds, then every 300) until its useful time ends. Lost replies are counted apart from refusals (next row). 500, 502 and 504 and lost replies: **owner decision G** |
+| Refusals raised the attempt count and every other failure was compared with the limit of three: 503, 503, one lost reply and then a healthy provider ended a safety alert at 20 seconds, unsent and with no alarm | Repaired: the queued row counts lost replies on their own (`lostReplies` in its payload). Only they are held to three for a safety push. An unreadable device registry or profile address puts the row back without counting. S12 runs 503, a refused connection, an unreadable registry and a lost reply in one outage |
+| `ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN` and a connect timeout were treated as "the provider may have accepted" | Repaired: no request left the server, so they are definite refusals |
+| A safety push could end undelivered with no alarm (lost replies, a 4xx, no address left) | Repaired: every safety push that ends undelivered or with its outcome unknown logs one line containing `ALARM`, from the worker whose final write was confirmed, and from the router when the first dispatch is refused with no retry. Ends that are a decision (dismissed, blocked, left the conversation) log none. It is a log line; nothing pages anybody yet |
+| A safety retry kept the addresses of its first attempt: a phone that registered a new address in the meantime was not reached, and an address already accepted could be sent again | Repaired: a safety retry reads the recipient's current addresses and leaves out those the provider accepted earlier (`accepted` in the queued payload) |
+| "Safety" included every urgent push (booking disputes, admin notices, layover warnings) | Repaired: only the categories `safety` and `safe_return`. Layover leave-now and get-help get a useful time of their own (**owner decision E**) |
+| A failed read of the notice or its audience used up one of the three attempts | Repaired: the row goes back without counting. Its useful time ends a row that can never be read; that check now runs first, raises the alarm for a safety push and writes the final state (before, such a row was put back for ever) |
 | Router and worker queued every address again when only some were refused | Repaired: both queue only the refused addresses when the push client names them |
 | One provider exchange could take 40 seconds (20 for the headers, 20 for the body) and leave the connection open | Repaired: one 20-second limit and one abort for the whole exchange |
-| `sendPushWithRetry` returned before clearing dead addresses when another request had to be retried | Repaired |
-| A worker stalled for more than two minutes while checking sent a second push after another worker took the row | Repaired: the worker reads its claim back directly before the provider request and sends nothing without it |
+| `sendPushWithRetry` and the router returned before clearing dead addresses when another request had to be retried | Repaired in both |
+| A worker stalled for more than two minutes while checking sent a second push after another worker took the row | Repaired: directly before the provider request the worker renews its claim with a guarded write (`id`, `status`, `claim_nonce`; sets `updated_at`) and sends nothing when no row comes back. The renewal also keeps stale recovery from taking the row during the request |
 | A 200 reply that refuses a safety push with `MessageRateExceeded` ends it with no retry | Built, switched off: **owner decision H** |
 | More than 100 addresses went to the provider in one request, which it refuses whole; nothing was queued or recorded | Repaired: requests of at most 100; only a refused request's addresses are queued for retry |
 | A 2xx reply with no ticket was recorded like an accepted send | Partly repaired: it is now reported as unconfirmed and claims no acceptance. The delivery row still says `sent` (**owner decision F**) |
@@ -84,6 +92,9 @@ two-minute recovery). Whether 29 is acceptable is the question; a shorter
 useful time lowers it. A safety push that the provider keeps refusing is asked
 about 17 times in its hour by design.
 
+Safety means the categories `safety` and `safe_return` (`pushRetryClass` in
+`push.ts`). Urgent priority alone no longer counts.
+
 **D. The cap.** Five minutes is a placeholder chosen to sit above the waits D7
 exercises (120 and 180 seconds). The cap bounds one wait; the useful time in E
 bounds the whole retry. An incoming call has a notice and the shortest useful
@@ -94,7 +105,9 @@ other check, and can go out up to about ten minutes late (two capped waits).
 **E. How long a push stays useful.** `PUSH_USEFUL_FOR_MS` in
 `pushRetryQueue.ts` holds defaults that nobody has decided: 45 seconds for an
 incoming call, which is how long it rings, counted from when its notice was
-made; one hour for everything else, counted from when the retry was queued.
+made; ten minutes for the layover warnings `layover.return.leave_now` and
+`layover.return.get_help`, a provisional number nobody has decided; one hour
+for everything else, counted from when the retry was queued.
 Past that a retry ends as failed. Both checks run on every claim, so a
 row that waited while push was switched off is checked again when push comes
 back. The audience check is the same function as the first dispatch
@@ -103,27 +116,44 @@ back. The audience check is the same function as the first dispatch
 not stored with it. A push with no notice behind it has the time limit and
 nothing else. Notification preferences and quiet hours are not read again on a
 retry: somebody who switched a category off after the first attempt can still
-get its retry. A safety push skips the audience check on retry unless its
-first dispatch ran one (finding above).
+get its retry. A safety push whose first dispatch asked no audience check
+leaves out the account state on retry and reads blocks and trip membership
+(finding above).
 
 **F. A reply with no ticket.** The provider may or may not have taken the
 message. It is not retried, because that could deliver twice. Whether the
 delivery row should say `sent`, `failed` or something new is undecided; today
 it says `sent` without acceptance evidence, as an unreadable reply already did.
 
-**G. Send again when the provider may already have accepted?** A network
-error or the 20-second limit gives no reply, so the push may or may not have
-been taken. Sending again can deliver twice; not sending can lose it. Decision
-6 chose to retry and that is unchanged. The choice is now one named setting
-per class, `RESEND_WHEN_ACCEPTANCE_UNKNOWN` in `pushRetryQueue.ts` (`safety`
-and `other`, both `true`, which is what the server did before). With `false`
-the retry ends without a further send. Either way a retry that ends without a
-reply is recorded with `last_error` "outcome unknown: the provider may have
-accepted this push" and `metadata.pushOutcome: "unknown"` on the attempt. Its
-status column still says `failed`, because the queue and the attempt table
-allow no other value; a status of its own needs a migration, which this branch
-does not claim. The same three-attempt limit applies to a safety push here,
-because each further attempt may be a further duplicate.
+**G. Send again when the provider may already have accepted?** A failed
+provider request is one of three kinds:
+
+| Kind | What it is | May it have been accepted? |
+| --- | --- | --- |
+| Refusal | 429, 503, or a connection that was never made | No |
+| Gateway error | 500, 502, 504 | Possibly: the provider's front end answered, its back end may have taken the message |
+| Lost reply | The request left and no reply came (a broken connection, the 20-second limit) | Possibly |
+
+A refusal is always retried. For the other two, sending again can deliver
+twice and not sending can lose the push. Decision 6 chose to retry and that is
+unchanged. The choice is one named setting per class,
+`RESEND_WHEN_ACCEPTANCE_UNKNOWN` in `pushRetryQueue.ts` (`safety` and `other`,
+both `true`, which is what the server did before). It covers gateway errors
+and lost replies alike:
+
+- With `true`, a gateway error is retried like a refusal: for a safety push
+  until its useful time ends, not three times. A lost reply is retried too,
+  but a safety push is held to three lost replies, counted apart from
+  refusals, because each one may be a further duplicate.
+- With `false`, neither is sent again: the retry ends at once, also when the
+  first dispatch was the one that got the gateway error or lost the reply.
+
+Either way a retry that ends this way is recorded with `last_error` "outcome
+unknown: the provider may have accepted this push" and
+`metadata.pushOutcome: "unknown"` on the attempt, and raises the alarm for a
+safety push. Its status column still says `failed`, because the queue and the
+attempt table allow no other value; a status of its own needs a migration,
+which this branch does not claim.
 
 **H. A rate-limited safety push.** The provider can answer 200 and refuse
 single messages with `MessageRateExceeded`. Nothing was accepted, so a retry
@@ -133,6 +163,20 @@ notice ("does NOT delete tokens or enqueue"). The retry of only the refused
 addresses is built and tested behind `RETRY_RATE_LIMITED_SAFETY_PUSH` in
 `push.ts`, which is `false`. Turning it on changes that pinned expectation,
 so it is the owner's and the reviewer's call.
+
+**I. A safety alert that is no longer true.** While a retry waits, the
+traveller can check in, or ALL CLEAR can be posted in the conversation. Today
+the retry still goes out, after the ALL CLEAR too. One place decides it:
+`END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE` in `pushRetrySafety.ts`, which is
+`false`. With `true` such a retry ends without sending and without an alarm;
+an alert whose state cannot be read is still sent. Built and unit-tested both
+ways, switched off.
+
+**J. A safety push the provider refuses with 401, 403 or 404.** These are not
+retried for any push: the same request would be refused again until somebody
+repairs the credentials or the address. For a safety push the alarm above is
+logged and nothing else happens. Whether somebody should be paged, or the
+alert sent another way, is undecided.
 
 Not done: started handoffs that nobody will repeat appear in no health
 endpoint and no log, although decision 2 promises a review within 24 hours.
@@ -293,6 +337,35 @@ safety notice that did pass the audience check the first time is refused on
 retry once its recipient may no longer receive it. With either safety rule
 switched off S9 fails. 8 of 8 runs passed all 41 cases.
 
+The review of `ca083d7d5` adds S10, S11 and S12 (44 cases). The provider sink
+can now answer a scripted sequence, cut a connection after the request arrived
+(a lost reply) and close its port (a refused connection).
+
+- S10: a help request stored as `safetyNotifications.ts` stores it and handed
+  straight to the router. After a 503 the retry reaches a member who is still
+  there, and one whose account was deactivated since (the first dispatch never
+  asked the account state); it does not reach a member who blocked the sender,
+  one the sender blocked, or one who left the conversation.
+- S11: the real `notifyTrustedCircle` with a stored session and a known city.
+  After a 503 the retry still tells each contact once. The text names the city
+  for a contact with no block and says "an unknown area" for a block in either
+  direction made after the first dispatch.
+- S12: one trusted-circle alert through a 503 at first dispatch, a 503, a
+  refused connection, an unreadable device registry (the read privilege is
+  taken away for one pass), a lost reply and another 503, then delivered once
+  at attempt 6 with one lost reply counted. A second alert with three lost
+  replies and refusals between them ends as "outcome unknown", and its
+  delivery attempt says so.
+
+On the source of `ca083d7d5` all three fail, and so do 23 of the unit cases
+(the new ones, and earlier ones whose expectation this round corrects). 5 of 5
+runs passed all 44 cases. The alarm is asserted in the unit cases only: the
+database suite does not read the workers' logs.
+
+An ordinary (not safety) push still uses one of its three attempts when the
+device registry cannot be read. `notificationRedeliveryAfterAccessChange.test.ts`
+pins that ("re-queued for the next attempt") and it is left as it is.
+
 **Open, cause unknown:** in R6 a freshly started worker has answered a
 retryable 503 to its first send, about one run in 12 before this round and not
 seen in the 8 runs since. R6 retries that answer, so the suite passes; why a
@@ -303,8 +376,8 @@ reset in W3, then a five-minute headers timeout in W3a, with the machine's
 load average near 40 from other jobs. It was seen once in about 60 runs. A
 hosted run on a quiet machine is the next evidence to get.
 
-389 related unit cases passed (eight files). With the first three
-repairs switched off, the unit cases written for them fail.
+411 related unit cases passed (nine files), and 1,178 cases in the 42 other
+test files that import the changed code.
 
 No hosted run of this suite has finished. On the latest hosted run of the
 release candidate the database shards stopped earlier, in an account deletion

@@ -1308,3 +1308,70 @@ describe("sendPushNotification — one limit for the whole provider exchange, an
     assert.equal(result.retryTokens, undefined);
   });
 });
+
+// ── Review of ca083d7d5 ──────────────────────────────────────────────────────
+describe("sendPushNotification — which failures may have been accepted", () => {
+  afterEach(() => { _setTestFetch(null); });
+  const failing = (code: string) => (async () => { throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(code), { code }) }); }) as never;
+  const send = () => sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+
+  it("a connection that was never made is a definite refusal: retryable, and not 'outcome unknown'", async () => {
+    for (const code of ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]) {
+      _setTestFetch(failing(code));
+      assert.deepEqual(await send(), { sent: 0, errors: [], retryable: true }, code);
+    }
+  });
+
+  it("a connection that broke after the request left is still 'outcome unknown'", async () => {
+    for (const code of ["ECONNRESET", "UND_ERR_SOCKET", "EPIPE"]) {
+      _setTestFetch(failing(code));
+      assert.deepEqual(await send(), { sent: 0, errors: [], retryable: true, outcomeUnknown: true }, code);
+    }
+  });
+
+  it("500, 502 and 504 are marked as possibly accepted; 429 and 503 are plain refusals", async () => {
+    for (const [status, possible] of [[500, true], [502, true], [504, true], [503, undefined], [429, undefined]] as const) {
+      _setTestFetch(async () => new Response("no", { status }));
+      const result = await send();
+      assert.deepEqual([result.retryable, result.refusedStatus, result.acceptancePossible, result.outcomeUnknown], [true, status, possible, undefined], String(status));
+    }
+  });
+});
+
+describe("NotificationRouter — after queueing a retry", () => {
+  afterEach(() => { _setTestFetch(null); });
+  const devices = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `dev-${i}`, user_id: USER_ID, push_token: `ExponentPushToken[many-${i}]`, platform: "expo" }));
+  const state = (n: number): FakeState => ({
+    profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+    notificationDevices: devices(n),
+    notificationPreferences: basePrefs(),
+    notificationCategoryPreferences: [],
+    notificationDeliveryAttempts: [],
+    locationPreferences: [],
+    featureFlags: { notifications_enabled: true, push_notifications_enabled: true },
+  });
+
+  it("dead addresses named by the answered request are cleared although another request is queued for retry", async () => {
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      return n === 100
+        ? new Response(JSON.stringify({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "InvalidCredentials" } } : { status: "ok", id: `t-${i}` })) }), { status: 200 })
+        : new Response("busy", { status: 503 });
+    }) as never);
+    const client = makeFakeClient(state(101));
+    await new NotificationRouter(client).route(makeNotification() as any);
+    const retries = (client.__inserted["push_retry_queue"] ?? []) as any[];
+    assert.deepEqual(retries.map((r) => r.tokens), [["ExponentPushToken[many-100]"]], "only the refused request's address is queued");
+    assert.deepEqual((client.__deleted["notification_devices"] ?? []).map((d: any) => d.push_token), ["ExponentPushToken[many-7]"]);
+  });
+
+  it("a 502 on the first dispatch is queued with the mark that it may have been accepted; a 503 is not", async () => {
+    for (const [status, mark] of [[502, true], [503, undefined]] as const) {
+      _setTestFetch(async () => new Response("no", { status }));
+      const client = makeFakeClient(state(1));
+      await new NotificationRouter(client).route(makeNotification() as any);
+      const retries = (client.__inserted["push_retry_queue"] ?? []) as any[];
+      assert.deepEqual([retries.length, retries[0]?.payload.outcomeUnknown, retries[0]?.payload.lostReplies], [1, mark, undefined], String(status));
+    }
+  });
+});

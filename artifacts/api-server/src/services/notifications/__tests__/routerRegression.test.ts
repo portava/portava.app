@@ -43,32 +43,7 @@ const golden = JSON.parse(readFileSync(join(here, "routerDecisionGolden.main.jso
 const INTENDED = new Set(["airport|layover.return.start_heading_back", "airport|layover.return.leave_now", "airport|layover.return.get_help", /* 2026-10-17, census-telegraph T254 (W5S.1): circle.need_help_host_alert is §19 P0 SAFETY (urgent) but its name matched "circle", so the Compass gate held it in quiet hours (quiet_hours_active) even with the recipient's safety_override ON. NotificationRouter now maps every attentionLadder P0_SAFETY event to emergency_safety; the other five P0 types (safe_return.* x4, telegraph.sos) already matched by name, so this is the ONLY type that re-routes, and only its quiet+override push changes (src/test/p0SafetyCompassRouting.test.ts). */ "safe_return|circle.need_help_host_alert"]);
 
 let decisions: Decision[] = [];
-let comparable: Decision[] = [];
-before(async () => {
-  decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, TEMPLATES);
-  comparable = decisions.map(withoutTicketEvidence);
-});
-
-/**
- * 20a200819 made the router record the provider's ticket on every push it logs as sent
- * (`pushTicketAccepted`, `pushTicketIds` in the attempt's metadata). That is evidence about a
- * delivery, not a routing decision: who is sent what, and with which status, is unchanged. The
- * golden file is still main's, so the two keys are set aside for the comparison and pinned by
- * their own test below. Nothing else is set aside.
- */
-const TICKET_EVIDENCE = ["pushTicketAccepted", "pushTicketIds"] as const;
-type Attempt = { channel: string; status: string; error: string | null; metadata: Record<string, unknown> | null };
-function withoutTicketEvidence(d: Decision): Decision {
-  return {
-    ...d,
-    attempts: (d.attempts as Attempt[]).map((a) => {
-      if (!a.metadata) return a;
-      const metadata = { ...a.metadata };
-      for (const key of TICKET_EVIDENCE) delete metadata[key];
-      return { ...a, metadata };
-    }),
-  };
-}
+let comparable: Decision[] = []; before(async () => { decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, TEMPLATES); comparable = decisions.map(withoutTicketEvidence); });
 
 describe("LAY-4a regression review: the shared router routes every unrelated type exactly as on main", () => {
   it("the matrix covers every template and every category the router maps", () => {
@@ -94,25 +69,6 @@ describe("LAY-4a regression review: the shared router routes every unrelated typ
     assert.deepEqual(changed, [...INTENDED].sort());
   });
 
-  it("the ticket evidence set aside above is on every push logged as sent, on nothing else, and is the whole difference", () => {
-    let sentPushes = 0;
-    for (const d of decisions) for (const a of d.attempts as Attempt[]) {
-      const has = TICKET_EVIDENCE.filter((key) => a.metadata && key in a.metadata);
-      if (a.channel === "push" && a.status === "sent") {
-        sentPushes++;
-        assert.deepEqual(has, [...TICKET_EVIDENCE], d.key);
-        assert.equal(a.metadata!.pushTicketAccepted, true, d.key);
-        assert.deepEqual(a.metadata!.pushTicketIds, (d.sent as unknown[]).map(() => "r"), `${d.key}: one ticket per message sent`);
-      } else {
-        assert.deepEqual(has, [], `${d.key}: ${a.channel}/${a.status} carries no ticket evidence`);
-      }
-    }
-    assert.ok(sentPushes > 2000, `checked ${sentPushes}`);
-    // Without setting the two keys aside, the digests do differ from main's: the allowance is not vacuous.
-    const raw = digestByType(decisions);
-    assert.ok(Object.keys(golden.digests).filter((t) => golden.digests[t] !== raw[t]).length > INTENDED.size);
-  });
-
   it("the rollout switch changes nothing for any non-layover type, even with a capable device registered", () => {
     const by = new Map(decisions.map((d) => [d.key, d]));
     let compared = 0;
@@ -134,5 +90,48 @@ describe("LAY-4a regression review: the shared router routes every unrelated typ
         assert.equal(m.to, "ExponentPushToken[ios_capable]", "only the device that reported the capability");
       }
     }
+  });
+});
+
+// At the end of the file: census-layover.md cites lines of this file by number.
+/**
+ * 20a200819 made the router record the provider's ticket on every push it logs as sent
+ * (`pushTicketAccepted`, `pushTicketIds` in the attempt's metadata). That is evidence about a
+ * delivery, not a routing decision: who is sent what, and with which status, is unchanged. The
+ * golden file is still main's, so the two keys are set aside for the comparison and pinned by
+ * their own test at the end of this file. Nothing else is set aside.
+ */
+const TICKET_EVIDENCE = ["pushTicketAccepted", "pushTicketIds"] as const;
+type Attempt = { channel: string; status: string; error: string | null; metadata: Record<string, unknown> | null };
+function withoutTicketEvidence(d: Decision): Decision {
+  return {
+    ...d,
+    attempts: (d.attempts as Attempt[]).map((a) => {
+      if (!a.metadata) return a;
+      const metadata = { ...a.metadata };
+      for (const key of TICKET_EVIDENCE) delete metadata[key];
+      return { ...a, metadata };
+    }),
+  };
+}
+
+describe("LAY-4a regression review: the one allowance in the comparison with main", () => {
+  it("the ticket evidence set aside for the comparison is on every push logged as sent, on nothing else, and is the whole difference", () => {
+    let sentPushes = 0;
+    for (const d of decisions) for (const a of d.attempts as Attempt[]) {
+      const has = TICKET_EVIDENCE.filter((key) => a.metadata && key in a.metadata);
+      if (a.channel === "push" && a.status === "sent") {
+        sentPushes++;
+        assert.deepEqual(has, [...TICKET_EVIDENCE], d.key);
+        assert.equal(a.metadata!.pushTicketAccepted, true, d.key);
+        assert.deepEqual(a.metadata!.pushTicketIds, (d.sent as unknown[]).map(() => "r"), `${d.key}: one ticket per message sent`);
+      } else {
+        assert.deepEqual(has, [], `${d.key}: ${a.channel}/${a.status} carries no ticket evidence`);
+      }
+    }
+    assert.ok(sentPushes > 2000, `checked ${sentPushes}`);
+    // Without setting the two keys aside, the digests do differ from main's: the allowance is not vacuous.
+    const raw = digestByType(decisions);
+    assert.ok(Object.keys(golden.digests).filter((t) => golden.digests[t] !== raw[t]).length > INTENDED.size);
   });
 });

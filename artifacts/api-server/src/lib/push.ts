@@ -207,6 +207,8 @@ export async function sendPushNotification(
     };
   } catch (err) {
     logger.warn({ err }, "expo push: network error");
+    // A connection that was never made carried nothing to the provider: a definite refusal.
+    if (neverConnected(err)) return { sent: 0, errors: [], retryable: true };
     // No reply at all: the provider may or may not have taken the messages.
     return { sent: 0, errors: [], retryable: true, outcomeUnknown: true };
   }
@@ -230,6 +232,7 @@ function refusedPush(response: Response): PushResult {
   const status = response.status;
   const retryable = status === 429 || status >= 500;
   const result: PushResult = { sent: 0, errors: [], retryable, refusedStatus: status };
+  if (GATEWAY_STATUSES.has(status)) result.acceptancePossible = true;
   const value = retryable ? response.headers?.get("retry-after")?.trim() : null;
   if (!value) return result;
 
@@ -308,6 +311,23 @@ export interface PushResult {
    * cannot duplicate anything.
    */
   outcomeUnknown?: boolean;
+  /**
+   * Set with `retryable` on HTTP 500, 502 and 504. Something between this
+   * server and the provider's queue failed, and the message may have been
+   * accepted behind it. 429 and 503 say the request was turned away.
+   */
+  acceptancePossible?: boolean;
+}
+
+const GATEWAY_STATUSES: ReadonlySet<number> = new Set([500, 502, 504]);
+
+/** Failures raised before any byte of the request left: refused or timed-out connect, failed name lookup. */
+const NEVER_CONNECTED: ReadonlySet<string> = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
+function neverConnected(err: unknown): boolean {
+  for (let e = err as { code?: unknown; cause?: unknown } | undefined, depth = 0; e && depth < 4; e = e.cause as typeof e, depth++) {
+    if (typeof e.code === "string" && NEVER_CONNECTED.has(e.code)) return true;
+  }
+  return false;
 }
 
 /**
@@ -341,6 +361,7 @@ function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>
     if (result.retryable) {
       retryTokens.push(...(result.retryTokens ?? tokens));
       if (result.outcomeUnknown) merged.outcomeUnknown = true;
+      if (result.acceptancePossible) merged.acceptancePossible = true;
       if (result.retryTokens) merged.sent += result.sent;
       merged.retryAfterMs = Math.max(merged.retryAfterMs ?? 0, result.retryAfterMs ?? 0) || undefined;
       continue;
@@ -355,11 +376,16 @@ function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>
   return merged;
 }
 
-/** The two classes a retry is treated by. Safety is what must not be lost: safety categories and anything urgent. */
+/**
+ * The two classes a retry is treated by. Safety is what must not be lost: the
+ * categories `safety` and `safe_return` (Safe Return, SOS, need-help). Urgent
+ * priority alone does not make a push safety: booking disputes, no-shows,
+ * admin notices and layover warnings are urgent and keep the ordinary rules.
+ */
 export type PushRetryClass = "safety" | "other";
 export function pushRetryClass(payload: PushPayload | undefined): PushRetryClass {
-  const data = payload?.data as { category?: unknown; priority?: unknown } | undefined;
-  return data?.category === "safety" || data?.category === "safe_return" || data?.priority === "urgent" ? "safety" : "other";
+  const data = payload?.data as { category?: unknown } | undefined;
+  return data?.category === "safety" || data?.category === "safe_return" ? "safety" : "other";
 }
 
 /**
