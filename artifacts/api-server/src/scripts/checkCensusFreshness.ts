@@ -4871,6 +4871,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "travel-buddy-standalone/src/hooks/useLivePulse.ts",
     "travel-buddy-standalone/src/services/livePulse.ts",
     "travel-buddy-standalone/src/services/pendingVisibleEvidence.ts",
+    "travel-buddy-standalone/src/components/discovery/__tests__/audienceLab.cardTransport.component.test.tsx",
   ],
   // ── ADDED 2026-09-15: census-passport joins the CHECKABLE set ──────────────
   //
