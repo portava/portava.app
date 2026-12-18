@@ -5,6 +5,9 @@
  *   The card was refused after the bank's check, so the attempt is recorded as failed. The provider keeps it open: the
  *   payer's card form can still complete it. The Buddy releases the booking, and the traveller books another one.
  *
+ * And what is left of such a booking (4393): money that came in after the release, a refund of it that the bank turned
+ * down, which no sweep sends again and Finance may give up, and what sql/rab-dispute-payout-reconciliation.sql lists.
+ *
  * The production route, store and payment code on the migrated schema, in a database of this suite's own. The provider is
  * the local FakePaymentProvider. Every case reads the bookings, the payments and what the provider was asked.
  * Synthetic people and integer minor units. Skips without LOCAL_DB_URL exactly as the other db tests do.
@@ -16,17 +19,20 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import pg from "pg";
 
+import { reconcileRescueFinance } from "../../lib/rentBuddyRequestSweeper.ts";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import rentABuddyRouter from "../../routes/rentABuddy.ts";
 import { productionPaymentDeps } from "../../routes/rentABuddyPayments.ts";
 import { confirmBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
 import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
+import { giveUpFailedRefund, supabaseFailedRefundFinance } from "../../services/payments/bookingPayments/failedRefunds.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
 import { requestBookingRefund } from "../../services/payments/bookingPayments/refunds.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
 import { intentHandle, type WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
 import { sharedFakePaymentProvider } from "../../services/payments/providerRegistry.ts";
 import { FAKE_TAX_DEFAULT_MARKETS, createFakeTaxProvider } from "../../services/payments/TaxProvider.ts";
+import { UNRESOLVED, type Finding } from "../helpers/disputeFixture.ts";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { buddyWorld, type Appointment, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
@@ -241,5 +247,100 @@ describe("replacing a Buddy whose booking has a failed payment", { skip: !HAVE_D
     const stale = await replace(a, { replaces: { offerId: a.booking, quoteVersion: v!["quote"], generation: v!["generation"] + 1 } });
     assert.deepEqual([stale.status, stale.body["error"]], [409, "cannot_reissue_quote"]);
     for (const one of [a, b]) assert.deepEqual([await atProvider((await payments(one.booking))[0]!), (await request(one)).length, await owed(one.booking)], [OPEN, 1, [["failed", true, 0]]]);
+  });
+
+  // ── what is left of a released booking ──────────────────────────────────────
+  const cancel = (a: Appointment) => requestBookingRefund(deps, { bookingId: a.booking, actorUserId: a.traveler, actorIsAdmin: false, trigger: "cancelled_before_service", requestKey: "cancel" });
+  const refunds = (a: Appointment) => w.root.all<Json>("SELECT id, state, amount_minor::int AS amount, refund_ref AS ref, given_up_minor::int AS given FROM public.rent_buddy_payment_refunds WHERE booking_payment_id IN (SELECT id FROM public.rent_buddy_booking_payments WHERE booking_id=$1) ORDER BY created_at, id", [a.booking]);
+  const sent = (a: Appointment) => refunds(a).then((all) => all.map((x) => [x["state"], x["amount"]]));
+  /** Released, and paid by the card form that was still open. */
+  async function paidAfterRelease() {
+    const a = await released(), [p] = await payments(a.booking);
+    assert.equal((await late(p!)).status, "ok");
+    await deliver();
+    assert.deepEqual(await owed(a.booking), [["succeeded", false, 4000]]);
+    return a;
+  }
+  /** The bank turns the last refund down, days later. */
+  async function turnedDown(a: Appointment) {
+    await deliver();
+    const last = (await refunds(a)).at(-1)!;
+    fake.control.failRefund(last["ref"]);
+    await deliver();
+    assert.equal((await refunds(a)).at(-1)!["state"], "failed");
+    return last["id"] as string;
+  }
+  async function finance(refundId: string, amountMinor: number) {
+    const operatorUserId = randomUUID();
+    await w.root.all("INSERT INTO auth.users(id,email) VALUES ($1,$2)", [operatorUserId, `${operatorUserId}@example.invalid`]);
+    await w.root.all("INSERT INTO public.profiles(id,handle,name,role) VALUES ($1,$2,'Local fixture','admin') ON CONFLICT(id) DO UPDATE SET role='admin'", [operatorUserId, `fin_${operatorUserId.slice(0, 8)}`]);
+    await w.root.all("INSERT INTO public.rab_finance_operators(user_id,granted_by) VALUES($1,'database owner')", [operatorUserId]);
+    const r = await giveUpFailedRefund(supabaseFailedRefundFinance(bridge.client), { refundId, operatorUserId, amountMinor, reason: "The traveller was paid by bank transfer." });
+    assert.equal(r.httpStatus, 200, JSON.stringify(r));
+  }
+  /** The late rescue of this booking was closed without another Buddy. */
+  const rescue = (a: Appointment) => w.root.all(`INSERT INTO public.rab_late_rescues(offer_id,generation,reported_at,cutoff,hard_return_at,policy_version,policy_reference,outcome,close_reason,closed_at,finance_state,retry_at)
+    SELECT b.id,1,now(),now(),now(),1,'fixture','closed','cutoff_elapsed',now(),public.rab_rescue_finance_state(b),public.rab_rescue_now() FROM public.rent_buddy_bookings b WHERE b.id=$1`, [a.booking]);
+  /** The sweep comes by so many times, two minutes apart, and the provider's events are heard after each. Returns what the rescue was left as. */
+  async function sweep(a: Appointment, times = 1) {
+    for (; times > 0; times--) {
+      await w.root.all("UPDATE public.rab_late_rescues SET retry_at=public.rab_rescue_now()-interval '1 second' WHERE offer_id=$1", [a.booking]);
+      await reconcileRescueFinance(bridge.client as never, deps);
+      await deliver();
+    }
+    return w.root.one<string>("SELECT finance_state FROM public.rab_late_rescues WHERE offer_id=$1", [a.booking]);
+  }
+
+  it("a closed rescue whose refund the bank turned down waits for Finance: the sweep sends nothing, before and after it was given up, and neither does Cancel", async () => {
+    const a = await paidAfterRelease();
+    await rescue(a);
+    assert.deepEqual([await sweep(a, 2), await sent(a)], ["refunded", [["succeeded", 4000]]]);
+    const refund = await turnedDown(a);
+    assert.deepEqual([await sweep(a, 3), await sent(a)], ["payment_review", [["failed", 4000]]]);
+    await finance(refund, 4000);
+    assert.deepEqual([await sweep(a, 3), await sent(a)], ["payment_review", [["failed", 4000]]]);
+    const r = await cancel(a);
+    assert.deepEqual([r.httpStatus, r.body["error"], (await refunds(a)).map((x) => x["given"])], [409, "refund_given_up", [4000]]);
+    assert.deepEqual((await payments(a.booking)).map((p) => [p["captured"], p["refunded"]]), [[4000, 0]]);
+  });
+
+  it("Finance gave 11.00 of a closed rescue up: the sweep sends the other 29.00 back, once", async () => {
+    const a = await paidAfterRelease();
+    const part = await requestBookingRefund(deps, { bookingId: a.booking, actorUserId: a.traveler, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100, requestKey: "part" });
+    assert.equal(part.httpStatus, 202, JSON.stringify(part));
+    const refund = await turnedDown(a);
+    await rescue(a);
+    assert.equal(await sweep(a, 2), "payment_review", "nobody has decided yet");
+    await finance(refund, 1100);
+    const left = [["failed", 1100], ["succeeded", 2900]];
+    assert.deepEqual([await sweep(a, 2), await sent(a)], ["payment_review", left]);
+    await cancel(a);
+    assert.deepEqual([await sweep(a, 3), await sent(a)], ["payment_review", left]);
+    assert.deepEqual((await payments(a.booking)).map((p) => [p["state"], p["refunded"]]), [["partially_refunded", 2900]]);
+  });
+
+  /** What Finance's report says about these bookings' payments. */
+  const reported = async (...of: Appointment[]) => {
+    const ids = (await Promise.all(of.map((a) => payments(a.booking)))).flat().map((p) => p["id"]);
+    return (await w.root.all<Finding>(UNRESOLVED)).filter((f) => f.area === "payment" && ids.includes(f.record)).map((f) => [f.finding, Number(f.minor)]);
+  };
+
+  it("a released booking whose attempt is still open is reported until it has ended, and opening its checkout ends it", async () => {
+    const a = await released(), [p] = await payments(a.booking);
+    assert.deepEqual(await reported(a), [["payment_end_not_confirmed", 4000]]);
+    const r = await startBookingCheckout(deps, { bookingId: a.booking, actorUserId: a.traveler, expectedTotalMinor: 4000 });
+    assert.deepEqual([r.httpStatus, r.body["error"], await atProvider(p!)], [409, "booking_not_payable", "canceled"]);
+    assert.deepEqual([await reported(a), (await owed(a.booking)).map((x) => x[1])], [[], [false]]);
+    assert.notEqual((await late(p!)).status, "ok");
+  });
+
+  it("money that came in after the release is reported until its refund is asked for. That of a booking which stands is not", async () => {
+    const a = await paidAfterRelease(), b = await paidAfterRelease();
+    await w.root.all("WITH quiet AS MATERIALIZED (SELECT set_config('session_replication_role','replica',true) v) UPDATE public.rent_buddy_bookings b SET status='confirmed' FROM quiet WHERE v='replica' AND b.id=$1", [b.booking]);
+    assert.deepEqual([await reported(a), await reported(b)], [[["cancelled_booking_paid", 4000]], []]);
+    assert.equal((await cancel(a)).httpStatus, 202);
+    assert.deepEqual(await reported(a), []);
+    await deliver();
+    assert.deepEqual([await reported(a), (await payments(a.booking)).map((p) => p["refunded"])], [[], [4000]]);
   });
 });

@@ -30,6 +30,8 @@
  *        two workers or a lost reply
  *   SC11 a Buddy payout looked up for Finance: the account first, then its payouts in
  *        every state, matched by the reference release put on them
+ *   SC12 every reading is timed by Stripe's clock, so that this server's cannot make
+ *        the next event look old
  *
  * Run: node --import tsx/esm --test src/test/stripeConnectProvider.test.ts
  */
@@ -517,6 +519,20 @@ describe("SC5 — markets, models and events this adapter does not serve", () =>
     assert.equal(e.body.kind, "ignored");
   });
 
+  it("charge.refund.updated is about the refund, not its charge: a refund that failed is heard as failed", async () => {
+    const { sim, provider, recipient, intent } = await chargedFor("cru");
+    const { refundRef } = okValue(await provider.refundPayment({ idempotencyKey: "cru-r", intent, amountMinor: 1100, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "refund");
+    sim.control.deliveries();
+    sim.control.settleRefund(refundRef, "failed");
+    sim.control.refundByHand(intent.intentRef, 200);
+    const [failed, , charge] = sim.control.deliveries();
+    const hear = async (d: typeof failed) => okValue(await provider.verifyAndParseWebhook(d!), "event").body;
+    const e = await hear(sim.control.sign(JSON.stringify({ ...JSON.parse(failed!.rawBody), type: "charge.refund.updated" }), "connect"));
+    assert.deepEqual(e.kind === "refund" && [e.refund.refundRef, e.refund.state, e.refund.amount.amountMinor, e.refund.recipientRef], [refundRef, "failed", 1100, recipient], e.kind);
+    const c = await hear(charge);
+    assert.deepEqual(c.kind === "payment_intent" && [c.intent.intentRef, c.intent.amountRefundedMinor], [intent.intentRef, 200], "charge.refunded still is about the charge");
+  });
+
   it("a dispute on the connected account is reported", async () => {
     const { sim, provider } = world();
     const rec = await onboard(provider, sim, "rd");
@@ -937,5 +953,44 @@ describe("SC11 — looking a payout up for Finance", () => {
     const live = createStripeConnectProvider({ env: TEST_ENV({ STRIPE_SECRET_KEY: "sk_live_not_a_key" }), transport: async (r) => { asked++; return b.sim.transport(r); } });
     assert.notEqual((await live.findPayout!({ recipientRef: b.recipient, reference: OURS, since: null })).status, "ok");
     assert.equal(asked, 0);
+  });
+});
+
+// ── SC12 ─────────────────────────────────────────────────────────────────────
+describe("SC12 — a reading is timed by Stripe's clock", () => {
+  type Read = (p: PaymentProvider, c: Awaited<ReturnType<typeof chargedFor>>, disputeRef: string) => Promise<string[]>;
+  const refund = (intent: ReturnType<typeof intentHandle>) => ({ idempotencyKey: "ours", intent, amountMinor: 100, reason: "support_decision" as const, refundPlatformFee: false, reverseTransfer: false });
+  const fee = async (p: PaymentProvider, intent: ReturnType<typeof intentHandle>, totalReturnedMinor: number) =>
+    [okValue(await p.returnPlatformFee({ idempotencyKey: "fee", intent, totalReturnedMinor, lostDispute: true }), "fee").updatedAt];
+  const READINGS: Record<string, Read> = {
+    "a charge": async (p, { intent }) => [okValue(await p.getPaymentIntent(intent), "charge").updatedAt],
+    "a refund asked for once more, and found": async (p, { intent }) => [okValue(await p.refundPayment(refund(intent)), "refund").updatedAt],
+    "a refund looked up for Finance": async (p, { intent }) => { const r = okValue(await p.findRefund!({ intent, requestKey: "ours", refundRef: null }), "look-up"); return [r.checkedAt, r.refund!.updatedAt, r.intent.updatedAt]; },
+    "a dispute": async (p, { intent }, disputeRef) => { const r = okValue(await p.findDispute!({ intent, disputeRef }), "dispute"); return [r.checkedAt, r.dispute.updatedAt, r.intent.updatedAt]; },
+    "a charge whose fee is given back": async (p, { intent }) => fee(p, intent, 600),
+    "a charge whose fee was given back before": async (p, { intent }) => fee(p, intent, 0),
+  };
+  for (const [what, read] of Object.entries(READINGS)) it(`${what}: by Stripe's, with this server's five seconds ahead, and by this server's when Stripe gives none`, async () => {
+    const c = await chargedFor("t1");
+    okValue(await c.provider.refundPayment(refund(c.intent)), "refund");
+    const disputeRef = c.sim.control.openDispute(c.intent.intentRef, { amountMinor: 1200 });
+    for (const [date, at] of [[undefined, T0], [null, T0 + 5000], ["not a date", T0 + 5000]] as const) {
+      const p = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0 + 5000, transport: async (r) => ({ ...await c.sim.transport(r), ...(date === undefined ? {} : { date }) }) });
+      const times = await read(p, c, disputeRef);
+      assert.deepEqual(times, times.map(() => new Date(at).toISOString()), String(date));
+    }
+  });
+
+  it("so money that goes back two seconds after a reading is news, not old", async () => {
+    const { sim, provider, intent, recipient, tick } = await chargedFor("t2");
+    const ahead = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0 + 5000, transport: sim.transport });
+    const held = okValue(await ahead.getPaymentIntent(intent), "reading");
+    sim.control.deliveries();
+    tick(2000);
+    sim.control.refundByHand(intent.intentRef, 1100);
+    const event = okValue(await provider.verifyAndParseWebhook(sim.control.deliveries()[1]!), "charge.refunded");
+    const before = applyPaymentEvent(emptyPaymentEventState(), { provider: "stripe", providerEventId: "reading", endpoint: "connect", providerEventType: "payment_intent.succeeded", livemode: false, occurredAt: held.updatedAt, accountRef: recipient, body: { kind: "payment_intent", intent: held } });
+    const now = applyPaymentEvent(before.state, event);
+    assert.deepEqual([now.outcome, now.state.intents.get(intent.intentRef)?.amountRefundedMinor], ["applied", 1100]);
   });
 });

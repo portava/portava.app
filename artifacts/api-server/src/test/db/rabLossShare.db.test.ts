@@ -29,9 +29,9 @@ import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/le
 import { planChargebackPosting, type LedgerPosting, type LedgerPostingKind } from "../../services/payments/bookingPayments/ledgerPostings.ts";
 import { heldMinor, lossShare, lostMinor, type ChargeFigures } from "../../services/payments/bookingPayments/lossShare.ts";
 import type { BookingPaymentRecord, MonthlyPayoutRecord } from "../../services/payments/bookingPayments/model.ts";
-import { planChange, preparePostings } from "../../services/payments/bookingPayments/paymentWrite.ts";
+import { lossShareOf, planChange, preparePostings } from "../../services/payments/bookingPayments/paymentWrite.ts";
 import { netForRecipientMinor } from "../../services/payments/bookingPayments/payouts.ts";
-import { supabaseBookingPaymentStore, toPayment } from "../../services/payments/bookingPayments/supabaseStore.ts";
+import { supabaseBookingPaymentStore, toPayment, withReviewedRefund } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
 import { FAKE_DEFAULT_MARKETS, createFakePaymentProvider, type FakePaymentProvider } from "../../services/payments/FakePaymentProvider.ts";
 import { ensurePaymentAccount } from "../../services/payments/PaymentLedger.ts";
@@ -51,8 +51,9 @@ const floor = (a: number, b: number, c: number): number => Number((BigInt(a) * B
 
 /** The owner's rule, from its wording and not from either implementation. */
 function decided(f: ChargeFigures) {
-  const { capturedMinor: C, refundedMinor: R, feeCollectedMinor: F, feeRefundedMinor: G, providerFeeMinor: P, approvedFeeMinor: approved, lostMinor: L } = f;
-  const refundFee = R === 0 ? 0 : R >= C ? F : approved !== null ? Math.min(approved, F) : floor(F, R, C);
+  const { capturedMinor: C, refundedMinor: R, feeCollectedMinor: F, feeRefundedMinor: G, providerFeeMinor: P, approvedFeeMinor: approved, reviewedRefundMinor: reviewed, lostMinor: L } = f;
+  // A review gives the fee back for its own refund. What went back beyond it, the ordinary way, takes its part of the fee as any refund does.
+  const refundFee = R === 0 ? 0 : R >= C ? F : approved !== null ? Math.min(approved + floor(F, Math.max(0, R - (reviewed ?? R)), C), F) : floor(F, R, C);
   const left = C - R, earned = C - F - R + Math.min(G, refundFee) - P;
   const buddy = left === 0 ? 0 : floor(Math.max(earned, 0), Math.min(L, left), left), portava = L - buddy;
   // The fee to be back in all counts the refund's own fee as back: a part of it that is missing is not returned twice.
@@ -60,7 +61,7 @@ function decided(f: ChargeFigures) {
   return { buddy, portava, earned, surplus: Math.max(0, G - refundFee - portava), feeTarget: Math.min(F, refundFee + owed), adjustment: L === 0 ? 0 : Math.max(0, portava - Math.max(0, G - refundFee)) };
 }
 
-interface Generated { row: Json; approved: { tax: number; commission: number } | null; evidence: DisputeEvidence; figures: ChargeFigures; traits: string[] }
+interface Generated { row: Json; approved: { tax: number; commission: number } | null; due: number | null; evidence: DisputeEvidence; figures: ChargeFigures; traits: string[] }
 
 /** Charges from a fixed seed, so every run checks the same ones. */
 function generated(seed: number, count: number): Generated[] {
@@ -82,6 +83,8 @@ function generated(seed: number, count: number): Generated[] {
     const fee = floor(commission + platformTax, captured, amount), refunded = pick(0, 0, captured, upTo(captured)), back = pick(0, fee, upTo(fee));
     const credit = pick(null, null, upTo(fee + 3));
     const approved = credit === null ? null : { tax: Math.floor(credit / 3), commission: credit - Math.floor(credit / 3) };
+    // The review stores what the Buddy is due, not what it refunds. One from before 4211 stored neither.
+    const reviewed = approved && pick(null, Math.min(refunded, service), upTo(refunded), upTo(captured)), due = reviewed === null ? null : Math.max(0, service + approved!.tax - reviewed);
     const provider = pick(null, { paidBy: "recipient", amount: { amountMinor: upTo(Math.ceil(captured / 4)), currency } }, { paidBy: "platform", amount: { amountMinor: 1 + upTo(20), currency } },
       { paidBy: "recipient", amount: { amountMinor: 1 + upTo(20), currency: "USD" } });
 
@@ -104,6 +107,7 @@ function generated(seed: number, count: number): Generated[] {
     const lost = lostMinor(evidence);
     const figures: ChargeFigures = {
       capturedMinor: captured, refundedMinor: refunded, feeCollectedMinor: fee, feeRefundedMinor: back, approvedFeeMinor: credit, lostMinor: lost,
+      reviewedRefundMinor: due === null ? null : service + approved!.tax - due,
       providerFeeMinor: provider?.paidBy === "recipient" && provider.amount.currency === currency ? provider.amount.amountMinor : 0,
     };
     traits.push(`disputes ${Object.keys(evidence).length}`, `losses ${Object.values(evidence).filter((d) => d.accepted?.state === "lost").length}`,
@@ -114,6 +118,7 @@ function generated(seed: number, count: number): Generated[] {
     if (commission === 0) traits.push("no commission");
     if (fee === captured && fee > 0) traits.push("the fee is the whole charge");
     if (credit !== null && refunded > 0 && refunded < captured) traits.push("approved fee");
+    if (credit !== null && refunded > 0 && refunded < captured && lost > 0) traits.push(due === null ? "lost after a review that names no refund" : refunded > figures.reviewedRefundMinor! ? "lost after a reviewed refund and an ordinary one" : "lost after a reviewed refund alone");
     if (captured < amount) traits.push("captured in part");
     if (lost === 0 && Object.values(evidence).some((d) => d.accepted?.state === "lost")) traits.push("nothing was in the loss");
     if (lost > 0 && refunded > 0 && lost > captured - refunded) traits.push("lost more than was left");
@@ -128,7 +133,7 @@ function generated(seed: number, count: number): Generated[] {
       settlement: provider && { settled: { amountMinor: captured, currency }, conversion: null, providerFee: provider, platformFeeSettled: null },
       created_at: "2026-12-16T08:00:00Z", updated_at: "2026-12-16T08:00:00Z",
     };
-    return { row, approved, evidence, figures, traits };
+    return { row, approved, due, evidence, figures, traits };
   });
 }
 
@@ -279,6 +284,8 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
       await db.query("INSERT INTO public.rent_buddy_booking_payments SELECT * FROM jsonb_populate_recordset(NULL::public.rent_buddy_booking_payments,$1::jsonb)", [JSON.stringify(charges.map((c) => c.row))]);
       await db.query(`INSERT INTO public.rab_segment_correction_terms(booking_id,payment_id,actor,reference,delivered_ids,tax_credit_minor,commission_credit_minor,tax_reference)
         SELECT id,id,id,'generated','{}',tax,commission,'generated' FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,tax bigint,commission bigint)`, [JSON.stringify(charges.flatMap((c) => (c.approved ? [{ id: c.row["id"], ...c.approved }] : [])))]);
+      await db.query("INSERT INTO public.rab_segment_decisions(booking_id,decided_by,reference,due_minor,currency) SELECT id,id,'generated',due,'USD' FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,due bigint)",
+        [JSON.stringify(charges.flatMap((c) => (c.due === null ? [] : [{ id: c.row["id"], due: c.due }])))]);
       // `merged`: the same charge with its losses told as one. `kept`: with the rule's own share stored, what is left for the Buddy.
       answers = (await db.query(`SELECT json_agg(json_build_object('id',p.id,'adjustment',s.adjustment_minor,'target',s.fee_target_minor,'net',c.net_minor,'held',c.held_minor,
           'merged',json_build_array(m.adjustment_minor,m.fee_target_minor),'kept',k.net_minor) ORDER BY p.id) AS a
@@ -290,13 +297,15 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     assert.equal(answers.length, charges.length);
 
     const wrong: unknown[] = [], seen = new Map<string, number>();
-    for (const [i, { row: r, approved, evidence, figures }] of charges.entries()) {
+    const decision = (due: number | null) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: due === null ? null : { due_minor: due }, error: null }) }) }) }) });
+    for (const [i, { row: r, approved, due, evidence, figures }] of charges.entries()) {
       for (const t of charges[i]!.traits) seen.set(t, (seen.get(t) ?? 0) + 1);
       const rule = decided(figures), ts = lossShare(figures), sql = answers[i]!;
       const p = toPayment({ ...r, rab_segment_correction_terms: approved && { tax_credit_minor: approved.tax, commission_credit_minor: approved.commission } });
+      const read = await withReviewedRefund(decision(due), { ok: true, value: p }), stored = lossShareOf(read.ok && read.value || p, p, evidence);
       const net = netForRecipientMinor(p) - lostMinor(evidence);
-      const got = { sql: [sql["adjustment"], sql["target"], sql["net"], sql["held"]], ts: [ts.adjustmentMinor, ts.feeTargetMinor, net, heldMinor(evidence, "JPY", net)], merged: sql["merged"], kept: sql["kept"], share: [ts.buddyMinor, ts.platformMinor] };
-      const want = { sql: got.ts, ts: [rule.adjustment, rule.feeTarget, ...got.ts.slice(2)], merged: [rule.adjustment, rule.feeTarget], kept: figures.lostMinor === 0 ? rule.earned + figures.feeRefundedMinor - Math.min(figures.feeRefundedMinor, rule.feeTarget)
+      const got = { sql: [sql["adjustment"], sql["target"], sql["net"], sql["held"]], ts: [ts.adjustmentMinor, ts.feeTargetMinor, net, heldMinor(evidence, "JPY", net)], stored: [stored.adjustmentMinor, stored.feeTargetMinor], merged: sql["merged"], kept: sql["kept"], share: [ts.buddyMinor, ts.platformMinor] };
+      const want = { sql: got.ts, ts: [rule.adjustment, rule.feeTarget, ...got.ts.slice(2)], stored: [rule.adjustment, rule.feeTarget], merged: [rule.adjustment, rule.feeTarget], kept: figures.lostMinor === 0 ? rule.earned + figures.feeRefundedMinor - Math.min(figures.feeRefundedMinor, rule.feeTarget)
         : rule.earned - rule.buddy + rule.surplus, share: [rule.buddy, rule.portava] };
       // Told in parts: the Buddy never bears more than for the whole, nor less than a moment before.
       let told = 0, bore = 0, parts = true;
@@ -310,7 +319,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     }
     assert.deepEqual(wrong.slice(0, 2), [], `${wrong.length} of ${charges.length} charges differ`);
     // The generator still makes every kind of charge this case is about.
-    for (const t of ["small", "more than 64 bits when multiplied", "no commission", "the fee is the whole charge", "approved fee", "captured in part", "no refund", "part refund", "whole refund", "no fee back", "part fee back", "all fee back",
+    for (const t of ["small", "more than 64 bits when multiplied", "no commission", "the fee is the whole charge", "approved fee", "lost after a reviewed refund alone", "lost after a reviewed refund and an ordinary one", "lost after a review that names no refund", "captured in part", "no refund", "part refund", "whole refund", "no fee back", "part fee back", "all fee back",
       "no provider fee", "provider fee recipient JPY", "provider fee platform JPY", "provider fee recipient USD", "disputes 0", "disputes 1", "disputes 2", "disputes 3", "losses 2", "losses 3", "lost more than was left", "nothing was in the loss",
       "lost", "needs_response", "under_review", "won", "lost, contradicted", "open, contradicted", "won, contradicted", "never accepted",
       "outcome_changed", "amount_changed", "currency_differs", "reopened_after_close", "exceeds_charge", "state_moved"]) assert.ok((seen.get(t) ?? 0) >= 25, `${t}: ${seen.get(t) ?? 0} charges`);
@@ -325,6 +334,8 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
       ["half lost", { ...usd, lostMinor: 2200 }, 1800, 400, 400, 400],
       ["a quarter refunded, the rest lost", { ...usd, refundedMinor: 1100, feeRefundedMinor: 200, lostMinor: 3300 }, 2700, 600, 800, 600],
       ["the same, and the approved fee was all of it", { ...usd, refundedMinor: 1100, feeRefundedMinor: 800, approvedFeeMinor: 900, lostMinor: 3300 }, 3300, 0, 800, 0],
+      ["11.00 by a review with 4.00 of the fee, 11.00 the ordinary way, half of the rest lost", { ...usd, refundedMinor: 2200, feeRefundedMinor: 600, approvedFeeMinor: 400, reviewedRefundMinor: 1100, lostMinor: 1100 }, 1000, 100, 700, 100],
+      ["the same, and what the review refunded is not known", { ...usd, refundedMinor: 2200, feeRefundedMinor: 600, approvedFeeMinor: 400, reviewedRefundMinor: null, lostMinor: 1100 }, 900, 200, 600, 0],
       ["all refunded, then lost", { ...usd, refundedMinor: 4400, feeRefundedMinor: 800 }, 0, 4400, 800, 4400],
       ["the Buddy paid the provider's 150", { ...usd, providerFeeMinor: 150 }, 3450, 950, 800, 950],
       ["no fee", { ...usd, feeCollectedMinor: 0 }, 4400, 0, 0, 0],

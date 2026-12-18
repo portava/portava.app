@@ -6,7 +6,7 @@ You decide that a refund is settled. You do not decide how. The server reads Str
 
 ## Before the first use
 
-1. Apply migrations 4386 and 4392, in that order, and let the older API workers finish before new ones start.
+1. Apply migrations 4386, 4392, 4393 and 4394, in that order, and let the older API workers finish before new ones start.
 2. The database owner adds each Finance operator. No API role can do this, and the list starts empty.
 
 ```sql
@@ -27,6 +27,8 @@ src/scripts/reconcile-refund <refund-uuid> --reason "Refunded by hand in the das
 ```
 
 Give `--reference` only for a refund somebody made by hand in Stripe in place of this one. It must be on the same charge, for the same amount, and made after this one was asked for. While Stripe shows such a refund, this one is not sent again by itself.
+
+Do not refund a charge by hand while the API still has a refund of it open. The API looks at Stripe before it sends. A refund made by hand between that look and the sending is not seen, and both are paid.
 
 ## What you get
 

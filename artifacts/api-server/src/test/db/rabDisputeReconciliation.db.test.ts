@@ -267,7 +267,13 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     } finally { await c.end(); }
   }
 
-  // First, while no decision is on record: the decision would be named before the share.
+  // First of all, while nothing is booked or decided: either would be named before this. 4394's payout switch and guard call what goes here.
+  it("the rollback refuses while 4394 is in place", async () => {
+    assert.deepEqual([await w.one("SELECT count(*)::int FROM public.rab_finance_decisions"), await w.one("SELECT count(*)::int FROM public.rent_buddy_booking_payments WHERE loss_adjustment_minor<>0")], [0, 0], "premise");
+    await rollbackRefused(/ROLLBACK REFUSED \(4393\): 4394 is in place and goes back first/);
+  });
+
+  // Next, while no decision is on record: the decision would be named before the share.
   it("the rollback refuses while Portava's share of a loss is booked", async () => {
     const c = await opened(await paid("share_only"), HALF);
     w.processor.control.resolveDispute(c.dispute, "lost");
@@ -455,6 +461,8 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
       ["another share", rowed({ loss_adjustment_minor: 1 }), "share_differs"],
       ["another fee given up", { feeGivenUpMinor: 799 }, "fee_given_up"],
       ["another payment's row", { payment: otherHeld.value.payment }, "not_found"],
+      ["an older reading of the charge", rowed({ last_snapshot: { ...good.payment.lastSnapshot, updatedAt: "2026-01-01T00:00:00.000Z" } }), "payment_changed"],
+      ["a reading of the charge without its time", rowed({ last_snapshot: { ...good.payment.lastSnapshot, updatedAt: null } }), "payment_changed"],
       ["a payment that changed since", { payment: { ...good.payment, updatedAt: "2026-01-01T00:00:00.000Z" } }, "payment_changed"],
       ["an administrator who is no operator", { operatorUserId: w.id.admin }, "not_a_finance_operator"],
       ["no reason", { reason: "    ok   " }, "invalid_request"],

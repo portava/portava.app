@@ -21,6 +21,7 @@
  *      44.00, and later earnings pay that back once
  *   L3 the payout comes back, before or after the loss: nothing is owed for it, and later earnings are paid in full
  *   L4 a payout that had paid a debt back comes back: the debt is taken once more, from the next one, and not twice
+ *   R1 a refund after planning and before sending: the plan is taken back, and planned again it pays what is left, once
  *   F1 the fee goes back once for a loss heard twice, again under a new event, by two workers at once, and when one
  *      worker's request arrives after the other's was answered
  *   F2 the worker dies around the fee's return: the next delivery finishes it, and the fee goes back once
@@ -454,6 +455,33 @@ describe("what a dispute holds and what a payout does, over real restarts", { sk
     await agree(b, 0);
     assert.deepEqual([await owes(b), left(b)], [0, 0]);
   });
+
+  // ── R. a refund and one payout ─────────────────────────────────────────────
+  /** Charges planned, what is refunded of the first of them, and what they then pay together: Portava gives its part of the fee back. */
+  const REFUNDED: Array<[string, number, number, number]> = [
+    ["5.00 of one of two charges", 2, 500, 2 * NET - 410],
+    ["all of one of two charges", 2, CHARGE, NET],
+    ["a quarter of the only charge", 1, PART, NET - PART_NET],
+  ];
+  for (const [what, count, minor, pays] of REFUNDED) {
+    it(`R1 a refund of ${what}, after planning and before sending: that plan is taken back, and the same month planned again pays ${pays}, once`, async () => {
+      const b = await buddy("refunded"), c = await charged(b);
+      for (let n = 1; n < count; n++) await charged(b);
+      const p = (await planned(b))!;
+      assert.equal(p.minor, count * NET);
+      const refund = await worker.call("buddy", "refund", [{ bookingId: c.booking, actorUserId: w.id.admin, actorIsAdmin: true, trigger: "support_decision", amountMinor: minor, requestKey: "case" }]);
+      assert.equal(refund.httpStatus, 202, JSON.stringify(refund.body));
+      await w.deliver(worker);
+      assert.deepEqual([await run(b, p.id), await payout(p.id)], ["payments_changed", { state: "carried_forward", minor: p.minor, ref: null }]);
+      assert.deepEqual([await run(b, p.id), payoutsAsked(b)], ["skipped_carried_forward", 0], "nobody can send it after this");
+      b.month--; // the same month again
+      assert.equal(await pay(b), pays);
+      assert.deepEqual([await atProcessor(b, c), made(b), await pay(b), left(b)], [{ refunded: minor, feeBack: Math.floor((FEE * minor) / CHARGE) }, [pays], 0, 0]);
+      await agree(b, 0);
+      await charged(b);
+      assert.equal(await pay(b), NET, "the next charge is paid in full");
+    });
+  }
 
   // ── F. Portava's fee goes back for a loss ──────────────────────────────────
   it("F1 the fee goes back once: the loss heard twice, again under a new event, and beside the processor's own report of the fee", async () => {

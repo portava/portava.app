@@ -903,6 +903,21 @@ describe("dispute events in any order: each dispute's closed outcome stands", ()
     assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus, "captured");
   });
 
+  for (const outcome of ["won", "lost"] as const) it(`${outcome}, and its opening was heard before the capture: the booking says that it was paid`, async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+    await confirmBookingPayment(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, paymentMethodRef: "fake_pm", returnUrl: null });
+    const capture = w.fake.control.webhooks.deliver(), [p] = [...w.store.payments.values()];
+    const { disputeRef } = w.fake.control.openDispute(p!.intentRef!, "fraudulent");
+    for (const d of [...w.fake.control.webhooks.deliver(), ...capture]) assert.equal((await run(d)).httpStatus, 200);
+    const said = () => [stateOf(p!.id), w.store.payments.get(p!.id)?.amountCapturedMinor, w.store.bookings.get(BOOKING)?.paymentStatus, w.ledger.balance("user_payable", BUDDY_PARTY, "USD")];
+    assert.deepEqual(said(), ["disputed", 4400, "captured", -3600]);
+    w.fake.control.resolveDispute(disputeRef, outcome);
+    assert.ok((await deliverAll(w)).every((x) => x === 200));
+    assert.deepEqual(said(), [closedState[outcome], 4400, "captured", outcome === "lost" ? 0 : -3600]);
+  });
+
   it("the evidence cannot be read: nothing is written or booked, and the provider's retry applies it", async () => {
     const { paymentId, closure } = await closedDispute("lost");
     w.store.failNext("readDisputeEvidence");

@@ -168,6 +168,14 @@ describe("looking a refund up says when the provider made it", () => {
     }
   });
 
+  it("Stripe: the answer to our refund and a later look at it state all that the charge has given back by then, by hand or not", async () => {
+    const c = await charged();
+    c.byHand(SENT - HOUR, 500);
+    assert.equal(okValue(await c.ask(SENT, {}), "ours").chargeRefundedMinor, 1600);
+    c.byHand(SENT + HOUR, 700);
+    assert.equal(okValue(await c.provider.findRefund!({ intent: c.intent, requestKey: "ours", refundRef: null }), "find").refund?.chargeRefundedMinor, 2300);
+  });
+
   it("the fake provider: the time it was made, also when it fails later, and asking again or only looking sends nothing new", async () => {
     const fake = createFakePaymentProvider({ env: LOCAL_ENV }), recipient = await verifiedRecipient(fake);
     const intent = intentHandle(okValue(await fake.createPaymentIntent(await buildCharge({ key: "c", recipientRef: recipient, serviceMinor: 4000 })), "create"));
