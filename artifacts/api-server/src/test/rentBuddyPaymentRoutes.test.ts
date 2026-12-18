@@ -12,6 +12,8 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
@@ -196,6 +198,84 @@ describe("HTTP refusals", () => {
     assert.equal((await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-traveler", { trigger: "because" })).status, 400);
     const res = await fetch(`${base}/api/payments/webhooks/other`, { method: "POST", body: "{}" });
     assert.equal(res.status, 404);
+  });
+});
+
+describe("resolve-payout executable through the mounted API", () => {
+  const id = "0ea7f5d4-62bc-4a51-948a-52237592fbd6";
+  const reason = "Verified on provider report 123";
+  const command = fileURLToPath(new URL("../scripts/resolve-payout", import.meta.url));
+  const invoke = (args: string[], token = "t-admin", api = base + "/api") => new Promise<{
+    exit: number | string; stdout: string; stderr: string;
+  }>(resolve => {
+    execFile(process.execPath, [command, ...args], {
+      env: { RAB_API_URL: api, RAB_ADMIN_TOKEN: token }, timeout: 10_000,
+    }, (err, stdout, stderr) => resolve({ exit: err ? err.code ?? "signal" : 0, stdout, stderr }));
+  });
+  const args = (state: string) => [id, "--reason", reason, "--reference", "po_verified", "--outcome", state];
+  function seed(age: number) {
+    const at = new Date(deps.now().getTime() - age).toISOString();
+    store.payouts.set(id, {
+      id, recipientPartyId: "party-1", provider: "fake", period: "2026-07", currency: "USD",
+      amountMinor: 3600, state: "planned", idempotencyKey: id, payoutRef: null, recipientRef: "acct-1",
+      bookingPaymentIds: [], holdReason: null, heldBy: null, heldAt: null, releasedBy: null, releasedAt: null,
+      releaseReason: null, carryReason: null, failureCode: "no_answer_recorded", lastSnapshot: null,
+      createdAt: at, updatedAt: at,
+    });
+  }
+  const windowMs = 23 * 3_600_000;
+  for (const state of ["paid", "failed"]) {
+    it(state + " at the exact deadline works twice, settles once and refuses the opposite answer", async () => {
+      seed(windowMs);
+      for (let n = 0; n < 2; n++) {
+        const result = await invoke(args(state));
+        assert.equal(result.exit, 0, result.stderr + result.stdout);
+        assert.deepEqual(JSON.parse(result.stdout), { payoutId: id, state });
+      }
+      assert.equal((await invoke(args(state === "paid" ? "failed" : "paid"))).exit, 1);
+      assert.deepEqual(store.payouts.get(id)?.resolution, {
+        actor: "admin-1", at: deps.now().toISOString(), outcome: state, reason, reference: "po_verified",
+      });
+      assert.equal([...ledger.postings.values()].filter(x => x.kind === "payout").length, state === "paid" ? 1 : 0);
+    });
+  }
+  it("holds a marker one millisecond before the deadline and refuses a non-admin after it", async () => {
+    seed(windowMs - 1);
+    assert.equal((await invoke(args("paid"))).exit, 1);
+    assert.equal(store.payouts.get(id)?.state, "planned");
+    seed(windowMs);
+    assert.equal((await invoke(args("paid"), "t-traveler")).exit, 1);
+    assert.equal(store.payouts.get(id)?.state, "planned");
+    assert.equal(ledger.postings.size, 0);
+  });
+  it("rejects missing or mismatched confirmations without resending", async () => {
+    const replies = ["not JSON", "{}", JSON.stringify({ payoutId: id, state: "failed" }),
+      JSON.stringify({ payoutId: "another", state: "paid" })];
+    let calls = 0;
+    const mock = http.createServer((req, res) => {
+      req.resume();
+      res.end(replies[calls++]);
+    });
+    await new Promise<void>(resolve => mock.listen(0, "127.0.0.1", resolve));
+    try {
+      const addr = mock.address();
+      assert.ok(addr && typeof addr !== "string");
+      for (let i = 0; i < replies.length; i++) {
+        const result = await invoke(args("paid"), "dummy", `http://127.0.0.1:${addr.port}/api/`);
+        assert.equal(result.exit, 1);
+        assert.equal(result.stdout, "");
+        assert.equal(calls, i + 1);
+      }
+    } finally { mock.close(); }
+  });
+  it("rejects invalid arguments and missing configuration before sending", async () => {
+    for (const argv of [args("unknown"), ["-".repeat(36), ...args("paid").slice(1)],
+      [id, "--outcome", "paid", "--reason", reason, "--reason", reason],
+      [id, "--outcome", "paid", "--reference", "po_verified", "--reason", "  "]]) {
+      assert.equal((await invoke(argv)).exit, 2);
+    }
+    assert.equal((await invoke(args("paid"), "")).exit, 2);
+    assert.equal((await invoke(args("paid"), "t-admin", "not a URL")).exit, 2);
   });
 });
 

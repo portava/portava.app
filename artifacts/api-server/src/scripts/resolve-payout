@@ -1,16 +1,38 @@
 #!/usr/bin/env node
-// RAB_API_URL includes the API mount prefix. Use the operator's admin JWT.
+// Record a verified outcome. A lost response is never retried automatically.
 const [id, ...args] = process.argv.slice(2);
 const { RAB_API_URL, RAB_ADMIN_TOKEN } = process.env;
-if (!RAB_API_URL || !RAB_ADMIN_TOKEN || !/^[a-f0-9-]{36}$/i.test(id) || args.length !== 6 ||
-    !["--outcome","--reference","--reason"].every(flag => args.some((x,i) => !(i%2) && x === flag))) {
+function usage() {
   console.error("Set RAB_API_URL and RAB_ADMIN_TOKEN. Usage: resolve-payout <uuid> --outcome paid|failed --reference <provider-ref> --reason <verification>");
   process.exit(2);
 }
-const url = new URL(RAB_API_URL.replace(/\/$/, "") + "/admin/rent-a-buddy/payouts/" + id + "/resolve-payout");
-if (url.protocol !== "https:" && !["localhost","127.0.0.1"].includes(url.hostname)) throw Error("HTTPS required");
-fetch(url, { method: "POST", redirect: "error", headers: {
-  Authorization: "Bearer " + RAB_ADMIN_TOKEN, "Content-Type": "application/json",
-}, body: JSON.stringify(Object.fromEntries([0,2,4].map(i => [args[i].slice(2), args[i+1]]))) })
-.then(async response => { console.log(await response.text()); if (!response.ok) process.exitCode = 1; })
-.catch(() => { console.error("Response unavailable. Verify payout status."); process.exitCode = 1; });
+if (!RAB_ADMIN_TOKEN?.trim() || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || args.length !== 6) usage();
+const options = new Map([0, 2, 4].map(i => [args[i], args[i + 1].trim()]));
+const outcome = options.get("--outcome");
+const reference = options.get("--reference");
+const reason = options.get("--reason");
+if (!["paid", "failed"].includes(outcome) || !reference || !/^[\w.:-]{1,255}$/.test(reference) ||
+    !reason || reason.length < 5 || reason.length > 2000) usage();
+
+let url;
+try { url = new URL(RAB_API_URL); } catch { usage(); }
+if (url.username || url.password || url.search || url.hash ||
+    !(url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))) usage();
+url.pathname = url.pathname.replace(/\/+$/, "") + "/admin/rent-a-buddy/payouts/" + id + "/resolve-payout";
+fetch(url, {
+  method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
+  headers: { Authorization: "Bearer " + RAB_ADMIN_TOKEN, "Content-Type": "application/json" },
+  body: JSON.stringify({ outcome, reference, reason }),
+}).then(async response => {
+  if (!response.ok) {
+    console.error("Resolution request returned HTTP " + response.status + ". Verify payout status.");
+    process.exitCode = 1;
+    return;
+  }
+  const result = await response.json();
+  if (result?.payoutId !== id || result?.state !== outcome) throw Error("Unconfirmed result");
+  console.log(JSON.stringify({ payoutId: id, state: outcome }));
+}).catch(() => {
+  console.error("No matching confirmation. Verify payout status before retrying.");
+  process.exitCode = 1;
+});

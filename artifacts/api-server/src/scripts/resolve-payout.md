@@ -18,3 +18,5 @@ Use the provider's unique payout reference and a non-sensitive reason of 5 to 2,
 The chargeback already debits the Buddy's payable account. Each plan combines eligible earnings with the signed adjustment for that party and currency. Negative adjustments recover outstanding losses and positive adjustments release previously held earnings. The amount sent cannot exceed available earnings after holds and recovery. Zero and below-minimum balances roll forward. A returned payout stops counting as paid and its chargeback remains in the journal.
 
 Before rolling back 4344 or 4347, reconcile contradictory reports and outstanding losses, including erased payers. The 4386 rollback refuses to discard a new payout calculation, an unanswered request or a recorded resolution.
+
+The command exits with 0 only when the API confirms the same payout ID and outcome. Exit 2 indicates invalid arguments or configuration. Exit 1 leaves the result unconfirmed. Check the stored payout before retrying. The command waits up to 30 seconds and never resends automatically.
