@@ -36,6 +36,9 @@ export interface IdentityRedactionJournal {
 }
 
 export class RedactionUnresolved extends Error { override name = 'RedactionUnresolved'; }
+/** Nothing was sent and nothing durable names the reference. Its row must stay,
+ * so the deletion stops here and a retry is safe. */
+export const keepReferences = <T extends Error>(error: T): T & { keepReferences: true } => Object.assign(error, { keepReferences: true as const });
 
 /** Proof that the vendor erased nothing. A timeout, a lost connection, a 5xx and
  * an unreadable 2xx are all silent about that, and so are 408 and 409. */
@@ -83,9 +86,12 @@ export async function readRedactionRows(sc: any, userId: string): Promise<Array<
   return data;
 }
 
-export function identityRedactionJournal(sc: any, userId: string, claim: Claim): IdentityRedactionJournal {
+/** `earlierUnrecorded`: an earlier attempt may have asked and kept no record. A
+ * reference with no row may then have been sent already, so it is recorded as
+ * exactly that and left for a person. */
+export function identityRedactionJournal(sc: any, userId: string, claim: Claim, earlierUnrecorded = false): IdentityRedactionJournal {
   let loaded: Promise<ReturnType<typeof redactionStates>> | undefined;
-  const states = () => loaded ??= readRedactionRows(sc, userId).then(redactionStates);
+  const states = () => loaded ??= readRedactionRows(sc, userId).then(redactionStates).catch(error => { throw keepReferences(error); });
 
   /** True only when this call's own row is known to be stored. */
   async function append(entry: Entry): Promise<boolean> {
@@ -110,7 +116,8 @@ export function identityRedactionJournal(sc: any, userId: string, claim: Claim):
       if (known?.state === 'accepted') return;
       if (known?.state === 'dispatched') throw new RedactionUnresolved('already sent once with no recorded answer; not sent again');
       const entry = { ...target, sequence: (known?.sequence ?? 0) + 1 };
-      if (!await append({ ...entry, phase: 'dispatched' })) throw new RedactionUnresolved('not sent: the dispatch could not be recorded, or another worker holds it');
+      if (!await append({ ...entry, phase: 'dispatched' })) throw keepReferences(new RedactionUnresolved('not sent: the dispatch could not be recorded, or another worker holds it'));
+      if (!known && earlierUnrecorded) throw new RedactionUnresolved('not sent: an earlier attempt may have asked already and kept no record');
       try { await send(); }
       catch (error) {
         if (provesNotPerformed(error)) await append({ ...entry, phase: 'not_performed' });

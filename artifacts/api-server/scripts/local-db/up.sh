@@ -116,6 +116,19 @@ TABLES=$(psql -X -tA "$URL" -c "SELECT count(*) FROM pg_tables WHERE schemaname 
 # emulator or a change to any existing bucket's visibility.
 psql -X -q -v ON_ERROR_STOP=1 "$URL" -c "INSERT INTO storage.buckets(id,name,public) VALUES ('post-media','post-media',false) ON CONFLICT(id) DO NOTHING" >/dev/null
 
+# Restore the reference rows assumed by the structure-only baseline. Use
+# only the stamp data from 0081 and 0179, which also contain earlier DDL.
+# 0198 names a column absent here. Its replacement belongs to 4076.
+if [ "$FROM" = 2093 ]; then
+  psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$HERE/baseline-reference-data.sql"
+  {
+    sed -n '/^INSERT INTO stamp_definitions$/,/^ON CONFLICT (slug) DO NOTHING;/p' "$MIGRATIONS/0081_stamp_system_v2.sql"
+    cat "$MIGRATIONS/0082_stamp_definitions_v2.sql" "$MIGRATIONS/0145_event_first_stamp_definitions.sql"
+    sed -n '/^UPDATE stamp_definitions SET criteria/,$p' "$MIGRATIONS/0179_stamp_criteria_engine.sql"
+    cat "$MIGRATIONS/0189_globe_trotter_stamp_definitions.sql"
+  } | psql -X -q -v ON_ERROR_STOP=1 "$URL"
+fi
+
 # ── 3. the chain ──────────────────────────────────────────────────────────────
 # In the APPLIER'S order: byte order, then the declared overrides in src/migrations/ORDER_OVERRIDES.json
 # (docs/migrations.md § "Apply-order overrides"). resolve-order.mjs computes it; the authority is

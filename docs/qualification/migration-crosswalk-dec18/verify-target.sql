@@ -518,6 +518,8 @@ WITH expected(part, filename, sha256) AS (VALUES
   ('public.record_discovery_serve_request(jsonb)','1','PR 827','1d04fce30e5a90b3becc234709cec768'),
   ('public.record_distribution_negative_signal(text, text, integer, double precision)','0','','a03f4d315193ddf56411998bf9e6d35c'),
   ('public.record_distribution_negative_signal(text, text, integer, double precision)','2','release 4075, 4076, 4318-4387','3810669b2d7a77d7b8f784169732231f'),
+  ('public.resolve_notification_dispatch(uuid, uuid, text, text)','0','',''),
+  ('public.resolve_notification_dispatch(uuid, uuid, text, text)','2','release 4075, 4076, 4318-4387','1f832d5735fa13ce06c91d1ed4d3258e'),
   ('public.trail_fare_capture_pending(uuid, uuid, uuid, uuid)','0','',''),
   ('public.trail_fare_capture_pending(uuid, uuid, uuid, uuid)','2','release 4075, 4076, 4318-4387','b816e91c626371a959c843c35f25f0e2'),
   ('public.trail_fare_instruction_internal(uuid, uuid, uuid, text, jsonb)','0','',''),

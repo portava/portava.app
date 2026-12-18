@@ -16,10 +16,11 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export type Effect = 'storage.remove' | 'auth.delete' | 'vendor.redact';
-export interface ProviderEntry { kind: Effect | 'storage.put'; target: string; applied: boolean; worker: string }
+export interface ProviderEntry { kind: Effect | 'storage.put'; target: string; applied: boolean; worker: string; refused?: 'refuse' | 'reject' }
 /** What the provider does with the next matching request. `lost`: it acts and
- * the reply never arrives. `refuse`: it answers 503 and does nothing. */
-export interface ProviderFault { kind: Effect; target: string; mode: 'lost' | 'refuse' }
+ * the reply never arrives. `refuse`: it answers 503 and does nothing. `reject`:
+ * it answers 429, which is proof that it did nothing. */
+export interface ProviderFault { kind: Effect; target: string; mode: 'lost' | 'refuse' | 'reject' }
 
 export async function openErasureProviders(file: string, deleteIdentity: (id: string) => Promise<boolean>) {
   const entries: ProviderEntry[] = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
@@ -41,7 +42,10 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
   const unavailable: Reply = { status: 503, body: { message: 'Synthetic provider unavailable', error: 'unavailable', statusCode: '503' } };
   async function effect(kind: Effect, targets: string[], worker: string, act: (target: string) => Promise<boolean> | boolean, reply: (applied: string[]) => Reply): Promise<Reply | null> {
     const modes = targets.map(target => faultFor(kind, target)), applied: string[] = [];
-    if (modes.includes('refuse')) return unavailable;
+    const refused = modes.find(mode => mode === 'refuse' || mode === 'reject') as ProviderEntry['refused'];
+    if (refused) for (const target of targets) record({ kind, target, applied: false, worker, refused });
+    if (refused === 'refuse') return unavailable;
+    if (refused) return { status: 429, body: { error: { code: 'rate_limit' } } };
     for (const target of targets) {
       const changed = await act(target);
       record({ kind, target, applied: changed, worker });
@@ -86,7 +90,7 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
       res.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body));
     });
   });
-  await new Promise<void>(open => server.listen(0, '127.0.0.1', open));
+  await new Promise<void>((open, failed) => { server.once('error', failed); server.listen(0, '127.0.0.1', open); });
 
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,

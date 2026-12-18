@@ -585,7 +585,8 @@ export function planPostconditionAmendments(args: {
       const entries = byBlock.get(`${file}:${b.firstLine}`) ?? [];
       const asWritten: PlannedBlock = { file, line: b.firstLine, text: b.text, dropped: [] };
       if (entries.length === 0) {
-        const committed = committedOwnerCheck(file, sql, b, args.applied);
+        const committed = historicalOwnerCheck(file, sql, b, args.applied, args.sqlOf)
+          ?? committedOwnerCheck(file, sql, b, args.applied);
         if (committed !== undefined && isAssertionOnlyDoBlock(committed)) {
           blocks.push({ ...asWritten, text: committed });
           reasserted.push({ file: file + ":" + b.firstLine + " committed owner", for: file + ":" + b.firstLine });
@@ -754,7 +755,7 @@ const laterOwners: Record<string, readonly (readonly [string, string])[]> = {
 // Select only a reviewed block from an exact file. Every replacement raises
 // on drift and must pass the same read-only gate as a regular postcondition.
 export function needsOwnerHistory(file: string): boolean {
-  return Object.hasOwn(laterOwners, file);
+  return Object.hasOwn(laterOwners, file) || Object.hasOwn(historicalChecks, file);
 }
 
 function committedOwnerCheck(file: string, sql: string, block: PostconditionBlock, applied: ReadonlySet<string>): string | undefined {
@@ -792,4 +793,173 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
       THEN RAISE EXCEPTION '4384 found an admission with a refusal receipt'; END IF;`);
   }
   return `DO $committed$ BEGIN\n${assertions.join("\n")}\nEND $committed$;`;
+}
+
+// Earlier checks describe the database at apply time. A successor can change
+// the checked code or replace a temporary apply-time measurement. Pin both
+// sources and keep the original assertion until that successor is recorded.
+const historicalChecks: Record<string, { lines: number[]; hash: string; successor: string; successorHash: string }> = {
+  "2085_converge_absent_seeded_flags.sql": {
+    lines: [73, 97], hash: "a9a56b3a3d6348ac86c6511fd50a3024054fbdb578e75fc72b8f096b4255886a",
+    successor: "3932_retire_rent_buddy_kyc_override.sql", successorHash: "1773886c9a7e022b014906e5d15c22c20269f66012db1fb507e9c3d4d83ee3a3",
+  },
+  "2190_memory_lifecycle_fixes.sql": {
+    lines: [318], hash: "f9703292c0b0d89b547ee5ee0a64c702a8c69c5d5c9bafb64700fabcd0280dd7",
+    successor: "2994_memory_relations_and_outbox_consumer.sql", successorHash: "c9ec9dff507e22795733b27cb7f66cc9895c93c4b924589ed66481b347fe0c31",
+  },
+  "2973_security_definer_execute_boundary.sql": {
+    lines: [419], hash: "bca8cc7ec445d9916470015bd658ef35ce97b729f43e7b137ab257dadf1767d7",
+    successor: "4385_trail_capture_withdrawal_fence.sql", successorHash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
+  },
+  "2782_trip_transport_segments.sql": {
+    lines: [249], hash: "8e0023d8c4da16e4970d9160ed1ae52f95a851c7c0333bbb9a85b68aab68e6c8",
+    successor: "3826_trip_kernel_flight_segments.sql", successorHash: "4aabf3ef4838f2a91c7c9c11d50a94df8b25e93562f2d928401aa61962e6f8f4",
+  },
+  "3435_place_momentum_feature_version.sql": {
+    lines: [203], hash: "ea4620ab120b5746110a1ad01551061e946efdbf297a51754713982ecb97b2ad",
+    successor: "3988_discovery_trend_protected_contributions.sql", successorHash: "02ccb4403304c634f5905447db194f75eacbb39a0c3cd19baa4ad646322aa070",
+  },
+  "3477_discovery_trend_v2_rebuild.sql": {
+    lines: [642], hash: "d79f421ce89ab7362191f147e45d27e501b9cd0981abc56ad66143cc10cdc2e3",
+    successor: "3988_discovery_trend_protected_contributions.sql", successorHash: "02ccb4403304c634f5905447db194f75eacbb39a0c3cd19baa4ad646322aa070",
+  },
+  "3768_trips_current_stage_and_home_timezone.sql": {
+    lines: [214], hash: "8c4d5787a12264e407b227b9d3339463d907732ee357927c10c150c88ecb34e8",
+    successor: "4291_trip_organizer_handover.sql", successorHash: "6019b6545caf11cffef26d9adc33ef9151c07545d3aa568e758757e468452800",
+  },
+  "3911_memory_kernel_create_participants_and_canonical_fields.sql": {
+    lines: [534], hash: "b2a882936b0e6838ed18e9e92adcee460922a3ccbde524f8f17f8c3987634fc6",
+    successor: "4041_media_recovery_retention.sql", successorHash: "834373b8e8b35ca679976729048b5df3c5e01354ddb0b44cae9d75c8bc52d442",
+  },
+  "3912_memory_kernel_item_visibility_and_moderation_restore.sql": {
+    lines: [592], hash: "dc49402a726902fc6265d12c899e3be960e5f72a88731f4a4d94032086297cbd",
+    successor: "4041_media_recovery_retention.sql", successorHash: "834373b8e8b35ca679976729048b5df3c5e01354ddb0b44cae9d75c8bc52d442",
+  },
+  "3913_memory_kernel_tag_block_gate.sql": {
+    lines: [605], hash: "cd115dd8deca0f58b23aa469ac5843b724697c798b08930cebeb8f7aab361789",
+    successor: "4041_media_recovery_retention.sql", successorHash: "834373b8e8b35ca679976729048b5df3c5e01354ddb0b44cae9d75c8bc52d442",
+  },
+  "3935_telegraph_member_window_sequence.sql": {
+    lines: [262], hash: "3ce35e712ccbbe3b43fe48547e91bb4c507b96c38b88fb49c2d4cf84f428aef4",
+    successor: "4005_telegraph_sequence_receipts.sql", successorHash: "233bb6b1c5177093c6614892df5e5930294a6decca6b4da0fb6c20092e1e4904",
+  },
+  "3974_trip_kernel_admin_restore_participant.sql": {
+    lines: [62, 240], hash: "e40ae0463085a5a4683332c888113dcf5ae70369b23e36f7a20e9f497d72a47c",
+    successor: "3979_trip_kernel_admin_restore_participant_reissue.sql", successorHash: "e29aded8eeff36620442a1c157f5728b89e2ae0dc84f46e3e6494d6e64c7a4f9",
+  },
+};
+
+// These migrations explicitly make helpers private to their SQL owners.
+// 4385 renames the 4281 helper and keeps its replacement private too.
+const privateHelpers = [
+  ["3890_layover_service_write_audit.sql", "7871a06a186bc2884992473c739ab85eaf2cc622a2e270082f8c5c5224583dd3", [
+    "public.layover_install_service_write_audit()",
+  ]],
+  ["3992_memory_import_batches.sql", "538b45c9bd078a3b4e537185a0411b6380c401994b7847d776a5a4c84f685cbb", [
+    "public.memory_import_batches_enabled()",
+    "public.memory_import_batches_reject_command(jsonb,text)",
+  ]],
+  ["4241_roam_delivery_sources.sql", "1ad7eb0e04092527cb72650ca9e95f8b3c4b969944b672bf589e853b851f8758", [
+    "public.roam_unscoped_delivery_step(text,uuid,uuid,text)",
+  ]],
+  ["4254_roam_activity_pages.sql", "d1198f65398daa892f870a0c47689576f13905bf66e5dd347055b52c83fe8c68", [
+    "public.roam_activity_rows(uuid,text,integer,uuid[])",
+  ]],
+  ["4281_trail_party_funding.sql", "81f8f411e6e8e411389ed4e9f9f0ee724e9893289849bf6e8d6a016add0beb51", [
+    "public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)",
+  ]],
+  ["4287_rab_unsubmitted_reservation.sql", "9ff305e0ca123b85fc24d68e7fa89722dab3e98c7a7027537d49f387e2794c00", [
+    "public.rab_record_payer_attestation(uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,timestamptz)",
+  ]],
+  ["4316_rab_pilot_rescue_openings.sql", "6da0952d703531ef2c37e118bd6bec567c8e0c6a28bd44aff9696eaf66c23568", [
+    "public.rab_store_rescue_signals(uuid,uuid,integer,jsonb)",
+    "public.rab_open_pilot_rescue(uuid,text)",
+    "public.rab_pilot_buddy_loss(uuid)",
+  ]],
+  ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", [
+    "public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)",
+  ]],
+] as const;
+
+function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlock,
+  applied: ReadonlySet<string>, sqlOf: (name: string) => string | null): string | undefined {
+  const entry = historicalChecks[file];
+  if (!entry || !entry.lines.includes(block.firstLine) || !applied.has(entry.successor)) return;
+  const successor = sqlOf(entry.successor);
+  const digest = (source: string) => createHash("sha256").update(source).digest("hex");
+  if (!successor || digest(sql) !== entry.hash || digest(successor) !== entry.successorHash) return;
+  const invalidHelper = (signature: string, hash: string) => `NOT EXISTS (
+    SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('${signature}')
+      AND encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='${hash}'
+      AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+      AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND has_function_privilege('service_role',p.oid,'EXECUTE'))`;
+  switch (entry.successor.slice(0, 4)) {
+    case "2994":
+      // A trigger cannot be invoked as an RPC. Require the specific invoker
+      // trigger and its enabled binding, keeping every other 2190 grant check.
+      return block.text.replace("  -- Catch the DROP/CREATE", `  IF NOT EXISTS (
+        SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+        WHERE t.tgrelid='public.memory_relations'::regclass
+          AND t.tgname='trg_memory_relations_owner_matches' AND t.tgtype=23
+          AND t.tgenabled IN ('O','A') AND NOT p.prosecdef AND p.prorettype='trigger'::regtype
+          AND p.oid=to_regprocedure('public.memory_relations_owner_matches_source()')
+      ) THEN RAISE EXCEPTION '2994: expected memory ownership trigger missing or changed'; END IF;
+  -- Catch the DROP/CREATE`).replace("AND (p.proname LIKE 'memory",
+        "AND p.oid <> 'public.memory_relations_owner_matches_source()'::regprocedure AND (p.proname LIKE 'memory");
+    case "4385": {
+      const signatures: string[] = [];
+      for (const [name, hash, functions] of privateHelpers) {
+        if (!applied.has(name) || digest(sqlOf(name) ?? "") !== hash) return;
+        signatures.push(...functions);
+      }
+      const ids = signatures.map(sig => `'${sig}'::regprocedure`).join(",\n         ");
+      return block.text.replace("AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE');",
+        `AND p.oid NOT IN (${ids})
+     AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE');
+  IF EXISTS (
+    SELECT FROM pg_proc p WHERE p.oid IN (${ids})
+      AND (NOT p.prosecdef OR has_function_privilege('anon', p.oid, 'EXECUTE')
+           OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+           OR has_function_privilege('service_role', p.oid, 'EXECUTE'))
+  ) THEN RAISE EXCEPTION '2973: private helper definition or grants changed'; END IF;`);
+    }
+    case "3826":
+      // The third assignment must be inside the new flight branch.
+      return block.text.replace("IF n <> 2 THEN RAISE EXCEPTION '2782: expected 2", `IF d IS NULL OR
+        regexp_count(split_part(split_part(d, E'      WHEN ''RECORD_FLIGHT_STATUS'' THEN\\n', 2),
+          $next$WHEN 'UPDATE_TRANSPORT_SEGMENT',$next$, 1), $family$v_family[[:space:]]+:= 'transport';$family$) <> 1 THEN
+        RAISE EXCEPTION '2782: flight transport assignment missing'; END IF;
+  IF n <> 3 THEN RAISE EXCEPTION '2782: expected 3`);
+    case "4291":
+      return block.text.replace("      WHEN ''CANCEL_TRIP'', ''COMPLETE_TRIP'', ''ARCHIVE_TRIP'' THEN",
+        " WHEN ''ORGANIZER_HANDOVER'' THEN");
+    case "3932":
+      // 3932 retires the KYC override outright. Even a disabled row is drift.
+      if (block.firstLine === 97) return `DO $retired$ BEGIN
+        IF EXISTS (SELECT FROM public.feature_flags WHERE flag = 'rent_buddy_allow_bookings_without_kyc') THEN
+          RAISE EXCEPTION '3932: retired booking override is present';
+        END IF;
+      END $retired$;`;
+      return block.text.replace(",\n     'rent_buddy_allow_bookings_without_kyc'", "")
+        .replace("n <> 6", "n <> 5").replace("expected 6 converged", "expected 5 surviving");
+    case "3988":
+      // The protected-zone version applies only while zones are active.
+      return block.text.replace("c_feature    CONSTANT text := ''discovery-row-activity-v2''",
+        "c_feature    CONSTANT text := CASE WHEN EXISTS (SELECT 1 FROM public.protected_zones z WHERE z.active) THEN ''discovery-row-activity-v2+protected-contributions-v1'' ELSE ''discovery-row-activity-v2'' END");
+    case "4041":
+      return block.text.replace("position('(v_write->>''source_post_id'')::uuid' IN def) = 0",
+        `position('public.insert_memory_media_item(v_actor,v_memory_id,v_write)' IN def) = 0
+     OR ${invalidHelper("public.insert_memory_media_item(uuid,uuid,jsonb)", "6a00315681b293ad1f33f524fee13c5002c7bfa789f2ffc7811a0b8bba0800e2")}`);
+    case "4005":
+      return block.text.replace("position('telegraph_window_first_sequence' IN pg_get_functiondef('public.telegraph_backfill_message_sequences(uuid)'::regprocedure)) = 0",
+        invalidHelper("public.telegraph_backfill_message_sequences(uuid)", "0cffbb67642c4acdbdb072b4b3647ca2efb4307ba46258f51f61deba925ce4c8"));
+    case "3979":
+      if (block.firstLine === 62) return block.text
+        .replace("position('ADMIN_RESTORE_PARTICIPANT' in d) > 0", "position('ADMIN_RESTORE_PARTICIPANT' in d) = 0")
+        .replace("is already present; this migration is not idempotent by design", "is missing after the reissue");
+      // The reissue measures the restored branch directly, without pg_temp.
+      return postconditionBlocks(successor).find(b => b.firstLine === 251)?.text;
+  }
+  return undefined;
 }

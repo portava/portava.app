@@ -27,6 +27,12 @@ the general unit run still leaves this test to the dedicated database job.
    structure on 2026-08-19, no rows. Exactly three PostgreSQL-17-only statement
    shapes fail on 16 (`MAINTAIN`, `transaction_timeout`, the dump's own
    `CREATE SCHEMA public`); any other error aborts.
+   The default replay then loads the eight surviving flags in
+   [baseline-reference-data.sql](baseline-reference-data.sql), runs the
+   flag seeds from 2084 and 2085 and restores the 60 stamp definitions from
+   0081, 0082, 0145, 0179 and 0189. These are local reference rows only.
+   Migration 2970 checks its required slugs and marks exactly 13 definitions
+   as evidence of presence. The place contributor tiers arrive later in 4076.
 3. **The canonical chain** from `2093` (the first file whose objects the
    baseline lacks; `2092` is the last one present), each file as `psql` runs
    it, in the applier's order: byte order plus the declared
@@ -36,8 +42,8 @@ the general unit run still leaves this test to the dedicated database job.
    never run. A stale override aborts the replay. A file may fail **only** if
    `KNOWN_UNREPLAYABLE.json`
    names it with its verbatim error, and a listed file that replays in order
-   aborts the run so the list can only shrink. The three listed files are one
-   PostgreSQL 17 privilege (must apply on 17 and later), one seed-row precondition and one extension the CI image lacks (pgvector, 3982) — none an order
+   aborts the run so the list can only shrink. The two listed files are one
+   PostgreSQL 17 privilege (must apply on 17 and later), and one extension the CI image lacks (pgvector, 3982) — none an order
    defect (docs/migrations.md § "Apply-order overrides" records the ten that
    were, and how each was resolved); every `trip_*` object, the kernel and the
    projection worker replay cleanly, and `up.sh` refuses to finish unless they

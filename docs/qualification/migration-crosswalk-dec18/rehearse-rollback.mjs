@@ -35,7 +35,14 @@ const PAUSED = [
 // PR 827 also uses 4075 and 4076. Never select a release rollback for
 // those different migrations just because a numeric prefix matches.
 const sharedPrefixes = new Set(['4075_distribution_stats_classify_enum.sql', '4076_place_contributor_stamp_tiers.sql']);
+// 4387 extends 4362. The guarded rollback removes both receipts in one
+// transaction and deliberately retains the gates and resolution history.
+const patch = '4387_notification_cutover.sql';
+const owner = '4362_notification_atomic_delivery.sql';
+const paired = pending.includes(patch);
+if (paired && !pending.includes(owner)) throw new Error('4387 cannot be rolled back independently of 4362');
 for (const file of [...pending].reverse()) {
+  if (file === patch) continue;
   if (/^407[56]_/.test(file) && !sharedPrefixes.has(file)) throw new Error(`unrecognized rollback owner: ${file}`);
   const rollback = scripts.find((s) => s.includes(`-${file.slice(0, 4)}-`)) ?? null;
   if (file === '4320_trail_fare_disputes.sql') checkFareRollback(psql, readFileSync(join(dir, rollback), 'utf8'));
@@ -59,6 +66,12 @@ for (const file of [...pending].reverse()) {
   }
   if (rollback) { try { psql(setup + readFileSync(join(dir, rollback), 'utf8')); outcome = 'ran'; } catch (e) { outcome = e.message; } }
   steps.push({ file, rollback, outcome });
+  if (file === owner && paired) {
+    if (outcome !== 'ran') throw new Error('paired notification rollback failed: ' + outcome);
+    if (psql(`SELECT count(*) FROM public.schema_migration_ledger WHERE filename IN ('${owner}', '${patch}');`).trim() !== '0')
+      throw new Error('paired notification rollback retained a migration receipt');
+    steps.push({ file: patch, rollback, outcome: 'paired with 4362', paired: true });
+  }
 }
 const after = catalog();
 const left = [];
@@ -106,9 +119,9 @@ else {
   console.log(`restore: ${restore.facts} of ${restore.factsCompared} facts and ${restore.tables} of ${restore.tablesCompared} populated tables differ; ${restore.receipts} receipts ${restore.receiptsSame ? 'identical' : 'DIFFER'}`);
   if (restore.facts || restore.tables || !restore.receiptsSame) fail('the restored backup is not the state before the pending files');
 }
-const report = { ran: steps.filter((s) => s.outcome === 'ran').length, refused: steps.filter((s) => s.rollback && s.outcome !== 'ran').length, noScript: steps.filter((s) => !s.rollback).length, receiptsLeft: steps.filter((s) => s.receiptKept).length, restore, steps, factsThatDidNotReturn: left.sort() };
+const report = { ran: steps.filter((s) => s.outcome === 'ran').length, refused: steps.filter((s) => s.rollback && !s.paired && s.outcome !== 'ran').length, noScript: steps.filter((s) => !s.rollback).length, receiptsLeft: steps.filter((s) => s.receiptKept).length, restore, steps, factsThatDidNotReturn: left.sort() };
 writeFileSync(join(OUT, 'rollback-rehearsal.json'), JSON.stringify(report, null, 1));
 console.log(`rollback rehearsal: ${report.ran} ran, ${report.refused} refused, ${report.noScript} have no script, ${report.receiptsLeft} receipts left, ${left.length} facts did not return`);
 // Refusals are results. No script running at all means the rehearsal tested nothing.
 if (!report.ran) fail('no rollback file ran');
-for (const s of steps) if (s.rollback && s.outcome !== 'ran') console.log(`refused\t${s.file}\t${s.outcome}`);
+for (const s of steps) if (s.rollback && !s.paired && s.outcome !== 'ran') console.log(`refused\t${s.file}\t${s.outcome}`);

@@ -39,7 +39,10 @@
   {"file": "src/routes/discovery.ts", "verdict": "gated", "names": ["function discovery_save_community_place"], "why": "The service client checks the connected target’s migration receipts before sending these v2 requests. Missing, unreadable or mismatched receipts refuse the affected operation."},
   {"file": "src/routes/pulse.ts", "verdict": "gated", "names": ["column rent_buddy_bookings.rab_accepted_version", "column rent_buddy_bookings.rab_quote_retired", "column rent_buddy_bookings.rab_quote_version", "column rent_buddy_bookings.rab_starts_at"], "why": "The service client checks the connected target’s migration receipts before sending these v2 requests. Missing, unreadable or mismatched receipts refuse the affected operation."},
   {"file": "src/services/notifications/NotificationDispatch.ts", "verdict": "gated", "names": ["function notification_dispatch_start", "table notification_dispatch_pending"], "why": "The service client checks the connected target’s migration receipts before sending these v2 requests. Missing, unreadable or mismatched receipts refuse the affected operation."},
-  {"file": "src/services/notifications/NotificationService.ts", "verdict": "fail-soft", "names": ["function notification_insert_unless_duplicate"], "why": "Only a missing notification_insert_unless_duplicate (PGRST202 or named 42883) can use the existing plain insert. Ambiguous replies never write again. This preserves legacy delivery before 4362, without claiming cross-process deduplication. See notificationProducerRace.test.ts."},
+  {"file": "src/services/notifications/NotificationService.ts", "verdict": "gated", "names": ["function notification_insert_unless_duplicate"], "why": "The service client requires receipts for both 4362 and 4387 before calling the guarded writer. A missing receipt blocks the request. See capabilityRegistry.test.ts."},
+  {"file": "src/services/notifications/insertInAppNotice.ts", "verdict": "gated", "names": ["function notification_insert_unless_duplicate"], "why": "The service client requires receipts for both 4362 and 4387 before calling the guarded writer. A missing receipt blocks the request. See capabilityRegistry.test.ts."},
+  {"file": "src/lib/pushRetryQueue.ts", "verdict": "gated", "names": ["column push_retry_queue.claim_nonce"], "why": "The service client checks migration 4387 before a claim update or a nonce filter. A missing receipt blocks retries."},
+  {"file": "src/services/payments/bookingPayments/supabaseStore.ts", "verdict": "gated", "names": ["function rab_payout_balance", "function rab_payout_credits", "column rent_buddy_monthly_payouts.adjustment_minor", "column rent_buddy_monthly_payouts.gross_minor", "column rent_buddy_monthly_payouts.minimum_minor", "column rent_buddy_monthly_payouts.resolution"], "why": "The service client checks the 4386 receipt before the balance and credit calls and the payout projection. A missing or mismatched receipt blocks the operation."},
   {"file": "src/services/safeReturn/SafeReturnService.ts", "verdict": "gated", "names": ["function start_reviewed_safe_return"], "why": "The service client checks the connected target’s migration receipts before sending these v2 requests. Missing, unreadable or mismatched receipts refuse the affected operation."},
   {"file": "src/domain/trips/commands/tripKernel.ts", "verdict": "gated", "names": ["function event_menu_kernel_add", "function trip_invitation_response_once"], "why": "The service client checks the connected target’s migration receipts before sending these v2 requests. Missing, unreadable or mismatched receipts refuse the affected operation."},
   {"file": "src/lib/masterRanking/groupReview.ts", "verdict": "gated", "names": ["function trip_group_review_action"], "why": "The service client checks the connected target’s migration receipts before sending these v2 requests. Missing, unreadable or mismatched receipts refuse the affected operation."},
@@ -143,6 +146,26 @@
       "function settle_account_auth_deletion"
     ],
     "why": "The 4040 recovery flag is read only after protocol 4 readiness and a claim attempt. Unreadable evidence leaves an uncertain claim held or marks earlier counts unknown on a confirmed claim. 4378 protocol 4 requires matching migration receipts, the locked post and comment writers, the 4376 asset and event writers, 4370 count accumulation and the 4043 terminal readiness probe before any destructive step. Missing, false or unreadable readiness refuses before claim or erasure; the protocol-1 claim gates every subsequent dispatch/settlement/finalization. Exact request/token/generation and authoritative Auth absence are required; no missing-RPC legacy fallback or time-based redispatch. Existing native/account SQL proofs cover these refusals. Old deployed workers still require quiescence. No production application or original834 closure is claimed."
+  },
+  {
+    "file": "src/services/accountDeletion/AccountDeletionService.ts",
+    "verdict": "fail-soft",
+    "names": [
+      "column user_deletion_requests.execution_subject_id",
+      "function lock_recoverable_account_identity"
+    ],
+    "why": "Settlement asks whether the dispatched identity is still present before it locks the receipt (4040/4043). An error or a non-boolean answer returns 'outcome unavailable' and the claim stays held; nothing is erased, sent or finished on it. The settlement RPC decides by itself either way."
+  },
+  {
+    "file": "src/services/accountDeletion/DeletionReconciliation.ts",
+    "verdict": "fail-soft",
+    "names": [
+      "column user_deletion_requests.execution_subject_id",
+      "column user_deletion_requests.recovery_generation",
+      "column user_deletion_requests.recovery_verified",
+      "function lock_recoverable_account_identity"
+    ],
+    "why": "The read-only report. A failed receipt read answers 503 unavailable; an identity that cannot be read is reported as unknown and never as absent. It writes nothing to the request, so a missing 4040/4043 can only make the report unavailable."
   },
   {
     "file": "src/lib/mediaAccess.ts",

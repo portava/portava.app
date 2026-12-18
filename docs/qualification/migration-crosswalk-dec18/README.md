@@ -111,6 +111,7 @@ The full lists are in [evidence/](evidence/).
 | `rent_buddy_booking_payments` | 4072, 4076, 4079 | 4204, 4207, 4209, 4211, 4232, 4287, 4317, 4344 |
 | `payment_transactions` | 4074 | 4344 |
 | `rent_buddy_monthly_payouts` | 4079, 4082 | 4386 |
+| `notifications` | 4067, 4071 | 4387 |
 | `profiles` | 4056, 4058, 4067, 4071, 4085, 4087, 4089 | 4205 |
 | `blocks` | 4056 | 4202, 4212, 4352, 4355 |
 | `rank_events` | 4055 | 4297, 4355 |
@@ -337,7 +338,7 @@ It accepts proposal G: 4383 recorded as `backfill` counts as left out, not as ap
 
 ## Rollback
 
-**There is no working SQL rollback for this set.** With writers paused, all 67 rollback steps ran locally. Afterwards 227 catalog facts still differed from the earlier state and 41 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+**There is no working SQL rollback for this set.** With writers paused, all 67 rollback steps ran locally. Afterwards 261 catalog facts still differed from the earlier state and 41 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
 
 For release 4075 and 4076, save the individual JSON results of the [distribution](../../../db/rollback/2026-12-18-4075-distribution-before.sql) and [stamp](../../../db/rollback/2026-12-18-4076-stamps-before.sql) queries immediately before their respective files. Check the full migration names because PR 827 uses the same numbers. Keep the snapshots with the backup.
 

@@ -29,7 +29,7 @@
  * from portava-ci under an explicit allowlist (REFERENCE_PUBLIC_TABLES) and the
  * bootstrap imports them before the chain runs, because chain files such as
  * 2970_stamp_definitions_evidences_presence.sql refuse to run against an empty
- * catalog (artifacts/api-server/scripts/local-db/KNOWN_UNREPLAYABLE.json).
+ * catalog. Local replay uses the original seed SQL for this subset instead.
  */
 
 import { createHash } from "node:crypto";

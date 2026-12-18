@@ -230,3 +230,76 @@ describe("committed release owners through 4386", { skip: !HAVE_DB }, () => {
     });
   }
 });
+
+describe("historical owner checks after the reissues", { skip: !HAVE_DB }, () => {
+  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const plan = planPostconditionAmendments({
+    files: files.filter(f => /^(2782|3435|3477|3768|3911|3912|3913|3935|3974)_/.test(f)),
+    applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+  });
+  const changed = plan.blocks.filter(b => !sqlOf(b.file).includes(b.text));
+  it("finds all ten replacements", () => {
+    assert.deepEqual(plan.refused, []);
+    assert.equal(changed.length, 10);
+  });
+  for (const b of changed) {
+    it(b.file + ":" + b.line + " verifies the installed definition and rejects drift", () => {
+      const good = run(b.text);
+      assert.equal(good.status, 0, good.stderr);
+      const change = b.file.startsWith("34")
+        ? "ALTER FUNCTION public.rebuild_place_momentum(timestamptz) RENAME TO hidden_momentum;"
+        : b.file.startsWith("391")
+        ? "GRANT EXECUTE ON FUNCTION public.insert_memory_media_item(uuid,uuid,jsonb) TO anon;"
+        : b.file.startsWith("3935")
+          ? "ALTER FUNCTION public.telegraph_backfill_message_sequences(uuid) SET work_mem='8MB';"
+          : "ALTER FUNCTION public.trip_kernel_execute(jsonb) RENAME TO hidden_trip_kernel;";
+      assert.equal(run(change).status, 0);
+      const bad = run(change + "\n" + b.text);
+      assert.notEqual(bad.status, 0);
+      assert.equal(run(b.text).status, 0);
+    });
+  }
+});
+
+it("3932 rejects a restored KYC override even if disabled and still checks the five boosts", { skip: !HAVE_DB }, () => {
+  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const plan = planPostconditionAmendments({
+    files: files.filter(f => f.startsWith("2085_")), applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+  });
+  assert.deepEqual(plan.refused, []);
+  assert.equal(plan.blocks.length, 3);
+  const checks = plan.blocks.map(b => b.text).join("\n");
+  const good = run(checks);
+  assert.equal(good.status, 0, good.stderr);
+  for (const enabled of [true, false]) {
+    const result = run(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('rent_buddy_allow_bookings_without_kyc', ${enabled});\n` + checks);
+    assert.match(result.stderr, /retired booking override is present/);
+  }
+  assert.match(run("DELETE FROM public.feature_flags WHERE flag='MEDIA_ACTIVE_CREATOR_BOOST_ENABLED';\n" + checks).stderr, /expected 5 surviving/);
+});
+
+describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
+  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const plan = planPostconditionAmendments({
+    files: files.filter(f => /^(2190|2973)_/.test(f)), applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+  });
+  for (const [prefix, change, failure] of [
+    ["2190", "ALTER TABLE public.memory_relations DISABLE TRIGGER trg_memory_relations_owner_matches;", "ownership trigger"],
+    ["2190", "ALTER FUNCTION public.memory_relations_owner_matches_source() SECURITY DEFINER;", "ownership trigger"],
+    ["2190", "GRANT EXECUTE ON FUNCTION public.memory_import_batches_enabled() TO anon;", "memory function"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.rab_open_pilot_rescue(uuid,text) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.roam_activity_rows(uuid,text,integer,uuid[]) TO authenticated;", "2973"],
+    ["2973", `CREATE FUNCTION public.test_required_service_rpc() RETURNS integer
+        LANGUAGE SQL VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS 'SELECT 1';
+      REVOKE ALL ON FUNCTION public.test_required_service_rpc() FROM PUBLIC, anon, authenticated, service_role;`, "postcondition 3"],
+  ] as const) {
+    it(prefix + " rejects " + change, () => {
+      const block = plan.blocks.find(b => b.file.startsWith(prefix) && [318, 419].includes(b.line))!;
+      assert.equal(run(block.text).status, 0);
+      const result = run(change + "\n" + block.text);
+      assert.notEqual(result.status, 0);
+      assert.ok(result.stderr.includes(failure), result.stderr);
+      assert.equal(run(block.text).status, 0);
+    });
+  }
+});
