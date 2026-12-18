@@ -140,7 +140,7 @@ export interface BuddyBooking {
   generation?: number;
   buddyAccepted?: boolean;
   viewerIsTraveler?: boolean;
-  quoteRetired?: boolean;
+  quoteRetired?: boolean; answerBy?: string | null; // dashboard requests only: when this request stops being answerable (deadline or service start)
   quoteExpiresAt?:string;
   requestId?: string;
   meetingPlace?: string;

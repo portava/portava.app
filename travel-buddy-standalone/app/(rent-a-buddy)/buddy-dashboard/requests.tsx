@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, Pressable, Alert,
+  View, Text, FlatList, StyleSheet, Pressable, Alert, AppState,
   TextInput, Modal, RefreshControl, ScrollView,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -359,6 +359,15 @@ function RequestCard({
   );
 }
 
+// A request stops being answerable at the server's `answerBy` (its answer
+// deadline or the service start, whichever is first). The list can stay open
+// past it, so every answer rechecks the row first. These answers mean the
+// request has left the waiting state since the list loaded.
+function stillAnswerable(r: BuddyBooking | null | undefined, nowMs: number): boolean {
+  return !r?.answerBy || Date.parse(r.answerBy) > nowMs;
+}
+const NO_LONGER_WAITING = new Set(['request_expired', 'invalid_transition', 'not_found']);
+
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function BuddyRequests() {
@@ -379,13 +388,29 @@ export default function BuddyRequests() {
     const res = await rentABuddy.getDashboardRequests();
     if (!silent) setLoading(false);
     if (res.ok) {
-      setRequests(res.data.requests.filter((r) => r.status === 'requested' && !r.buddyAccepted && !r.quoteRetired));
+      const nowMs = Date.now();
+      setRequests(res.data.requests.filter((r) => (r.status === 'requested' || r.status === 'pending') && !r.buddyAccepted && !r.quoteRetired && stillAnswerable(r, nowMs))); // both statuses the server accepts and declines (rebook writes pending)
     } else {
       setError(res.error);
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Back from the background, a shown request may have expired, or been
+  // answered or cancelled elsewhere: reread the list.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') load(true); });
+    return () => sub.remove();
+  }, [load]);
+
+  // Take a request that is no longer waiting off the list, say so, and reread.
+  const dropStale = useCallback((id: string, code?: string) => {
+    setRequests((prev) => prev.filter((r) => r.id !== id));
+    if (code && code !== 'request_expired') Alert.alert('Request not found', 'This request is no longer waiting for your answer.');
+    else Alert.alert('Request expired', 'This request is no longer waiting for your answer.');
+    load(true);
+  }, [load]);
 
   // `decline=<booking id>` (Live Pulse's "Decline") opens that request's own
   // Decline sheet, with its reason, once the list has loaded. A request that
@@ -395,7 +420,7 @@ export default function BuddyRequests() {
     const target = declineArrival.current;
     if (!target || loading || error) return;
     declineArrival.current = null;
-    if (requests.some((r) => r.id === target)) setDeclineId(target);
+    if (requests.some((r) => r.id === target && stillAnswerable(r, Date.now()))) setDeclineId(target);
     else Alert.alert('Request not found', 'This request is no longer waiting for your answer.');
   }, [loading, error, requests]);
 
@@ -411,8 +436,10 @@ export default function BuddyRequests() {
     setActing(id);
     try {
       const booking = requests.find(row => row.id === id);
+      if (!stillAnswerable(booking, Date.now())) { dropStale(id); return; }
       const res = booking?.quoteVersion ? await rentABuddy.appointmentAction(booking, 'accept') : await rentABuddy.acceptBooking(id);
       if (!res.ok) {
+        if (NO_LONGER_WAITING.has(res.error)) { dropStale(id, res.error); return; }
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not accept booking.'));
         return;
       }
@@ -423,7 +450,7 @@ export default function BuddyRequests() {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [requests]);
+  }, [requests, dropStale]);
 
   const handleDecline = useCallback(async (reason: string) => {
     if (!declineId) return;
@@ -434,8 +461,10 @@ export default function BuddyRequests() {
     setActing(id);
     try {
       const booking = requests.find(row=>row.id===id);
+      if (!stillAnswerable(booking, Date.now())) { dropStale(id); return; }
       const res = booking?.quoteVersion ? await rentABuddy.appointmentAction(booking,'withdraw') : await rentABuddy.declineBooking(id, reason || undefined);
       if (!res.ok) {
+        if (NO_LONGER_WAITING.has(res.error)) { dropStale(id, res.error); return; }
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not decline booking.'));
         return;
       }
@@ -444,7 +473,7 @@ export default function BuddyRequests() {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [declineId, requests]);
+  }, [declineId, requests, dropStale]);
 
   const handleSuggest = useCallback(async (payload: {
     proposedDate?: string;
@@ -460,8 +489,10 @@ export default function BuddyRequests() {
     setSuggestBooking(null);
     setActing(id);
     try {
+      if (!stillAnswerable(suggestBooking, Date.now())) { dropStale(id); return; }
       const res = await rentABuddy.suggestChanges(id, payload);
       if (!res.ok) {
+        if (NO_LONGER_WAITING.has(res.error)) { dropStale(id, res.error); return; }
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
         return;
       }
@@ -471,7 +502,7 @@ export default function BuddyRequests() {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [suggestBooking]);
+  }, [suggestBooking, dropStale]);
 
   return (
     <View style={s.wrap}>

@@ -395,7 +395,7 @@ export default function BookingDetail() {
 }
 /** The statuses this page offers "Cancel booking" for. */
 function cancellable(booking: BuddyBooking): boolean {
-  return booking.status === 'requested' || booking.status === 'scheduled';
+  return ['pending', 'requested', 'confirmed', 'scheduled'].includes(booking.status); // the server's CANCELLABLE_STATUSES (a rebook is pending)
 }
 function BookingForViewer() {
   const insets = useSafeAreaInsets();

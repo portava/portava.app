@@ -98,3 +98,48 @@ export const THREAD_ALLOWED_STATUSES = [
 export function isOneOf(statuses: readonly string[], status: unknown): boolean {
   return typeof status === "string" && statuses.includes(status);
 }
+
+/**
+ * When a waiting request (AWAITING_BUDDY_STATUSES) stops being offered for an
+ * answer: the earlier of its answer deadline (`expires_at`) and the service
+ * start, which is the reviewed instant or, for a date-only booking, the moment
+ * that date has ended in every timezone (UTC-12). It is never inferred from the
+ * viewer's timezone. NULL means no known end.
+ *
+ * This must match Live Pulse's card rule (routes/pulse.ts buddyCardExpiry); a
+ * Live Pulse test pins the two together. The Buddy dashboard list uses it, so
+ * a card and the list it opens agree, and an expired request does not offer
+ * Accept or Decline before the request sweeper reaches it.
+ */
+export function buddyRequestEnd(row: {
+  expires_at?: string | null; rab_starts_at?: string | null; booking_date?: string | null;
+}): string | null {
+  let stop = row.rab_starts_at ?? null;
+  if (stop == null && row.booking_date && /^\d{4}-\d{2}-\d{2}$/.test(row.booking_date)) {
+    const lastMidnight = Date.parse(row.booking_date + "T00:00:00-12:00") + 86_400_000;
+    if (Number.isFinite(lastMidnight)) stop = new Date(lastMidnight).toISOString();
+  }
+  if (stop == null) return row.expires_at ?? null;
+  if (row.expires_at == null || Date.parse(stop) < Date.parse(row.expires_at)) return stop;
+  return row.expires_at;
+}
+
+/** True while a waiting request may still be offered for an answer at `nowMs`. */
+export function buddyRequestOpen(row: Parameters<typeof buddyRequestEnd>[0], nowMs: number): boolean {
+  const end = buddyRequestEnd(row);
+  return end == null || Date.parse(end) > nowMs;
+}
+
+/**
+ * A waiting request the Buddy can still answer: not retired, its current quote
+ * (if any) not already accepted, and still open (buddyRequestOpen). The
+ * dashboard's request list and its pending count both use it, so the number on
+ * the dashboard is the number of rows the Requests screen lists.
+ */
+export function buddyRequestAnswerable(row: Parameters<typeof buddyRequestEnd>[0] & {
+  rab_quote_retired?: boolean | null; rab_quote_version?: number | null; rab_accepted_version?: number | null;
+}, nowMs: number): boolean {
+  return !row.rab_quote_retired
+    && (row.rab_quote_version == null || row.rab_accepted_version !== row.rab_quote_version)
+    && buddyRequestOpen(row, nowMs);
+}

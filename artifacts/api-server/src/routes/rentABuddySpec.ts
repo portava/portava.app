@@ -687,7 +687,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       route_plan: [],
       total_usd: 0,
       deposit_usd: 0,
-      status: "pending",
+      status: "pending", expires_at: new Date(Date.parse(now) + 48 * 3600 * 1000).toISOString(), // the canonical route's 48 h answer window, so the sweeper can expire an unanswered request
       created_at: now,
       updated_at: now,
     })

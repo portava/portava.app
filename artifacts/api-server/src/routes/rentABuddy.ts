@@ -47,7 +47,7 @@ import { loadTravelerIdentity, readVerifiedAgeSignal } from "../lib/travelerVeri
 import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
-  isOneOf,
+  isOneOf, buddyRequestOpen, buddyRequestEnd, buddyRequestAnswerable,
 } from "../lib/rentBuddyBookingStatus.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
@@ -5853,12 +5853,12 @@ router.get("/rent-a-buddy/dashboard", async (req, res) => {
     return res.json({ profile: null, upcomingBookings: 0, pendingRequests: 0, totalEarningsUsd: 0, averageRating: null, reviewCount: 0 });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date(); const today = now.toISOString().slice(0, 10); // one clock for the date and the request count
   const [upcomingRes, pendingRes, earningsRes] = await Promise.all([
     // .eq("status","confirmed") pinned this counter at 0 — nothing writes "confirmed".
     serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("buddy_id", (profile as any).id).in("status", ACCEPTED_STATUSES as unknown as string[]).gte("booking_date", today),
     // "pending" alone dropped every booking made through the canonical route.
-    serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("buddy_id", (profile as any).id).in("status", AWAITING_BUDDY_STATUSES as unknown as string[]),
+    serviceClient.from("rent_buddy_bookings").select("id, expires_at, rab_starts_at, booking_date, rab_quote_version, rab_accepted_version, rab_quote_retired").eq("buddy_id", (profile as any).id).in("status", AWAITING_BUDDY_STATUSES as unknown as string[]), // counted below with the Requests list's own rule
     serviceClient.from("rent_buddy_bookings").select("total_usd").eq("buddy_id", (profile as any).id).eq("status", "completed"),
   ]);
 
@@ -5867,7 +5867,7 @@ router.get("/rent-a-buddy/dashboard", async (req, res) => {
   return res.json({
     profile: mapProfile(profile),
     upcomingBookings: upcomingRes.count ?? 0,
-    pendingRequests: pendingRes.count ?? 0,
+    pendingRequests: (pendingRes.data ?? []).filter((row: any) => buddyRequestAnswerable(row, now.getTime())).length,
     totalEarningsUsd: totalEarnings,
     averageRating: (profile as any).average_rating ? Number((profile as any).average_rating) : null,
     reviewCount: (profile as any).review_count ?? 0,
@@ -5892,7 +5892,7 @@ router.get("/rent-a-buddy/dashboard/requests", async (req, res) => {
     .in("status", AWAITING_BUDDY_STATUSES as unknown as string[])
     .order("created_at", { ascending: false });
 
-  return res.json({ requests: (data ?? []).map(mapBooking) });
+  const nowMs = Date.now(); return res.json({ requests: (data ?? []).filter((row: any) => buddyRequestOpen(row, nowMs)).map((row: any) => ({ ...mapBooking(row), answerBy: buddyRequestEnd(row) })) }); // past its deadline or service start: not answerable (Accept says request_expired), even before the sweeper runs; answerBy lets the screen recheck a row it already shows
 });
 
 router.patch("/rent-a-buddy/dashboard/offer", async (req, res) => {
@@ -9169,7 +9169,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
       total_usd: totalUsd,
       deposit_usd: rebookSplit.depositUsd,
       cash_balance_usd: rebookSplit.cashBalanceUsd,
-      payment_mode: "full_in_app",
+      payment_mode: "full_in_app", expires_at: new Date(new Date().getTime() + 48 * 3600 * 1000).toISOString(), // the canonical route's 48 h answer window (same clock as updated_at); without it the sweeper never expires an unanswered rebook
       status: "pending",
       safety_status: "normal",
       route_plan: [],
