@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useMediaSurfaceActivity } from '../../../src/hooks/useMediaSurfaceActivity.ts';
-import { ScrollView, Text } from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Pressable, ScrollView, Text } from 'react-native';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSession } from '../../../src/context/SessionContext';
 import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
+import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
 import { openOutingDetail, type RoamOuting } from '../../../src/services/roamOutings.ts';
 
 export default function OutingDetail() {
@@ -17,7 +18,9 @@ export default function OutingDetail() {
 function Detail({ id, viewer }: { id: string; viewer: string }) {
   const [row, setRow] = useState<RoamOuting | null>(null);
   const [status, setStatus] = useState('Loading outing…');
+  const [saved, setSaved] = useState('');
   const { active, isCurrent } = useMediaSurfaceActivity(() => {
+    setSaved('');
     setRow(null);
     setStatus('Loading outing…');
   });
@@ -39,6 +42,20 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
     });
     return () => owner.invalidate();
   }, [id, viewer, active, isCurrent]);
+  async function save() {
+    const owner = captureMessagingOwnerRequest();
+    if (!owner || owner.ownerId !== viewer || !isCurrent()) return;
+    setSaved('Saving…');
+    try {
+      const response = await fetchOwnedApi('/api/roam/calendar', {
+        method: 'POST', body: { action: 'save', outing: id }, owner, isCurrent,
+      });
+      if (!response.ok || (await response.json()).linked !== true) throw Error();
+      if (isCurrent() && owner.isCurrent()) setSaved('Saved to your private calendar. Booking unchanged.');
+    } catch {
+      if (isCurrent() && owner.isCurrent()) setSaved('Could not verify the save. Check your calendar.');
+    } finally { owner.invalidate(); }
+  }
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: 'Outing details', headerShown: true }} />
@@ -48,6 +65,13 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
         <Text>Starts {new Date(row.startsAt).toLocaleString()}</Text>
         <Text>Ends {new Date(row.endsAt).toLocaleString()}</Text>
         <Text>{row.active && row.open ? `${row.remaining} places available` : 'Requests closed'}</Text>
+        <Pressable accessibilityRole="button" disabled={saved === 'Saving…'} onPress={() => void save()}>
+          <Text>Save to Roam calendar</Text>
+        </Pressable>
+        {!!saved && <Text>{saved}</Text>}
+        <Pressable accessibilityRole="button" onPress={() => router.push('/roam/calendar' as never)}>
+          <Text>Open Roam calendar</Text>
+        </Pressable>
       </> : <Text>{status}</Text>}
     </ScrollView>
   );

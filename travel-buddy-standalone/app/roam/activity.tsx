@@ -98,6 +98,9 @@ function Inbox() {
   return (
     <ScrollView contentContainerStyle={{ padding: 18, gap: 14 }}>
       <Stack.Screen options={{ title: "Roam activity" }} />
+      <Pressable accessibilityRole="button" onPress={() => router.push("/roam/calendar" as never)}>
+        <Text>Open Roam calendar</Text>
+      </Pressable>
       {busy && <Text>Checking activity…</Text>}
       {message && <Text accessibilityRole="alert">{message}</Text>}
       {!busy && !message && items.length === 0 && (

@@ -2,7 +2,7 @@ import { lastCall } from './last-call.mjs';
 import { assistance } from './assistance.mjs';
 import { Unsupported, admission, actionReply, wireKey } from './admission.mjs';
 import { publish, reviewedCard } from './publication.mjs';
-import { iso, detailReply, hostView, travelerView, unavailable } from './observations.mjs';
+import { iso, detailReply, hostView, travelerView } from './observations.mjs';
 
 // Bind identities and review tokens before the first transmission. A retry
 // can still reach its stored receipt after the card or request window expires.
@@ -50,6 +50,17 @@ export async function ordinary(env,fixture,params) {
   const late=lastCall({env,send,id,read,outings,person,names,params});
   await late.setup();
   async function prepare(cmd) {
+    if (['link','unlink'].includes(cmd.op)) {
+      if (!outings.has(cmd.occ)) throw new Unsupported('Missing calendar outing');
+      const save=cmd.op==='link';
+      return async interrupt=>{
+        const r=await send(cmd.actor,'/roam/calendar',{action:save?'save':'remove',outing:id('outing',cmd.occ)},interrupt);
+        if (interrupt) return;
+        if (r.status!==200 || r.body?.error) return actionReply(r.status,r.body);
+        if (r.body?.linked!==save) throw new Unsupported('Missing calendar acknowledgement');
+        return {outcome:'ok'};
+      };
+    }
     const delivery=await late.prepare(cmd);
     if (delivery) return delivery;
     const recovery=await assisted.prepare(cmd);
@@ -90,7 +101,20 @@ export async function ordinary(env,fixture,params) {
         if (state) parties[o.id][actor]=state;
       }
     }
-    return {occurrences,parties,calendar:unavailable,backups:await assisted.backups(),offers:await late.offers()};
+    const calendar=Object.create(null);
+    for (const actor of people.keys()) {
+      const r=await send(actor,'/roam/calendar',{action:'list'});
+      if (r.status!==200 || !Array.isArray(r.body?.items)) throw new Unsupported('Missing calendar');
+      for (const item of r.body.items) {
+        const occ=[...outings.keys()].find(name=>id('outing',name)===item.id);
+        if (!occ || calendar[actor]?.[occ]) throw new Unsupported('Unknown or duplicate calendar entry');
+        calendar[actor] ??= Object.create(null);
+        calendar[actor][occ]={linked:true,confirmed:item.confirmed,occurrence_status:item.status,
+          needs_reconfirm:item.needsReconfirm,shown_checkpoint:item.checkpoint,
+          accepted_checkpoint:item.acceptedCheckpoint,party:item.party};
+      }
+    }
+    return {occurrences,parties,calendar,backups:await assisted.backups(),offers:await late.offers()};
   }
   return {observe,prepare,command:async cmd=>(await prepare(cmd))(),
     async concurrent(cmds) {

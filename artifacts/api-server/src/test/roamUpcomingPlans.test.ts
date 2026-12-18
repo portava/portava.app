@@ -63,3 +63,18 @@ it("requires sign-in and a deliberate, valid selection before issuing any card",
   }
   assert.deepEqual(calls, []);
 });
+
+it("keeps calendar reads and changes private to the signed-in traveler", async () => {
+  const save = { action: "save", outing: place };
+  assert.equal((await send(save, "calendar", false)).status, 401);
+  for (const body of [{ ...save, actor: place }, { ...save, confirmed: true }, { action: "list", outing: place }, { action: "remove" }])
+    assert.equal((await send(body, "calendar")).status, 400);
+  for (const action of ["save", "list", "remove"]) {
+    const response = await send(action === "list" ? { action } : { ...save, action }, "calendar");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+  }
+  assert.deepEqual(calls, ["save","list","remove"].map(op => ({
+    name: "roam_calendar", args: { actor: viewer, op, outing: op === "list" ? null : place },
+  })));
+});
