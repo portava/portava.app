@@ -120,7 +120,11 @@ describe("RAB released review effects", { skip }, () => {
   after(() => {
     const users = worlds.flatMap((w) => w.users).map((u) => `'${u}'`).join(",") || "NULL";
     const bookings = worlds.flatMap((w) => w.bookings).map((b) => `'${b}'`).join(",") || "NULL";
-    exec(`SET LOCAL session_replication_role = replica;
+    // Keep cascades enabled for dispatch receipts and delivery attempts.
+    // An attempt may have a null notification_id and only a profile FK.
+    exec(`DELETE FROM public.notifications WHERE user_id IN (${users});
+      DELETE FROM public.notification_delivery_attempts WHERE user_id IN (${users});
+      SET LOCAL session_replication_role = replica;
       DELETE FROM rab_review_effects WHERE review_id IN (SELECT id FROM rent_buddy_reviews WHERE booking_id IN (${bookings}));
       DELETE FROM rab_review_appeals WHERE review_id IN (SELECT id FROM rent_buddy_reviews WHERE booking_id IN (${bookings}));
       DELETE FROM rent_buddy_reviews WHERE booking_id IN (${bookings});
@@ -135,6 +139,7 @@ describe("RAB released review effects", { skip }, () => {
       ${originalActive === null
         ? "DELETE FROM stamp_definitions WHERE slug='top_rated_buddy'"
         : "UPDATE stamp_definitions SET is_active=" + (originalActive === "t" ? "true" : "false") + " WHERE slug='top_rated_buddy'"};`, { single: true });
+    assert.equal(scalar(`SELECT count(*) FROM public.notification_delivery_attempts WHERE user_id IN (${users})`), "0");
   });
 
   it("an inactive definition with three published reviews earns no stamp but preserves reviewer credit", async () => {

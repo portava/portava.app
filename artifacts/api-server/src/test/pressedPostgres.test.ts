@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
+import { assertSnapshotFixturesEmpty, reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
 import { Client } from 'pg';
 import { pressedPostgresServer, pressedPostgresConnection } from "./db/pressedPostgres.js";
 import { pressedMigrationOmissions, executePressedMigrationChain, pressedMigrationSql } from './db/pressedLayoverDb.js';
@@ -82,4 +82,22 @@ test('snapshot tools must match the actual server major, including both archive 
  }
  for (const server of ['', '16.15', 'unknown']) assert.throws(() => assertSnapshotToolchain(server, 'pg_dump (PostgreSQL) 16.15', 'pg_restore (PostgreSQL) 16.15'));
  for (const bad of ['', 'pg_dump (PostgreSQL) 16devel', 'unrecognized tool 16.15']) assert.throws(() => assertSnapshotToolchain('160015', bad, 'pg_restore (PostgreSQL) 16.15'));
+});
+
+test('snapshot preflight refuses delivery rows left behind after profile cleanup', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const db = new PGlite();
+  try {
+    await assertSnapshotFixturesEmpty(db);
+    await db.exec(`CREATE TABLE profiles(id int);
+      CREATE TABLE notifications(user_id int);
+      CREATE TABLE notification_delivery_attempts(user_id int);
+      INSERT INTO notification_delivery_attempts VALUES (1);`);
+    await assert.rejects(assertSnapshotFixturesEmpty(db), /public\.notification_delivery_attempts/);
+    assert.equal((await db.query('SELECT * FROM notification_delivery_attempts')).rows.length, 1);
+    await db.exec('DELETE FROM notification_delivery_attempts; INSERT INTO notifications VALUES (1)');
+    await assert.rejects(assertSnapshotFixturesEmpty(db), /public\.notifications/);
+    await db.exec('DELETE FROM notifications');
+    await assertSnapshotFixturesEmpty(db);
+  } finally { await db.close(); }
 });

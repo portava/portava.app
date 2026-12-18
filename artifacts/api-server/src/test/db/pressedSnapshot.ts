@@ -42,6 +42,22 @@ export function assertSnapshotToolchain(serverVersion: string, dumpVersion: stri
   }
 }
 
+export async function assertSnapshotFixturesEmpty(db: {
+  query(sql: string, params?: string[]): Promise<{ rows: { relation?: unknown; empty?: boolean }[] }>;
+}) {
+  // The dump can succeed with orphaned delivery rows but restoring the FK
+  // would fail after clear(). Check these user-owned rows before saving.
+  for (const table of ['auth.users', 'public.profiles', 'public.notifications', 'public.notification_delivery_attempts']) {
+    const lookup = await db.query('SELECT to_regclass($1) AS relation', [table]);
+    if (lookup.rows[0]?.relation === null) continue;
+    if (!lookup.rows[0]?.relation) throw new Error(`Cannot verify snapshot relation ${table}`);
+    const check = await db.query(`SELECT NOT EXISTS(SELECT 1 FROM ${table}) AS empty`);
+    if (check.rows[0]?.empty !== true) {
+      throw new Error(`Pressed replay refuses a database containing user fixtures in ${table}; finish their cleanup first`);
+    }
+  }
+}
+
 export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?: string) {
   const name = reusableDatabaseName(url);
   const identity = (await db.query(`SELECT current_database() AS name, current_user AS role,
@@ -59,10 +75,7 @@ export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?:
   const recovery = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) as { identity: typeof identity; baseline: string; checksum: string } : null;
   if (recovery && !recoveryChecksum) throw new Error(`Unfinished pressed recovery; inspect ${marker} before another replay`);
   if (recoveryChecksum && (!recovery || recovery.checksum !== recoveryChecksum || recovery.identity.cluster !== identity.cluster || recovery.identity.name !== name || recovery.baseline !== join(root, 'recovery.dump'))) throw new Error('Explicit recovery does not match the recorded fixture identity and checksum');
-  for (const table of ['auth.users', 'public.profiles']) {
-    if ((await db.query('SELECT to_regclass($1) AS relation', [table])).rows[0].relation &&
-      Number((await db.query(`SELECT count(*) FROM ${table}`)).rows[0].count)) throw new Error('Pressed replay refuses a database containing user fixtures; finish their cleanup first');
-  }
+  await assertSnapshotFixturesEmpty(db);
   if ((await db.query("SELECT 1 FROM pg_extension WHERE extname='pg_cron'")).rowCount &&
     (await db.query("SELECT current_setting('cron.launch_active_jobs',true) AS value")).rows[0].value !== 'off') throw new Error('Pressed replay requires the disposable scheduler to be disabled');
 
