@@ -337,7 +337,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
     return err(404, "invalid_request_error", "resource_missing");
   };
 
-  const transport: StripeTransport = async (req) => ({ ...await answer(req), requestId: next("req") });
+  const transport: StripeTransport = async (req) => ({ ...await answer(req), requestId: next("req"), date: new Date(now() * 1000).toUTCString() });
   const answer = async (req: StripeRequest): Promise<StripeResponse> => {
     const formMap: Record<string, string> = {};
     for (const [k, v] of req.form) formMap[k] = v;

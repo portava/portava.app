@@ -38,7 +38,7 @@ export interface PayoutEvidence {
   readonly since: string;
   /** The payouts that carry this payout's reference. */
   readonly matches: readonly Listed[];
-  /** The same amount and currency, and no reference of the platform's: it may be this one. */
+  /** No reference of the platform's, and either the same amount and currency or the reference recorded here: it may be this one. */
   readonly unlabelled: readonly Listed[];
   readonly complete: boolean;
   readonly requestIds: readonly string[];
@@ -76,34 +76,35 @@ export function supabasePayoutFinance(sc: any): PayoutFinance {
 
 /** Why a reading settled nothing, in words an operator can act on. */
 const INCONCLUSIVE: Record<string, string> = {
-  window_open: "The provider has no such payout yet, and it was sent less than 24 hours ago. It could still arrive. Try again after that.",
+  window_open: "The provider has no such payout yet, and it was marked as possibly sent less than 24 hours ago. It could still arrive. Try again after that.",
   list_incomplete: "This account has more payouts at the provider than could be read, so nothing is proven.",
   old_reading: "The provider was read too long ago.",
   two_payouts_for_one_record: "The provider has more than one payout for this one record, so it may have been paid twice. Settle this with the provider first.",
-  unexplained_payout: "The provider has a payout of the same amount that names no record here. It may be this one. Find out what it was for first.",
+  unexplained_payout: "The provider has a payout of the same amount, or the one recorded here, and it names no record. It may be this one, so this one stays blocked. Find out what it was for.",
   recorded_payout_not_found: "The provider does not list the payout recorded here.",
+  recorded_payout_not_labelled: "The provider lists the payout recorded here, but it does not carry this payout's reference. Find out who made it.",
 };
 const REFUSED: Record<string, readonly [number, string]> = {
   not_a_finance_operator: [403, "Only a Finance operator can settle a payout."],
   invalid_request: [400, "A reason of 5 to 2,000 characters is required."],
   not_found: [404, "Payout not found."],
   payout_changed: [409, "This payout changed while the provider was being read. Run this again."],
-  nothing_was_sent: [409, "This payout was never sent, so there is nothing to settle."],
-  too_early: [409, "This payout was sent less than 23 hours ago. Its answer may still come. Try again after that."],
+  nothing_was_sent: [409, "The provider has no such payout, and it is not marked as possibly sent. There is nothing to settle."],
+  too_early: [409, "This payout was marked as possibly sent less than 23 hours ago. Its answer may still come. Try again after that."],
   evidence_does_not_match: [409, "What the provider answered does not match this payout. Nothing was changed."],
   other_payout_recorded: [409, "Another payout of the provider is already recorded here. Nothing was changed."],
   belongs_to_another_payout: [409, "The provider's payout is already recorded on another record. Nothing was changed."],
   amount_differs: [409, "The provider paid out another amount or currency than is recorded here. Nothing was changed."],
-  found_after_it_was_closed: [409, "The provider has this payout, and it is closed here as not paid. Its charges may be in another payout by now. Nothing was changed."],
-  already_closed: [409, "This payout is already closed."],
+  provider_disagrees: [409, "The provider says something else about this payout than is recorded here. Nothing was changed."],
+  already_closed: [409, "This payout is closed, and the provider has no such payout. There is nothing to settle."],
   already_decided: [409, "Finance has already decided this, and the payout has changed since. Look at its history."],
 };
 
-function evidenceOf(s: PayoutSearch, payout: MonthlyPayoutRecord, since: string, checkedAt: string): PayoutEvidence {
+function evidenceOf(provider: string, s: PayoutSearch, payout: MonthlyPayoutRecord, since: string, checkedAt: string): PayoutEvidence {
   return {
-    provider: payout.provider, account: s.recipientRef, payoutId: payout.id, livemode: s.livemode, since,
+    provider, account: s.recipientRef, payoutId: payout.id, livemode: s.livemode, since,
     matches: s.matches.map((p) => ({ ref: p.payoutRef, state: p.state, amountMinor: p.amount.amountMinor, currency: p.amount.currency })),
-    unlabelled: s.seen.filter((p) => p.reference === null && p.amountMinor === payout.amountMinor && p.currency === payout.currency)
+    unlabelled: s.seen.filter((p) => p.reference === null && (p.payoutRef === payout.payoutRef || (p.amountMinor === payout.amountMinor && p.currency === payout.currency)))
       .map((p) => ({ ref: p.payoutRef, state: p.state, amountMinor: p.amountMinor, currency: p.currency })),
     complete: s.complete, requestIds: s.requestIds, checkedAt,
   };
@@ -113,6 +114,11 @@ const refused = (why: string, extra: Record<string, unknown> = {}): SliceOutcome
   const [status, message] = REFUSED[why] ?? [503, "This could not be settled now. Nothing was changed."];
   return refusal(status, why, message, extra);
 };
+
+/** The provider could not be read, or does not let the platform read this account (any more). */
+const unread = (reason: string): SliceOutcome => (reason === "not_found"
+  ? refusal(503, "account_not_readable", "The payment provider does not let the platform read this account, so nothing is proven. Nothing was changed.", { reason })
+  : refusal(503, "provider_unavailable", "The payment provider could not be read. Nothing was changed.", { reason }));
 
 /** Before anything is read or said about a payout. The database checks it again beside the write. */
 async function notAnOperator(finance: PayoutFinance, userId: string): Promise<SliceOutcome | null> {
@@ -147,16 +153,16 @@ export async function reconcilePayout(deps: PaymentSliceDeps, finance: PayoutFin
     const since = new Date(Date.parse(payout.createdAt) - DAY_MS).toISOString();
     const checkedAt = deps.now().toISOString();
     const search = await deps.provider.findPayout({ recipientRef: payout.recipientRef, reference: { kind: REFERENCE_KIND, id: payout.id }, since });
-    if (search.status !== "ok") return refusal(503, "provider_unavailable", "The payment provider could not be read. Nothing was changed.", { reason: search.reason });
+    if (search.status !== "ok") return unread(search.reason);
 
     const only = search.value.matches.length === 1 ? search.value.matches[0]! : null;
-    const settled = await finance.settle({ operatorUserId: req.operatorUserId, payout, reason, evidence: evidenceOf(search.value, payout, since, checkedAt), snapshot: only });
+    const settled = await finance.settle({ operatorUserId: req.operatorUserId, payout, reason, evidence: evidenceOf(deps.provider.id, search.value, payout, since, checkedAt), snapshot: only });
     // No answer is not a refusal: it may have been settled. Running this again finds out.
     if (!settled.ok) return refusal(503, "outcome_unknown", "Whether this was recorded is not known. Run this again to find out.");
     const a = settled.value, why = typeof a["refused"] === "string" ? a["refused"] : null;
     if (why === "payout_changed" && attempt < 2) continue;
     if (why === "not_conclusive") return refusal(409, "not_conclusive", INCONCLUSIVE[String(a["why"])] ?? "The provider's answer does not settle this. Nothing was changed.", { why: a["why"] });
-    if (why) return refused(why, typeof a["state"] === "string" ? { state: a["state"] } : {});
+    if (why) return refused(why, { ...(a["state"] !== undefined && { state: a["state"] }), ...(a["providerState"] !== undefined && { providerState: a["providerState"] }) });
 
     const answer = {
       payoutId: payout.id, outcome: a["outcome"], state: a["state"], payoutRef: only?.payoutRef ?? null,
@@ -179,6 +185,7 @@ export async function reconcilePayout(deps: PaymentSliceDeps, finance: PayoutFin
  *   other_reference         the record names another payout of the provider
  *   state_differs, amount_differs
  *   not_at_provider         the record names a payout the provider does not list
+ *   reference_not_ours      the record names a payout that does not carry this record's reference
  */
 export async function comparePayouts(deps: PaymentSliceDeps, finance: PayoutFinance, req: { readonly recipientRef: string; readonly operatorUserId: string }): Promise<SliceOutcome> {
   const barred = await notAnOperator(finance, req.operatorUserId);
@@ -186,7 +193,7 @@ export async function comparePayouts(deps: PaymentSliceDeps, finance: PayoutFina
   if (!deps.provider.findPayout) return refusal(503, "capability_not_supported", "The payment provider cannot look a payout up.");
   // The provider first: a payout sent while it is read is then on record, and not called unknown.
   const search = await deps.provider.findPayout({ recipientRef: req.recipientRef, reference: null, since: null });
-  if (search.status !== "ok") return refusal(503, "provider_unavailable", "The payment provider could not be read.", { reason: search.reason });
+  if (search.status !== "ok") return unread(search.reason);
   const recorded = await finance.recorded(deps.provider.id, req.recipientRef);
   if (!recorded.ok) return refusal(503, "degraded_unavailable", "The recorded payouts could not be read.");
 
@@ -210,10 +217,11 @@ export async function comparePayouts(deps: PaymentSliceDeps, finance: PayoutFina
     if (record.amountMinor !== p.amountMinor || record.currency !== p.currency) add("amount_differs");
   }
   for (const r of recorded.value) {
-    if (r.payoutRef === null || seen.some((p) => p.payoutRef === r.payoutRef)) continue;
+    const p = seen.find((x) => x.payoutRef === r.payoutRef);
+    if (r.payoutRef === null || (p && named(p) === r.id)) continue;
     findings.push({
-      finding: "not_at_provider", payoutRef: r.payoutRef, payoutId: r.id, providerState: null, recordedState: r.state, recordedRef: r.payoutRef,
-      amountMinor: null, recordedMinor: r.amountMinor, currency: r.currency,
+      finding: p ? "reference_not_ours" : "not_at_provider", payoutRef: r.payoutRef, payoutId: r.id, providerState: p?.state ?? null, recordedState: r.state, recordedRef: r.payoutRef,
+      amountMinor: p?.amountMinor ?? null, recordedMinor: r.amountMinor, currency: p?.currency ?? r.currency,
     });
   }
   return outcome(200, { recipientRef: search.value.recipientRef, complete, checkedAt, requestIds, atProvider: seen.length, recorded: recorded.value.length, findings });

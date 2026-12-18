@@ -1,13 +1,18 @@
 # Settle an unconfirmed Buddy payout, and turn payouts on
 
-Use this for a payout that was sent and never answered. Nobody sends it again, and its charges stay in it until somebody knows what happened. The owner report in [rab-dispute-payout-reconciliation.sql](../../sql/rab-dispute-payout-reconciliation.sql) lists these as `payout_outcome_unknown`.
+Use this for a payout that nobody can say the end of. The owner report in [rab-dispute-payout-reconciliation.sql](../../sql/rab-dispute-payout-reconciliation.sql) lists two kinds:
+
+- `payout_outcome_unknown`: it may have been sent, and no answer was recorded. Nobody sends it again, and its charges stay in it.
+- `payout_closed_without_proof`: an older server closed it without Stripe's reference, or an administrator said how it ended. Its charges may be in another payout by now, so its Buddy gets no other payout until this one is settled.
+
+It also works for a payout whose event never came.
 
 You decide that a payout is settled. You do not decide how. The server reads Stripe, and the database works the outcome out from that reading. There is no option to say that a payout was paid. The command sends nothing to Stripe and cannot pay anybody twice.
 
 ## Before the first use
 
 1. Stop every older payout worker, and PR 827's server. The database cannot stop a server from before release's worker, because it sends without writing first. The owner then replaces the Stripe key.
-2. Apply migrations 4386, 4392 and 4394, in that order. 4394 turns payouts off. It marks every payout that was planned or held as possibly sent, because an older server may have sent it.
+2. Apply migrations 4386, 4392 and 4394, in that order. 4394 turns payouts off. It marks every payout that was planned or held as possibly sent, because an older server may have sent it. It asks for proof of every payout that was closed without any.
 3. The database owner adds each Finance operator, as [reconcile-refund](reconcile-refund.md) describes. An operator also needs an administrator's sign-in.
 
 ## Run it
@@ -20,25 +25,39 @@ src/scripts/reconcile-payout <payout-uuid> --reason "No answer on 3 May, case 12
 
 The reason is 5 to 2,000 characters and is kept for good, so leave personal details out of it.
 
-It settles nothing in the first 23 hours after the payout was marked. A worker may still be sending it then.
+It does not settle a marked payout in the first 23 hours after the mark. A worker may still be sending it then.
 
 | Outcome | Meaning | Exit |
 | --- | --- | --- |
 | `paid` | Stripe paid it out. It is recorded and booked. | 0 |
 | `failed`, `canceled` | Stripe has it and it did not arrive. Its charges are free for a later month. | 0 |
-| `not_sent` | Stripe never had it, and nobody can send it any more. It is canceled, and its charges are free for a later month, under a new key. | 0 |
+| `not_sent` | Stripe never had it, and nobody can send it any more. It is canceled, and its charges are free for a later month, under a new key. If it was booked as paid, that is reversed. | 0 |
 | `pending`, `in_transit` | Stripe has it and it is on its way. Its event settles it. Run this again if none comes. | 1 |
 
-Anything else exits with 1 and, except for the last one here, changes nothing. The message says why:
+A payout that was closed here and that Stripe did pay is recorded as paid. If its charges went into another payout as well, the Buddy then owes them, and the next plans recover that.
+
+**Not settled** means that nothing was changed. It exits with 1 and says why:
 
 - `too_early`: it was marked less than 23 hours ago.
-- `window_open`: Stripe has no such payout, and it was marked less than 24 hours ago.
-- `unexplained_payout`: Stripe has a payout of the same amount with no reference of ours. It may be this one. Find out what it was for.
+- `window_open`: Stripe has no such payout, and it was marked or closed less than 24 hours ago.
+- `unexplained_payout`: Stripe has a payout of the same amount, or the one recorded here, with no reference of ours. It may be this one. Find out what it was for.
 - `two_payouts_for_one_record`: Stripe has two. The Buddy may have been paid twice. Settle that with Stripe first.
-- `list_incomplete`, `recorded_payout_not_found`: Stripe's list does not settle it.
+- `list_incomplete`, `old_reading`: Stripe's list was not read to its end, or too long ago.
+- `recorded_payout_not_found`, `recorded_payout_not_labelled`: the payout recorded here is not in Stripe's list, or is there without our reference.
 - `evidence_does_not_match`, `amount_differs`: the account, the amount or the currency is not the one on record.
-- `found_after_it_was_closed`: Stripe has a payout that is closed here as not paid. Its charges may be in another payout. Take this to Finance before the next payouts.
-- `recorded_not_booked`: the payout is settled and the books are not up to date. Run the same command again to finish.
+- `other_payout_recorded`, `belongs_to_another_payout`: Stripe's payout and the records name different payouts.
+- `provider_disagrees`: Stripe says something else than is recorded here, and both states are printed. If the payout is on its way at Stripe, run this again when it has arrived. Otherwise look into it at Stripe before the Buddy's next payout.
+- `account_not_readable`: Stripe does not let us read this account, usually because it has left the platform.
+- `provider_unavailable`, `degraded_unavailable`: Stripe or the database could not be read. Try again.
+- `nothing_was_sent`, `already_closed`: Stripe has no such payout, and nobody thinks that it was sent.
+- `payout_changed`: it changed while Stripe was read. Run it again.
+- `already_decided`: Finance settled it this way before, and it has changed since. Look at its history.
+- `other_provider`, `not_found`, `not_a_finance_operator`, `invalid_request`: another payment provider, payout, person or reason is needed.
+
+**Not finished** also exits with 1. Run the same command again to finish:
+
+- `recorded_not_booked`: the payout is settled, and the books are not up to date. The outcome is printed.
+- `outcome_unknown`: the database did not answer, so it may have been settled.
 
 Exit 2 means wrong arguments or settings. Running it again is always safe: a settled payout answers the same and adds nothing.
 
@@ -48,7 +67,7 @@ Exit 2 means wrong arguments or settings. Running it again is always safe: a set
 src/scripts/reconcile-payout --compare <stripe account id>
 ```
 
-It reads every payout of the account and changes nothing. It lists payouts that were made twice, that name a record we do not have, or whose state, amount or reference is not the one recorded. That includes payouts closed here as failed or canceled that Stripe did make. `not_ours` is a payout without our reference: one the Buddy or Stripe made. Exit 0 means there is nothing else to look at.
+It reads every payout of the account and changes nothing. It lists payouts that were made twice, that name a record we do not have, or whose state, amount or reference is not the one recorded. That includes payouts closed here as failed or canceled that Stripe did make, and references recorded here that Stripe does not link to our record (`reference_not_ours`). `not_ours` is a payout without our reference: one the Buddy or Stripe made. Exit 0 means there is nothing else to look at.
 
 ## Turn payouts on
 
@@ -59,7 +78,20 @@ SELECT * FROM public.rab_payout_findings();
 SELECT public.rab_enable_payouts('<who decided this>', '<why>');
 ```
 
-It refuses while any payout may have been sent and nobody has settled it, and while any dispute is not settled. Until then every worker answers `payouts_not_enabled` and sends nothing. `SELECT public.rab_disable_payouts('<who>', '<why>')` turns them off again. A payout already sent is not called back.
+It refuses while any payout is listed there and while any dispute is not settled. Until then every worker answers `payouts_not_enabled` and sends nothing. `SELECT public.rab_disable_payouts('<who>', '<why>')` turns them off again. A payout already sent is not called back.
+
+Some payouts cannot be settled: the account has left the platform, or nobody can explain a payout of the same amount. So that one of these does not stop every Buddy, the owner can set it aside by its id:
+
+```sql
+SELECT public.rab_enable_payouts('<who decided this>', '<why, and why each of these can wait>', ARRAY['<payout id>']::uuid[]);
+```
+
+This settles nothing. The payout stays listed and blocked, and the switch keeps who set it aside and why. It is refused unless it names every payout that is still listed, and no other.
+
+A worker can also answer, and send nothing:
+
+- `earlier_payout_not_settled`: this Buddy has a payout that was closed without proof. Settle that one first.
+- `server_clock_is_slow`: the server's clock is more than 10 minutes behind the database's. Correct the clock.
 
 ## Chargebacks and what a Buddy owes
 
@@ -71,6 +103,6 @@ Each decision is one row in `rab_payout_reconciliations`: operator, database tim
 
 Roll back in this order: 4394, 4392, 4386, then 4347 and 4344.
 
-- 4394 refuses once Finance has settled a payout, once payouts were ever enabled, or while any payout may have been sent. It does not give PR 827's claim back to the API.
+- 4394 refuses once Finance has settled a payout, once payouts were ever enabled, or while any payout may have been sent or needs proof. It takes PR 827's claim away from the API.
 - 4386 refuses while there is a payout it calculated, an unanswered request or a recorded resolution.
 - Before 4347 or 4344, settle contradictory reports and outstanding losses, including those of erased payers.

@@ -678,6 +678,39 @@ describe("looking a payout up for Finance", () => {
     assert.notEqual((await ask(through("/v1/accounts/", { id: "acct_other", object: "account" }))).status, "ok", "the answer is about another account");
   });
 
+  it("is timed by Stripe's clock, so that this server's cannot make the next event look old. Without Stripe's time it is the server's, in whole seconds", async () => {
+    const b = await buddy("p7");
+    b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id));
+    const ahead = T0 + 3_600_400, asked = { recipientRef: b.recipient, reference: OURS, since: null };
+    for (const [date, at] of [[undefined, T0], [null, T0 + 3_600_000], ["not a date", T0 + 3_600_000]] as const) {
+      const provider = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => ahead, transport: async (r) => ({ ...await b.sim.transport(r), ...(date === undefined ? {} : { date }) }) });
+      const found = okValue(await provider.findPayout!(asked), "find"), iso = new Date(at).toISOString();
+      assert.deepEqual([found.checkedAt, found.matches[0]!.updatedAt], [iso, iso], String(date));
+    }
+  });
+
+  it("the production transport hands on Stripe's time and request id", async () => {
+    const server = http.createServer((_req, res) => { res.writeHead(200, { "content-type": "application/json", date: "Mon, 05 Oct 2026 12:00:00 GMT", "request-id": "req_1" }); res.end("{}"); });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const real = globalThis.fetch, origin = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+    globalThis.fetch = (url, init) => real(String(url).replace(STRIPE_API_ORIGIN, origin), init);
+    try {
+      assert.deepEqual(await fetchStripeTransport({ method: "GET", path: "/v1/payouts", query: [], form: [], headers: {} }), { status: 200, body: {}, requestId: "req_1", date: "Mon, 05 Oct 2026 12:00:00 GMT" });
+    } finally {
+      globalThis.fetch = real;
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  it("an account that Stripe does not let the key read is not found, and a key that Stripe refuses is not that", async () => {
+    const b = await buddy("p8");
+    for (const [status, reason] of [[403, "not_found"], [404, "not_found"], [401, "provider_error"]] as const) {
+      b.sim.control.failNext(status);
+      const r = await b.provider.findPayout!({ recipientRef: b.recipient, reference: OURS, since: null });
+      assert.deepEqual([r.status, r.status === "failed" && r.reason], ["failed", reason], String(status));
+    }
+  });
+
   it("a live key looks nothing up", async () => {
     const b = await buddy("p6");
     let asked = 0;

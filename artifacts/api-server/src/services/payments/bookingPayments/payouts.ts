@@ -109,6 +109,12 @@ const NO_ANSWER = "no_answer_recorded";
  */
 const KEY_KEPT_MS = 23 * 3_600_000;
 
+/**
+ * Why the database did not let this run write its mark (4394). Nothing was marked and nothing is sent: the owner has not
+ * enabled payouts, an earlier payout of this Buddy is closed without proof, or this server's clock runs behind.
+ */
+const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow"]);
+
 /** Answers the payment guard or the provider gives before a request is taken: nothing was sent, so no outcome is open. */
 const NEVER_TAKEN: ReadonlySet<string> = new Set<UnavailableReason>(["rate_limited", "market_not_enabled", "unsupported_market", "unsupported_currency", "charge_model_not_supported",
   "capability_not_supported", "payments_disabled", "provider_not_registered", "provider_not_certified", "fake_not_permitted", "key_absent", "unknown_key_prefix", "live_key_not_allowed"]);
@@ -438,8 +444,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       const pending = await stillOpen();
       results.push({ payoutId: id, result: "unresolved" in pending ? "outcome_unknown" : `retry_later:${why}`, ...pending });
     };
-    // The database owner has not enabled payouts (4394). Nothing was marked and nothing is sent.
-    if (!leaving.ok && leaving.detail === "payouts_not_enabled") { results.push({ payoutId: id, result: leaving.detail }); continue; }
+    if (!leaving.ok && NOT_ALLOWED.has(leaving.detail)) { results.push({ payoutId: id, result: leaving.detail }); continue; }
     if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed", ...(await stillOpen()) }); continue; }
     const since = await checkedPayout(deps, payout);
     if (typeof since === "string" || since.amountMinor !== payout.amountMinor) {
@@ -490,9 +495,9 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
  * answer was lost. Holding it would report as stopped money that may have left,
  * and the provider's own receipt would then arrive for a payout the books call
  * held. The hold compares the marker in the same UPDATE, so a hold and a
- * dispatch that race cannot both win. An uncertain payout is reconciled first:
- * running it again asks under the same key and records the provider's real
- * answer without paying twice, and the provider's signed event does the same.
+ * dispatch that race cannot both win. An uncertain payout waits for the
+ * provider's signed event, or for Finance (payoutReconciliation.ts). No worker
+ * asks for it again.
  */
 export async function holdOrReleasePayout(
   deps: PaymentSliceDeps,
@@ -535,4 +540,4 @@ export function dispatchUncertain(payout: Pick<MonthlyPayoutRecord, "state" | "p
 }
 
 const UNCERTAIN = (payout: Pick<MonthlyPayoutRecord, "state" | "failureCode">): SliceOutcome =>
-  refusal(409, "payout_outcome_unknown", "This payout may already be with the payment provider: it was sent and no answer was recorded. Nothing was changed. Wait for the provider event, or 23 hours after it was sent let Finance settle it from the provider's records with reconcile-payout.", { state: payout.state, failureCode: payout.failureCode });
+  refusal(409, "payout_outcome_unknown", "This payout may already be with the payment provider: it is marked as possibly sent and no answer was recorded. Nothing was changed. Wait for the provider event, or 23 hours after it was marked let Finance settle it from the provider's records with reconcile-payout.", { state: payout.state, failureCode: payout.failureCode });

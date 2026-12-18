@@ -7,6 +7,7 @@ function usage() {
   console.error("Set RAB_API_URL and RAB_ADMIN_TOKEN. Usage: reconcile-payout <payout-uuid> --reason <why>\n       reconcile-payout --compare <provider account id>");
   process.exit(2);
 }
+const print = ({ payoutId, outcome, state, payoutRef, reconciliationId, replayed }) => console.log(JSON.stringify({ payoutId, outcome, state, payoutRef, reconciliationId, replayed }));
 const comparing = what === "--compare", id = comparing ? args[0] : what;
 const reason = args[0] === "--reason" ? args[1]?.trim() : undefined;
 if (!RAB_ADMIN_TOKEN?.trim() || args.length !== (comparing ? 1 : 2)) usage();
@@ -25,7 +26,11 @@ fetch(url, {
   const result = await response.json().catch(() => null);
   if (!response.ok) {
     const named = [result?.error, result?.why].filter(Boolean).join(", ");
-    console.error((comparing ? "Not compared" : "Not settled") + " (HTTP " + response.status + (named ? ", " + named : "") + "). " + (result?.message ?? "Run it again to find out."));
+    // Settled and not booked yet, or perhaps settled: never to be read as a refusal.
+    const unfinished = ["recorded_not_booked", "outcome_unknown"].includes(result?.error);
+    if (result?.outcome) print(result);
+    console.error((comparing ? "Not compared" : unfinished ? "Not finished" : "Not settled") + " (HTTP " + response.status + (named ? ", " + named : "") + "). " + (result?.message ?? "Run it again to find out.") +
+      (result?.providerState ? " Here: " + result.state + ". At the provider: " + result.providerState + "." : ""));
     process.exitCode = 1;
     return;
   }
@@ -37,10 +42,9 @@ fetch(url, {
     return;
   }
   if (result?.payoutId !== id.toLowerCase() || !["pending", "in_transit", "paid", "failed", "canceled", "not_sent"].includes(result?.outcome)) throw Error("Unconfirmed result");
-  const { payoutId, outcome, state, payoutRef, reconciliationId, replayed } = result;
-  console.log(JSON.stringify({ payoutId, outcome, state, payoutRef, reconciliationId, replayed }));
+  print(result);
   // Settled means a final answer. One that is still on its way is recorded, and its own event or a later run finishes it.
-  if (outcome === "pending" || outcome === "in_transit") { console.error("The payout exists and is still on its way. Its event settles it, or run this again later."); process.exitCode = 1; }
+  if (result.outcome === "pending" || result.outcome === "in_transit") { console.error("The payout exists and is still on its way. Its event settles it, or run this again later."); process.exitCode = 1; }
 }).catch(() => {
   console.error("No confirmation. Nothing was sent to the provider. Run this again to find out.");
   process.exitCode = 1;

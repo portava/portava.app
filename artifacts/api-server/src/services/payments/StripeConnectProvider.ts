@@ -216,6 +216,8 @@ export interface StripeResponse {
   readonly body: unknown;
   /** Stripe's id for the request (its `Request-Id` header), kept as evidence of what was read. */
   readonly requestId?: string | null;
+  /** When Stripe answered, by its own clock (the HTTP `Date` header). */
+  readonly date?: string | null;
 }
 
 export type StripeTransport = (req: StripeRequest) => Promise<StripeResponse>;
@@ -237,7 +239,7 @@ export const fetchStripeTransport: StripeTransport = async (req) => {
   } catch {
     body = null;
   }
-  return { status: res.status, body, requestId: res.headers.get("request-id") };
+  return { status: res.status, body, requestId: res.headers.get("request-id"), date: res.headers.get("date") };
 };
 
 export interface StripeConnectProviderOptions {
@@ -332,7 +334,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     return key;
   };
 
-  type Call = { ok: true; body: Obj } | { ok: false; refusal: PaymentRefusal; status: number; error: Obj | null };
+  type Call = { ok: true; body: Obj; /** Stripe's own time of the answer, in whole seconds. */ at?: string | null } | { ok: false; refusal: PaymentRefusal; status: number; error: Obj | null };
 
   const send = async (
     method: "GET" | "POST",
@@ -353,7 +355,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     }
     if (res.status >= 200 && res.status < 300 && isObj(res.body)) {
       if (res.requestId && /^[A-Za-z0-9_-]{1,100}$/.test(res.requestId)) params.requestIds?.push(res.requestId);
-      return { ok: true, body: res.body };
+      const answered = Date.parse(res.date ?? "");
+      return { ok: true, body: res.body, at: Number.isNaN(answered) ? null : new Date(answered).toISOString() };
     }
     const error = isObj(res.body) && isObj(res.body["error"]) ? (res.body["error"] as Obj) : null;
     return { ok: false, refusal: refusalOf(res.status, error), status: res.status, error };
@@ -862,13 +865,15 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     },
 
     async findPayout(req: FindPayoutRequest): Promise<PaymentResult<PayoutSearch>> {
-      // In whole seconds, like Stripe's events: one made after this reading is then never older than it.
-      const at = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso();
+      const askedAt = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso();
       const requestIds: string[] = [], listed: Obj[] = [];
       // The account first: an empty list proves something only about an account Stripe knows by this id.
       const held = await send("GET", `/v1/accounts/${encodeURIComponent(req.recipientRef)}`, { requestIds });
-      if (!held.ok) return held.refusal;
+      // Stripe also answers 403 for an account that the platform has no access to, or has none any more (account_invalid).
+      if (!held.ok) return held.status === 403 ? paymentFailed(id, "not_found", "Stripe does not let this key read that account") : held.refusal;
       if (held.body["id"] !== req.recipientRef) return malformed("account");
+      // In whole seconds and by Stripe's clock, like its events: one made after this reading is then never older than it.
+      const at = held.at ?? askedAt;
       const from: Array<[string, string]> = req.since === null ? [] : [["created[gte]", String(Math.floor(Date.parse(req.since) / 1000))]];
       let complete = false;
       // Every state: Stripe cannot filter by metadata, and the states it documents for `status` leave out `in_transit`.
