@@ -126,6 +126,8 @@ Two files needed a second run. `trailsService` lost its connection to its own te
 
 One test failed only on a clean release. `discoveryEcosystemReport` E1 always read the view that 4059 adds, which a clean release does not have. It now asks which one exists, as the report script already did, and passes on both.
 
+My first commit for D1, `eee51478b`, broke one test that I had not run: `rentBuddyBookingsWriteBoundary` WH. It rebuilds the database as it was before 4200 by leaving out every later file in the folder, and it stopped because the chain no longer holds 4383. It now asks the planner for the chain, and all 33 tests in that file pass on a clean release. [CI found this](https://github.com/portava/portava.app/actions/runs/50362054883), and the suite run on that commit shows the same failure.
+
 Eight suites were reconciled earlier: `placeCopiesClientColumnGrants`, `postMediaWriteBoundary`, `postsClientColumnGrants`, `postsReleaseTimingColumns`, `clientSequencePrivileges`, `discoveryRlsExplicitPolicies`, `postconditionAmendments` and `serviceGrantRepair`. Until `151fe9a52` they gave 17 failures on `shared-ci` and on `pr827-first`: 12 because of what 4047 does to `post_media`, 3 because three PR 827 functions are closed to the server role, 1 because two of its sequences are, and 1 because of a policy from 4052.
 
 ### Release replay after reconciliation

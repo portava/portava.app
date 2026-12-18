@@ -43,10 +43,7 @@ const read = (sql: string): ReadOutcome => {
   const r = runReadOnly(LOCAL_DB_URL, sql, vars);
   return r.ok ? { ok: true, value: r.stdout } : { ok: false, error: r.error };
 };
-
-/** A clean release has the request table, and a database with 4059 has its bounded view. Ask, as the report script does. */
-const pages = () => { const present = read(ECOSYSTEM_PAGES_PRESENT_SQL); assert.ok(present.ok); return read(ecosystemPagesSql(String(present.value).trim() === "legacy")); };
-
+const pages = () => { const present = read(ECOSYSTEM_PAGES_PRESENT_SQL); assert.ok(present.ok); return read(ecosystemPagesSql(String(present.value).trim() === "legacy")); }; // a clean release reads the table, 4059 the bounded view; ask, as the report script does
 function report() {
   const corpus = readTraceCorpus(LOCAL_DB_URL, vars);
   return buildEcosystemReport({
