@@ -30,10 +30,18 @@ UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded'
 CREATE OR REPLACE FUNCTION authz.rab_one_payout_clock() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $fn$
 BEGIN
-  IF NEW.first_dispatch_attempted_at IS DISTINCT FROM OLD.first_dispatch_attempted_at THEN
+  IF TG_OP='INSERT' THEN
+    -- A restored plan may already carry the other worker's dispatch evidence.
+    -- Never date an unknown first attempt from the time it was imported.
+    IF NEW.failure_code='no_answer_recorded' AND NEW.first_dispatch_attempted_at IS NULL THEN
+      NEW.first_dispatch_attempted_at := NEW.created_at;
+    ELSIF NEW.first_dispatch_attempted_at>NEW.created_at AND NEW.failure_code IS NULL THEN
+      NEW.failure_code := 'no_answer_recorded';
+    END IF;
+  ELSIF NEW.first_dispatch_attempted_at IS DISTINCT FROM OLD.first_dispatch_attempted_at THEN
     NEW.failure_code := 'no_answer_recorded';
   ELSIF NEW.failure_code='no_answer_recorded' THEN
-    IF OLD.first_dispatch_attempted_at <= clock_timestamp()-interval '23 hours' THEN
+    IF OLD.first_dispatch_attempted_at > clock_timestamp() OR OLD.first_dispatch_attempted_at <= clock_timestamp()-interval '23 hours' THEN
       RAISE EXCEPTION 'payout_dispatch_window_expired' USING ERRCODE='23514';
     END IF;
     NEW.first_dispatch_attempted_at := coalesce(OLD.first_dispatch_attempted_at,clock_timestamp());
@@ -42,5 +50,5 @@ BEGIN
 END $fn$;
 REVOKE ALL ON FUNCTION authz.rab_one_payout_clock() FROM PUBLIC, anon, authenticated, service_role;
 DROP TRIGGER IF EXISTS rab_one_payout_clock ON public.rent_buddy_monthly_payouts;
-CREATE TRIGGER rab_one_payout_clock BEFORE UPDATE OF failure_code, first_dispatch_attempted_at ON public.rent_buddy_monthly_payouts
+CREATE TRIGGER rab_one_payout_clock BEFORE INSERT OR UPDATE OF failure_code, first_dispatch_attempted_at ON public.rent_buddy_monthly_payouts
 FOR EACH ROW WHEN (NEW.state='planned' AND NEW.payout_ref IS NULL) EXECUTE FUNCTION authz.rab_one_payout_clock();

@@ -107,6 +107,8 @@ The limit exists because the provider forgets a request's key after about a day,
 
 The behaviour checks reproduced all three in every order that holds both histories. Proposal F makes either mark set the other and refuses a late send from any server.
 
+[payout-clock-check.sql](payout-clock-check.sql) tests proposal F in every mixed order, inside a transaction that is rolled back. It covers a three-day-old planned payout that was imported with only release's mark: without F, 4082 answers `first`, and with F it answers `dispatch_window_expired`. It also covers a clock set in the future, a new claim that must set both marks, and a prompt retry that must not move the clock. A clock that equals the creation time may only be 4082's own backfill, so a person must check those rows before the servers are switched.
+
 ## Order dependencies
 
 1. **4383 against 4053, 4059, 4075 and 4076.** Whichever runs last decides four `service_role` privileges: SELECT on `discovery_admin_audit_events`, `recommendations` and `discovery_shadow_serves`, and INSERT on `creator_rule_versions`. In `pr827-first`, `shared-ci` and `merged`, 4383 ran last and gave them back. In `release-first` it ran first, and they stayed removed. On a clean release 4383 changes nothing.
@@ -343,6 +345,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `trees.mjs` | Reads both migration trees, also after PR 827's files or proposal G have been added to the release tree |
 | `catalog.sql`, `fixture.sql`, `scenarios.sql` | Fingerprint, synthetic rows and behaviour checks |
 | `verifier-rows.sql`, `verifier-evidence.mjs` | Test the target check itself |
+| `payout-clock-check.sql` | Test proposal F |
 | `function-checks.sql`, `prepare-plan-copy.sh` | Give the plan-only schema differ a separate copy it can read |
 | `compare.mjs`, `plan-merged-tree.mjs` | Three-way comparison, and the planner's answer for a merged tree |
 | `run-suites.sh`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
