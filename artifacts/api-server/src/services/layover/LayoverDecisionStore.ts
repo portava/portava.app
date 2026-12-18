@@ -588,7 +588,7 @@ export async function decisionBySnapshotId(
     return FAILED;
   }
   if (!data) return { ok: true, value: null };
-  const record = toDecisionRecord(data as Record<string, any>);
+  const record = replayableHere(data as Record<string, any>) ? toDecisionRecord(data as Record<string, any>) : null; // R-2 repair: another engine's snapshot is refused, never recomputed (foot of file)
   // A row that will not replay is a read that did not work. Reporting `null`
   // here would say "nothing certified this" about a row that is sitting there.
   if (record === null) return FAILED;
@@ -905,3 +905,23 @@ function casRefusalOf(err: { code?: string; message?: string }, sessionId: strin
 }
 import { RETURN_SOON_LEAD_MIN } from "../airport/LayoverSafetyEngine.js"; // census-layover §83 L24 (returnPlanRowFor); at the foot so no cited line moves
 import { snapshotEnvelopeRefColumn } from "./LayoverSnapshotEnvelopeRef.js"; // census-layover §83 L25 (persistDecision); at the foot so no cited line moves
+// ═══════════════════════════════════════════════════════════════════════════
+// R-2 (layover-certification) — a SNAPSHOT of other arithmetic is not this
+// engine's to answer for. `replayStoredComputation` refuses such a row
+// (ENGINE_VERSION_CHANGED / RECORD_SHAPE_CHANGED) and `explainSnapshot` says
+// `not_replayable`, but `decisionBySnapshotId` recomputed it with the RUNNING
+// engine and answered for the stored snapshot id — so after an engine change
+// or a rollback, the traveller's "what changed" (diffSnapshots /
+// diffSnapshotsForTraveller) could show a verdict or deadline nobody was given.
+// The point read now refuses it as an unreadable row, which its callers already
+// handle fail-closed. Window and history reads (metrics, compaction) are left
+// as they were. Appended at the TAIL so no cited line above moves.
+// ═══════════════════════════════════════════════════════════════════════════
+import { LAYOVER_ENGINE_VERSION as RUNNING_ENGINE_VERSION } from "../airport/LayoverSafetyEngine.js";
+import { LAYOVER_FEASIBILITY_VERSION as RUNNING_FEASIBILITY_VERSION } from "../airport/LayoverFeasibility.js";
+function replayableHere(r: Record<string, any>): boolean {
+  const inputs = r["inputs"] as { engineVersion?: unknown; feasibilityVersion?: unknown } | null;
+  const ok = r["engine_version"] === RUNNING_ENGINE_VERSION && inputs?.engineVersion === RUNNING_ENGINE_VERSION && inputs?.feasibilityVersion === RUNNING_FEASIBILITY_VERSION;
+  if (!ok) logger.warn({ snapshotId: r["snapshot_id"], stored: r["engine_version"], running: RUNNING_ENGINE_VERSION }, "stored snapshot is another engine's arithmetic — refusing rather than recomputing it");
+  return ok;
+}
