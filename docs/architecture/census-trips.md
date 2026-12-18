@@ -6675,7 +6675,7 @@ rows stay W with the reason narrowed to the gate alone.
   `tripId` ignored (`test/discoverySearch.test.ts:1718#events carry tripFit when a trip is in context`);
   the booking route's wiring on its own harness, where the trip tables are
   not modelled and the response says NOT_CONSULTED rather than guessing
-  (`test/rentABuddy.test.ts:5163#a booking on a trip consults the freedom windows`).
+  (`test/rentABuddy.test.ts:5259#a booking on a trip consults the freedom windows`).
 - **TR267 — the assumption carried beside the bound.**
   `domain/trips/services/TripDepartureAssumptions.ts:94#export function assumeDeparture(`
   states, for a departure instant in the trip's zone and a mode, the band —
