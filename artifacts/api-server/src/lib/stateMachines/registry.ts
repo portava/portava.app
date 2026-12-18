@@ -1328,11 +1328,13 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         classification: "HOLD",
         writer: {
           file: "routes/rentABuddy.ts",
-          evidence: ['.update({ status: "scheduled", confirmed_at: now, updated_at: now })'],
+          evidence: ['serviceClient.rpc("rab_answer_open_request", {', 'p_action: "accept"'],
+          via: "rab_answer_open_request",
+          sqlFile: "src/migrations/4374_rab_outer_write_deadline.sql",
         },
         reason:
           "The buddy's accept, behind requireRentBuddyEnabled. Refuses anything but requested/pending and " +
-          "refuses a request past its 48-hour expires_at, so it cannot resurrect an expired one.",
+          "rechecks the answer deadline and service limit under the booking lock in PostgreSQL.",
       },
       {
         from: ["requested", "pending"],
@@ -1340,7 +1342,9 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         classification: "HOLD",
         writer: {
           file: "routes/rentABuddy.ts",
-          evidence: ['.update({ status: "declined", decline_reason: decline_reason ?? null, updated_at: now })'],
+          evidence: ['serviceClient.rpc("rab_answer_open_request", {', 'p_action: "decline"'],
+          via: "rab_answer_open_request",
+          sqlFile: "src/migrations/4374_rab_outer_write_deadline.sql",
         },
         reason:
           "The buddy's refusal, behind requireRentBuddyEnabled, from requested/pending only. Also records " +
