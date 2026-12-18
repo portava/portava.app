@@ -5,26 +5,38 @@ import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 const i = process.argv.indexOf('--in');
 const root = resolve(process.argv[i + 1]);
+const problems = [];
 const load = (tree, arm) => {
   const dir = join(root, 'suites', tree, arm);
-  if (!existsSync(dir)) return null;
+  if (!existsSync(dir)) {
+    problems.push(`${tree}/${arm}: missing results`);
+    return new Map();
+  }
   const m = new Map();
   for (const f of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) for (const line of readFileSync(join(dir, f), 'utf8').split('\n')) {
-    if (!line) continue; const t = JSON.parse(line); if (t.kind === 'suite') continue;
+    if (!line) continue; const t = JSON.parse(line); if (t.kind === 'suite') {
+      if (t.status !== 'pass') problems.push(`${tree}/${arm}: ${t.file} suite ${t.status}`);
+      continue;
+    }
     let k = `${t.file}\t${t.name}`; while (m.has(k)) k += ' (again)'; m.set(k, t);
+  }
+  if (!m.size) problems.push(`${tree}/${arm}: zero completed tests`);
+  for (const test of m.values()) {
+    if (test.status !== 'pass') problems.push(`${tree}/${arm}: ${test.file} ${test.status}`);
   }
   return m;
 };
 const report = {}; const rows = [['suites', 'hybrid order', 'file', 'test', 'control', 'hybrid', 'error']];
 for (const [tree, control] of [['release', 'release'], ['pr827', 'pr827']]) {
-  const base = load(tree, control); if (!base) continue;
+  const base = load(tree, control);
   const tally = (m) => [...m.values()].reduce((c, t) => ({ ...c, [t.status]: (c[t.status] ?? 0) + 1 }), {});
   report[tree] = { control: tally(base) };
   for (const arm of ['shared-ci', 'pr827-first']) {
-    const h = load(tree, arm); if (!h) continue;
+    const h = load(tree, arm);
     const worse = [];
     for (const [k, t] of base) { const s = h.get(k)?.status ?? 'did not run'; if (t.status === 'pass' && s !== 'pass') worse.push([tree, arm, t.file, t.name, t.status, s, h.get(k)?.error ?? '']); }
     const better = [...h].filter(([k, t]) => t.status === 'pass' && base.get(k)?.status !== 'pass').length;
+    if (worse.length) problems.push(`${tree}/${arm}: ${worse.length} control passes missing or failing`);
     report[tree][arm] = { ...tally(h), passOnControlOnly: worse.length, passOnHybridOnly: better };
     rows.push(...worse);
   }
@@ -34,3 +46,7 @@ const csv = rows.map((r) => r.map((v) => { const s = String(v).replace(/\s+/g, '
 writeFileSync(join(root, 'suites', 'comparison.csv'), csv);
 writeFileSync(join(root, 'suites', 'comparison.json'), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1)); console.log(csv.slice(0, 30000));
+if (problems.length) {
+  console.error(`Suite comparison incomplete or failing (${problems.length} findings)`, problems.slice(0, 20));
+  process.exitCode = 1;
+}

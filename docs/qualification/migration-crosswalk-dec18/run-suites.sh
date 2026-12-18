@@ -32,6 +32,10 @@ else
 fi
 echo "$tree suites on $arm: $(( ${#files[@]} + $([ -n "$first" ] && echo 1 || echo 0) )) files, $shards shards"
 
+# The base needs pg_cron for migration registration. A launcher attached to
+# portava_local would block the payment and Layover CREATE DATABASE tests.
+opts="${opts/cron.database_name=portava_local/cron.database_name=postgres}"
+[[ "$shards" =~ ^[1-9][0-9]*$ && ${#files[@]} -gt 0 ]] || exit 2
 pids=()
 for ((s = 0; s < shards; s++)); do
   (
@@ -41,10 +45,16 @@ for ((s = 0; s < shards; s++)); do
     PORTAVA_TEST_CLUSTER_ID=$(psql -X -At "$LOCAL_DB_URL" -c 'SELECT system_identifier FROM pg_control_system()'); export PORTAVA_TEST_CLUSTER_ID
     export SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy LOCAL_DB_WORK="$work/t$s" TMPDIR="$work/t$s"
     mkdir -p "$TMPDIR"; cd "$api"
-    run() { node --import tsx/esm --test --test-concurrency=1 --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$1" "${@:2}" || true; }
+    status=0
+    run() {
+      # Keep collecting other shards, but propagate the exit and missing output.
+      node --import tsx/esm --test --test-concurrency=1 --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$1" "${@:2}" || status=1
+      [[ -s "$1" ]] || status=1
+    }
     if [ "$s" = 0 ] && [ -n "$first" ]; then run "$out/first.jsonl" "src/test/db/$first"; fi
     mine=(); for ((i = s; i < ${#files[@]}; i += shards)); do mine+=("src/test/db/${files[$i]}"); done
     [ ${#mine[@]} -eq 0 ] || run "$out/shard-$s.jsonl" "${mine[@]}"
+    exit "$status"
   ) > "$out/shard-$s.log" 2>&1 & pids+=($!)
 done
 rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
