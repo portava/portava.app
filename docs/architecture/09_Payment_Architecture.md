@@ -589,7 +589,7 @@ this document may make. It is recorded here so it cannot be inherited as silence
 - **`payment_status` transitions.** The enum exists live; no reader, no writer (§1.2).
 - **Refund eligibility.** 501 (`routes/rentABuddy.ts:3219-3224`).
 - **Tax documents.** The earnings route says so to the user's face: *"Tax documents are not
-  available yet"* (`routes/rentABuddy.ts:6310`). `tax_withheld` in §5.2 is a reserved account type
+  available yet"* (`routes/rentABuddy.ts:8737`). `tax_withheld` in §5.2 is a reserved account type
   with no writer.
 - **Cash-flow settlement of the cash half.** Deliberately out of ledger scope (§9.2).
 - **Any cash path for contributor rewards.** `intel_qiu_cash_pool` is a declared flag with a
