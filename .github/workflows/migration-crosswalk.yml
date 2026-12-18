@@ -50,6 +50,7 @@ jobs:
             artifacts/api-server/src/routes
             artifacts/api-server/src/services
             artifacts/api-server/src/lib
+            artifacts/api-server/src/scripts/lib
             db/rollback
             docs/qualification/migration-crosswalk-dec18
           sparse-checkout-cone-mode: false
@@ -63,11 +64,12 @@ jobs:
             artifacts/api-server/src/routes
             artifacts/api-server/src/services
             artifacts/api-server/src/lib
+            artifacts/api-server/src/scripts/lib
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - name: Check verifier and suite evidence handling
-        run: node --test "$CROSSWALK/verifier-evidence.test.mjs" "$CROSSWALK/compare-suites.test.mjs"
+        run: node --test "$CROSSWALK"/*.test.mjs
       - name: Install PostgreSQL ${{ matrix.pg }} and the pinned schema differ
         shell: bash
         env:
@@ -98,6 +100,17 @@ jobs:
           tail -n 12 "$OUT"/logs/*.log
           exit $rc
       # Each step below runs even when an earlier one failed, so one run shows every problem.
+      - name: Run every migration's own final check again on all seven databases
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0; port=54331
+          for arm in release pr827 pr827-first shared-ci release-first merged shared-ci-g; do
+            LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$port/crosswalk" node "$CROSSWALK/recheck-postconditions.mjs" --arm "$arm" --pr827 pr827 --out "$OUT" || rc=1
+            port=$((port + 1))
+          done
+          exit $rc
       - name: Compare the results with each other and with the committed evidence
         if: ${{ !cancelled() }}
         shell: bash

@@ -2,7 +2,7 @@
 // replay.mjs: apply one ordering of the two migration histories to a DISPOSABLE
 // database and record what every file did.
 //
-//   node replay.mjs <arm> --pr827 <dir> --out <dir>      (LOCAL_DB_URL in the environment)
+//   node replay.mjs <arm> --pr827 <dir> --out <dir> [--must-complete]      (LOCAL_DB_URL in the environment)
 //
 // The database must already hold the shared history up to 4043, as
 // scripts/local-db/up.sh builds it with LOCAL_DB_TO=4044. Ordering, checksum
@@ -18,6 +18,7 @@ import {
   assertUnambiguousOrder, buildSkipRecordStatement, checksumOf, classifyMigration, formatDryRun,
   planApply, runPlan, serviceGrantConflicts,
 } from '../../../scripts/src/apply-migrations.ts';
+import { localDatabase } from './local-database.mjs';
 import { controlProblems, unexpectedStops } from './verifier-evidence.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
 import { overrides, overridesFor, overridesWithG, readTrees } from './trees.mjs';
@@ -54,10 +55,9 @@ const ARMS = {
 };
 if (!ARMS[arm]) die(`unknown arm "${arm}"; expected ${Object.keys(ARMS).join(', ')}`);
 
-const URL_ = process.env.LOCAL_DB_URL ?? '';
 let target;
-try { target = new URL(URL_); } catch { die('LOCAL_DB_URL is not a connection URL'); }
-if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) die(`refusing host "${target.hostname}"; disposable local databases only`);
+try { target = localDatabase(); } catch (e) { die(e.message); }
+const URL_ = target.url;
 for (const k of ['SUPABASE_URL', 'SUPABASE_PROJECT_TOKEN', 'SUPABASE_SERVICE_ROLE_KEY']) if (process.env[k]) die(`${k} is set; this must never run beside shared credentials`);
 
 const trees = readTrees(resolve(opt('pr827') ?? die('--pr827 <dir> is required')));
@@ -126,8 +126,8 @@ function probes() {
 
 const VERIFY = existsSync(join(HERE, 'verify-target.sql')) ? readFileSync(join(HERE, 'verify-target.sql'), 'utf8') : null;
 // Exit 3 is the verifier's own STOP. It must arrive with a full report, and only then.
-function verify() {
-  const r = spawnSync('psql', ['-X', '-At', URL_, '-f', '-'], { input: VERIFY, encoding: 'utf8', maxBuffer: 1 << 30 });
+function verify(before = '') {
+  const r = spawnSync('psql', ['-X', '-At', URL_, '-f', '-'], { input: before + VERIFY, encoding: 'utf8', maxBuffer: 1 << 30 });
   const stop = /^RESULT \| STOP \|/m.test(r.stdout);
   if (!/^RESULT \| /m.test(r.stdout) || r.status !== (stop ? 3 : 0)) throw new Error(`verify-target.sql exited ${r.status}: ${r.stderr.slice(0, 600)}`);
   return r.stdout;
@@ -248,7 +248,8 @@ if (VERIFY && !failed && arm.startsWith('shared-ci')) {
   if (d1.length) { console.error(`::error::verify-target.sql still stops on 4383 after the apply: ${d1.join(' // ')}`); process.exitCode = 1; }
 }
 const attempt = (sql) => { try { return psql(`BEGIN;\n${sql}\nROLLBACK;`, ['-v', 'VERBOSITY=verbose']).trim().split('\n').join(' / '); } catch (e) { return `error ${/ERROR:\s+(.*?)(?= \| |$)/.exec(e.message)?.[1] ?? e.message}`; } };
-const checksWith = (before) => Object.fromEntries(blocks('scenarios.sql', 'check').map(([name, sql]) => [name, attempt(`${before}\n${sql}`)]));
+const helpers = readFileSync(join(HERE, 'scenarios.sql'), 'utf8').split(/^-- check: /m)[0];
+const checksWith = (before) => Object.fromEntries(blocks('scenarios.sql', 'check').map(([name, sql]) => [name, attempt(`${before}\n${helpers}\n${sql}`)]));
 if (withFixture) {
   const plain = checksWith('');
   writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(plain, null, 1));
@@ -275,7 +276,7 @@ if (withFixture) {
 }
 // The verifier must notice tampering. Each change is undone before the next.
 if (VERIFY && result.completed && arm === 'shared-ci') {
-  const verdict = () => { const t = verify().trim().split('\n'); return { result: t.at(-1), stops: t.filter((l) => l.startsWith('STOP')) }; };
+  const verdict = (before) => { const t = verify(before).trim().split('\n'); return { result: t.at(-1), stops: t.filter((l) => l.startsWith('STOP')) }; };
   const ledger = 'public.schema_migration_ledger';
   const tamper = { untouched: verdict() };
   const body = psql(`SELECT pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure);`);
@@ -287,11 +288,18 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
     ['a grant changed outside the ledger', 'REVOKE SELECT ON public.recommendations FROM service_role', () => 'GRANT SELECT ON public.recommendations TO service_role'],
     ['a PR 827 feature switched on', `UPDATE public.feature_flags SET enabled = true WHERE flag = 'rab_verified_booking_commission'`, () => `UPDATE public.feature_flags SET enabled = false WHERE flag = 'rab_verified_booking_commission'`],
   ]) { psql(`${change};`); const v = verdict(); tamper[name] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo()};`); }
+  // A role that may read the receipts but not the rows must be told to stop, not to review.
+  psql(`CREATE ROLE crosswalk_reader; GRANT USAGE ON SCHEMA public, authz TO crosswalk_reader; GRANT SELECT ON ${ledger}, public.feature_flags TO crosswalk_reader;`);
+  const limited = verdict('SET ROLE crosswalk_reader;\n');
+  tamper['a role that may not read the rows'] = { noticed: limited.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: limited.result };
+  psql('DROP OWNED BY crosswalk_reader; DROP ROLE crosswalk_reader;');
   tamper['after undoing every change'] = verdict();
   writeFileSync(join(OUT, 'verifier-tamper.json'), JSON.stringify(tamper, null, 1));
   for (const problem of controlProblems(tamper)) { console.error(`::error::${problem}`); process.exitCode = 1; }
 }
 console.log(`${arm}: ${failed ? 'STOPPED' : 'completed'}; ${files.filter((f) => f.status === 'applied').length} files applied`);
 // A stop is a finding about the ordering, not a harness failure; compare.mjs decides.
+// Whoever goes on to use the finished database asks for --must-complete instead.
+if (failed && argv.includes('--must-complete')) process.exitCode = 1;
 // A refused fixture row is a harness failure: some data step ran against nothing.
 if (result.fixtureRefused.length) process.exitCode = 1;

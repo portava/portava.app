@@ -183,8 +183,17 @@ for (const a of HYBRIDS) { const m = new Map(json(a, `ledger-${last[a]}.json`).m
 const answers = (file) => { const all = Object.fromEntries(ARMS.map((a) => [a, existsSync(join(IN, a, file(a))) ? json(a, file(a)) : {}])); const names = [...new Set(ARMS.flatMap((a) => Object.keys(all[a])))]; return names.map((n) => [n, ...ARMS.map((a) => all[a][n] ?? '(absent)')]); };
 const probeRows = answers((a) => `probes-${last[a]}.json`).filter((r) => new Set(r.slice(1)).size > 1);
 const checkRows = answers(() => 'scenarios.json');
+// Each migration's own final check, run again at the end (recheck-postconditions.mjs). A check that
+// already fails on either clean order is not caused by combining them, so only the others are listed.
+const finalChecks = Object.fromEntries([...ARMS, G].filter((a) => existsSync(join(IN, a, 'postconditions.json'))).map((a) => [a, json(a, 'postconditions.json').lists]));
+const alone = new Set(['release', 'pr827'].flatMap((a) => (finalChecks[a]?.[a].failed ?? []).map((r) => r.check)));
+const finalRows = [...HYBRIDS, G].flatMap((a) => Object.entries(finalChecks[a] ?? {}).flatMap(([list, r]) => {
+  const rows = [...r.failed.filter((f) => !alone.has(f.check)).map((f) => [a, list, f.check, f.message]), ...r.refused.map((m) => [a, list, 'refused', m])];
+  return rows.length ? rows : [[a, list, 'none', '']];
+}));
 writeFileSync(join(OUT, 'readiness.csv'), csv([['probe', ...ARMS], ...probeRows]));
 writeFileSync(join(OUT, 'behaviour.csv'), csv([['check', ...ARMS], ...checkRows]));
+writeFileSync(join(OUT, 'final-checks.csv'), csv([['order', 'list of replaced checks', 'check that fails only when the histories are combined', 'message'], ...finalRows]));
 writeFileSync(join(OUT, 'summary.json'), JSON.stringify({ summary, stages: Object.fromEntries(ARMS.map((a) => [a, { server: result[a].server, completed: result[a].completed, stages: result[a].stages.map(({ pending, orphaned, ...s }) => ({ ...s, pending: pending.length, orphaned: orphaned.length })) }])), versusRelease, ledger }, null, 1));
 writeFileSync(join(OUT, 'overlaps.json'), JSON.stringify(real, null, 1));
 writeFileSync(join(OUT, 'overlaps.csv'), csv([['hybrid order', 'kind', 'object', 'result', 'release files', 'PR 827 files', 'files that changed it in the hybrid'], ...real.map((d) => [d.arm, d.kind, d.key, d.verdict, d.release.join(' '), d.pr827.join(' '), d.applied.join(' ')])]));
@@ -206,13 +215,14 @@ for (const a of Object.keys(result)) {
   for (const s of result[a].stages) if (s.applied !== s.pending.length || s.drifted.length || (s.alteredReceipts ?? []).length) problems.push(`${a} stage ${s.stage}: applied ${s.applied} of ${s.pending.length}, ${s.drifted.length} drifted, ${(s.alteredReceipts ?? []).length} receipts altered`);
   if (result[a].fixtureRefused?.length) problems.push(`${a}: ${result[a].fixtureRefused.length} fixture rows were refused`);
   if (!existsSync(join(IN, a, 'scenarios.json'))) problems.push(`${a}: the behaviour checks did not run`);
+  if (!finalChecks[a]?.both?.run) problems.push(`${a}: the final checks did not run again`);
 }
 for (const a of [...HYBRIDS, G]) { const p = existsSync(join(IN, a, 'proposals.json')) ? json(a, 'proposals.json') : {}; if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
 { const a = Object.entries(existsSync(join(IN, 'release', 'proposals.json')) ? json('release', 'proposals.json') : {}).find(([f]) => f.startsWith('a-'))?.[1];
   if (!a) problems.push('release: proposal A was not tried'); else if (a.applies.startsWith('error') || a.factsChanged.length || Object.keys(a.checksChanged).length) problems.push(`release: proposal A must change nothing there: ${a.applies}, ${a.factsChanged?.length} facts`); }
 // The committed evidence is the record. A rerun that disagrees, or a file nobody recorded, fails.
 const recorded = opt('recorded', null);
-if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'files-release.csv', 'files-pr827.csv', 'proposal-g.csv']) {
+if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'final-checks.csv', 'files-release.csv', 'files-pr827.csv', 'proposal-g.csv']) {
   const was = existsSync(join(recorded, f)) ? readFileSync(join(recorded, f), 'utf8').split('\n') : null;
   const now = existsSync(join(OUT, f)) ? readFileSync(join(OUT, f), 'utf8').split('\n') : [];
   if (!was) { problems.push(`evidence/${f} is not recorded`); continue; }

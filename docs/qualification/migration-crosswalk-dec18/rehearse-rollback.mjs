@@ -10,10 +10,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataSnapshot } from './data-snapshot.mjs';
+import { localDatabase } from './local-database.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(resolve(process.argv[process.argv.indexOf('--out') + 1]), 'shared-ci');
-let url = process.env.LOCAL_DB_URL ?? '';
-if (!/^postgres(ql)?:\/\/[^/]*@?127\.0\.0\.1:/.test(url)) { console.error('::error::refusing: LOCAL_DB_URL is not 127.0.0.1'); process.exit(2); }
+let url;
+try { ({ url } = localDatabase()); } catch (e) { console.error(`::error::refusing: ${e.message}`); process.exit(2); }
 const psql = (sql, flags = []) => { const r = spawnSync('psql', ['-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...flags, url, '-f', '-'], { input: sql, encoding: 'utf8', maxBuffer: 1 << 30 }); if (r.status !== 0) throw new Error(r.stderr.split('\n').filter((l) => /ERROR|DETAIL|HINT/.test(l)).join(' | ').replace(/psql:<stdin>:/g, 'line ')); return r.stdout; };
 const facts = (text) => new Map(text.split('\n').filter(Boolean).map((l) => { const [kind, key, def] = l.split('\t'); return [`${kind}\t${key}`, def]; }));
 const catalog = () => facts(psql(readFileSync(join(HERE, 'catalog.sql'), 'utf8'), ['-v', 'full=true']));

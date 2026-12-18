@@ -6,6 +6,8 @@
 # split, so arms can be compared test by test. "shared-ci+a" applies proposals/a-*.sql
 # to this disposable database first. Writes $OUT/suites/<tree>/<arm>/.
 set -euo pipefail
+# The PG* variables can send psql to another server whatever the URL says.
+for v in "${!PG@}"; do unset "$v"; done
 arm=$1; tree=$2; shards=${3:-4}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
@@ -22,7 +24,7 @@ initdb -U postgres -D "$work/base" --auth=trust --locale=C.UTF-8 -E UTF8 >/dev/n
 start "$work/base" 54340 portava_local
 export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:54340/portava_local"
 LOCAL_DB_TO=4044 LOCAL_DB_WORK="$work/up" bash "$root/artifacts/api-server/scripts/local-db/up.sh" | tail -n 1
-CROSSWALK_FIXTURE=off node "$here/replay.mjs" "${arm%%+*}" --pr827 "$root/pr827/artifacts/api-server/src/migrations" --out "$work/replay"
+CROSSWALK_FIXTURE=off node "$here/replay.mjs" "${arm%%+*}" --pr827 "$root/pr827/artifacts/api-server/src/migrations" --out "$work/replay" --must-complete
 psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c 'DROP EVENT TRIGGER crosswalk_ddl' -c 'DROP EVENT TRIGGER crosswalk_drop' -c 'DROP SCHEMA crosswalk CASCADE' 2>/dev/null
 if [[ $arm == *+* ]]; then
   letters=${arm#*+}
@@ -69,6 +71,8 @@ for ((s = 0; s < shards; s++)); do
     exit "$status"
   ) > "$out/shard-$s.log" 2>&1 & pids+=($!)
 done
-rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
-node "$here/check-suites.mjs" --dir "$out" --tree "$tree" --order "$arm" --required "$root/artifacts/api-server/scripts/local-db/run-tests.sh" || rc=1
-exit $rc
+shards_failed=0; for p in "${pids[@]}"; do wait "$p" || shards_failed=1; done
+# 0: all passed. 3: only failures that known-suite-failures.csv explains. 1: anything else.
+rc=0; node "$here/check-suites.mjs" --dir "$out" --tree "$tree" --order "$arm" --required "$root/artifacts/api-server/scripts/local-db/run-tests.sh" || rc=$?
+if [ "$rc" = 0 ] && [ "$shards_failed" = 1 ]; then echo "::error::a shard failed, but no failed test was reported"; rc=1; fi
+exit "$rc"

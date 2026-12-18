@@ -10,7 +10,8 @@ const script = name => fileURLToPath(new URL(name, import.meta.url));
 const file = 'example.db.test.mjs';
 const fixture = "import { test, describe } from 'node:test'; describe('group', () => { test('a', () => {}); test('a', () => {}); });";
 for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'lost duplicate on control',
-  'lost duplicate on hybrid', 'skip', 'todo', 'failed suite', 'missing arm']) {
+  'lost duplicate on hybrid', 'skip', 'todo', 'failed suite', 'missing arm', 'failed test',
+  'listed failure', 'listed failure on another order', 'listed failure that passes']) {
   test(scenario, t => {
     const root = mkdtempSync(join(tmpdir(), 'crosswalk-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -33,11 +34,17 @@ for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'l
           (arm === 'release' && scenario === 'lost duplicate on control')) rows.shift();
       if (target && ['skip', 'todo'].includes(scenario)) rows[0].status = scenario;
       if (target && scenario === 'failed suite') rows.find(r => r.kind === 'suite').status = 'fail';
+      if (target && ['failed test', 'listed failure', 'listed failure on another order'].includes(scenario)) rows[0].status = 'fail';
       writeFileSync(join(dir, 'shard-0.jsonl'), rows.map(row => JSON.stringify(row)).join('\n'));
     }
-    const result = run([script('compare-suites.mjs'), '--in', root]);
-    assert.equal(result.status, scenario === 'pass' ? 0 : 1, result.stderr);
+    const known = join(root, 'known.csv');
+    const order = scenario === 'listed failure on another order' ? 'pr827-first' : 'shared-ci';
+    writeFileSync(known, 'suites,order,file,test,finding\n' + (scenario.startsWith('listed failure') ? `release,${order},${file},"${records[0].name}",N1\n` : ''));
+    const result = run([script('compare-suites.mjs'), '--in', root, '--known', known]);
+    // A listed failure is explained, and still not a pass.
+    assert.equal(result.status, { pass: 0, 'listed failure': 3 }[scenario] ?? 1, result.stdout + result.stderr);
     const report = JSON.parse(readFileSync(join(root, 'suites', 'comparison.json'), 'utf8'));
-    assert.equal(report.findings.length === 0, scenario === 'pass');
+    assert.equal(report.findings.length === 0, ['pass', 'listed failure'].includes(scenario));
+    assert.equal(report.knownFailures.length, scenario === 'listed failure' ? 1 : 0);
   });
 }

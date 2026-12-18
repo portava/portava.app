@@ -12,6 +12,7 @@ const expectedStops = new Map([
   ['a function body changed outside the ledger', 'function body is not the expected one | public.trip_kernel_execute(jsonb)'],
   ['a grant changed outside the ledger', 'service_role SELECT on public.recommendations | not granted'],
   ['a PR 827 feature switched on', 'PR 827 feature flag rab_verified_booking_commission | ON'],
+  ['a role that may not read the rows', 'rows: refunds marked requested with no provider reference; check each with the provider before a server starts | this role cannot count them'],
 ]);
 
 export function controlProblems(results) {

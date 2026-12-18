@@ -5,7 +5,7 @@
 --
 -- It opens a READ ONLY transaction, reads catalogs, receipts and row counts, and
 -- rolls back. It prints no row contents. Run it as a role that can read the
--- ledger; a check the role cannot see is reported, never assumed to pass.
+-- ledger; a check this role may not make is a STOP, never assumed to pass.
 --   STOP    do not apply anything until it is explained
 --   REVIEW  a person must decide or confirm; see README.md
 --   OK/INFO no action
@@ -588,6 +588,7 @@ granted AS (
   SELECT 1, 'INFO', 'target', format('%s, PostgreSQL %s, as %s', current_database(), current_setting('server_version'), current_user)
   UNION ALL SELECT 2, CASE WHEN current_setting('transaction_read_only') = 'on' THEN 'OK' ELSE 'STOP' END, 'transaction is read only', current_setting('transaction_read_only')
   UNION ALL SELECT 3, CASE WHEN row_security_active('public.schema_migration_ledger'::regclass) THEN 'STOP' ELSE 'OK' END, 'ledger is fully visible to this role', (SELECT count(*) FROM ledger)::text || ' receipts'
+  UNION ALL SELECT 3, CASE WHEN row_security_active('public.feature_flags'::regclass) THEN 'STOP' ELSE 'OK' END, 'feature flags are fully visible to this role', (SELECT count(*) FROM public.feature_flags)::text || ' flags'
   UNION ALL SELECT 4, CASE WHEN proven + pending < files THEN 'STOP' WHEN proven > 0 AND pending > 0 THEN 'STOP' ELSE 'INFO' END, 'receipts: ' || part, format('%s of %s proven, %s pending%s%s', proven, files, pending, CASE WHEN left_out > 0 THEN format(', %s left out', left_out) ELSE '' END, CASE WHEN proven > 0 THEN format(', applied %s to %s', first_at, last_at) ELSE '' END) FROM part
   UNION ALL SELECT 5, CASE WHEN s LIKE '%part%' OR s NOT IN ('all,none,none','all,none,all','all,all,all','none,none,none','none,none,all','none,all,all') THEN 'STOP' ELSE 'INFO' END, 'history',
     CASE s WHEN 'none,none,none' THEN 'neither history applied' WHEN 'none,all,all' THEN 'release only, complete' WHEN 'all,none,none' THEN 'PR 827 only'
@@ -607,9 +608,9 @@ granted AS (
   UNION ALL SELECT 10, CASE WHEN f.unclear THEN 'REVIEW' ELSE 'STOP' END, CASE WHEN f.unclear THEN 'function body not checked: its history is only partly recorded' WHEN f.body_md5 = '' THEN 'function present, but the receipts say it should not be' WHEN p.oid IS NULL THEN 'function missing' ELSE 'function body is not the expected one' END, format('%s (expected from %s)', f.fn, f.set_by)
     FROM function_state f LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.fn)
     WHERE f.unclear OR CASE f.body_md5 WHEN '' THEN p.oid IS NOT NULL ELSE md5(p.prosrc) IS DISTINCT FROM f.body_md5 END
-  UNION ALL SELECT 11, CASE WHEN n = 'absent' OR n = '0' THEN 'OK' WHEN n = 'hidden' THEN 'REVIEW' WHEN before_file <> '' AND before_state = 'proven' THEN 'INFO' ELSE verdict END, 'rows: ' || label, CASE n WHEN 'absent' THEN 'the table or column does not exist here' WHEN 'hidden' THEN 'this role cannot count them' ELSE n END FROM counted
+  UNION ALL SELECT 11, CASE WHEN n = 'absent' OR n = '0' THEN 'OK' WHEN n = 'hidden' THEN 'STOP' WHEN before_file <> '' AND before_state = 'proven' THEN 'INFO' ELSE verdict END, 'rows: ' || label, CASE n WHEN 'absent' THEN 'the table or column does not exist here' WHEN 'hidden' THEN 'this role cannot count them' ELSE n END FROM counted
   UNION ALL SELECT 12, CASE WHEN f.enabled THEN 'STOP' ELSE 'OK' END, 'PR 827 feature flag ' || feature.flag, CASE WHEN f.flag IS NULL THEN 'absent' WHEN f.enabled THEN 'ON; release-only servers do not support it' ELSE 'off' END FROM feature LEFT JOIN public.feature_flags f ON f.flag = feature.flag
-  UNION ALL SELECT 13, CASE answer WHEN 'true' THEN 'OK' WHEN 'false' THEN 'STOP' ELSE 'REVIEW' END, 'readiness ' || fn, answer FROM probe
+  UNION ALL SELECT 13, CASE answer WHEN 'true' THEN 'OK' ELSE 'STOP' END, 'readiness ' || fn, CASE answer WHEN 'hidden' THEN 'this role cannot ask' ELSE coalesce(answer, 'no answer') END FROM probe
 )
 SELECT status, item, detail FROM report
 UNION ALL SELECT 'RESULT', set_config('crosswalk.result', CASE WHEN bool_or(status = 'STOP') THEN 'STOP' WHEN bool_or(status = 'REVIEW') THEN 'REVIEW' ELSE 'OK' END, true), format('%s stop, %s review', count(*) FILTER (WHERE status = 'STOP'), count(*) FILTER (WHERE status = 'REVIEW')) FROM report;

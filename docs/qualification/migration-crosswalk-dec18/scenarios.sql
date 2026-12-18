@@ -1,6 +1,71 @@
 -- Behaviour checks run on the finished database of every order. Each block runs
 -- alone and is rolled back. The printed value, or the SQLSTATE and message, is the
 -- result; compare.mjs lists the checks whose result depends on the history.
+-- Everything above the first check runs before each check.
+-- Money helpers for the checks below: post one ledger transaction the way both servers do, open
+-- a booking with PR 827's cumulative allocation, accept a lost dispute with release's evidence.
+CREATE FUNCTION pg_temp.cw_post(key text, kind text, booking text, lines jsonb) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l record; entries jsonb := '[]'; credit bigint := 0; best text; top bigint := 0; account text;
+BEGIN
+  FOR l IN SELECT k, v::bigint AS amount FROM jsonb_each_text(lines) AS x(k, v) ORDER BY k LOOP
+    account := public.payment_account_ensure(jsonb_build_object('account_type',l.k,'currency','USD') || CASE l.k
+      WHEN 'user_payable' THEN '{"owner_kind":"user","profile_id":"00000000-0000-4000-a000-00000000000a"}'::jsonb
+      WHEN 'processor_clearing' THEN '{"owner_kind":"processor","owner_label":"fixture"}'::jsonb
+      ELSE '{"owner_kind":"platform","owner_label":"portava"}'::jsonb END)->>'account_id';
+    entries := entries || jsonb_build_object('account_id',account,'amount_minor',l.amount,'entry_reason',
+      CASE WHEN cw_post.kind<>'capture' THEN cw_post.kind WHEN l.k IN ('platform_revenue','hold_reserve') THEN 'platform_fee' ELSE 'principal' END);
+    IF l.amount > 0 THEN credit := credit + l.amount; END IF;
+    IF l.amount > top THEN top := l.amount; best := account; END IF;
+  END LOOP;
+  PERFORM public.payment_post_transaction(jsonb_build_object('scope','rab_payments','idempotency_key',key,'kind',kind,'currency','USD',
+    'original_currency','USD','original_amount_minor',credit,'cause_kind','booking','cause_id',booking,'subject_kind','booking','subject_id',booking,
+    'attribution_version','cw','beneficiary_account_id',best,'occurred_at','2026-12-01T00:00:00Z','entries',entries));
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  RETURN kind || ' booked';
+END $$;
+CREATE FUNCTION pg_temp.cw_cumulative_booking() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE public.feature_flags SET enabled=true WHERE flag='rab_cumulative_booking_allocation';
+  INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,category,city,duration_h,status)
+    VALUES ('00000000-0000-4000-b800-000000000041','00000000-0000-4000-b600-000000000001','00000000-0000-4000-a000-00000000000b','2027-06-01','food','Da Nang',2,'scheduled');
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
+    VALUES ('00000000-0000-4000-bd00-000000000041','00000000-0000-4000-b800-000000000041',1,'fixture','cw-pay-41','cw','00000000-0000-4000-bb00-000000000001','destination','succeeded','USD',2000,2000,0,0,0,200,0,0,1000,'fixture','none','VN','VN',2000);
+  SET LOCAL session_replication_role = origin;
+END $$;
+CREATE FUNCTION pg_temp.cw_lose_dispute(payment text, booking text, amount bigint) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE public.rent_buddy_booking_payments SET state='reversed', disputes=jsonb_build_object('cw-dispute',jsonb_build_object('reconcile',null,
+    'accepted',jsonb_build_object('state','lost','amountMinor',amount,'currency','USD','updatedAt','2026-12-01T00:00:00.000Z'))) WHERE id=payment::uuid;
+  RETURN pg_temp.cw_post('rabpay:'||payment||':dispute:cw-dispute:lost','chargeback',booking,jsonb_build_object('user_payable',-amount,'processor_clearing',amount));
+END $$;
+CREATE FUNCTION pg_temp.cw_balance(booking text) RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(kind || '=' || total, ' ' ORDER BY kind) FROM (SELECT a.account_type AS kind, sum(e.amount_minor) AS total FROM public.payment_ledger_entries e
+    JOIN public.payment_transactions t ON t.id=e.transaction_id JOIN public.payment_accounts a ON a.id=e.account_id WHERE t.subject_id=booking GROUP BY 1) x
+$$;
+CREATE FUNCTION pg_temp.cw_allocated() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE answer text;
+BEGIN
+  IF to_regclass('public.rent_buddy_ledger_allocation_cursors') IS NULL THEN RETURN 'no allocation table'; END IF;
+  EXECUTE $q$SELECT string_agg(kind||' '||amount_minor||'/'||fee_minor,', ' ORDER BY kind) FROM public.rent_buddy_ledger_allocation_cursors$q$ INTO answer;
+  RETURN answer;
+END $$;
+-- A booking whose commission PR 827 holds until the traveler confirms: its verified capture, and a dispute proof if asked.
+CREATE FUNCTION pg_temp.cw_held_commission(disputed boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,category,city,duration_h,status,ledger_allocation_version,hold_booking_commission,booking_rate_terms)
+    VALUES ('00000000-0000-4000-b800-000000000042','00000000-0000-4000-b600-000000000001','00000000-0000-4000-a000-00000000000b','2026-11-01','food','Da Nang',2,'completed',2,true,
+      '{"version":"cw","buddyCommissionBps":1000,"launchCashShareBps":0,"referralNetCommissionBps":0}');
+  INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,intent_ref,intent_state,recipient_ref,recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
+    VALUES ('00000000-0000-4000-bd00-000000000042','00000000-0000-4000-b800-000000000042',1,'fixture','cw-pay-42','cw-intent-42','succeeded','cw','00000000-0000-4000-bb00-000000000001','destination','succeeded','USD',2000,2000,0,0,0,200,0,0,1000,'rab-booking/cw','none','VN','VN',2000);
+  INSERT INTO public.rent_buddy_commission_proofs(booking_id,payment_id,provider,event_id,kind,reference,currency,amount_minor,booked_commission_minor,collected_fee_minor,rate_version,occurred_at)
+    VALUES ('00000000-0000-4000-b800-000000000042','00000000-0000-4000-bd00-000000000042','fixture','cw-ev-1','capture','cw-intent-42','USD',2000,200,200,'rab-booking/cw','2026-11-01');
+  IF disputed THEN INSERT INTO public.rent_buddy_commission_proofs(booking_id,payment_id,provider,event_id,kind,reference,currency,amount_minor,occurred_at)
+    VALUES ('00000000-0000-4000-b800-000000000042','00000000-0000-4000-bd00-000000000042','fixture','cw-ev-2','dispute','cw-dispute','USD',0,'2026-11-02'); END IF;
+  SET LOCAL session_replication_role = origin;
+  PERFORM pg_temp.cw_post('rabpay:00000000-0000-4000-bd00-000000000042:v2:capture:0:0:2000:200:'||repeat('c',64),'capture','00000000-0000-4000-b800-000000000042','{"processor_clearing":-2000,"user_payable":1800,"hold_reserve":200}');
+END $$;
 
 -- check: service role access to ranking_debug_samples (select, insert) and its purge flag
 SELECT has_table_privilege('service_role','public.ranking_debug_samples','SELECT'), has_table_privilege('service_role','public.ranking_debug_samples','INSERT'), EXISTS(SELECT FROM public.feature_flags WHERE flag='ranking_debug_samples_purge_enabled');
@@ -144,3 +209,43 @@ SELECT has_column_privilege('authenticated','public.post_media','storage_path','
 INSERT INTO public.rent_buddy_landmark_photos(id,owner_id,package_id,ready) VALUES ('00000000-0000-4000-c100-000000000001','00000000-0000-4000-a000-00000000000c','00000000-0000-4000-b700-000000000001',true);
 DELETE FROM auth.users WHERE id='00000000-0000-4000-a000-00000000000c';
 SELECT count(*) FROM public.rent_buddy_landmark_photos WHERE owner_id='00000000-0000-4000-a000-00000000000c';
+-- check: release books a capture for a booking on PR 827's cumulative allocation
+SELECT pg_temp.cw_cumulative_booking();
+SELECT pg_temp.cw_post('rabpay:00000000-0000-4000-bd00-000000000041:captured:2000:fee:200','capture','00000000-0000-4000-b800-000000000041','{"processor_clearing":-2000,"user_payable":1800,"platform_revenue":200}');
+-- check: a fully lost dispute after a cumulative capture (booked, balances, allocated so far, open dispute findings)
+SELECT pg_temp.cw_cumulative_booking();
+SELECT pg_temp.cw_post('rabpay:00000000-0000-4000-bd00-000000000041:v2:capture:0:0:2000:200:'||repeat('a',64),'capture','00000000-0000-4000-b800-000000000041','{"processor_clearing":-2000,"user_payable":1800,"platform_revenue":200}');
+SELECT pg_temp.cw_lose_dispute('00000000-0000-4000-bd00-000000000041','00000000-0000-4000-b800-000000000041',2000);
+SELECT pg_temp.cw_balance('00000000-0000-4000-b800-000000000041');
+SELECT pg_temp.cw_allocated();
+SELECT count(*) FROM public.rab_dispute_findings() WHERE payment_id='00000000-0000-4000-bd00-000000000041';
+-- check: a partly lost dispute, then a cumulative refund (booked, balances, allocated so far)
+SELECT pg_temp.cw_cumulative_booking();
+SELECT pg_temp.cw_post('rabpay:00000000-0000-4000-bd00-000000000041:v2:capture:0:0:2000:200:'||repeat('a',64),'capture','00000000-0000-4000-b800-000000000041','{"processor_clearing":-2000,"user_payable":1800,"platform_revenue":200}');
+SELECT pg_temp.cw_lose_dispute('00000000-0000-4000-bd00-000000000041','00000000-0000-4000-b800-000000000041',500);
+SELECT pg_temp.cw_post('rabpay:00000000-0000-4000-bd00-000000000041:v2:refund:0:0:1000:100:'||repeat('b',64),'refund','00000000-0000-4000-b800-000000000041','{"processor_clearing":1000,"user_payable":-900,"platform_revenue":-100}');
+SELECT pg_temp.cw_balance('00000000-0000-4000-b800-000000000041');
+SELECT pg_temp.cw_allocated();
+-- check: held commission is earned, then the dispute is lost (balances before, booked, balances after, commission entries)
+SELECT pg_temp.cw_held_commission(false);
+INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,from_status,to_status) VALUES ('00000000-0000-4000-b800-000000000042','00000000-0000-4000-a000-00000000000b','traveler_confirmed','completed_pending_traveler_confirmation','completed');
+SELECT pg_temp.cw_balance('00000000-0000-4000-b800-000000000042');
+SELECT pg_temp.cw_lose_dispute('00000000-0000-4000-bd00-000000000042','00000000-0000-4000-b800-000000000042',2000);
+SELECT pg_temp.cw_balance('00000000-0000-4000-b800-000000000042');
+SELECT string_agg(amount_minor::text,',') FROM public.rent_buddy_commission_entries WHERE booking_id='00000000-0000-4000-b800-000000000042';
+-- check: the dispute is lost, then the traveler confirms the service (booked, balances after confirming, commission entries)
+SELECT pg_temp.cw_held_commission(false);
+SELECT pg_temp.cw_lose_dispute('00000000-0000-4000-bd00-000000000042','00000000-0000-4000-b800-000000000042',2000);
+INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,from_status,to_status) VALUES ('00000000-0000-4000-b800-000000000042','00000000-0000-4000-a000-00000000000b','traveler_confirmed','completed_pending_traveler_confirmation','completed');
+SELECT pg_temp.cw_balance('00000000-0000-4000-b800-000000000042');
+SELECT count(*) FROM public.rent_buddy_commission_entries WHERE booking_id='00000000-0000-4000-b800-000000000042';
+-- check: commission entries after a won dispute when release's worker handled it
+SELECT pg_temp.cw_held_commission(false);
+UPDATE public.rent_buddy_booking_payments SET disputes='{"cw-dispute":{"accepted":{"state":"won","amountMinor":2000,"currency":"USD","updatedAt":"2026-12-01T00:00:00.000Z"},"reconcile":null}}' WHERE id='00000000-0000-4000-bd00-000000000042';
+INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,from_status,to_status) VALUES ('00000000-0000-4000-b800-000000000042','00000000-0000-4000-a000-00000000000b','traveler_confirmed','completed_pending_traveler_confirmation','completed');
+SELECT count(*) FROM public.rent_buddy_commission_entries WHERE booking_id='00000000-0000-4000-b800-000000000042';
+-- check: commission entries after a won dispute when PR 827's worker left its dispute proof
+SELECT pg_temp.cw_held_commission(true);
+UPDATE public.rent_buddy_booking_payments SET disputes='{"cw-dispute":{"accepted":{"state":"won","amountMinor":2000,"currency":"USD","updatedAt":"2026-12-01T00:00:00.000Z"},"reconcile":null}}' WHERE id='00000000-0000-4000-bd00-000000000042';
+INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,from_status,to_status) VALUES ('00000000-0000-4000-b800-000000000042','00000000-0000-4000-a000-00000000000b','traveler_confirmed','completed_pending_traveler_confirmation','completed');
+SELECT count(*) FROM public.rent_buddy_commission_entries WHERE booking_id='00000000-0000-4000-b800-000000000042';

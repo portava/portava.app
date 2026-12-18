@@ -22,8 +22,8 @@ test('an unrelated stop cannot satisfy a control and the final verdict must matc
     'a receipt whose checksum differs': { noticed: ['STOP | history | not a recognised state'] },
     'after undoing every change': { ...before, stops: ['STOP | another reason'] },
   };
-  assert.equal(controlProblems(results).length, 7);
+  assert.equal(controlProblems(results).length, 8);
   results['a receipt whose checksum differs'].noticed.push('STOP | receipt drifted | 4046_rent_buddy_host_trip_sharing.sql');
   results['after undoing every change'] = before;
-  assert.equal(controlProblems(results).length, 5);
+  assert.equal(controlProblems(results).length, 6);
 });

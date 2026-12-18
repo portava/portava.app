@@ -2,6 +2,8 @@
 # run-arm.sh <arm> <port>: new cluster, shared history through 4043, then one replay.
 # PostgreSQL's bin directory must be on PATH. Writes to $OUT/<arm>.
 set -euo pipefail
+# The PG* variables can send psql to another server whatever the URL says.
+for v in "${!PG@}"; do unset "$v"; done
 arm=$1; port=$2
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)

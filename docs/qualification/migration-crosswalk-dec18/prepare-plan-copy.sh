@@ -2,6 +2,8 @@
 # Give the plan-only differ its own cluster. The original databases, especially
 # the one used by the rollback rehearsal, must retain every CHECK even on error.
 set -euo pipefail
+# The PG* variables can send psql to another server whatever the URL says.
+for v in "${!PG@}"; do unset "$v"; done
 source_port=$1
 case "$source_port" in 54331|54333|54334|54335) ;; *) exit 2 ;; esac
 port=$((source_port + 40))
