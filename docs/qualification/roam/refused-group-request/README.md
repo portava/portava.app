@@ -34,7 +34,20 @@ Migration 4384 releases the review slot only for joining_closed, party_unavailab
 
 Trips retains the receipt, starts a fresh proposal after a confirmed refusal and reuses that new ID after a lost reply. All 50 mounted Roam journey tests passed. A disposable PostgreSQL index fixture passed apply, rollback, reapply, retry and uniqueness checks. Once two reviews share a key, rollback fails atomically and retains the receipts. Pause submissions and reconcile those records before attempting rollback.
 
-The full database case in `roamRefusedReview.db.test.ts` exercises host pause, reopen, duplicate proposals, fresh consent and receipt replay. Its GitHub result and target rollout remain outstanding. The frozen scores are unchanged.
+## Database verification through 4387
+
+The [earlier hosted job](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073811) at `5705d5a7f` recorded a pass for the original pause and reopen case in shard 2 before cancellation. The overall job did not pass.
+
+On December 18 the expanded [refusal suite](../../../../artifacts/api-server/src/test/db/roamRefusedReview.db.test.ts) passed all four cases on each disposable PostgreSQL 16.15 replay through 4387. The five histories were release, release-first, PR 827-first, merged and shared CI with proposal G. Each run rolled back its own fixtures.
+
+| Refusal | Initial state | Retry |
+| --- | --- | --- |
+| joining_closed | Host paused the outing | Host reopened it for the same two people |
+| full | One of two seats already approved, waitlist off | Existing traveler withdrew |
+| waitlist | One of two seats already approved, waitlist on | Existing traveler withdrew |
+| party_unavailable | Two travelers requested one available seat on a one-seat outing | Only the booker applied again |
+
+Each refusal left the booker without a party. A fresh review started with zero consents, rejected premature submission and blocked duplicate proposals both before and after submission. Replaying the old request returned the original receipt. Only the new request reached approval, with exactly the new party size occupying seats. The two capacity tests seeded a competing approved traveler directly and used the admission command for withdrawal. The suite is now required by the local database runner. Hosted verification of the expanded cases, target rollout and independent grading remain open. The frozen scores are unchanged.
 
 ## Decision left open
 
