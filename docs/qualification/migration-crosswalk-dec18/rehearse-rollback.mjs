@@ -91,6 +91,12 @@ const csv = [['order', 'migration', 'rollback file', 'result', 'facts it changed
 mkdirSync(join(OUT, '../comparison'), { recursive: true });
 writeFileSync(join(OUT, '../comparison/rollback.csv'), csv);
 const fail = (m) => { console.error(`::error::${m}`); process.exitCode = 1; };
+// The three Roam endpoints require migration receipts. A restored function
+// body or dropped endpoint with a live receipt would incorrectly pass the gate.
+for (const step of steps.filter(s => /^(4388|4389|4390)_roam_/.test(s.file))) {
+  if (step.outcome !== 'ran' || step.receiptKept)
+    fail('incomplete Roam rollback: ' + step.file);
+}
 const at = process.argv.indexOf('--recorded');
 if (at > 0) {
   const was = join(resolve(process.argv[at + 1]), 'rollback.csv');

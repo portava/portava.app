@@ -1245,4 +1245,25 @@ router.get(
     );
   }),
 );
+const calendarAction = z.union([
+  z.object({ action: z.literal("list") }).strict(),
+  z.object({ action: z.enum(["save", "remove"]), outing: uuid }).strict(),
+]);
+router.post(
+  "/roam/calendar",
+  asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const ctx = await session(req, res);
+    if (!ctx) return;
+    const parsed = calendarAction.safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    const terms = parsed.data;
+    respond(res, await ctx.client.rpc("roam_calendar", {
+      actor: ctx.actor, op: terms.action, outing: terms.action === "list" ? null : terms.outing,
+    }));
+  }),
+);
 export default router;

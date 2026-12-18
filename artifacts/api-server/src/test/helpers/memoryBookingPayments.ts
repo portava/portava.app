@@ -195,11 +195,13 @@ export function createMemoryStore(): MemoryStore {
       return ok;
     }),
     findRefundByRef: (provider, ref) => r("findRefundByRef", () => clone([...refunds.values()].find((x) => x.provider === provider && x.refundRef === ref) ?? null)),
-    updateRefund: (id, patch, from) => w("updateRefund", () => {
+    updateRefund: (id, patch, held) => w("updateRefund", () => {
       const x = refunds.get(id);
-      if (!x) return { ok: false, conflict: false, detail: "no refund" };
-      if (from !== undefined && x.state !== from) return { ok: false, conflict: true, detail: "refund changed" };
-      refunds.set(id, { ...x, ...clone(patch) });
+      if (!x) return { ok: false, conflict: held !== undefined, detail: "no refund" };
+      if (held && (!held.states.includes(x.state) || (held.refundRef === null && x.refundRef !== null) || (held.updatedAt !== undefined && x.updatedAt !== held.updatedAt))) {
+        return { ok: false, conflict: true, detail: "refund changed" };
+      }
+      refunds.set(id, { ...x, updatedAt: new Date().toISOString(), ...clone(patch) });
       return ok;
     }),
     listRefundsForPayment: (id) => r("listRefundsForPayment", () => clone([...refunds.values()].filter((x) => x.bookingPaymentId === id))),

@@ -163,6 +163,7 @@ jest.mock('../../../src/services/discovery', () => ({
 // NOTE: intentionally exhaustive — network service, not under test here. One
 // item, so the Live Pulse card mounts and its deep link can enter a mode.
 jest.mock('../../../src/services/livePulse', () => ({
+  ...jest.requireActual('../../../src/services/livePulse'),
   getLivePulseItems: jest.fn().mockResolvedValue({
     ok: true,
     items: [{ id: 'p1', item_type: 'event', title: 'Something is happening' }],

@@ -721,6 +721,9 @@ export type RefundReason =
   | "duplicate";
 
 export interface RefundPaymentRequest {
+  /** Immutable record creation time on retry of an uncertain booking refund.
+   * Local dispatch policy only. Never part of the provider request or key. */
+  readonly retryOfCreatedAt?: string;
   readonly idempotencyKey: string;
   readonly intent: IntentHandle;
   /** Minor units to refund in the intent's currency, or `full` for everything not yet refunded. */

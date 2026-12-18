@@ -182,3 +182,56 @@ describe('a payment that was started and has no outcome yet', () => {
     expect(await screen.findByText('The fare decision was refused. Review the current details.')).toBeTruthy();
   });
 });
+
+describe('a held payment that cannot be taken', () => {
+  const because = (capture_blocked: string, more: object = {}) => ({ ...held, captured: 0, refunded: 0, can_capture: false, capture_blocked, ...more });
+  const ENDS = ' The hold ends when it expires, or when Test transit releases it and you ask for that here.';
+  const CHANGED = '. What was agreed has changed since you approved it.';
+  const NOT_NOW = " now. An approval may be missing, somebody's plans may have changed, or the plan may be closed.";
+
+  it('does not describe a refused new hold as money already held', async () => {
+    await open({ ...held, state: 'authorized_by_payer', can_place_hold: false, can_capture: false, hold_blocked: 'terms_changed' });
+    expect(await screen.findByText('You cannot place this hold' + CHANGED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Place fare hold/ })).toBeNull();
+    expect(screen.queryByText(/The hold ends when/)).toBeNull();
+  });
+
+  it.each([
+    ['terms_changed', {}, 'You cannot pay this' + CHANGED + ENDS],
+    ['expired', {}, 'You cannot pay this. The time for it has passed.' + ENDS],
+    ['not_now', {}, 'You cannot pay this' + NOT_NOW + ENDS],
+    ['terms_changed', { capture_pending: true }, 'You cannot try this again' + CHANGED + ENDS],
+    ['not_now', { capture_pending: true }, 'You cannot try this again' + NOT_NOW + ENDS],
+    ['terms_changed', { can_void: true }, 'You cannot pay this' + CHANGED + ' Test transit has released it. Ask for the release below to end the hold.'],
+  ])('%s %j: says why and what ends the hold, and offers no payment that would be refused', async (reason, more, text) => {
+    await open(because(reason, more));
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+    expect(!!screen.queryByText(/It may still go through\./)).toBe('capture_pending' in more);
+    expect(!!screen.queryByRole('button', { name: /^Request release of fare hold/ })).toBe('can_void' in more);
+  });
+
+  it('is offered again once the record allows it, and a reason this version does not know does not hide the history', async () => {
+    await open(because('not_now'), { ...because('something newer'), id: uid(23), provider: 'Other transit' });
+    expect(await screen.findAllByText(/^You cannot pay this/)).toHaveLength(1);
+    expect(screen.getByText(/^Other transit/)).toBeTruthy();
+    call.mockResolvedValueOnce(ok(held) as never);
+    await fireEvent.press(await button(HISTORY));
+    expect(await button(PAY)).toBeTruthy();
+    expect(screen.queryByText(/^You cannot/)).toBeNull();
+  });
+
+  it('a release that met a payment already taken is not shown as still on its way', async () => {
+    const ASKED = 'Release of the uncaptured payment requested', TAKEN = 'A release was requested, but the payment was taken.';
+    const asked = { ...held, captured: 0, refunded: 0, can_capture: false, withdrawn: true, void_requested: true };
+    await open(asked, { ...asked, id: uid(23), state: 'canceled', processorExposure: 0 });
+    expect(await screen.findAllByText(ASKED)).toHaveLength(2);
+    expect(screen.queryByText(TAKEN)).toBeNull();
+    const { captured: _, refunded: __, ...unread } = asked;
+    call.mockResolvedValueOnce(ok({ ...captured, withdrawn: true, void_requested: true },
+      { ...unread, id: uid(23), state: 'reconciling', last_verified: { at: '2026-12-18T10:00:00Z', captured: 1200, refunded: 0 } }) as never);
+    await fireEvent.press(await button(HISTORY));
+    expect(await screen.findAllByText(TAKEN)).toHaveLength(2);
+    expect(screen.queryByText(ASKED)).toBeNull();
+  });
+});

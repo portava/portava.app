@@ -90,6 +90,30 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,user_id,'USD',100,1,0 FROM user_deletion_requests;`);
     assert.deepEqual([found.verdict, found.open_deletions_with_unread_records], ['review_receipts', { trail_trip_funding: 1 }]);
   });
+  it('flags an open Buddy profile even with zero rescue replies when the worker cannot check the hold', () => {
+    const owner = `${row('pending')} INSERT INTO public.rent_buddy_profiles(user_id,city)
+      SELECT user_id,'SYNTHETIC' FROM public.user_deletion_requests WHERE status='pending';`;
+    const found = check(owner);
+    assert.equal(found.verdict, 'review_receipts');
+    assert.equal(found.buddy_owners_with_uncheckable_rescue_hold, 1);
+    assert.deepEqual(found.open_deletions_with_unread_records, {});
+    assert.equal(check(row('pending')).buddy_owners_with_uncheckable_rescue_hold, 0);
+    const readable = check(owner + ' GRANT SELECT (buddy) ON public.rab_rescue_responses TO service_role;');
+    assert.deepEqual([readable.verdict, readable.buddy_owners_with_uncheckable_rescue_hold], ['clear', 0]);
+    const other = check(owner + ' GRANT SELECT (revision) ON public.rab_rescue_responses TO service_role;');
+    assert.deepEqual([other.verdict, other.buddy_owners_with_uncheckable_rescue_hold], ['review_receipts', 1]);
+    const older = check(owner + ' ALTER TABLE public.rab_rescue_responses RENAME TO absent_responses;');
+    assert.deepEqual([older.verdict, older.buddy_owners_with_uncheckable_rescue_hold], ['clear', 0]);
+  });
+  it('counts only open Buddy owners and keeps retired objects blocking even when there are unread holds', () => {
+    const world = [
+      row('pending'), row('failed', { retry_count: '1' }), row('executing', claimed("'infinity'")),
+      row('executed'), "INSERT INTO public.rent_buddy_profiles(user_id,city) SELECT user_id,'SYNTHETIC' FROM public.user_deletion_requests;",
+      'ALTER TABLE public.user_deletion_requests ADD COLUMN auth_check_after timestamptz;',
+    ].join('\n');
+    const found = check(world);
+    assert.deepEqual([found.verdict, found.buddy_owners_with_uncheckable_rescue_hold], ['blocked', 3]);
+  });
   it('finds a dispatched deletion that a Saved collection refuses', () => {
     const found = check(`${row('executing', { ...claimed("'infinity'"), execution_subject_id: "'$id'", failure_code: "'auth_delete_dispatched'" })}
       INSERT INTO collections(owner_id,name,is_default) SELECT user_id,'Saved',true FROM user_deletion_requests WHERE status='executing';`);

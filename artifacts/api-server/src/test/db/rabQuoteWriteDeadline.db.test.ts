@@ -130,6 +130,7 @@ describe("RAB-05 quoted answers are decided at the write", { skip: !HAVE_DB && "
     // Receipts and notices are append-only by design; only this disposable harness role may remove its own rows.
     exec(`SET LOCAL session_replication_role=replica;
       DELETE FROM public.rab_action_receipts WHERE buddy_id='${buddy}';
+      DELETE FROM public.rab_accepted_segment_terms WHERE booking_id IN ${mine};
       DELETE FROM public.rab_appointment_notices WHERE offer_id IN ${mine};
       DELETE FROM public.buddy_booking_events WHERE booking_id IN ${mine};
       DELETE FROM public.rab_trip_projections WHERE request_id IN ${mine};

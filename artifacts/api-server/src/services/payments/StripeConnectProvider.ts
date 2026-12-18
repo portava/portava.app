@@ -220,6 +220,7 @@ export const fetchStripeTransport: StripeTransport = async (req) => {
     method: req.method,
     headers: req.headers,
     body: req.method === "POST" ? new URLSearchParams(req.form.map(([k, v]): [string, string] => [k, v])).toString() : undefined,
+    redirect: "manual", // followed, a redirect would be judged by where it leads, and a 307 would send the request again
     signal: AbortSignal.timeout(20_000),
   });
   const text = await res.text();
@@ -347,7 +348,9 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const refusalOf = (status: number, error: Obj | null): PaymentRefusal => {
     const code = safeCode(error?.["code"]);
     const type = safeCode(error?.["type"]);
-    if (status === 0 || status >= 500) return paymentUnavailable(id, "provider_unreachable", `Stripe answered ${status || "nothing"}`, true);
+    // Only a 4xx that Stripe finished is a refusal. A success that cannot be read, a redirect and a timeout (408) do not
+    // say what became of the request: it may have been carried out.
+    if (status < 400 || status === 408 || status >= 500) return paymentUnavailable(id, "provider_unreachable", `Stripe answered ${status || "nothing"}${status < 400 && status ? ", unreadable" : ""}`, true);
     if (status === 429) return paymentUnavailable(id, "rate_limited", "Stripe rate-limited the request", true);
     if (status === 401 || status === 403) return paymentFailed(id, "provider_error", `Stripe refused the key (${status})`);
     // The same key is being worked on right now (docs.stripe.com/error-codes): the first request stands, so this is no refusal of it.
@@ -665,7 +668,16 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       form.push([`metadata[${META.refundReason}]`, req.reason], [`metadata[${META.refundRequest}]`, req.idempotencyKey]);
       // Stripe answers a repeated key only for a day. A charge with money already gone back may hold THIS refund: look before asking.
       let made: Obj | null = null;
-      if (before.value.amountRefundedMinor > 0) {
+      const lookedAt = isoFromUnix(Math.floor(nowMs() / 1000));
+      // Stripe v1 can forget keys after 24 hours. Use the release's conservative
+      // 23-hour send window, measured from creation, never from a retry's write.
+      // An old or uncertain clock allows lookup only, even for a stale charge read.
+      const lookupOnly = () => {
+        if (req.retryOfCreatedAt === undefined) return false;
+        const age = nowMs() - Date.parse(req.retryOfCreatedAt);
+        return !(age >= 0 && age < 23 * 3_600_000);
+      };
+      if (before.value.amountRefundedMinor > 0 || lookupOnly()) {
         const list = await send("GET", "/v1/refunds", { query: [["payment_intent", req.intent.intentRef], ["limit", "100"]], account: req.intent.recipientRef });
         if (!list.ok) return list.refusal;
         made = (Array.isArray(list.body["data"]) ? (list.body["data"] as unknown[]) : []).filter(isObj)
@@ -673,16 +685,22 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         if (!made && list.body["has_more"] === true) return paymentFailed(id, "provider_error", "this charge has more refunds than can be searched for the original request");
         if (made && req.amountMinor !== "full" && int(made["amount"]) !== req.amountMinor) return paymentFailed(id, "idempotency_conflict", "this request already made a refund of another amount");
       }
+      // Repeat the check after I/O, immediately before a possible write.
+      if (!made && lookupOnly()) return paymentUnavailable(id, "provider_unreachable", "refund retry window closed without a matching provider receipt", true);
       const r: Call = made ? { ok: true, body: made } : await send("POST", "/v1/refunds", { form, account: req.intent.recipientRef, idempotencyKey: req.idempotencyKey });
       if (!r.ok) return r.refusal;
       // The fee refunded by THIS refund is what the platform's application fee says now, less what it said before.
+      // The refund is made by now: why this read failed says nothing about it, and must not read as its refusal.
       const after = await readIntentFull(req.intent);
-      if (after.status !== "ok") return after.status === "failed" || after.status === "unavailable" ? after : malformed("payment intent");
+      if (after.status !== "ok") return paymentUnavailable(id, "provider_unreachable", `the refund was made, and its charge could not be read again (${after.status}: ${after.reason})`, true);
       const snap = refundSnapshot(r.body, req.intent.recipientRef as string, {
         feeRefundedMinor: Math.max(0, after.value.platformFeeRefundedMinor - before.value.platformFeeRefundedMinor),
         fullyRefunded: after.value.amountCapturedMinor > 0 && after.value.amountRefundedMinor >= after.value.amountCapturedMinor,
         reason: req.reason,
-      }, nowIso());
+        // The time Stripe said this: when it made the refund, or when the refund was looked up, in whole seconds like its
+        // events. A later time would make an event sent while the charge was read again look old, and an earlier one would
+        // let an event from before the look-up replace what was found.
+      }, (made ? lookedAt : isoFromUnix(r.body["created"])) ?? nowIso());
       return snap ? paymentOk(id, snap) : malformed("refund");
     },
 

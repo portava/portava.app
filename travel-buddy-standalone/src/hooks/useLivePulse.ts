@@ -7,11 +7,13 @@
  *  - Exposes refresh(), dismiss(id), and changeContext(ctx).
  *  - Post-action refresh trigger via triggerRefresh().
  */
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
 import {
   getLivePulseItems,
   dismissLivePulseItem,
   isLivePulseDismissed,
+  isLivePulseDismissible,
+  livePulseItemKey,
   type LivePulseItem,
   type LivePulseContext,
 } from '../services/livePulse.ts';
@@ -24,6 +26,8 @@ const AUTO_REFRESH_MS = 3 * 60 * 1000; // 3 minutes
 
 export interface UseLivePulseOptions {
   context?: LivePulseContext;
+  /** Distinguish map modes that share the same transport query. */
+  mapMode?: string;
   citySlug?: string | null;
   lat?: number | null;
   lng?: number | null;
@@ -40,13 +44,13 @@ export interface UseLivePulseResult {
    * items currently in `items` — null when the server did not return one.
    *
    * Kept in lockstep with `items`: both are written together in the success
-   * branch and neither is touched on a failed fetch, so this always identifies
+   * branch and retired together on access loss or a scope change. This identifies
    * the batch the user is actually looking at. Live Pulse credit requires
    * both this load and the observed card's recommendation id.
    */
   sessionId: string | null;
   refresh: () => void;
-  dismiss: (id: string) => void;
+  dismiss: (id: string, reviewed?: LivePulseItem) => void;
   changeContext: (ctx: LivePulseContext) => void;
 }
 
@@ -64,29 +68,36 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
   const context: LivePulseContext = opts.context ?? internalContext;
 
   const viewer = usePrivateSurfaceKey();
-  const scope = JSON.stringify([viewer, context, citySlug, lat, lng]);
+  // Each visit is distinct, including A → B → A while B is still loading.
+  const scope = useMemo(() => ({ viewer, context, citySlug, lat, lng, paused, mode: opts.mapMode }),
+    [viewer, context, citySlug, lat, lng, paused, opts.mapMode]);
+  const active = useRef<typeof scope | null>(null);
+  useLayoutEffect(() => {
+    active.current = paused ? null : scope;
+    return () => { active.current = null; };
+  }, [scope, paused]);
   const [batch, setBatch] = useState<{
-    scope: string; items: LivePulseItem[]; sessionId: string | null;
+    scope: typeof scope; items: LivePulseItem[]; sessionId: string | null;
   }>();
-  const [request, setRequest] = useState<{ scope: string; loading: boolean; error: string | null }>();
+  const [request, setRequest] = useState<{ scope: typeof scope; loading: boolean; error: string | null }>();
   const sequence = useRef(0);
   const [, setDismissedVersion] = useState(0);
 
   const refresh = useCallback(async () => {
-    if (paused) return;
+    if (active.current !== scope) return;
     const id = ++sequence.current;
     setRequest({ scope, loading: true, error: null });
     try {
       const result = await getLivePulseItems({ context, citySlug, lat, lng });
-      if (sequence.current !== id) return;
+      if (active.current !== scope || sequence.current !== id) return;
       if (result.ok) {
         setBatch({ scope, items: result.items, sessionId: result.sessionId });
-      }
+      } else if (result.accessLost) setBatch(undefined);
       setRequest({ scope, loading: false, error: result.ok ? null : result.error });
     } catch {
-      if (sequence.current === id) setRequest({ scope, loading: false, error: 'Live plans unavailable' });
+      if (active.current === scope && sequence.current === id) setRequest({ scope, loading: false, error: 'Live plans unavailable' });
     }
-  }, [paused, scope, context, citySlug, lat, lng]);
+  }, [scope, context, citySlug, lat, lng]);
 
   useEffect(() => {
     if (paused) return;
@@ -98,10 +109,17 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
     };
   }, [paused, refresh]);
 
-  const dismiss = useCallback((id: string) => {
-    dismissLivePulseItem(id);
+  const visibleBatch = useRef(batch);
+  useLayoutEffect(() => { visibleBatch.current = batch; }, [batch]);
+  const dismiss = useCallback((id: string, reviewed?: LivePulseItem) => {
+    if (active.current !== scope || batch?.scope !== scope || visibleBatch.current !== batch) return;
+    const candidates = batch.items.filter(item => item.id === id && isLivePulseDismissible(item));
+    const item = reviewed ?? (candidates.length === 1 ? candidates[0] : undefined);
+    if (!item || !candidates.includes(item)) return;
+    if (item.expires_at != null && !(Date.parse(item.expires_at) > Date.now())) return;
+    dismissLivePulseItem(livePulseItemKey(item));
     setDismissedVersion((v) => v + 1);
-  }, []);
+  }, [scope, batch]);
 
   /**
    * changeContext: sets internal context state. Has no effect when
@@ -116,7 +134,7 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
   const windows = useMemo(() => allItems.map(item => ({ expiresAt: item.expires_at })), [allItems]);
   const now = useTripWindowClock(windows);
   const items = allItems.filter(item =>
-    !isLivePulseDismissed(item.id) && (item.expires_at == null || Date.parse(item.expires_at) > now)
+    (!isLivePulseDismissible(item) || !isLivePulseDismissed(livePulseItemKey(item))) && (item.expires_at == null || Date.parse(item.expires_at) > now)
   );
   return {
     items, sessionId: current?.sessionId ?? null, refresh, dismiss, changeContext,

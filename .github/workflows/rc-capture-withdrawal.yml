@@ -35,8 +35,11 @@ on:
 permissions:
   contents: read
 
+# Keep active evidence runs. Only automatic release pushes share a pending
+# slot. Manual replays and other branches remain independent.
 concurrency:
-  group: rc-capture-withdrawal-${{ github.sha }}
+  group: rc-capture-withdrawal-${{ github.event_name == 'push' && github.ref == 'refs/heads/rumazi/master-v2-upgrade' && github.ref || github.run_id }}
+  cancel-in-progress: false
 
 env:
   NODE_VERSION: '24'

@@ -616,3 +616,24 @@ it("requires reviewed ownership for the memory trigger and private SQL helpers",
     assert.deepEqual(plan(ORDER, f => sqlOf(f) + (f === owner ? "\n-- changed" : "")).blocks, missing.blocks);
   }
 });
+
+it("pins all four last-call functions and their grants only after reviewed 4390", () => {
+  const file = "4350_roam_inbox_receipts.sql", later = "4390_roam_last_call.sql";
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files: [file], applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const original = plan([file]);
+  const current = plan([file, later]);
+  assert.equal(current.blocks.length, 1);
+  assert.deepEqual(current.refused, []);
+  const text = current.blocks[0]!.text;
+  assert.ok(isAssertionOnlyDoBlock(text));
+  assert.match(text, /IS DISTINCT FROM item.updated/);
+  assert.match(text, /roam_issue_last_call\(uuid\)/);
+  assert.equal(text.match(/has_function_privilege/g)?.length, 3);
+  assert.match(text, /roam_inbox_receipts/);
+  assert.match(text, /roam_delivery_jobs/);
+  for (const name of [file, later]) {
+    assert.deepEqual(plan([file, later], f => sqlOf(f) + (f === name ? "\n-- changed" : "")).blocks, original.blocks);
+  }
+});

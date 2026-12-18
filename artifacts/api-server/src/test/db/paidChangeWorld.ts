@@ -279,6 +279,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
       const read = (who: Person) => must("trail_review_action($1,NULL,$2,$3,'read','{}')", [id[who], trip, next]);
       const locator = { trip, request: next, quote, line: legs.length, receipt: sourceReceipt };
       const booking = { request: next, replaced, requote: () => quoted(quote), version, quote, locator, price, start, hour: (ready - t0) / 3600, service, sourceReceipt, sourceRevision, crew: members,
+        /** The same quote, divided differently. Nobody has agreed to that yet. */
+        resplit: (split: Shares) => must("trail_review_action($1,$2,$3,$4,'allocate',$5)", [id.ana, device, trip, next, { id: randomUUID(), quote, replaces: version, allocations: [named(split), {}, {}, {}, {}] }]),
         scope: (who: Person): Scope => ({ actor: id[who], target: trip, request_id: next }),
         /** The whole visit as Trips reviewed it and linked it to this booking, for `who` to pay `minor` of it. */
         visit: (name: string, ref: string, who: Person, minor: number) => ({

@@ -17,7 +17,7 @@ public.event_roles,release,trigger: 4356; trigger-enabled: 4356,4052 4061 4064 4
 public.event_rsvps,release,trigger: 4337 4356; trigger-enabled: 4337 4356,,delete update upsert
 public.event_waitlist,release,trigger: 4337 4356; trigger-enabled: 4337 4356,,delete insert update
 public.events,release,trigger: 4359; trigger-enabled: 4359,4052 4053 4061 4064 4065 4066 4084,insert update
-public.feature_flags,PR 827,policy: 4054; constraint: 4055; trigger: 4075 4083; trigger-enabled: 4075 4083,4202 4203 4209 4234 4235 4236 4238 4243 4249 4252 4253 4258 4259 4268 4272 4292 4294 4299 4300 4303 4329 4330 4343 4361 4371,update upsert
+public.feature_flags,PR 827,policy: 4054; constraint: 4055; trigger: 4075 4083; trigger-enabled: 4075 4083,4202 4203 4209 4234 4235 4236 4238 4243 4249 4252 4253 4258 4259 4268 4272 4292 4294 4299 4300 4303 4329 4330 4343 4361 4371 4389 4390,update upsert
 public.identity_verifications,release,trigger: 4205; trigger-enabled: 4205,4073 4080 4085 4091,delete insert update
 public.memory_tags,PR 827,trigger: 4067 4070; trigger-enabled: 4067 4070,,delete insert update
 public.message_requests,release,trigger: 4352; trigger-enabled: 4352,,insert update

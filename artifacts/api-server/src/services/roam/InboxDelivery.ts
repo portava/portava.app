@@ -31,6 +31,15 @@ export function inboxDelivery(client: Client): RoamDeliveryProvider {
   };
 }
 
+// The worker never supplies recipients. The database selects eligible parties
+// and commits the nonexclusive offers and their delivery jobs together.
+export async function issueLastCall(client: Client, target: string | null = null): Promise<string[]> {
+  const { data, error } = await client.rpc("roam_issue_last_call", { target_outing: target });
+  if (error || !Array.isArray(data?.issued) || !data.issued.every((id: unknown) => typeof id === "string"))
+    throw new Error("Unconfirmed last-call issuance");
+  return data.issued;
+}
+
 export function startRoamDeliveryWorker(external?: RoamDeliveryProvider) {
   const channel = process.env.ROAM_DELIVERY_CHANNEL;
   if (channel !== "app_inbox" && !(channel === "external" && external)) return;
@@ -42,6 +51,13 @@ export function startRoamDeliveryWorker(external?: RoamDeliveryProvider) {
     if (!client) return;
     running = true;
     try {
+      if (process.env.ROAM_AUTO_LAST_CALL === "true") {
+        try { await issueLastCall(client); }
+        catch (err) {
+          // Already queued deliveries and uncertain sends still need recovery.
+          logger.warn({ err }, "Roam issuance unavailable");
+        }
+      }
       const provider =
         channel === "app_inbox" ? inboxDelivery(client) : (external ?? null);
       for (let i = 0; i < 16; i++) {

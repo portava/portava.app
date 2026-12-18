@@ -175,6 +175,21 @@ export async function fareHistoryPage(actor:string,target:string,cursor:z.infer<
 }
 async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
   const provider=owners?.payments??getPaymentProvider();
+  // Keeps a payer from being offered what the claim would refuse (claimCollection). The claim still decides.
+  // Once the review carries other terms than the ones approved, it never carries those again. Every other refusal may
+  // pass: a missing approval, a calendar that moved, a block or a suspension. Unread reviews keep the history visible but cannot support a payment offer.
+  const reviews=new Map<string,ReturnType<typeof current>>();
+  const collectionBlocked=async(row:History)=>{
+    if(row.until<=Math.floor(Date.now()/1000)) return 'expired' as const;
+    const review=reviews.get(row.request)??current({actor:row.binding.payer,target:row.binding.trip_id,request_id:row.request});
+    reviews.set(row.request,review);
+    try {
+      const ctx=await review, approved=ctx?.lines.find(l=>l.line===row.line);
+      if(!ctx) return 'not_now' as const;
+      if(!approved || !isDeepStrictEqual(allocation.parse(row.binding),approved.allocation)) return 'terms_changed' as const;
+      return ctx.can_authorize ? null : 'not_now' as const;
+    } catch {return 'not_now' as const;}
+  };
   const summarize=async(row:History)=>{
     const {intent:_,binding:__,...summary}=row;
     const status=await paymentStatus(row,provider);
@@ -186,11 +201,14 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
       p:{...refund,instruction:row.id,command_key:creditKey(row.id,refund.credit),mode:'read'}});
     // Reading the status may itself have put the outcome on record after this row was read.
     const open=row.capture_pending && status.state!=='canceled' && !('captured' in status && (status.captured??0)>0);
+    const takeable=local && 'fullHold' in status && Boolean(status.fullHold) && !row.withdrawn && !row.native_canceled;
+    const holdable=local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
+      !row.withdrawn && !row.native_canceled;
+    const blocked=takeable || holdable ? await collectionBlocked(row) : null;
     // Asking for a release also ends the permission. It is not shown as withdrawn while the payment can still be taken.
     return {...summary,...status,...(row.capture_pending===undefined?{}:{capture_pending:open}),withdrawn:row.withdrawn && !open,can_void:canVoid,
-      can_place_hold:local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
-        !row.withdrawn && !row.native_canceled && row.until>Math.floor(Date.now()/1000),can_capture:local && 'fullHold' in status && status.fullHold && !row.withdrawn &&
-      !row.native_canceled && row.until>Math.floor(Date.now()/1000),
+      can_place_hold:holdable && !blocked,...(holdable && blocked?{hold_blocked:blocked}:{}),
+      can_capture:takeable && !blocked,...(takeable && blocked?{capture_blocked:blocked}:{}),
       refund_offer:refund && (previous?.state==='available' || previous?.state==='pending') ? {amount_minor:refund.amount_minor,token:rankingDigest(refund)} : null};
 
   };

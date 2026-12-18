@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TextInput, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { readDeletionReport, type ReportResult } from '../../src/services/adminDeletionReport.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import {
@@ -49,6 +50,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   const revision = useRef(0);
   const submitting = useRef(false);
   const [data, setData] = useState<Load>({ state: 'loading' });
+  const [report, setReport] = useState<({ id: string } & (ReportResult | { state: 'loading' })) | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<{ id: string; message: string; uncertain: boolean } | null>(null);
@@ -64,6 +66,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     if (!active.current || !owner.isCurrent()) return;
     const version = ++revision.current;
     if (!submitting.current) setBusyId(null);
+    setReport(null);
     setRefreshing(refresh);
     setData({ state: 'loading' });
     setReasons({});
@@ -82,6 +85,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     return () => {
       active.current = false;
       revision.current++;
+      setReport(null);
       setData({ state: 'loading' });
       setResult(null);
       setReasons({});
@@ -91,6 +95,31 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   }, [load]));
 
   const reviewed = revision.current;
+  async function inspect(row: DeletionRequest) {
+    if (!current(reviewed) || submitting.current || !row.deletion_request_id || !row.recovery_generation) return;
+    const version = ++revision.current;
+    if (report?.id === row.id && report.state !== 'unavailable') {
+      setReport(null);
+      return;
+    }
+    setReport({ id: row.id, state: 'loading' });
+    const response = await readDeletionReport(row.deletion_request_id, row.recovery_generation,
+      { owner, isCurrent: () => current(version) });
+    if (!current(version)) return;
+    if (response.state === 'denied' || response.state === 'stale') {
+      revision.current++;
+      setReport(null);
+      setReasons({});
+      setResult(null);
+      setRecoveredNotice(null);
+      setActionError(null);
+      setData({ state: 'error', message: response.state === 'denied'
+        ? 'Admin access could not be verified.' : 'The request changed. Reload the queue before acting.' });
+      return;
+    }
+    setReport({ id: row.id, ...response });
+  }
+
   type Action = 'execute' | 'recover' | 'reconcile';
   async function submit(action: Action, row: DeletionRequest) {
     const reason = reasons[row.id]?.trim() ?? '';
@@ -100,6 +129,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     if (action === 'execute' && row.status === 'executing') return;
     const version = ++revision.current;
     const session = { owner, isCurrent: () => current(version), reviewedRequestId: row.id };
+    setReport(null);
     submitting.current = true;
     setBusyId(row.id);
     setActionError(null);
@@ -184,13 +214,28 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         )}
         {data.state === 'ready' && data.rows.map((r) => {
           const canRecover = !!r.user_id && r.status === 'pending' && r.recovery_verified === true && !r.execution_started_at;
-          const disabled = busyId !== null || !r.recovery_generation || (reasons[r.id]?.trim().length ?? 0) < 3;
+          const selected = report?.id === r.id ? report : null;
+          const reading = report?.state === 'loading';
+          const disabled = reading || busyId !== null || !r.recovery_generation || (reasons[r.id]?.trim().length ?? 0) < 3;
           return (
             <View key={r.id} style={a.card} testID={`deletion-${r.id}`}>
               <Text style={a.mono} selectable>{r.user_id ?? `Deletion receipt ${r.id}`}</Text>
               <Text style={a.meta}>Deleted {day(r.requested_at)} · {canRecover ? 'Recoverable by an admin' : r.status === 'executing' ? 'Permanent deletion in progress; reconcile an interrupted attempt before retrying' : r.status === 'failed' ? 'Permanent deletion incomplete; recovery is unavailable' : 'Recovery requires an integrity review'}</Text>
-              <TextInput style={a.input} accessibilityLabel="Reason for profile recovery or permanent deletion" placeholder="Reason for this action" value={reasons[r.id] ?? ''} editable={busyId === null} onChangeText={value => {
-                if (!active.current || submitting.current || !owner.isCurrent()) return;
+              {r.deletion_request_id && r.recovery_generation && (
+                <AdminButton label={!selected ? 'View deletion evidence' : selected.state === 'unavailable'
+                  ? 'Retry evidence' : 'Close evidence'} disabled={busyId !== null}
+                  testID={`deletion-report-${r.id}`} onPress={() => void inspect(r)} />
+              )}
+              {selected?.state === 'loading' && <ActivityIndicator accessibilityLabel="Reading deletion evidence" />}
+              {selected?.state === 'unavailable' && <Text style={a.formError} accessibilityRole="alert">Deletion evidence unavailable. Try again.</Text>}
+              {selected?.state === 'ready' && (
+                <View accessibilityLiveRegion="polite">
+                  <Text style={a.notice} accessibilityRole="header">Deletion evidence · Read only</Text>
+                  {selected.lines.map((line, i) => <Text key={i} style={a.meta}>{line}</Text>)}
+                </View>
+              )}
+              <TextInput style={a.input} accessibilityLabel="Reason for profile recovery or permanent deletion" placeholder="Reason for this action" value={reasons[r.id] ?? ''} editable={!reading && busyId === null} onChangeText={value => {
+                if (reading || !current(reviewed) || submitting.current) return;
                 revision.current++;
                 setReasons(old => ({ ...old, [r.id]: value }));
               }} testID={`deletion-reason-${r.id}`} />

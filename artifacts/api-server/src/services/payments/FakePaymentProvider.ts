@@ -878,7 +878,9 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
     async refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>> {
       const refused = gate("refundPayment") ?? validateRefundPayment(id, req);
       if (refused) return refused;
-      return once("refundPayment", req.idempotencyKey, req, () => {
+      // The simulator retains replies indefinitely. Retry timing is not a change of terms.
+      const { retryOfCreatedAt: _created, ...terms } = req;
+      return once("refundPayment", req.idempotencyKey, terms, () => {
         const r = findIntent(req.intent);
         if (isRefusal(r)) return r;
         // The SHARED rule: state, bound and granularity, against the intent.

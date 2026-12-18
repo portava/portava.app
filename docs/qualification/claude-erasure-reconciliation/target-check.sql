@@ -14,6 +14,7 @@
 --                      remove its profile. Do not run a deletion.
 -- `review_receipts`    the schema is right, and at least one receipt needs a person.
 --                      Open each in GET /admin/deletion-requests/:id/reconciliation.
+--                       Includes Buddy owners whose rescue hold cannot be checked.
 -- `clear`              neither. Check that `receipts` is the number you expect.
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL row_security = off;
@@ -72,6 +73,26 @@ WITH retired AS (
       ('trip_reservation_links','public.trip_reservation_links','EXISTS(SELECT 1 FROM public.trip_reservations t WHERE t.id=x.reservation AND t.user_id=r.user_id)'),
       ('rent_a_buddy_rescue_replies','public.rab_rescue_responses','EXISTS(SELECT 1 FROM public.rent_buddy_profiles b WHERE b.id=x.buddy AND b.user_id=r.user_id)')) AS t(name,rel,owned)
   WHERE to_regclass(rel) IS NOT NULL
+), buddy_hold AS (
+  -- The worker selects buddy even if there are no replies. Counting matching
+  -- replies as the database owner misses this refusal. A database predating
+  -- the feature has no such hold. Never infer visibility from another column.
+  SELECT CASE WHEN to_regclass('public.rab_rescue_responses') IS NULL
+      OR to_regclass('public.rent_buddy_profiles') IS NULL THEN 0
+    WHEN EXISTS (
+      SELECT 1 FROM pg_class c
+        JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='buddy' AND NOT a.attisdropped
+        JOIN pg_roles r ON r.rolname='service_role'
+      WHERE c.oid=to_regclass('public.rab_rescue_responses')
+        AND has_schema_privilege(r.oid,c.relnamespace,'USAGE')
+        AND has_column_privilege(r.oid,c.oid,a.attnum,'SELECT')
+        AND (NOT c.relrowsecurity OR r.rolbypassrls OR r.rolsuper)
+    ) THEN 0
+    ELSE (xpath('/row/n/text()',query_to_xml(
+      'SELECT count(DISTINCT r.user_id) AS n FROM public.user_deletion_requests r
+       JOIN public.rent_buddy_profiles b ON b.user_id=r.user_id
+       WHERE r.status IN (''pending'',''failed'',''executing'')',false,true,'')))[1]::text::bigint
+  END AS n
 ), blocked_identity AS (
   -- Already dispatched, and refused by the default Saved collection (0071).
   SELECT count(*) AS n FROM receipt r WHERE r.status='executing' AND r.j->>'execution_subject_id' IS NOT NULL
@@ -79,13 +100,15 @@ WITH retired AS (
 )
 SELECT jsonb_build_object(
   'verdict', CASE WHEN EXISTS(SELECT 1 FROM retired) OR NOT (SELECT ready AND profile_follows FROM protocol) THEN 'blocked'
-    WHEN EXISTS(SELECT 1 FROM classed WHERE needs IS NOT NULL) OR EXISTS(SELECT 1 FROM unread WHERE n>0) THEN 'review_receipts' ELSE 'clear' END,
+    WHEN EXISTS(SELECT 1 FROM classed WHERE needs IS NOT NULL) OR EXISTS(SELECT 1 FROM unread WHERE n>0)
+      OR (SELECT n FROM buddy_hold)>0 THEN 'review_receipts' ELSE 'clear' END,
   'retired_objects', (SELECT COALESCE(jsonb_agg(object ORDER BY object),'[]') FROM retired),
   'worker_gate_ready', (SELECT ready FROM protocol),
   'profile_goes_with_its_identity', (SELECT profile_follows FROM protocol),
   'receipts', (SELECT count(*) FROM receipt),
   'receipts_needing_review', (SELECT COALESCE(jsonb_object_agg(needs,n),'{}') FROM (SELECT needs,count(*) AS n FROM classed WHERE needs IS NOT NULL GROUP BY needs) c),
   'open_deletions_with_unread_records', (SELECT COALESCE(jsonb_object_agg(name,n),'{}') FROM unread WHERE n>0),
+  'buddy_owners_with_uncheckable_rescue_hold', (SELECT n FROM buddy_hold),
   'dispatched_and_held_by_a_saved_collection', (SELECT n FROM blocked_identity),
   'worker_versions', (SELECT COALESCE(jsonb_object_agg(version,n),'{}') FROM (SELECT COALESCE(split_part(worker,'+',1),'none') AS version,count(*) AS n FROM classed GROUP BY 1) v)
 );

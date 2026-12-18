@@ -23,9 +23,21 @@ test('host publishes alone and the invited person accepts', async()=>{
 test('never substitute a different public card, party or revision', async()=>{
   const cmd = {actor:'guest',party:2,checkpoint:1};
   const card = {id:'outing.out',venue:'venue.gate',party:2,checkpoint:1,card:'token'};
-  const get = rows=>reviewedCard(cmd,o,{id,send:async()=>({status:200,body:{cards:rows}})});
+  const get = rows=>reviewedCard(cmd,o,{id,now:10,send:async()=>({status:200,body:{cards:rows}})});
   assert.equal(await get([card]),'token');
   for (const change of [{id:'another'},{party:1},{checkpoint:2},{venue:'other'}])
     await assert.rejects(get([{...card,...change}]),Unsupported);
   await assert.rejects(get([]),Unsupported);
+});
+test('selects one picker by tick and never substitutes a waitlist for a request', async()=>{
+  const paths = [];
+  const get = (now,op,rows)=>reviewedCard({actor:'guest',party:2,checkpoint:1,op},o,{
+    id,now,send:async(_,path)=>{ paths.push(path); return {status:200,body:{cards:rows}}; },
+  });
+  const card = {id:'outing.out',venue:'venue.gate',party:2,checkpoint:1,card:'token',upcoming:true};
+  assert.equal(await get(9,'request',[card]),'token');
+  await assert.rejects(get(9,'join_waitlist',[card]),Unsupported);
+  assert.equal(await get(9,'join_waitlist',[{...card,waitlist:true}]),'token');
+  await assert.rejects(get(10,'request',[card]),Unsupported);
+  assert.deepEqual(paths,[...Array(3).fill('/roam/upcoming-plans'),'/roam/live-plans']);
 });

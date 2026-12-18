@@ -31,4 +31,5 @@ BEGIN
  RETURN FOUND;
 END $$;
 ALTER TABLE public.roam_reviewed_cards DROP COLUMN upcoming;
+DELETE FROM public.schema_migration_ledger WHERE filename='4388_roam_upcoming_cards.sql';
 COMMIT;

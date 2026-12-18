@@ -38,9 +38,9 @@ shared-ci-g,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql
 shared-ci-g,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,passes,passes,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
 shared-ci-g,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
 shared-ci-g,whole ledger,both,none,,,
-release,"last apply (186 files, 29 checks)",release,none,,,
-pr827-first,"last apply (186 files, 29 checks)",release,none,,,
-shared-ci,"last apply (68 files, 29 checks)",release,none,,,
+release,"last apply (189 files, 29 checks)",release,none,,,
+pr827-first,"last apply (189 files, 29 checks)",release,none,,,
+shared-ci,"last apply (71 files, 29 checks)",release,none,,,
 release-first,"last apply (53 files, 3 checks)",release,none,,,
-merged,"last apply (184 files, 28 checks)",release,none,,,
-shared-ci-g,"last apply (67 files, 29 checks)",release,none,,,
+merged,"last apply (187 files, 28 checks)",release,none,,,
+shared-ci-g,"last apply (70 files, 29 checks)",release,none,,,
