@@ -137,7 +137,7 @@ export const TRIP_KERNEL_EXTENSION_CODES = [
   "TRIP_GOAL_NOT_FOUND", "TRIP_DECISION_TASK_NOT_FOUND", "TRIP_RISK_NOT_FOUND",
   "TRIP_ASSIGNEE_NOT_CREW",
   "TRIP_PROPOSAL_NOT_FOUND", "TRIP_PROPOSAL_NOT_PENDING", "TRIP_PROPOSAL_VOTE_NOT_MET",
-  "TRIP_PROPOSAL_PAYLOAD_INVALID", "TRIP_PROPOSAL_RULE_UNKNOWN",
+  "TRIP_PROPOSAL_PAYLOAD_INVALID", "TRIP_PROPOSAL_RULE_UNKNOWN", "TRIP_PROPOSAL_VENUE_CHANGED", "TRIP_PROPOSAL_VENUE_UNREAD", // the last two: commandRoute.ts, before the kernel
   // §22.1/§22.2 snapshot and replay (2773). Emitted by trip_snapshot_write and
   // trip_snapshot_verify_replay in SQL; found by the vocabulary test's SQL
   // scan on its first run, which is the second-vocabulary case it exists for.

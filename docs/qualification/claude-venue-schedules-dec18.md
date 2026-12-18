@@ -51,6 +51,7 @@ From `travel-buddy-standalone`: `npx jest --forceExit src/features/trips/opportu
 
 - `venueSchedules.test.ts`: 26 pass, of which 12 are new and 14 belong to the imported health fixture. On the base code 6 of the 12 fail.
 - `venueSchedules.db.test.ts`: 6 pass, 0 skipped. Replacing the view with one that skips 4319's checks fails 3.
+- Every server test file that mentions trips: 32,523 tests, 26 failures. Two came from this branch (unregistered refusal codes and a moved schema read) and are fixed. The other 24 also fail without it; several need a live database.
 - Mobile: 14 pass. With the old cards, 4 of the 5 new tests fail.
 - Compiler and date mutations: end of review inclusive, closing inclusive, opening exclusive, queue ignored, UTC date instead of local. Each failed at least one test.
 
