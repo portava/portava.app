@@ -75,8 +75,19 @@ function VerificationMark({ verification }: { verification: StampVerification })
 
 function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => void }) {
   const accent = kindAccent(stamp.kind);
-  const [artFailed, setArtFailed] = useState(false);
-  const showArt = !!stamp.universalArtworkUrl && !artFailed;
+  // Load state belongs to ONE artwork source. Each source change starts a new
+  // attempt (`attempt`), so a failure of old artwork (including one delivered
+  // late) can never hide newer artwork, and a changed source is tried afresh
+  // while an unchanged failed one is not retried on every render.
+  const artUri = stamp.universalArtworkUrl || undefined;
+  const [art, setArt] = useState({ uri: artUri, attempt: 0, failed: false });
+  if (art.uri !== artUri) {
+    setArt({ uri: artUri, attempt: art.attempt + 1, failed: false });
+  }
+  const attempt = art.attempt;
+  const onArtError = () =>
+    setArt((cur) => (cur.attempt === attempt ? { ...cur, failed: true } : cur));
+  const showArt = !!artUri && art.uri === artUri && !art.failed;
   const verification = stampVerification(stamp);
   const handlePress = () => {
     // §32 stamp_viewed — ids/enums only, never the stamp label text.
@@ -93,10 +104,10 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
       {showArt ? (
         <View style={[ch.artArea, { backgroundColor: accent, padding: 0 }]}>
           <Image
-            source={{ uri: stamp.universalArtworkUrl }}
+            source={{ uri: artUri }}
             style={ch.artImage}
             resizeMode="cover"
-            onError={() => setArtFailed(true)}
+            onError={onArtError}
             accessibilityIgnoresInvertColors
           />
         </View>
