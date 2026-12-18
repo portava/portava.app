@@ -1,0 +1,23 @@
+# Evidence provenance
+
+The eight comparison CSVs are derived from [the two PostgreSQL jobs on 0d7dd44cb](https://github.com/portava/portava.app/actions/runs/50268675530). They cover 53 PR 827 files and 183 release files through 4384. The release migration files are identical at f65e455f8. The rollback scripts are different and require their own rehearsal.
+
+Both jobs failed. The recorded CSVs were missing at the time. Their generated comparisons agreed across PostgreSQL 16 and 17 after sorting the per-table writes for migration 4053. Sorting preserves each table name and all three write counts. Replaying the comparator on the full PostgreSQL 16 artifact against the integrated release and PR 827 at 6417cb3cc reproduced all eight CSVs. Removing one row from a temporary copy of between-orders.csv made it exit 1.
+
+The comparison captures disagreements. It does not approve deployment. In particular, between-orders.csv shows four service role grants that depend on order. Keep 4383 on hold wherever the PR 827 withdrawals apply.
+
+The plan-only schema comparison failed separately. Tool version 1.0.10 could not process the function-dependent constraint map_telemetry_events_no_raw_location_check. The PostgreSQL 16 catalogs show the same validated expression in the clean release and all three mixed orders. No plan was produced or applied. The automated plan check remains required.
+
+## Integrated rollback through 4384
+
+The PostgreSQL 16.15 rehearsal for f65e455f8 used the shared CI ordering on an isolated local server. It applied the 118 release files, 53 PR 827 files and 65 remaining release files, with no ledger checksum drift. The input predated the addition of 4385. The [historical rollback table](rollback-through-4384.csv) is kept separate from the required current rollback.csv to avoid using the previous migration set as the new baseline.
+
+Of 65 pending files, 45 rollback scripts ran, 11 refused and 9 had no script. There were 49 receipts left and 324 catalog differences. The only changed CSV field versus the hosted rehearsal was the 4362 receipt, now removed on rollback. Restoring the backup instead matched all 25,505 catalog facts, all 35 populated tables measured and all 1,071 ledger entries. This verifies the disposable restore mechanism only. It does not authorize an operation on shared CI.
+
+## Payment fence at 4385
+
+The independent PostgreSQL 16.15 release replay of 4a73ec0c3 applied all 184 release files. Every one of the previous 183 rows in files-release.csv matched, including the recorded write counts. The final row records 4385 with seven catalog facts added and three changed. The other reports above describe the earlier run through 4384 until the mixed orders complete.
+
+The verifier at 5f6f48c21 checks the new receipt and four payment and review function bodies. On an isolated copy of the release replay it reported zero stops and four reviews for synthetic data affected by PR 827. Renaming the pending-capture function in that copy made verification exit 3 with a missing-function stop. This result covers the release order only.
+
+The local PostgreSQL 16.15 shared CI replay through 4385 applied 118 release files, 53 from PR 827 and another 66 from the release with zero checksum drift. With the dispatchers paused on this disposable copy, the rehearsal from b6756fc15 ran 57 scripts, none refused and nine were absent. The [66 individual outcomes](rollback.csv) match the rehearsal JSON. Reverse scripts left 48 receipts and 282 catalog differences. Restoring the backup matched 25,505 catalog facts, 35 populated tables and 1,071 receipts. A shared deployment still requires a verified backup and a separate drain.

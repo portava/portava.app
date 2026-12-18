@@ -8,9 +8,11 @@ name: Migration crosswalk
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/rc-migration-crosswalk']
+    branches: ['claude/rc-migration-crosswalk', 'rumazi/master-v2-upgrade']
     paths:
       - '.github/workflows/migration-crosswalk.yml'
+      - 'artifacts/api-server/src/migrations/**'
+      - 'db/rollback/**'
       - 'docs/qualification/migration-crosswalk-dec18/**'
 
 permissions:
@@ -64,6 +66,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Check verifier and suite evidence handling
+        run: node --test "$CROSSWALK/verifier-evidence.test.mjs" "$CROSSWALK/compare-suites.test.mjs"
       - name: Install PostgreSQL ${{ matrix.pg }} and the pinned schema differ
         shell: bash
         env:
@@ -115,14 +119,33 @@ jobs:
         run: |
           mkdir -p "$OUT/pg-schema-diff"; pids=()
           dsn() { echo "postgresql://postgres@127.0.0.1:$1/crosswalk?sslmode=disable"; }
-          for arm in pr827-first:54333 shared-ci:54334 release-first:54335; do
-            pg-schema-diff plan --from-dsn "$(dsn "${arm#*:}")" --to-dsn "$(dsn 54331)" --disable-plan-validation \
+          # Compare function-backed checks in the full catalogs. The external
+          # planner cannot process them, so it only sees independent copies.
+          stop_copies() {
+            for port in 54371 54373 54374 54375; do
+              data="$RUNNER_TEMP/plan-$port"
+              if [ -f "$data/postmaster.pid" ]; then pg_ctl -D "$data" -w stop -m fast; fi
+            done
+          }
+          trap stop_copies EXIT
+          for port in 54331 54333 54334 54335; do
+            bash "$CROSSWALK/prepare-plan-copy.sh" "$port"
+          done
+          for arm in pr827-first:54373 shared-ci:54374 release-first:54375; do
+            pg-schema-diff plan --from-dsn "$(dsn "${arm#*:}")" --to-dsn "$(dsn 54371)" --disable-plan-validation \
               --exclude-schema crosswalk --exclude-schema cron --output-format sql \
               > "$OUT/pg-schema-diff/${arm%%:*}-to-release.sql" 2> "$OUT/pg-schema-diff/${arm%%:*}-to-release.err" & pids+=($!)
           done
           rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
+          for port in 54371 54373 54374 54375; do
+            psql -X -q -v ON_ERROR_STOP=1 -1 "$(dsn $port)" -f "$OUT/pg-schema-diff/$port-add.sql" || rc=1
+            for check_port in "$port" "$((port - 40))"; do
+              psql -X -At -v ON_ERROR_STOP=1 "$(dsn "$check_port")" -v verb=add -f "$CROSSWALK/function-checks.sql" |
+                cmp - "$OUT/pg-schema-diff/$port-add.sql" || rc=1
+            done
+          done
           wc -l "$OUT"/pg-schema-diff/*; head -c 1500 "$OUT"/pg-schema-diff/*.err
-          for f in "$OUT"/pg-schema-diff/*.sql; do [ -s "$f" ] || { echo "::error::no plan in $f"; rc=1; }; done
+          for f in "$OUT"/pg-schema-diff/*-to-release.sql; do [ -s "$f" ] || { echo "::error::no plan in $f"; rc=1; }; done
           exit $rc
       - name: Rehearse the existing rollback files, then the restore, on the disposable shared-CI replay
         if: ${{ !cancelled() }}

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import type {TrailFareOwners} from '../../services/payments/trailFareAuthority.js';
 import {createFakePaymentProvider} from '../../services/payments/FakePaymentProvider.js';
 import {buildCharge, fakeTax, LOCAL_ENV} from './paymentFixtures.js';
@@ -164,18 +163,12 @@ export async function bookedTrailDay(c:Context) {
     assert.equal(pricing.amount.amountMinor,ticket.billing.amount_minor);
     c.useOwners({...owners,checkout:async()=>({pricing,paymentMethodRef:'pm'})});
     assert.equal((await post(fares,token,{action:'place_hold',instruction})).state,'held');
-    // Exercise only the Trips side here. The paired worker test uses the
-    // Payments proposal to produce this marker on an actual dispatch claim.
+    // The Trips side of 4385, with the mark a claimed capture leaves. The paired workers
+    // (db/trailWithdrawalFence.db.test.ts) make that mark by claiming one.
     if(i===0) {
       await db.exec('SAVEPOINT pending_review_capture');
       try {
-        await db.exec('RESET ROLE; ALTER TABLE public.trail_fare_instructions ADD COLUMN IF NOT EXISTS capture_claimed_at timestamptz');
-        const proposal=(suffix:string)=>readFileSync(new URL(
-          '../db/proposals/trail_review_withdrawal'+suffix+'.sql',import.meta.url),'utf8');
-        const definition=async()=> (await db.query(`SELECT pg_get_functiondef(oid) AS body,proacl::text AS grants
-          FROM pg_proc WHERE oid='public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)'::regprocedure`)).rows;
-        const before=await definition();
-        await db.exec(proposal(''));
+        await db.exec('RESET ROLE');
         await db.query('UPDATE public.trail_fare_instructions SET capture_claimed_at=now() WHERE id=$1',[instruction]);
         await db.exec('SET ROLE service_role');
         const mine=await detail(token);
@@ -189,9 +182,12 @@ export async function bookedTrailDay(c:Context) {
         await respond('admin',{action:'withdraw_payment',quote,generation:mine.generation});
         assert.equal((await detail('admin')).payment_decision,'withdraw_payment');
         assert.equal((await detail(token)).payment_approved,true);
+        // Taking everything back still removes the facts and the approval. It does not confirm the payment.
+        const answer=await post(path+'/responses',token,{action:'withdraw',version,expected:mine.revision});
+        assert.deepEqual(answer,{withdrawn:false,constraints_withdrawn:true,payment:'capture_started',revision:mine.revision+1});
+        const left=await detail(token);
+        assert.deepEqual([left.facts_shared,left.my_facts,left.payment_approved],[false,null,false]);
         await db.exec('RESET ROLE');
-        await db.exec(proposal('.rollback'));
-        assert.deepEqual(await definition(),before);
       } finally {
         await db.exec('ROLLBACK TO SAVEPOINT pending_review_capture; RELEASE SAVEPOINT pending_review_capture');
       }

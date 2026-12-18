@@ -22,7 +22,7 @@ const base = catalogOf('release', 'base');
 // Several functions are replaced more than once inside the release history, so the body
 // to expect depends on how far that history got. Every group's end is recorded here.
 const ends = [['release 4200-4317', catalogOf('shared-ci', '1-release')], [group('4318'), catalogOf('release', '1-release')], ['PR 827', catalogOf('pr827', '1-pr827')]];
-const WATCH = /\.(notification_insert_unless_duplicate|claim_rent_buddy_payout_dispatch|reconcile_verified_booking_commission|rab_segment_statement|rab_require_settled_disputes|mention_notice_allowed|rab_studio_edit|approve_rent_buddy_shared_trip)\(/;
+const WATCH = /\.(notification_insert_unless_duplicate|claim_rent_buddy_payout_dispatch|reconcile_verified_booking_commission|rab_segment_statement|rab_require_settled_disputes|mention_notice_allowed|rab_studio_edit|approve_rent_buddy_shared_trip|trail_fare_instruction_internal|trail_fare_instruction_unfenced|trail_fare_capture_pending|trail_review_action_4097)\(/;
 const bodyHash = (def) => { const m = /\nAS (\$[A-Za-z_]*\$)([\s\S]*)\1\n/.exec(def ?? ''); return m ? createHash('md5').update(m[2]).digest('hex') : ''; };
 const functions = [];
 for (const k of new Set(ends.flatMap(([, c]) => [...c.keys()]))) {

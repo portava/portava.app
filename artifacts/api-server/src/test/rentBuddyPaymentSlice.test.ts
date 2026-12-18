@@ -430,6 +430,36 @@ describe("checkout refusals — every one creates nothing", () => {
     assert.equal(w.fake.control.webhooks.pending().filter((e) => e.providerEventType.startsWith("payment_intent")).length, 0);
   });
 
+  for (const state of ["failed", "canceled"] as const) {
+    it(`blocks another charge when a ${state} attempt still records captured money`, async () => {
+      const id = await paidBooking(w);
+      const captured = w.store.payments.get(id)!;
+      assert.ok(captured.amountCapturedMinor > 0);
+      w.store.payments.set(id, { ...captured, state });
+      const response = await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+      assert.equal(response.httpStatus, 503);
+      assert.equal(response.body["error"], "payment_reconciliation_pending");
+      assert.equal(w.store.payments.size, 1);
+    });
+  }
+
+  it("blocks another charge at confirmation when a prior capture arrives beside an open attempt", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    const request = { bookingId: BOOKING, actorUserId: TRAVELER };
+    const open = await startBookingCheckout(w.deps, request);
+    const original = w.store.payments.get(String(open.body["paymentId"]))!;
+    w.store.payments.set(original.id, { ...original, attemptNo: 2 });
+    w.store.payments.set("earlier", { ...original, id: "earlier", idempotencyKey: "earlier",
+      intentRef: "earlier", state: "succeeded", amountCapturedMinor: original.amount.amountMinor });
+    const before = w.fake.control.webhooks.pending().length;
+    const response = await confirmBookingPayment(w.deps, { ...request, paymentMethodRef: "fake_pm_card", returnUrl: null });
+    assert.equal(response.httpStatus, 503);
+    assert.equal(response.body["error"], "payment_reconciliation_pending");
+    assert.equal(w.fake.control.webhooks.pending().length, before);
+    assert.equal(w.store.payments.get(original.id)?.state, "awaiting_payment");
+  });
+
   it("a second checkout of a paid booking -> 409 already_paid", async () => {
     await paidBooking(w);
     const r = await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });

@@ -2,7 +2,9 @@
  * Recovery of the standalone Roam coordinator: the one executable booking
  * owner a background worker drives outside the paired replacement and P5
  * release cases. Real PostgreSQL sessions, the installed SQL owners, the
- * production worker body and the production transport client.
+ * production worker body and the production transport client. A worker that
+ * dies is a separate process ended with SIGKILL; a session that dies is ended
+ * by the server.
  *
  * Every test ends on the same two facts: one admission request per link, and
  * the receipt first written is the receipt every later read returns.
@@ -14,7 +16,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { HAVE_DB } from "./localDb.ts";
-import { bookingOwnerWorld, gate, WorkerDied, type World } from "./bookingOwnerWorld.ts";
+import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 
 type Json = Record<string, any>;
@@ -79,7 +81,11 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await s.request(), made, "no replay rewrote the request");
 
     // The host's approval is the seat and the calendar entry. Replays change neither.
+    // The host's first approval commits and its reply is lost to a dead connection. The same key reads it back.
     const key = randomUUID();
+    await w.replyLost(await w.session(), "SELECT public.roam_admission_command($1,$2,$3,$4)",
+      [s.outing, s.host, key, { action: "approve", checkpoint: 1, bookerId: s.booker, requestId: s.link, party: 2 }]);
+    assert.equal((await s.durable()).seats, 2, "the approval is durable although nobody heard it");
     const approved = await s.approve(key);
     assert.equal(approved.outcome, "approved");
     assert.deepEqual(await s.approve(key), approved);
@@ -97,17 +103,16 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
   });
 
   it("a lease is exclusive until it is due, and the worker that lost it cannot close the job", async () => {
-    const s = await r.stop(), a = await r.worker(s), b = await r.worker(s);
-    a.dieAt("roam_core_claim", "after");
-    await assert.rejects(a.run(), WorkerDied);
+    const s = await r.stop(), b = await r.worker(s);
+    const dead = await r.killedAt(s, "roam_core_claim", "after");
     assert.equal(await b.run(), "idle", "the dead worker's lease still stands");
     await s.leaseDue();
     assert.equal(await b.run(), "submitted");
     const d = await s.durable(), receipt = d.jobs[0]!.receipt;
-    // The first worker comes back with the claim it was given.
-    const stale = a.calls.find((c) => c.fn === "roam_core_claim")!.args.claim;
+    // The claim the dead worker was given closes nothing, whoever presents it.
+    const stale = dead.find((c) => c.fn === "roam_core_claim")!.args.claim;
     for (const result of ["submitted", "fenced", "needs_review"])
-      assert.equal(await a.core.rpc("roam_core_finish_outcome", { key: s.operation, claim: stale, result, proof: receipt }), null);
+      assert.equal(await b.core.rpc("roam_core_finish_outcome", { key: s.operation, claim: stale, result, proof: receipt }), null);
     assert.deepEqual((await s.durable()).jobs, d.jobs);
     await settled(s, receipt);
   });
@@ -281,21 +286,26 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
   });
 
   it("every interruption leaves a durable state the next worker finishes from", async () => {
-    type Point = { at: string; cut: (s: Stop, a: Awaited<ReturnType<RoamWorld["worker"]>>) => void; error: RegExp | typeof WorkerDied;
-      left: [job: string, leased: boolean, native: string | null, receipt: "none" | "native" | "native+job"]; executes: number };
-    const points: Point[] = [
-      { at: "A1 after the claim commits", cut: (_s, a) => a.dieAt("roam_core_claim", "after"), error: WorkerDied, left: ["queued", true, null, "none"], executes: 1 },
-      { at: "A2 reserve never delivered", cut: (s) => { r.ownerFault(s.link, "reserve", { drop: "before" }); }, error: /fetch failed/, left: ["queued", true, null, "none"], executes: 1 },
-      { at: "A3 reply to reserve lost", cut: (s) => { r.ownerFault(s.link, "reserve", { drop: "after" }); }, error: /fetch failed/, left: ["queued", true, "reserved", "none"], executes: 1 },
-      { at: "A4 execute never delivered", cut: (s) => { r.ownerFault(s.link, "execute", { drop: "before" }); }, error: /fetch failed/, left: ["queued", true, "reserved", "none"], executes: 1 },
-      { at: "A5 reply to execute lost", cut: (s) => { r.ownerFault(s.link, "execute", { drop: "after" }); }, error: /fetch failed/, left: ["queued", true, "submitted", "native"], executes: 1 },
-      { at: "A6 worker dies before it records the outcome", cut: (_s, a) => a.dieAt("roam_core_finish_outcome", "before"), error: WorkerDied, left: ["queued", true, "submitted", "native"], executes: 1 },
-      { at: "A7 worker dies after the outcome commits", cut: (_s, a) => a.dieAt("roam_core_finish_outcome", "after"), error: WorkerDied, left: ["submitted", false, "submitted", "native+job"], executes: 1 },
+    type Left = [job: string, leased: boolean, native: string | null, receipt: "none" | "native" | "native+job"];
+    /** A fault on the wire: the worker lives, hears a failed request and stops. */
+    const wire = (action: string, drop: "before" | "after") => async (s: Stop) => {
+      r.ownerFault(s.link, action, { drop });
+      await assert.rejects((await r.worker(s)).run(), /fetch failed/);
+    };
+    const points: Array<{ at: string; cut: (s: Stop) => Promise<unknown>; left: Left }> = [
+      { at: "A1 worker process killed after its claim commits", cut: (s) => r.killedAt(s, "roam_core_claim", "after"), left: ["queued", true, null, "none"] },
+      { at: "A2 reserve never delivered", cut: wire("reserve", "before"), left: ["queued", true, null, "none"] },
+      { at: "A3 reply to reserve lost on the wire", cut: wire("reserve", "after"), left: ["queued", true, "reserved", "none"] },
+      { at: "A3k worker process killed while reserve is in flight", cut: (s) => r.killedDuring(s, "reserve"), left: ["queued", true, "reserved", "none"] },
+      { at: "A4 execute never delivered", cut: wire("execute", "before"), left: ["queued", true, "reserved", "none"] },
+      { at: "A5 reply to execute lost on the wire", cut: wire("execute", "after"), left: ["queued", true, "submitted", "native"] },
+      { at: "A5k worker process killed while execute is in flight", cut: (s) => r.killedDuring(s, "execute"), left: ["queued", true, "submitted", "native"] },
+      { at: "A6 worker process killed before it records the outcome", cut: (s) => r.killedAt(s, "roam_core_finish_outcome", "before"), left: ["queued", true, "submitted", "native"] },
+      { at: "A7 worker process killed after the outcome commits", cut: (s) => r.killedAt(s, "roam_core_finish_outcome", "after"), left: ["submitted", false, "submitted", "native+job"] },
     ];
     for (const p of points) {
-      const s = await r.stop(), a = await r.worker(s);
-      p.cut(s, a);
-      await assert.rejects(a.run(), p.error, p.at);
+      const s = await r.stop();
+      await p.cut(s);
       const d = await s.durable();
       const receipt = (d.native[0]?.receipt ?? null) as Json | null;
       const kept = d.jobs[0]!.receipt ? "native+job" : receipt ? "native" : "none";
@@ -310,7 +320,7 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
       assert.deepEqual(end.jobs.map((j) => j.state), ["submitted"], p.at);
       if (receipt) { assert.deepEqual(end.jobs[0]!.receipt, receipt, p.at); assert.deepEqual(await s.request(), made, p.at); }
       await settled(s, end.jobs[0]!.receipt);
-      assert.equal(r.ownerCalls(s.link, "execute").filter((c) => c.status === 200 || c.status === "lost").length, p.executes, p.at);
+      assert.equal(r.ownerCalls(s.link, "execute").filter((c) => c.status === 200 || c.status === "lost").length, 1, `${p.at}: execute took effect once`);
       assert.equal(await (await r.worker(s)).run(), "idle", p.at);
     }
   });
@@ -322,8 +332,7 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
         [s.booker, next, JSON.stringify({ ...s.proposal([s.booker]), previous: s.link })]);
       let result: string;
       if (when === "before reserve") {
-        a.dieAt("roam_core_claim", "after");
-        await assert.rejects(a.run(), WorkerDied);
+        await r.killedAt(s, "roam_core_claim", "after");
         assert.equal((await replace()).id, next);
         result = (await recover(s)).result;
         assert.equal(result, "needs_review", when);
@@ -388,10 +397,111 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     await settled(s, null);
   });
 
-  it("a withdrawn and re-given delegation leaves the earlier job unable to act; only the new operation requests", async () => {
+  it("what the party approved ends while the reviewed dispatch is in transit: a late execute requests nothing, and undoing the change does not revive it", async () => {
+    type Change = { what: string; apply: (s: Stop) => Promise<unknown>; undo?: (s: Stop) => Promise<unknown> };
+    const changes: Change[] = [
+      { what: "a member is removed from the trip",
+        apply: (s) => w.root.all("UPDATE public.trip_members SET status='removed' WHERE trip_id=$1 AND user_id=$2", [s.trip, s.guest]),
+        undo: (s) => w.root.all("UPDATE public.trip_members SET status='accepted' WHERE trip_id=$1 AND user_id=$2", [s.trip, s.guest]) },
+      { what: "a member leaves the trip",
+        apply: (s) => w.root.all("DELETE FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [s.trip, s.guest]),
+        undo: (s) => w.root.all("INSERT INTO public.trip_members(trip_id,user_id,status) VALUES ($1,$2,'accepted')", [s.trip, s.guest]) },
+      { what: "the stop is edited",
+        apply: (s) => w.root.all("UPDATE public.trip_plan_items SET title='Park, east side', version=version+1 WHERE id=$1", [s.item]) },
+      { what: "the stop is removed from the plan",
+        apply: (s) => w.root.all("UPDATE public.trip_plan_items SET removed_at=clock_timestamp() WHERE id=$1", [s.item]),
+        undo: (s) => w.root.all("UPDATE public.trip_plan_items SET removed_at=NULL WHERE id=$1", [s.item]) },
+      { what: "one member blocks another",
+        apply: (s) => w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s.guest, s.booker]),
+        undo: (s) => w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1 AND blocked_id=$2", [s.guest, s.booker]) },
+      { what: "the host blocks a member",
+        apply: (s) => w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s.host, s.guest]),
+        undo: (s) => w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1 AND blocked_id=$2", [s.host, s.guest]) },
+      { what: "the booker withdraws their own approval",
+        apply: (s) => s.action(s.booker, "revoke"),
+        undo: (s) => s.action(s.booker, "consent", { checkpoint: 1 }) },
+      { what: "the booker withdraws the delegation",
+        apply: (s) => coordinate(s, "undelegate", {}, s.booker) },
+    ];
+    for (const c of changes) {
+      const s = await r.stop(), a = await r.worker(s);
+      const hold = gate(), held = r.ownerFault(s.link, "execute", { hold: hold.opened });
+      const run = a.run(); run.catch(() => {});
+      await held.arrived();
+      await c.apply(s);
+      hold.open();
+      const result = await run;
+      const reply = r.ownerCalls(s.link, "execute").at(-1)!;
+      console.log(`# roam late execute | ${c.what} | owner -> ${reply.status} ${JSON.stringify(reply.data)} | job ${result}`);
+      assert.ok(["fenced", "needs_review"].includes(result), `${c.what}: ${result}`);
+      assert.ok(reply.status === 403 || reply.status === 404 || reply.status === 409, `${c.what}: ${reply.status}`);
+      let d = await settled(s, null);
+      assert.equal(d.native[0]!.state, "fenced", c.what);
+      assert.equal(d.seats, 0, c.what);
+
+      // The change is taken back. The reviewed operation stays spent and no worker picks it up.
+      await c.undo?.(s);
+      const review = d.jobs[0]!.review;
+      for (const op of ["reserve", "execute"]) {
+        const again = await coordinate(s, op, { operation: s.operation, review });
+        assert.ok(again.error || (again.state === "fenced" && again.receipt === null), `${c.what}: ${op} -> ${JSON.stringify(again)}`);
+      }
+      assert.equal(await (await r.worker(s)).run(), "idle", c.what);
+      d = await settled(s, null);
+      assert.deepEqual(d.calendars, { booker: 0, guest: 0, outsider: 0, principal: 0 }, c.what);
+    }
+  });
+
+  it("the outing ends while the dispatch is in transit: the owner's refusal is the receipt, it is recorded once, and nobody is seated", async () => {
     const s = await r.stop(), a = await r.worker(s);
-    a.dieAt("roam_core_claim", "after");
-    await assert.rejects(a.run(), WorkerDied);
+    const hold = gate(), held = r.ownerFault(s.link, "execute", { hold: hold.opened });
+    const run = a.run(); run.catch(() => {});
+    await held.arrived();
+    assert.equal((await s.hostAction("end")).outcome, "ended");
+    hold.open();
+    // The job closes: the owner answered. What it answered is a refusal, kept like any other receipt.
+    assert.equal(await run, "submitted");
+    const d = await s.durable(), refusal = d.jobs[0]!.receipt as Json;
+    assert.deepEqual([refusal.action, refusal.outcome, refusal.requestId, refusal.party], ["request", "ended", null, null]);
+    assert.deepEqual([d.linkReceipt, d.native.map((n) => [n.state, n.receipt]), d.parties, d.seats], [refusal, [["submitted", refusal]], [], 0]);
+    assert.deepEqual(d.calendars, { booker: 0, guest: 0, outsider: 0, principal: 0 });
+    for (const op of ["execute", "reconcile"]) {
+      const again = await coordinate(s, op, { operation: s.operation, review: d.jobs[0]!.review });
+      assert.deepEqual([again.state, again.receipt, again.active], ["submitted", refusal, false], op);
+    }
+    assert.equal(await (await r.worker(s)).run(), "idle");
+    assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_parties WHERE outing_id=$1", [s.outing]), 0);
+  });
+
+  it("a member's removal from the trip holds the link while execute waits: execute then finds no approval, and no request is made", async () => {
+    const s = await r.stop(), a = await r.worker(s);
+    const hold = gate(), held = r.ownerFault(s.link, "execute", { hold: hold.opened });
+    const run = a.run(); run.catch(() => {});
+    await held.arrived();
+    const organiser = await w.session("owner");
+    await organiser.all("BEGIN");
+    await organiser.all("UPDATE public.trip_members SET status='removed' WHERE trip_id=$1 AND user_id=$2", [s.trip, s.guest]);
+    hold.open();
+    await w.waitingOnLock((await r.ownerPids(s.link, "execute"))[0]!);
+    assert.equal(await s.request(), null, "nothing is visible while execute waits");
+    await organiser.all("COMMIT");
+    assert.equal(await run, "fenced");
+    const d = await settled(s, null);
+    assert.deepEqual([d.jobs[0]!.state, d.native[0]!.state, d.delegations, d.consented], ["fenced", "fenced", 0, [s.booker]]);
+    // Rejoining is not approval. The member must approve and the booker must review again.
+    await w.root.all("UPDATE public.trip_members SET status='accepted' WHERE trip_id=$1 AND user_id=$2", [s.trip, s.guest]);
+    assert.equal((await s.enqueue()).error, "party_review_required");
+    assert.equal((await s.action(s.guest, "consent", { checkpoint: 1 })).consentCount, 2);
+    const fresh = await s.enqueue();
+    assert.equal(fresh.state, "queued");
+    assert.notEqual(fresh.operation, s.operation);
+    assert.equal(await (await r.worker(s)).run(), "submitted");
+    await settled(s, (await s.durable()).jobs.find((j) => j.operation === fresh.operation)!.receipt);
+  });
+
+  it("a withdrawn and re-given delegation leaves the earlier job unable to act; only the new operation requests", async () => {
+    const s = await r.stop();
+    await r.killedAt(s, "roam_core_claim", "after");
     assert.deepEqual(await coordinate(s, "undelegate", {}, s.booker), { delegated: false });
     const fresh = await s.enqueue();
     assert.equal(fresh.state, "queued");
@@ -432,7 +542,7 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await withdraw(), gone);
     const args = { operation: s.operation, review: d.jobs[0]!.review };
     const replay = await coordinate(s, "execute", args);
-    assert.deepEqual(replay.error ? replay : [replay.state, replay.receipt, replay.active], replay.error ? { error: "review_selection_again" } : ["submitted", receipt, false]);
+    assert.deepEqual([replay.state, replay.receipt, replay.active], ["submitted", receipt, false], "the replay reads the request it made and that it no longer stands");
     assert.deepEqual((await s.action(s.booker, "submit")).receipt, receipt);
     assert.equal(await (await r.worker(s)).run(), "idle");
     d = await s.durable();

@@ -1,0 +1,176 @@
+/**
+ * Every way a payer can take a Trail payment back, and the orders in which a
+ * capture can meet them. Not a test file: trailWithdrawalFence.db.test.ts runs it.
+ *
+ * A schedule is a list of steps. A capture leaves its worker and is held at a
+ * chosen point; other sessions act meanwhile; then it is let go, or its worker
+ * dies. The steps are data, so a failing schedule can be saved and run again.
+ */
+import assert from "node:assert/strict";
+import fc from "fast-check";
+
+import { WorkerGone, type Release, type World } from "./paidChangeWorld.ts";
+import type { PersistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
+
+type Booking = Awaited<ReturnType<Awaited<ReturnType<World["day"]>>["offer"]>>;
+type Worker = Awaited<ReturnType<World["worker"]>>;
+
+/** The fare's own withdrawal, the review's two payment decisions, and taking the whole review back. */
+export const DOORS = ["fare withdraw", "withdraw_payment", "decline_payment", "withdraw"] as const;
+export type Door = typeof DOORS[number];
+/** A worker from before 4385, as this revision can imitate one; PAID_CHANGE_OLDER_WORKER names a real one. */
+export const UNNAMED = { PAID_CHANGE_CLAIMS_UNNAMED: "1" };
+
+/** One payment Ben approved and the processor holds: USD 12.00, on a trip of its own unless one is given. */
+export async function heldPayment(w: World, by: Worker, title: string, trip?: string) {
+  const on = trip ?? await w.newTrip();
+  const day = await w.day(title, { currency: "USD", hour: 1, budget: 5000, crew: ["ana", "ben"], trip: on });
+  const booking = await day.offer({ shares: { ben: 1200 } });
+  await booking.share({ ben: 1200 }); await booking.agree(); booking.confirm(title.toLowerCase().replaceAll(" ", "-"));
+  return payment(w, booking, await w.hold(by, booking, "ben"), on);
+}
+
+export function payment(w: World, booking: Booking, instruction: string, trip: string) {
+  const base = `/trips/${trip}/plan/whole-trails/${booking.request}`;
+  const act = (action: string, by: Worker) => by.call("decide", booking.scope("ben"), { action, instruction });
+  /** What Ben is told when he asks through `door`, by the real route in that worker's own session. */
+  const ask = async (door: Door, by: Worker, terms: { version: string; quote: string } = booking): Promise<{ confirmed: boolean; status: number; body: any }> => {
+    let path = `${base}/fare-payments`, body: Record<string, unknown> = { action: "withdraw", instruction };
+    if (door !== "fare withdraw") {
+      const mine = await booking.read("ben");
+      path = `${base}/responses`;
+      body = { action: door, version: terms.version, expected: mine.revision, ...(door === "withdraw" ? {} : { quote: terms.quote, generation: mine.generation }) };
+    }
+    const r = await by.call("http", w.id.ben, "POST", path, body);
+    return { ...r, confirmed: r.status === 200 && r.body?.withdrawn !== false && !r.body?.error };
+  };
+  return {
+    trip, booking, instruction, act, ask,
+    /** Ben's own payment history. */
+    row: async (by: Worker) => (await by.call("history", w.id.ben, trip)).find((r: { id: string }) => r.id === instruction),
+    /** What this database has on record about the processor's answer, without asking the processor. */
+    recorded: async () => (await w.all<{ captured: boolean; canceled: boolean }>(
+      "SELECT coalesce(bool_or(captured>0),false) AS captured, coalesce(bool_or(state='canceled'),false) AS canceled FROM public.trail_fare_observations WHERE instruction=$1", [instruction]))[0]!,
+    marked: () => w.one<boolean>("SELECT capture_claimed_at IS NOT NULL FROM public.trail_fare_instructions WHERE id=$1", [instruction]),
+    pending: () => w.one<boolean>("SELECT public.trail_fare_capture_pending($1,$2,$3,$4)", [w.id.ben, trip, booking.request, instruction]),
+    /** The carrier lets the booking go, and the payment is canceled at the processor if it still can be. */
+    release: (by: Worker) => { booking.cancel("released"); return act("request_void", by); },
+    journal: async () => (await w.receipts(instruction)).journal,
+  };
+}
+export type Payment = ReturnType<typeof payment>;
+
+export type Step =
+  | { do: "capture"; held: "before the claim" | "before the processor" }
+  | { do: "finish"; how: Release }
+  | { do: "withdraw"; door: Door }
+  | { do: "release" } | { do: "look" } | { do: "restart" }
+  | { do: "deliver"; duplicates: number; reverse: boolean };
+/** `older`: the capturing worker does not say what it claims for. */
+export interface Schedule { readonly older: boolean; readonly steps: readonly Step[] }
+
+const of = <T extends Step>(shape: { [K in keyof T]: fc.Arbitrary<T[K]> }) => fc.record(shape) as unknown as fc.Arbitrary<Step>;
+const inTheAir: Step = { do: "capture", held: "before the processor" };
+const withdrawal = of<Step & { do: "withdraw" }>({ do: fc.constant("withdraw"), door: fc.constantFrom(...DOORS) });
+const step: fc.Arbitrary<Step> = fc.oneof(
+  { weight: 2, arbitrary: of<Step & { do: "capture" }>({ do: fc.constant("capture"), held: fc.constantFrom("before the processor", "before the claim") }) },
+  { weight: 4, arbitrary: withdrawal },
+  { weight: 2, arbitrary: of<Step & { do: "finish" }>({ do: fc.constant("finish"), how: fc.constantFrom("answer", "never sent", "reply lost") }) },
+  { weight: 2, arbitrary: of<Step & { do: "deliver" }>({ do: fc.constant("deliver"), duplicates: fc.nat({ max: 2 }), reverse: fc.boolean() }) },
+  { weight: 1, arbitrary: of<Step & { do: "release" }>({ do: fc.constant("release") }) },
+  { weight: 1, arbitrary: of<Step & { do: "look" }>({ do: fc.constant("look") }) },
+  { weight: 1, arbitrary: of<Step & { do: "restart" }>({ do: fc.constant("restart") }) },
+);
+/** Most have a withdrawal after a capture has left, with anything around and between. The rest are any steps at all. */
+export const schedules: fc.Arbitrary<Schedule> = fc.record({
+  older: fc.boolean(),
+  steps: fc.oneof(
+    { weight: 3, arbitrary: fc.tuple(fc.array(step, { maxLength: 1 }), fc.array(step, { maxLength: 2 }), withdrawal, fc.array(step, { maxLength: 4 }))
+      .map(([first, between, asked, then]) => [...first, inTheAir, ...between, asked, ...then]) },
+    { weight: 1, arbitrary: fc.array(step, { minLength: 1, maxLength: 7 }) },
+  ),
+});
+
+/** Runs schedules on one world. Workers are kept between runs and replaced when one dies. */
+export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, opts: { fenced: boolean }) {
+  const seats = new Map<string, Worker>();
+  const seat = async (name: "capturing" | "capturing, older" | "other") => {
+    const now = seats.get(name);
+    if (now && now.child.exitCode === null && now.child.signalCode === null) return now;
+    const next = name !== "capturing, older" ? await w.worker()
+      : process.env["PAID_CHANGE_OLDER_WORKER"] ? await w.worker(process.env["PAID_CHANGE_OLDER_WORKER"]) : await w.worker(undefined, UNNAMED);
+    seats.set(name, next);
+    return next;
+  };
+  let runs = 0;
+
+  /** Throws with the whole story when the rule is broken. */
+  return async function run(schedule: Schedule): Promise<string[]> {
+    const log: string[] = [], told: Array<{ by: string; at: number; capturedOnRecord: boolean }> = [];
+    const capturing = schedule.older ? "capturing, older" : "capturing";
+    const p = await heldPayment(w, await seat("other"), `Run ${++runs}`);
+    const effects = () => processor.attempts(p.instruction).filter((a) => a.effect);
+    let flying: { slow: Promise<unknown>; release: (how?: Release) => void } | null = null;
+    const say = (line: string) => log.push(line);
+    const land = async (how: Release) => {
+      if (!flying) return;
+      const { slow, release } = flying; flying = null;
+      release(how);
+      say(`capture ${how}: ${JSON.stringify(await slow.catch((e) => { if (e instanceof WorkerGone) return "worker gone"; throw e; }))}`);
+    };
+    /** Ben is told his payment is withdrawn. Nothing but a capture already on record may make that false later. */
+    const confirmed = async (by: string) => { told.push({ by, at: log.length, capturedOnRecord: (await p.recorded()).captured }); };
+
+    for (const step of schedule.steps) {
+      const other = await seat("other");
+      if (step.do === "capture" && flying) say(`second worker captures: ${JSON.stringify(await p.act("capture", other))}`);
+      else if (step.do === "capture") {
+        const held = w.stall(step.held === "before the claim" ? "getPaymentIntent" : "capturePaymentIntent"), slow = p.act("capture", await seat(capturing));
+        slow.catch(() => {});
+        const reached = await Promise.race([held.arrived.then(() => true), slow.then(() => false)]);
+        if (reached) flying = { slow, release: held.release }; else held.cancel();
+        say(`capture ${reached ? `held ${step.held}` : `answered ${JSON.stringify(await slow)}`}`);
+      } else if (step.do === "finish") await land(step.how);
+      else if (step.do === "withdraw") {
+        const pending = opts.fenced && await p.pending(), r = await p.ask(step.door, other);
+        say(`${step.door}: ${r.status} ${r.confirmed ? "confirmed" : "not confirmed"}`);
+        if (r.confirmed) await confirmed(step.door);
+        if (opts.fenced) {
+          assert.ok(!(pending && r.confirmed), `${step.door} was confirmed over an unresolved capture\n${log.join("\n")}`);
+          // The payment is the only reason to keep somebody from withdrawing it, and only while it is unresolved.
+          const refusedForIt = r.body?.payment === "capture_started" || /already being taken/.test(JSON.stringify(r.body));
+          if (step.door === "fare withdraw" ? !r.confirmed : refusedForIt) assert.ok(pending, `${step.door} was refused without an unresolved capture\n${log.join("\n")}`);
+        }
+      } else if (step.do === "release") say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
+      else if (step.do === "look") {
+        const r = await p.row(other);
+        say(`history: ${r.state}${r.withdrawn ? ", withdrawn" : ""}${r.capture_pending ? ", capture pending" : ""}`);
+        if (r.withdrawn) await confirmed("history");
+      } else if (step.do === "restart") say(`processor restarted from ${await processor.restart()} recorded calls`);
+      else {
+        const waiting = processor.provider.control.webhooks.pending().map((e) => e.index);
+        const answers = await w.deliver(other, { order: step.reverse ? waiting.reverse() : waiting, duplicates: step.duplicates });
+        say(`webhooks: ${answers.map((a) => a["httpStatus"]).join(" ") || "none"}`);
+      }
+    }
+    await land("answer");
+    const other = await seat("other"), story = () => JSON.stringify(schedule) + "\n" + log.join("\n");
+
+    const taken = effects(), broken = told.filter((t) => taken.length > 0 && !t.capturedOnRecord);
+    assert.deepEqual(broken.map((t) => t.by), [], `confirmed as withdrawn, then captured:\n${story()}`);
+    assert.ok(taken.length <= 1, `captured ${taken.length} times:\n${story()}`);
+    if (!opts.fenced) return log;
+
+    // Whatever happened, a fresh look can always settle it: capture again, or have the carrier let it go.
+    if (await p.pending()) say(`capture again: ${JSON.stringify(await p.act("capture", other))}`);
+    if (await p.pending()) say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
+    assert.equal(await p.pending(), false, `still unresolved:\n${story()}`);
+    await w.deliver(other, { duplicates: 1 });
+    const captured = effects().length;
+    assert.ok(captured <= 1, story());
+    assert.deepEqual((await p.journal()).map((t) => t.kind).length, captured, `one journal entry per capture:\n${story()}`);
+    assert.equal((await p.ask("fare withdraw", other)).confirmed, true, `nothing is in the way any more:\n${story()}`);
+    assert.equal(await p.act("capture", other).then(() => effects().length), captured, `nothing more can be taken:\n${story()}`);
+    return log;
+  };
+}

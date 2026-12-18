@@ -18,6 +18,7 @@ import {
   MIGRATIONS_DIR, assertUnambiguousOrder, checksumOf, classifyMigration, formatDryRun,
   listMigrationFiles, planApply, readOrderOverrides, runPlan,
 } from '../../../scripts/src/apply-migrations.ts';
+import { controlProblems, unexpectedStops } from './verifier-evidence.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -131,7 +132,7 @@ function snapshot(label) {
     const report = verify();
     writeFileSync(join(OUT, `verify-${label}.txt`), report);
     // Every state reached here is a genuine one, so a complaint about an object is a false alarm.
-    for (const l of report.split('\n').filter((l) => /^STOP \| (function|trigger) /.test(l))) { console.error(`::error::verify-target.sql is wrong about ${arm} after ${label}: ${l}`); process.exitCode = 1; }
+    for (const l of unexpectedStops(report)) { console.error(`::error::verify-target.sql is wrong about ${arm} after ${label}: ${l}`); process.exitCode = 1; }
   }
   writeFileSync(join(OUT, `probes-${label}.json`), JSON.stringify(probes(), null, 1));
   const text = catalogText(true);
@@ -223,6 +224,10 @@ if (withFixture) {
   if (arm !== 'pr827') for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql') && (arm !== 'release' || f.startsWith('a-'))).sort()) {
     const sql = readFileSync(join(dir, f), 'utf8');
     const applies = attempt(`${sql}\n${sql}\nSELECT 'applies, and applies again';`);
+    if (f === 'f-one-payout-clock.sql') {
+      const result = attempt(`${sql}\n${readFileSync(join(HERE, 'payout-clock-check.sql'), 'utf8')}`);
+      if (result !== 'payout clock checks passed') die(`${arm}: ${result}`);
+    }
     const after = checksWith(sql);
     proposals[f] = { applies, checksChanged: Object.fromEntries(Object.entries(after).filter(([k, v]) => plain[k] !== v).map(([k, v]) => [k, { before: plain[k], after: v }])) };
     if (!applies.startsWith('error')) {
@@ -249,7 +254,7 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
   ]) { psql(`${change};`); const v = verdict(); tamper[name] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo()};`); }
   tamper['after undoing every change'] = verdict();
   writeFileSync(join(OUT, 'verifier-tamper.json'), JSON.stringify(tamper, null, 1));
-  for (const [k, v] of Object.entries(tamper)) if (v.noticed && !v.noticed.length) { console.error(`::error::verify-target.sql did not notice ${k}`); process.exitCode = 1; }
+  for (const problem of controlProblems(tamper)) { console.error(`::error::${problem}`); process.exitCode = 1; }
 }
 console.log(`${arm}: ${failed ? 'STOPPED' : 'completed'}; ${files.filter((f) => f.status === 'applied').length} files applied`);
 // A stop is a finding about the ordering, not a harness failure; compare.mjs decides.

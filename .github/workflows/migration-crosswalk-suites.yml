@@ -27,7 +27,7 @@ jobs:
   suites:
     name: ${{ matrix.tree }} suites on ${{ matrix.arm }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90 # the release branch's own suites take most of an hour on one runner
     strategy:
       fail-fast: false
       matrix:

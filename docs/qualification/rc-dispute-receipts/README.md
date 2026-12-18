@@ -1,8 +1,8 @@
 # Lost disputes and payout receipts
 
-Roadmap 78, the dispute part. Branch `claude/rc-dispute-receipts`, from `e124fac18b028d71a3de2d4c861ae5f88a12c94d`, merged up to `f65e455f8db44881cd80e578f44f2b785ead9122`.
+Roadmap 78, the dispute part. Branch `claude/rc-dispute-receipts`, from `e124fac18b028d71a3de2d4c861ae5f88a12c94d`, merged up to `94468d1136ae7b6bc1b85fd16e913525513d7404`.
 
-**The release branch has an older version of this.** `f65e455f8` contains `01b7a9b72`, where a refusal of the second request records the payout as failed and lets its charges go, although the first request may have paid. Two P11 cases reproduce that on its code. Do not start payout runs from it without the rest of this branch.
+**The release branch has an older version of this.** It contains `01b7a9b72`, where a refusal of the second request records the payout as failed and lets its charges go, although the first request may have paid. Two P11 cases reproduce that on its code at `f65e455f8`, and `payouts.ts` is the same at `94468d113`. Do not start payout runs from it without the rest of this branch.
 
 Synthetic people and throwaway PostgreSQL databases only. Nothing here was deployed, and no real charge, message or shared database was touched. Payments are in test mode by constraint (`livemode = false`), and the Buddy gates stay as they were.
 
@@ -20,7 +20,9 @@ With 4082 applied to a throwaway copy, neither worker sees the other's clock:
 
 These rows were measured on the version of this branch at `01b7a9b72`. The mark has the same meaning now.
 
-When the two lines meet, keep one clock. `first_dispatch_attempted_at` is the better one because nothing can move it. For rows that carry both, the earlier time wins. Both workers then use the same 23 hours. Task 6 has an unapplied proposal for this at `ae7e6f166`.
+When the two lines meet, keep one clock. `first_dispatch_attempted_at` is the better one because nothing can move it. For rows that carry both, the earlier time wins. Both workers then use the same 23 hours.
+
+Task 6's proposal F (`docs/qualification/migration-crosswalk-dec18/proposals/f-one-payout-clock.sql`, not applied) lets each mark set the other. One thing to settle first, from reading it: this worker takes its mark back when the first request was turned away before it was taken. F keeps its own clock then, so a payout nobody sent could no longer be sent 23 hours after that.
 
 ## Before this ships
 
@@ -107,18 +109,16 @@ The same suites and fixtures also ran over the service code and rollback scripts
 | `rabPayoutReceipts` (new) | 18 of 27 fail: P2 to P8, P10, P11 (three), P12, P13, P14, P15 (two) and P16 (two) | 4 fail: P11 (two), P16 (two) | 27 pass |
 | `rabLostDisputeReconciliation` (new) | L5 and L6 fail: the rollbacks refuse nothing | L5 and L6 fail: the older scripts also refuse over a loss reversed by hand or owed by an erased account, and nothing could clear that | 6 pass |
 | `rabPaymentDisputeEvidence` | E6 fails | 9 pass | 9 pass |
-| `rentBuddyPaymentSlice` | 14 of 208 fail | 10 fail | 208 pass |
+| `rentBuddyPaymentSlice` | 14 of 208 fail | 10 fail | 208 pass, and the 3 that came with the last merge |
 | `rentBuddyPaymentLedgerBinding` | 1 of 13 fails | 1 fails | 13 pass |
 
 | Suite | This branch |
 |---|---|
 | `trailPaidReconciliation`, `paidDayViews` | 8 and 11 pass. Their new cases, D4 and E5, record what already held and test the proposal, so they pass on the old code too. |
 | `rabPaymentDisputeRecovery`, `trailFareChargebackRecovery`, `trailFareRollbackReceipt`, `trailFareDisputes` | 10, 11, 4 and 6 pass |
-| `rabRefundPayoutClaims` | 13 pass. D1 fails, as it does on the target branch. |
+| `rabRefundPayoutClaims` | 14 pass |
 | `rentBuddyDepositZero`, `rentBuddyPaymentRoutes`, `trailFundingSnapshot`, `fakePaymentProvider`, `fakePaymentProviderWebhooks` | 13, 15, 56, 56 and 23 pass |
-| `eventFailedReads` | 216 pass before the last merge. After it, one HTTP case lost its local connection in two full runs on an overloaded computer, and passed when run alone. |
-
-D1 expects 202 for a repeated refund and the route answers 200 since `b7513b89e`. It is not part of this change.
+| `eventFailedReads` | 216 pass. Two earlier runs on an overloaded computer lost a local HTTP connection in one case. |
 
 These are local runs. The pull request links the GitHub Actions runs, which are the ones to rely on.
 
@@ -171,7 +171,7 @@ Separately, and not touched here: whether a trip may still depart on a fare whos
 ## For Codex
 
 - **Suites to register.** New: `rabPayoutReceipts.db.test.ts` and `rabLostDisputeReconciliation.db.test.ts`. `REQUIRED_DB_SUITES` and its pins are unchanged.
-- **Census acknowledgement.** `check:census-freshness` is red for five pinned files until Codex accepts them: `paidDayViews.db.test.ts`, `rabPaymentDisputeEvidence.db.test.ts`, `trailPaidReconciliation.db.test.ts`, and the receipt proposal with its rollback.
+- **Census acknowledgement.** `check:census-freshness` is red until Codex accepts `paidDayViews.db.test.ts`, `trailPaidReconciliation.db.test.ts`, the two new suites, and the receipt proposal with its rollback.
 - **Already red on the target branch.** `check:citation-targets` (130 against a ceiling of 126) and `check:citation-symbols` (32 against 29) give the same counts with and without this change.
 - **`d31ff218a`.** Its age check and its two tests are in this branch. `payouts.ts` was merged by keeping this branch's side.
 - **Trail disputes.** A dispute for an amount that does not fit its fare is refused and retried, and nothing is stored. A lost dispute cannot be booked once the payer's account is erased. Both need a migration to 4320 or 4347.

@@ -128,3 +128,27 @@ Hosted SQL job 155023145751 on 6b60c992b failed in the airport curation fixture 
 ### Android cancellation observation
 
 The device artifact for job 155035487317 records five of six Storage passes. The notification cancellation reached JavaScript. After Home another 3,915,776 bytes arrived before HTTP 200 and all 4,194,304 bytes matched on retrieval. The JavaScript cancellation case observed a rejected upload and a persisted cancellation but could not confirm an interrupted incoming request within five seconds. Its old error message incorrectly asserted completion. The driver now waits for a partial request before cancellation, distinguishes complete bodies from client disconnects and allows buffered bytes to drain. A local socket exercise distinguished an interrupted 65,442-byte transfer from a complete 131,072-byte control. Mobile typechecking and import checks passed. Require the emulator result before enabling uploads.
+
+## All seven assignment branches
+
+The capture fence at 8dda17b4c and the drain and rollback procedure at 2fdb84388 are integrated. Booking follow-up 7e8a2b4ad adds a third executable owner, the assisted-offer ticket release, to the original Roam and Buddy inventory. The new suite is mandatory. The registered inventory is now 2,512 of 2,545 files, with 33 existing exclusions. All 130 registration and census tests passed. A separate run of the capability registry, document citations and event reads passed 340 tests with no skips.
+
+On fresh PostgreSQL 16, 800 migrations applied with the three previously recorded replay exceptions. Both I7 cases passed. Withdrawing before a capture claim prevented collection. A worker stalled after claiming could still collect the synthetic USD 12.00, but the payer was never told the payment had been withdrawn. I8 preserved the successful booking and its receipt when the other owner failed. On mobile, 7cf49db14 distinguishes a successful privacy withdrawal from a pending charge. All 41 review component tests and mobile typechecking passed.
+
+Before d2a0049f1, removing the required payment owner made preflight print STOP and then ready with exit 0. The repaired check exits 3. The installation rehearsal refused the missing owner and missing service execution grant, accepted the repaired state, refused a second installation and a second rollback, and allowed reinstallation. Only the retained timestamp column and comment survived the schema round trip. No target deployment, live settlement, or dispatcher drain was performed.
+
+### Booking recovery and charge retries
+
+At 0235c362f, all 55 booking owner cases passed without skips against the PostgreSQL 16 release replay through 4385. They cover 20 Roam cases, 18 Buddy cases, 12 assisted releases and five legacy grant cases. See [booking recovery](booking-recovery/README.md#decisions-not-taken-here) for behaviors these tests deliberately preserve.
+
+Three synthetic cases exposed new attempts after contradictory payment records or confirmation while another capture was visible. At 17bb5c3d4, all 198 cases passed with `node --import tsx/esm --test src/test/rentBuddyPaymentSlice.test.ts` in the API package. Production typechecking passed and test diagnostics stayed at the baseline of 859 across 112 files. Direct database writes and a capture arriving after the read still require separate treatment.
+
+All 14 refund and payout races passed on the same schema at a1327fca5 with `node --import tsx/esm --test src/test/db/rabRefundPayoutClaims.db.test.ts`. Repeating a settled full refund returned the original successful receipt with a replay marker and made no further request to the synthetic processor. The 68 interruption and withdrawal cases also passed with no skips, including the negative controls without 4385.
+
+### Recovery after interruption and migration checks
+
+The PostgreSQL 16 shard 4 run started at 057a79e07 on the chain before 4385. Its 44 initial and 626 remaining tests passed with no skips. A shell script changed during execution, causing a command error and a repeat of the 626 tests. Only one run of those cases is counted here. This result does not qualify the final migration chain.
+
+At 28d5ca9c7 an interrupted airport test left its disposable database under a snapshot recovery marker. The next run refused to overwrite it. The existing lease restored the original dump after checking its checksum and cluster identity. With that state restored, running `node --import tsx/esm --test --test-concurrency=1 src/test/db/{airportCurationWorkflow,notificationCutover}.db.test.ts` from the API package passed all 44 tests without skips. The notification rollback case still reproduces duplicate delivery when new requests can arrive after the drain check.
+
+The verifier regenerated from local release, PR 827 and shared CI snapshots matched the committed SQL byte for byte. The earlier verifier reported 4385 as unknown even though the replay completed. The replay now rejects that mismatch. All 11 tests in `node --test docs/qualification/migration-crosswalk-dec18/*.test.mjs` passed. The planner checked five ledger states. On the shared CI fixture, omitting 4383 left 65 of 66 pending files and removed the four conflicting grants from the plan. This was a simulation. No override was installed.

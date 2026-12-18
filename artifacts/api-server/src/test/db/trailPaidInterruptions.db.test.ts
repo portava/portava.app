@@ -188,8 +188,8 @@ describe("an interrupted payment for a replacement", { skip: !HAVE_DB }, () => {
     w.evidence("I8", { paid: await w.choice(both, "ana", paid), released: await w.standing(held), departure: closed, ...await w.books() });
   });
 
-  // The capture claim leaves no mark, so a withdrawal that follows it is confirmed while the capture may still land.
-  it("I7 a withdrawal is never confirmed for a payment that is then captured", { todo: "needs a mark on the claimed capture; the migration is a proposal" }, async () => {
+  // Every other way to withdraw, and the same cases on the version before 4385: trailWithdrawalFence.db.test.ts.
+  it("I7 a withdrawal is never confirmed for a payment that is then captured", async () => {
     await act("place_hold");
     const other = await w.worker(), late = w.stall("capturePaymentIntent"), slow = act("capture");
     await late.arrived;

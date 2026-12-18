@@ -33,7 +33,21 @@ function normalized(row) {
   }
   return misses;
 }
-function verify(batch, actual) {
+// Only compare by value when the original fingerprint can be reproduced.
+// The frozen scorer serializes rows from an unordered SQL query.
+const baselineStates = JSON.parse(readFileSync(join(here, 'baseline-states.json'), 'utf8'));
+function checkHistory(baseline, row, states) {
+  const prior = baselineStates[row.id];
+  if (!prior || row.trace === baseline.trace) {
+    assert.equal(row.trace, baseline.trace, row.id + ' changed state history');
+    return;
+  }
+  validateStates(baseline, prior);
+  validateStates(row, states);
+  assert.deepEqual(states, prior, row.id + ' changed state values');
+  console.log(row.id, 'state values match, object key order changed at steps', differences(prior, states).orderOnly);
+}
+function verify(batch, actual, histories = {}) {
   const prior = reference(batch);
   const cases = JSON.parse(readFileSync(join(here, 'expected' + batch.suffix + '.json'), 'utf8'));
   const alternatives = new Map(cases.map(c => [c.id, c.branches.length]));
@@ -43,7 +57,7 @@ function verify(batch, actual) {
   const rows = new Map(actual.results.map(row => [row.id, row]));
   assert.equal(rows.size, batch.count, 'duplicate journey');
   assert.equal(actual.results.reduce((sum, row) => sum + row.steps, 0), batch.steps);
-  const mismatches = [];
+  const mismatches = [], historyFailures = [];
   for (const baseline of prior.results) {
     const row = rows.get(baseline.id);
     assert.ok(row && !('harness' in row), baseline.id + ' missing or failed to execute');
@@ -60,10 +74,12 @@ function verify(batch, actual) {
     });
     if (!row.match) mismatches.push(row.id);
     if (!row.match || alternatives.get(row.id) === 1) {
-      assert.equal(row.trace, baseline.trace, row.id + ' changed state history');
+      try { checkHistory(baseline, row, histories[row.id]); }
+      catch (error) { historyFailures.push(error); }
     }
   }
   assert.deepEqual(mismatches.sort(), batch.misses);
+  if (historyFailures.length) throw new AggregateError(historyFailures, 'State history changed for ' + historyFailures.map(error => error.message.split(' ')[0]).join(', '));
   return { count: rows.size, steps: batch.steps, mismatches };
 }
 // The scorer hashes the exact JSON representation. Retain just synthetic
@@ -106,6 +122,17 @@ if (process.argv[2] === '--self-test') {
       assert.throws(() => verify(batch, data));
     }
   }
+  for (const [id, states] of Object.entries(baselineStates)) {
+    const baseline = reference(batches[0]).results.find(row => row.id === id);
+    validateStates(baseline, states);
+    const withTrace = values => ({ ...baseline, trace: createHash('sha256').update(JSON.stringify(values)).digest('hex').slice(0, 16) });
+    const reordered = states.map(state => Object.fromEntries(Object.entries(state).reverse()));
+    checkHistory(baseline, withTrace(reordered), reordered);
+    const altered = structuredClone(reordered);
+    altered[0].outings.O.remaining++;
+    assert.throws(() => checkHistory(baseline, withTrace(altered), altered), /changed state values/);
+    assert.throws(() => checkHistory(baseline, withTrace(altered), reordered));
+  }
   console.log('Both recorded batches validated and 18 mutated results rejected');
 } else if (process.argv[2] === '--compare') {
   const [left, right] = process.argv.slice(3);
@@ -127,7 +154,7 @@ if (process.argv[2] === '--self-test') {
       assert.match(data.node, /^v24\./);
       const histories = JSON.parse(read(dir, name + '.states'));
       for (const row of data.results) validateStates(row, histories[row.id]);
-      try { verify(batch, data); } catch (error) { failures.push(error); }
+      try { verify(batch, data, histories); } catch (error) { failures.push(error); }
       return { ...data, histories };
     });
     const traces = new Map(a.results.map(row => [row.id, row.trace]));
@@ -164,7 +191,7 @@ if (process.argv[2] === '--self-test') {
         histories[row.id] = states;
       }
       writeFileSync(file + '.states', JSON.stringify(histories));
-      const summary = verify(batch, data);
+      const summary = verify(batch, data, histories);
       // The original scorer exits 1 for any mismatch, even a documented oracle error.
       assert.equal(child.status, summary.mismatches.length ? 1 : 0);
       writeFileSync(file + '.summary', JSON.stringify({ ...summary, rawExit: child.status }) + '\n');
