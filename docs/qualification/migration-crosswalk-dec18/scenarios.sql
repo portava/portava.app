@@ -89,6 +89,24 @@ UPDATE public.rent_buddy_booking_payments SET state='disputed', failure_reason='
 INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,failure_code,created_at,updated_at)
 VALUES ('00000000-0000-4000-bc00-000000000009','00000000-0000-4000-bb00-000000000001','fixture','2026-08','USD',500,'planned','cw-payout-9','cw','no_answer_recorded',now()-interval '3 days','2026-12-15');
 SELECT public.claim_rent_buddy_payout_dispatch('00000000-0000-4000-bc00-000000000009','2026-12-15');
+-- check: PR 827 claims a payout release asked for three days ago (answer, both clocks restarted)
+INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,created_at,updated_at)
+VALUES ('00000000-0000-4000-bc00-000000000010','00000000-0000-4000-bb00-000000000001','fixture','2026-06','USD',500,'planned','cw-payout-10','cw',now()-interval '4 days',now()-interval '4 days');
+UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded',updated_at='2026-12-15' WHERE id='00000000-0000-4000-bc00-000000000010' AND state='planned' AND failure_code IS NULL;
+SET LOCAL session_replication_role = replica;
+UPDATE public.rent_buddy_monthly_payouts SET first_dispatch_attempted_at=first_dispatch_attempted_at-interval '3 days' WHERE id='00000000-0000-4000-bc00-000000000010';
+SET LOCAL session_replication_role = origin;
+SELECT public.claim_rent_buddy_payout_dispatch('00000000-0000-4000-bc00-000000000010','2026-12-15');
+SELECT updated_at>now()-interval '1 hour',first_dispatch_attempted_at>now()-interval '1 hour' FROM public.rent_buddy_monthly_payouts WHERE id='00000000-0000-4000-bc00-000000000010';
+-- check: release marks for sending a payout PR 827 sent three days ago without an answer
+INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,created_at,updated_at,first_dispatch_attempted_at)
+VALUES ('00000000-0000-4000-bc00-000000000011','00000000-0000-4000-bb00-000000000001','fixture','2026-05','USD',500,'planned','cw-payout-11','cw',now()-interval '4 days',now()-interval '3 days',now()-interval '3 days');
+UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded',updated_at=now() WHERE id='00000000-0000-4000-bc00-000000000011' AND state='planned' AND failure_code IS NULL RETURNING 'marked, so it is sent again';
+-- check: release may hold a payout PR 827 has just sent without an answer
+INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,updated_at)
+VALUES ('00000000-0000-4000-bc00-000000000012','00000000-0000-4000-bb00-000000000001','fixture','2026-04','USD',500,'planned','cw-payout-12','cw','2026-12-15');
+SELECT public.claim_rent_buddy_payout_dispatch('00000000-0000-4000-bc00-000000000012','2026-12-15');
+SELECT CASE WHEN failure_code='no_answer_recorded' THEN 'no: it reads as possibly sent' ELSE 'yes: it reads as never sent' END FROM public.rent_buddy_monthly_payouts WHERE id='00000000-0000-4000-bc00-000000000012';
 -- check: the release payout planner meets a booking whose commission PR 827 holds
 SET LOCAL session_replication_role = replica;
 UPDATE public.rent_buddy_bookings SET hold_booking_commission=true WHERE id='00000000-0000-4000-b800-000000000002';

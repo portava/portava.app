@@ -10,7 +10,8 @@ import { MIGRATIONS_DIR, checksumOf, listMigrationFiles } from '../../../scripts
 const opt = (n) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? undefined : process.argv[i + 1]; };
 const P = resolve(opt('pr827')), IN = resolve(opt('replays'));
 const own = (dir) => listMigrationFiles(dir).filter((f) => f >= '4044');
-const group = (f) => (f < '4318' && !/^407[56]_/.test(f) ? 'release 4200-4317' : 'release 4075, 4076, 4318-4384');
+const lastRelease = own(MIGRATIONS_DIR).at(-1).slice(0, 4);
+const group = (f) => (f < '4318' && !/^407[56]_/.test(f) ? 'release 4200-4317' : `release 4075, 4076, 4318-${lastRelease}`);
 const expected = [...own(P).map((f) => ['PR 827', f, checksumOf(readFileSync(join(P, f), 'utf8'))]), ...own(MIGRATIONS_DIR).map((f) => [group(f), f, checksumOf(readFileSync(join(MIGRATIONS_DIR, f), 'utf8'))])];
 
 const unescape = (s) => s.replace(/\\(.)/g, (_, c) => ({ n: '\n', t: '\t', r: '\r', '\\': '\\' })[c] ?? c);
@@ -73,6 +74,7 @@ ${values(functions)}
   ('Trail audit rows whose detail 4053 reduces for good','public.discovery_admin_audit_events','subject_kind idempotency_key','subject_kind IN (''trail'',''trail_edge'') AND idempotency_key IS NOT NULL','4053_trail_audit_minimization.sql','REVIEW'),
   ('undismissed tag and mention notices that 4067 and 4071 re-check','public.notifications','event_type dismissed_at','dismissed_at IS NULL AND event_type IN (''trip.memory_tagged'',''pulse.user_tagged'',''telegraph.mention'')','4071_mention_notification_consent.sql','REVIEW'),
   ('unsent payouts older than 23 hours, which PR 827 code will not send after 4082','public.rent_buddy_monthly_payouts','state created_at','state IN (''planned'',''held'') AND created_at <= now() - interval ''23 hours''','4082_rent_buddy_payout_dispatch.sql','REVIEW'),
+  ('unsent payouts that one branch''s server reads as possibly sent and the other as never sent','public.rent_buddy_monthly_payouts','state payout_ref failure_code first_dispatch_attempted_at','state = ''planned'' AND payout_ref IS NULL AND coalesce(failure_code = ''no_answer_recorded'', false) <> (first_dispatch_attempted_at IS NOT NULL)','','STOP'),
   ('disputed payments recorded before 4344 can hold their evidence','public.rent_buddy_booking_payments','state','state IN (''disputed'',''reversed'')','4344_rab_payment_dispute_evidence.sql','REVIEW'),
   ('public reviews that 4213 hides','public.rent_buddy_reviews','is_public blind_until moderation_status','is_public AND (blind_until > now() OR moderation_status NOT IN (''approved'',''auto_approved''))','4213_rab_review_receipts.sql','REVIEW'),
   ('disputed payments without evidence','public.rent_buddy_booking_payments','state disputes','state IN (''disputed'',''reversed'') AND disputes::text IN (''{}'',''[]'')','','STOP'),

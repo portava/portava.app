@@ -35,6 +35,7 @@ else
 fi
 echo "$tree suites on $arm: $(( ${#files[@]} + $([ -n "$first" ] && echo 1 || echo 0) )) files, $shards shards"
 
+printf '%s\n' ${first:+"$first"} "${files[@]}" | sort > "$out/expected-files.txt"
 pids=()
 for ((s = 0; s < shards; s++)); do
   (
@@ -44,12 +45,14 @@ for ((s = 0; s < shards; s++)); do
     PORTAVA_TEST_CLUSTER_ID=$(psql -X -At "$LOCAL_DB_URL" -c 'SELECT system_identifier FROM pg_control_system()'); export PORTAVA_TEST_CLUSTER_ID
     export SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy LOCAL_DB_WORK="$work/t$s" TMPDIR="$work/t$s"
     mkdir -p "$TMPDIR"; cd "$api"
-    run() { node --import tsx/esm --test --test-concurrency=1 --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$1" "${@:2}" || true; }
+    # A failing test must not stop the other files, so the exit code is kept and
+    # check-suites.mjs decides. It also fails on a file that reported nothing.
+    run() { local rc=0; node --import tsx/esm --test --test-concurrency=1 --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$1" "${@:2}" || rc=$?; echo "$rc" > "${1%.jsonl}.exit"; }
     if [ "$s" = 0 ] && [ -n "$first" ]; then run "$out/first.jsonl" "src/test/db/$first"; fi
     mine=(); for ((i = s; i < ${#files[@]}; i += shards)); do mine+=("src/test/db/${files[$i]}"); done
     [ ${#mine[@]} -eq 0 ] || run "$out/shard-$s.jsonl" "${mine[@]}"
   ) > "$out/shard-$s.log" 2>&1 & pids+=($!)
 done
 rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
-cat "$out"/*.jsonl | node -e 'const t=require("fs").readFileSync(0,"utf8").trim().split("\n").map(JSON.parse).filter(x=>x.kind!=="suite");const c={};for(const x of t)c[x.status]=(c[x.status]??0)+1;console.log(JSON.stringify(c))'
+node "$here/check-suites.mjs" --dir "$out" --tree "$tree" --order "$arm" --required "$root/artifacts/api-server/scripts/local-db/run-tests.sh" || rc=1
 exit $rc

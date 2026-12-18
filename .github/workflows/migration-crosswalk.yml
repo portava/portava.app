@@ -2,6 +2,8 @@
 # each on its own throwaway PostgreSQL cluster, and compares the results.
 # No secrets, no Supabase project, no shared database.
 # Evidence and method: docs/qualification/migration-crosswalk-dec18/README.md
+# Started by hand it also runs every database suite, so one command repeats everything:
+#   gh workflow run migration-crosswalk.yml --ref <branch that holds the final migrations>
 name: Migration crosswalk
 on:
   workflow_dispatch:
@@ -43,6 +45,9 @@ jobs:
             artifacts/api-server/baseline
             artifacts/api-server/scripts/local-db
             artifacts/api-server/src/migrations
+            artifacts/api-server/src/routes
+            artifacts/api-server/src/services
+            artifacts/api-server/src/lib
             db/rollback
             docs/qualification/migration-crosswalk-dec18
           sparse-checkout-cone-mode: false
@@ -51,7 +56,11 @@ jobs:
           persist-credentials: false
           ref: ${{ env.PR827_SHA }}
           path: pr827
-          sparse-checkout: artifacts/api-server/src/migrations
+          sparse-checkout: |
+            artifacts/api-server/src/migrations
+            artifacts/api-server/src/routes
+            artifacts/api-server/src/services
+            artifacts/api-server/src/lib
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -83,27 +92,40 @@ jobs:
           rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
           tail -n 12 "$OUT"/logs/*.log
           exit $rc
-      - name: Compare the six results
+      # Each step below runs even when an earlier one failed, so one run shows every problem.
+      - name: Compare the six results with each other and with the committed evidence
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: node "$CROSSWALK/compare.mjs" --in "$OUT" --out "$OUT/comparison" --release . --pr827 pr827 --recorded "$CROSSWALK/evidence"
+      - name: Regenerate the target verifier and compare it with the committed copy
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
-          node "$CROSSWALK/compare.mjs" --in "$OUT" --out "$OUT/comparison"
-          node "$CROSSWALK/make-verifier.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" | diff -q - "$CROSSWALK/verify-target.sql"
-          node "$CROSSWALK/plan-merged-tree.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" --out "$OUT/comparison/merged-tree-plan.json"
+          node "$CROSSWALK/make-verifier.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" > "$OUT/comparison/verify-target.sql"
+          diff "$OUT/comparison/verify-target.sql" "$CROSSWALK/verify-target.sql" || { echo "::error::verify-target.sql is out of date; commit the copy in this run's summary artifact and run again"; exit 1; }
+      - name: Ask the planner about a tree that holds both histories
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: node "$CROSSWALK/plan-merged-tree.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" --out "$OUT/comparison/merged-tree-plan.json"
       # What a schema differ would do to make each mixed database look like a clean
       # release. Plan only: the output is evidence, and nothing here runs it.
       - name: Plan-only schema diff
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
-          mkdir -p "$OUT/pg-schema-diff"
+          mkdir -p "$OUT/pg-schema-diff"; pids=()
           dsn() { echo "postgresql://postgres@127.0.0.1:$1/crosswalk?sslmode=disable"; }
           for arm in pr827-first:54333 shared-ci:54334 release-first:54335; do
             pg-schema-diff plan --from-dsn "$(dsn "${arm#*:}")" --to-dsn "$(dsn 54331)" --disable-plan-validation \
               --exclude-schema crosswalk --exclude-schema cron --output-format sql \
-              > "$OUT/pg-schema-diff/${arm%%:*}-to-release.sql" 2> "$OUT/pg-schema-diff/${arm%%:*}-to-release.err" &
+              > "$OUT/pg-schema-diff/${arm%%:*}-to-release.sql" 2> "$OUT/pg-schema-diff/${arm%%:*}-to-release.err" & pids+=($!)
           done
-          wait
+          rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
           wc -l "$OUT"/pg-schema-diff/*; head -c 1500 "$OUT"/pg-schema-diff/*.err
+          for f in "$OUT"/pg-schema-diff/*.sql; do [ -s "$f" ] || { echo "::error::no plan in $f"; rc=1; }; done
+          exit $rc
       - name: Rehearse the existing rollback files on the disposable shared-CI replay
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           LOCAL_DB_URL: postgresql://postgres@127.0.0.1:54334/crosswalk
@@ -132,3 +154,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  suites:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    uses: ./.github/workflows/migration-crosswalk-suites.yml
