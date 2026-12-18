@@ -32,11 +32,17 @@ function makeClient(initial: Row | null) {
     state,
     auth: { getUser: async (token: string) => token === "tok" ? { data: { user: { id: USER_ID } }, error: null } : { data: { user: null }, error: { message: "invalid" } } },
     from(table: string) {
+      const write = (patch: Row, lands: boolean) => {
+        if (table === "user_location_state" && lands) { state.writes.push(patch); state.row = { ...(state.row ?? {}), ...patch }; }
+        const w: any = { eq: () => w, or: () => w, select: () => w, then: (f: any) => Promise.resolve({ data: lands ? [patch] : [], error: null }).then(f) };
+        return w;
+      };
       const chain: any = {
         select: () => chain, eq: () => chain, order: () => chain, limit: () => chain,
         maybeSingle: async () => ({ data: table === "user_location_state" ? state.row : null, error: null }),
         single: async () => ({ data: table === "user_location_state" ? state.row : null, error: null }),
-        upsert: (patch: Row) => { if (table === "user_location_state") { state.writes.push(patch); state.row = { ...(state.row ?? {}), ...patch }; } return { then: (f: any) => Promise.resolve({ data: null, error: null }).then(f) }; },
+        upsert: (patch: Row, o: Row = {}) => write(patch, !(o.ignoreDuplicates && state.row)),
+        update: (patch: Row) => write(patch, state.row !== null), // the newest-fix condition itself is settled on PostgreSQL: test/db/safeReturnAccess.db.test.ts
         insert: () => ({ then: (f: any) => Promise.resolve({ data: null, error: null }).then(f) }),
         then: (f: any, r: any) => Promise.resolve({ data: [], error: null }).then(f, r),
       };
