@@ -9,7 +9,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 - **The two histories apply together.** All seven orders apply through 4387 on local PostgreSQL 16 and 17 servers. GitHub Actions has confirmed them through 4385 on PostgreSQL 16 and 17 so far. The seventh order separately tests the planner’s handling of 4383.
 - **One real schema conflict.** Release 4383 gives the server role back four privileges that PR 827 removes on purpose. Which side wins depends only on whether 4383 runs after the PR 827 files. On shared CI it would, so PR 827's protection would be lost. The release branch's planner now refuses that, using this comparison's first results.
 - **The planner refuses three situations, and all are right.** It refuses shared CI's 68 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
-- **Each branch's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail there, and pass on PR 827 alone. The earlier run found 14 release failures. The [reconciled suites](#release-replay-after-reconciliation) isolate the remaining grant conflict in those tests. No job that runs all the release suites has finished yet, on any order. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
+- **Each branch's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail there, and pass on PR 827 alone. Of the 119 release tests in the eight suites I ran, one fails on each mixed database, because of D1. Until those suites were reconciled it was 17. No job that runs all 257 release suite files has finished yet, on any order. One of those jobs got through 228 files before its time limit and shows 12 more failures caused by PR 827's migrations. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
 - **There is no SQL rollback for the whole set.** The 68 pending files share 67 rollback scripts because 4362 and 4387 roll back together. Running all 67 on the paused disposable database left 261 catalog differences and 41 receipts. A restore is the only complete way back. [The ordered plan is below](#rollback).
 - **The ledger check and `certify:migrations` stay red on shared CI until PR 827's files are in the tree.** Applying the 68 files does not fix either. [Details below](#what-keeps-the-ledger-check-red).
@@ -33,8 +33,8 @@ The following counts include 4387. The hosted runs listed below identify their o
 Both branches' database suites are meant to run on the clean orders, on `shared-ci` and on `pr827-first`. What has run so far:
 
 - **PR 827's suites.** The 11 files that only PR 827 has ran in GitHub Actions. [All 26 tests pass on PR 827 alone](https://github.com/portava/portava.app/actions/runs/50277212864). The same five fail on [`pr827-first`](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073737) and on [`shared-ci`](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073891).
-- **Release's suites.** No job has completed on any order, the clean release included. Only eight of the 257 files have a result on a mixed database. I ran those eight on my own machine. Any of the other 249 may add failures.
-- **The 24 suite files PR 827 changed that both trees have.** Seven of them ran on my own machine on mixed databases, first in release's version and then in PR 827's. `postconditionAmendments` ran only in release's. The other 17 have not run on a mixed database in either version.
+- **Release's suites.** No job has completed on any order, the clean release included. Eight of the 257 files have a full result on every order, from my own machine. One hosted job got through 228 files on `pr827-first` before its 90-minute limit, [described below](#the-hosted-job-that-was-cut-off).
+- **The 24 suite files PR 827 changed that both trees have.** Seven of them are among those eight, and release's versions now cover both histories. The other 17 need the API packages. Release's versions of them have run on a mixed database only in that hosted job, and PR 827's versions have not.
 
 ### PR 827 tests that fail on a mixed database
 
@@ -70,25 +70,40 @@ The mounted API suites `rabLifecycleTransitions.test.ts` and `rentABuddy.test.ts
 
 ### Release tests that fail on a mixed database
 
-Before reconciliation I ran the eight release suites named here on local PostgreSQL 17 copies of `release`, `shared-ci`, `pr827-first` and `shared-ci` with proposals A, C, D, E and F. All eight pass on the clean release: 101 tests, none skipped. On each mixed copy the same 14 tests fail, in seven of the files. Finding N16 covers them. GitHub Actions has confirmed only the two `postconditionAmendments` failures on `shared-ci`, in run 50268675663.
+I ran eight release suites on local PostgreSQL 17 copies of six databases. On a mixed database the [runner](run-suites.sh) tells the tests where PR 827's migrations are, so they expect what the replayed history should give.
 
-| Suite file | Failures | Cause |
-| --- | --- | --- |
-| `placeCopiesClientColumnGrants`, `postconditionAmendments`, `postMediaWriteBoundary`, `postsClientColumnGrants`, `postsReleaseTimingColumns` | 12 | 4047 lets signed-in people read `caption` and `alt_text` and lets authors edit them, and it stops direct inserts into `post_media` |
-| `clientSequencePrivileges` | 1 | Two PR 827 sequences are closed to the server role on purpose |
-| `discoveryRlsExplicitPolicies` | 1 | 4052 adds a policy on `content_trails` that the suite does not know |
+| Database | Passed | Failed | What fails |
+| --- | --- | --- | --- |
+| `release` | 119 | 0 | |
+| `shared-ci` and `pr827-first` | 118 | 1 | `discoveryRlsExplicitPolicies` R6: the server role can read `discovery_shadow_serves` directly, because 4383 ran last |
+| `release-first`, `shared-ci-g`, and `shared-ci` with proposals A, C, D, E and F | 118 | 1 | `serviceGrantRepair`: it expects 4383's four grants, which PR 827's limits or proposal A took away |
 
-With proposal A, two more fail because of D1: `serviceGrantRepair` and one more check in `discoveryRlsExplicitPolicies`. Both expect 4383's grants.
+Both causes are D1. Whichever side wins, one of the two tests has to change with it. [known-suite-failures.csv](known-suite-failures.csv) lists them, and each still counts as a failure.
 
-PR 827 already changed all seven files with a cause above. With its versions (except `postconditionAmendments`, which stayed release's), and its four entries in `postconditionAmendments.ts` added to release's list, every one of those 14 tests passes on a mixed database. Three other checks then fail. `discoveryRlsExplicitPolicies` needs a hand merge, because PR 827's version does not know release's 4355. The entry for 3376, and that suite's check that the server role cannot read `discovery_shadow_serves`, are right only if PR 827's limits stand (D1).
+The eight files are `placeCopiesClientColumnGrants`, `postMediaWriteBoundary`, `postsClientColumnGrants`, `postsReleaseTimingColumns`, `clientSequencePrivileges`, `discoveryRlsExplicitPolicies`, `postconditionAmendments` and `serviceGrantRepair`. Until `151fe9a52` the same eight gave 17 failures on `shared-ci` and on `pr827-first`: 12 because of what 4047 does to `post_media`, 3 because three PR 827 functions are closed to the server role, 1 because two of its sequences are, and 1 because of a policy from 4052.
 
 ### Release replay after reconciliation
 
-The [runner](run-suites.sh) now passes the PR 827 migration directory to the release tests only after a mixed replay succeeds. The production planner checks the SQL digests when reasserting the historical media and private helper rules. The tests preserve the original media attachment checks on release, require the restricted author edits on mixed copies and check migration 4355's refusal of saves to pending places on both. The expected permissions come from the selected replay history.
+The production planner checks the SQL digests when reasserting the historical media and private helper rules. The tests preserve the original media attachment checks on release, require the restricted author edits on mixed copies and check migration 4355's refusal of saves to pending places on both. The expected permissions come from the selected replay history.
 
-On PostgreSQL 16.15, all 71 amendment tests passed on release, merged, PR 827 first and shared-ci-g. The merged and shared-ci-g copies previously failed five each. At `151fe9a52` the six related suites passed 47 of 47 on both release and shared-ci-g. On merged and PR 827 first, 46 passed on each and R6 refused the restored raw read. On a separate merged copy with proposals A, C, D, E and F, all eight suites together passed 118 of 119. Only the 4383 repair test failed because A had removed the four grants. That copy was a simulation, and no proposal was deployed. The earlier N16 exceptions have been removed from the suite runner. Each listed D1 failure still counts as a failure. The checks do not settle the rollout decision.
+On PostgreSQL 16.15, all 71 amendment tests passed on release, merged, PR 827 first and shared-ci-g. The merged and shared-ci-g copies previously failed five each. At `151fe9a52` the six related suites passed 47 of 47 on both release and shared-ci-g. On merged and PR 827 first, 46 passed on each and R6 refused the restored raw read. On a separate merged copy with proposals A, C, D, E and F, all eight suites together passed 118 of 119. Only the 4383 repair test failed because A had removed the four grants. That copy was a simulation, and no proposal was deployed. The checks do not settle the rollout decision.
 
-The other 17 suite files that PR 827 changed and both trees have need the API packages and have not run on a mixed database, so the list in [known-suite-failures.csv](known-suite-failures.csv) may grow.
+### The hosted job that was cut off
+
+[The release suites on `pr827-first`](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073811) ran on `5705d5a7f`, before the suites were reconciled. The job reached its limit of 90 minutes with 228 of 257 files reported: 2,416 tests passed and 97 failed. The limit is now three hours. No clean release job has finished to compare with, so this sorts the 97 by their own messages:
+
+| Failures | Suites | Cause |
+| --- | --- | --- |
+| 14 | Seven of the eight above | The ones already reconciled |
+| 4 | `discoveryVerifyExplain` | 4054 closes `ranking_debug_samples` to the server role |
+| 4 | `discoveryOutcomeMeasurement`, `discoveryTrailOpen` | 4055 refuses their rows as private viewing |
+| 2 | `postMediaModerationDesign3909` | 4047 stops direct inserts into `post_media` |
+| 1 | `discoveryVerifyPhase03` | 4050 refuses a tag the recipient does not allow |
+| 1 | `trailsModeration` | 4053 drops the detail the test reads. `59b39c6f3` has since reconciled this suite |
+| 69 | Nine suites on one shard | Not a migration fault. `rentBuddyBookingsWriteBoundary` could not restore its own snapshot, because an earlier suite had left accepted terms without their booking. Every later suite on that server then found an empty database |
+| 2 | `rentBuddyBookingsWriteBoundary`, `postcardCanonicalLifecycle` | Not established: a row security refusal, and a queue timeout |
+
+So 12 failures in six more suites come from PR 827's migrations. They are not in [known-suite-failures.csv](known-suite-failures.csv), because they have not run on the current tree.
 
 ### How each order is replayed
 
@@ -237,7 +252,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 
 ## The findings that matter most
 
-[findings.csv](findings.csv) lists 60 findings: 3 high, 15 medium and 42 low. Its last column says how each was checked. The high and medium ones are here.
+[findings.csv](findings.csv) lists 61 findings: 3 high, 15 medium and 43 low. Its last column says how each was checked. The high and medium ones are here.
 
 | | What goes wrong | What a merge must do |
 | --- | --- | --- |
@@ -269,14 +284,14 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | D4 | May trip crew see a route inside a Trail? | PR 827's SQL and owner decision 9 say no. Release's server says yes. |
 | D5 | Which store holds the approved tour route? | `rent_buddy_package_itineraries` (PR 827) or `included_stops` (release studio) |
 | D6 | May one host have tour bookings that overlap, or several on one day with no start time? Does referral credit need a recorded view? Does a two-person event chat count as having messaged someone? | Each side answers differently. Release refuses overlapping active bookings. |
-| D7 | May every signed-in person who can see a post read its photo captions and alt text straight from the database? | PR 827's 4047 allows it, and lets authors edit both there. Owner decision 8 of December 2 approves the editing and does not mention the reading. Release's check 3365 refuses the editing and 3363 the reading. PR 827's entry for 3365 is needed either way. If the reading may stay, add its entry for 3363 too. If not, take the reading back in a later migration, and 3363 needs no entry (N19). |
+| D7 | May every signed-in person who can see a post read its photo captions and alt text straight from the database? | PR 827's 4047 allows it, and lets authors edit both there. Owner decision 8 of December 2 approves the editing and does not mention the reading. Since `304fb8b72` release's checks 3363 and 3365 accept both wherever 4047 is recorded, so no check will remind anyone that this is open. If the reading may stay, nothing more is needed. If not, a later migration must take it back, and the replacement for 3363 in `migrationSqlBlocks.ts` must go in the same change (N19). |
 
 I have not chosen any of these.
 
 ## Forward-only reconciliation
 
 1. Stop if [verify-target.sql](verify-target.sql) prints STOP for anything other than the known D1 grant conflict.
-2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and shared CI still has exactly 68 pending files. Keep every existing ledger row. `check:migration-prefixes` then fails on the 4075 and 4076 pairs. Under D2, either record both exact pairs in `DOCUMENTED_COLLISIONS` (`src/scripts/checkMigrationPrefixes.ts`) and in `docs/migrations.md`, or renumber only the two release files. Never rename a PR 827 file, because its receipt is recorded under that name. Merge the suites in the same change. PR 827 changed 24 database suite files that release also has. A normal git merge takes PR 827's version of 20 of them. `creatorLedgerRoutes`, `discoveryRlsExplicitPolicies`, `postconditionAmendments` and `trailsMemberVisibility` need a merge by hand, and so do `creatorLedgerPsqlClient.ts` and `certifyPostconditionAmendments.test.ts`. Bring `historicalPostMediaGrants.ts` and `creatorBookingCaptureFixture.ts` too. Keep the release planner and exercise the [mixed checks](#what-keeps-the-ledger-check-red) after merging the files.
+2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and shared CI still has exactly 68 pending files. Keep every existing ledger row. `check:migration-prefixes` then fails on the 4075 and 4076 pairs. Under D2, either record both exact pairs in `DOCUMENTED_COLLISIONS` (`src/scripts/checkMigrationPrefixes.ts`) and in `docs/migrations.md`, or renumber only the two release files. Never rename a PR 827 file, because its receipt is recorded under that name. Merge the suites in the same change. PR 827 changed 24 database suite files that release also has. A normal git merge takes PR 827's version of 20 of them. `creatorLedgerRoutes`, `discoveryRlsExplicitPolicies`, `postconditionAmendments` and `trailsMemberVisibility` need a merge by hand, and so do `creatorLedgerPsqlClient.ts` and `certifyPostconditionAmendments.test.ts`. Bring `historicalPostMediaGrants.ts` and `creatorBookingCaptureFixture.ts` too. Keep the release planner and its `postconditionAmendments.ts`, without PR 827's four entries, and exercise the [mixed checks](#what-keeps-the-ledger-check-red) after merging the files. The reconciled tests must then recognize the files in the tree, because the variable they read is set only here (N22).
 3. Merge the server code under D3 before any server from either branch runs against a database that holds both histories.
 4. Settle D1. Proposal G is one entry in `ORDER_OVERRIDES.json` and needs no migration number. With it the planner accepts shared CI's other 67 files. The same change must update the five tests in `scripts/src/migration-order-overrides.test.ts` that fix the list at four entries, and describe the entry in `docs/migrations.md`. The `_rule` text in `ORDER_OVERRIDES.json` does not allow a skip for a policy choice, so its owner must agree to the exception first. Proposals A, B, D and E are SQL. Any that are adopted need new numbers, taken from the latest migration inventory, and must sort after the latest release migration. C is already in 4387, and F gets no number before D3.
 5. Replay `shared-ci` and the order chosen in D2 again with those changes included. The replay scripts accept a release tree that already holds PR 827's files or proposal G. The suite jobs do not: they compare the two trees and stop once PR 827's suites are in the release tree. From then on run the merged tree's own suites.
@@ -331,7 +346,7 @@ B is the alternative to A and G. Each SQL proposal ran twice in a transaction th
 
 Release 4387 implements proposal C. On all four mixed orders a withheld notice returned `duplicate` with no id and no stored row. The dispatching overload also returned `duplicate` and an allowed notice returned `created`. Restore 4362 and 4387 together after rollback. See the [cutover procedure](../rc-notification-cutover/README.md).
 
-F gets no number before D3 is decided. PR 827's suites also ran with A, C, D, E and F applied, with the result [given above](#pr-827-tests-that-fail-on-a-mixed-database). The release suites on that order have not finished in GitHub Actions.
+F gets no number before D3 is decided. PR 827's suites also ran with A, C, D, E and F applied, with the result [given above](#pr-827-tests-that-fail-on-a-mixed-database). The eight release suites above ran with the same five, and one test failed.
 
 `pg-schema-diff` 1.0.10 ran in plan mode only, from each mixed database to a clean release. In the first run it produced no plan, because it cannot read a CHECK constraint that calls one of our functions. It now gets a separate copy of each database without those constraints, which are compared on their own, and [it produced a plan for all three mixed orders](https://github.com/portava/portava.app/actions/runs/50274838957/job/155066025392) on PostgreSQL 17. Each plan would drop the same 27 tables. PR 827 created every one of them. Its output would remove PR 827's work. Do not run it.
 
@@ -376,7 +391,7 @@ For release 4075 and 4076, save the individual JSON results of the [distribution
 
 For an authorized 4383 installation, retain the single JSON row from the [pre-apply query](../../../db/rollback/2026-12-18-4383-service-grants-before.sql) with the backup before applying that file. The [rollback](../../../db/rollback/2026-12-18-4383-service-grants-rollback.sql) requires that trusted record, the same cluster and database, the real receipt and matching table identities. It removes only new grants. A skip receipt cannot authorize it. The [mixed-history hold](../ci-ledger-dec18.md#release-hold-for-4383-on-mixed-histories) still applies.
 
-The only complete way back is to restore a backup. On the disposable copy of shared CI, the restored backup matched in all 25,505 catalog facts, all 35 populated tables and all 1,072 receipts including the 3974 backfill.
+The only complete way back is to restore a backup. On the disposable copy of shared CI, the restored backup matched in every catalog fact (25,504 on PostgreSQL 17 and 25,507 on 16), all 36 populated tables and all 1,072 receipts including the 3974 backfill.
 
 **Before applying**
 
@@ -446,7 +461,7 @@ This plan and the rest of this report were reviewed before publication. Four AI 
 
 ## What is not established
 
-- How the release suites do on any mixed database as a whole. Eight of the 257 files have run there.
+- How the release suites do on any mixed database as a whole. Only eight of the 257 files have a full, current result there.
 - The live state of any shared target. Grants, triggers, function bodies and row counts there must be read with the verifier by someone with access.
 - Who applied the 53 files to shared CI, and whether servers from both branches run against one database.
 - Behaviour with real data. The rows here are synthetic and few.
@@ -488,6 +503,8 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `compare.mjs`, `evidence-rows.mjs`, `plan-merged-tree.mjs` | Three-way comparison, the rows it records, and the planner's answer for a merged tree |
 | `local-database.mjs` | The only way a script here may open a database |
 | `recheck-postconditions.mjs` | Run every migration's own final check again at the end, with each branch's list of replaced checks |
+| `check-successors.mjs` | Check on a mixed database that the replaced final checks still reject 18 wrong grants and switches |
+| `compare-booking-dates.mjs` | Run PR 827's two booking suites with the bookings two days apart, to separate D6 from D1 |
 | `event-roundtrip.mjs` | Roll back or pause eleven event, Memory, postcard and group call migrations on a clone, then bring them back |
 | `*.test.mjs` | Tests for the scripts, the target check's controls and this report |
 | `run-suites.sh`, `suite-results.mjs`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
@@ -507,6 +524,6 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | [50274838957](https://github.com/portava/portava.app/actions/runs/50274838957) | `c88363d32`, through 4385 | On PostgreSQL 16 and 17 all six orders applied and matched the recorded evidence, and the target check came out unchanged. On 17 the schema plan, the rollback rehearsal and the restore also passed: 57 rollback scripts ran, 282 facts did not return, and the restore matched all 25,503 facts and 1,071 receipts |
 | [50277011546](https://github.com/portava/portava.app/actions/runs/50277011546) | `5705d5a7f`, through 4385 | Passed on PostgreSQL 16: all seven orders applied, proposal G gave exactly the four recorded grant differences, every comparison matched the evidence of that commit, and the restore matched all 25,505 facts and 1,072 receipts. On PostgreSQL 17 the seven orders, the comparison, the target check and the planner passed too. The schema plan and the restore then failed, because the extra database servers they need did not start |
 | [50278635491](https://github.com/portava/portava.app/actions/runs/50278635491) | `5969a1b71`, through 4385 | Failed on PostgreSQL 17 in the same step: a second server did not start. The seven orders and the restore passed. The server's own log was not kept, so the cause is not proven. Too many servers running at once is the likely one. The workflow now stops the three that no later step reads, and prints the log if a server does not start |
-| [50277212864](https://github.com/portava/portava.app/actions/runs/50277212864) | `5705d5a7f`, through 4385 | Not finished when this was written. All four jobs with PR 827's suites had ended. They pass on PR 827 alone. They fail the five listed tests on `pr827-first` and on `shared-ci`, and two of them on `shared-ci` with the proposals. No release suite job had ended |
+| [50277212864](https://github.com/portava/portava.app/actions/runs/50277212864) | `5705d5a7f`, through 4385 | Not finished when this was written. All four jobs with PR 827's suites had ended. They pass on PR 827 alone. They fail the five listed tests on `pr827-first` and on `shared-ci`, and two of them on `shared-ci` with the proposals. One release suite job had ended, on `pr827-first`, [cut off at its time limit](#the-hosted-job-that-was-cut-off) |
 
 The [evidence notes](evidence/README.md) say where each recorded file comes from.

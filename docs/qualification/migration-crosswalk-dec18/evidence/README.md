@@ -1,125 +1,30 @@
 # Evidence provenance
 
-The eight comparison CSVs are derived from [the two PostgreSQL jobs on 0d7dd44cb](https://github.com/portava/portava.app/actions/runs/50268675530). They cover 53 PR 827 files and 183 release files through 4384. The release migration files are identical at f65e455f8. The rollback scripts are different and require their own rehearsal.
+Every CSV here agrees with one full local replay of all seven orders, except the two older ones at the end of the table. The replay used the release migrations through 4387 (`746b29612`), PR 827 at `6417cb3cc`, the reference rows from `047fbd3dc` and PostgreSQL 17.11. [compare.mjs](../compare.mjs) and [rehearse-rollback.mjs](../rehearse-rollback.mjs) check that, and report any row that is new or gone. The local server has a stand-in for pg_cron. GitHub Actions has not repeated it through 4387 yet.
 
-Both jobs failed. The recorded CSVs were missing at the time. Their generated comparisons agreed across PostgreSQL 16 and 17 after sorting the per-table writes for migration 4053. Sorting preserves each table name and all three write counts. Replaying the comparator on the full PostgreSQL 16 artifact against the integrated release and PR 827 at 6417cb3cc reproduced all eight CSVs. Removing one row from a temporary copy of between-orders.csv made it exit 1.
-
-The comparison captures disagreements. It does not approve deployment. In particular, between-orders.csv shows four service role grants that depend on order. Keep 4383 on hold wherever the PR 827 withdrawals apply.
-
-The plan-only schema comparison failed separately. Tool version 1.0.10 could not process the function-dependent constraint map_telemetry_events_no_raw_location_check. The PostgreSQL 16 catalogs show the same validated expression in the clean release and all three mixed orders. No plan was produced or applied. The automated plan check remains required.
-
-## Integrated rollback through 4384
-
-The PostgreSQL 16.15 rehearsal for f65e455f8 used the shared CI ordering on an isolated local server. It applied the 118 release files, 53 PR 827 files and 65 remaining release files, with no ledger checksum drift. The input predated the addition of 4385. The [historical rollback table](rollback-through-4384.csv) is kept separate from the required current rollback.csv to avoid using the previous migration set as the new baseline.
-
-Of 65 pending files, 45 rollback scripts ran, 11 refused and 9 had no script. There were 49 receipts left and 324 catalog differences. The only changed CSV field versus the hosted rehearsal was the 4362 receipt, now removed on rollback. Restoring the backup instead matched all 25,505 catalog facts, all 35 populated tables measured and all 1,071 ledger entries. This verifies the disposable restore mechanism only. It does not authorize an operation on shared CI.
-
-## Payment fence at 4385
-
-The independent PostgreSQL 16.15 release replay of 4a73ec0c3 applied all 184 release files. Every one of the previous 183 rows in files-release.csv matched, including the recorded write counts. The final row records 4385 with seven catalog facts added and three changed. The other reports above describe the earlier run through 4384 until the mixed orders complete.
-
-The verifier at 5f6f48c21 checks the new receipt and four payment and review function bodies. On an isolated copy of the release replay it reported zero stops and four reviews for synthetic data affected by PR 827. Renaming the pending-capture function in that copy made verification exit 3 with a missing-function stop. This result covers the release order only.
-
-The local PostgreSQL 16.15 shared CI replay through 4385 applied 118 release files, 53 from PR 827 and another 66 from the release with zero checksum drift. With the dispatchers paused on this disposable copy, the rehearsal from b6756fc15 ran 57 scripts, none refused and nine were absent. The [66 individual outcomes](rollback.csv) match the rehearsal JSON. Reverse scripts left 48 receipts and 282 catalog differences. Restoring the backup matched 25,505 catalog facts, 35 populated tables and 1,071 receipts. A shared deployment still requires a verified backup and a separate drain.
-
-## Proposal G
-
-proposal-g.csv is the one file here that was written before its replay ran. It states the expected difference between the `shared-ci` order and the same order finished with proposal G: the four privileges that 4383 grants back, and nothing else. The replay workflow compares its own result with it, and also fails if any data row differs or if 4383 is not recorded as `backfill`.
-
-## Seven-order comparison through 4385
-
-At 13a4015f4, two fresh PostgreSQL 16.15 copies ran the shared CI order with and without 4383. They applied 237 and 236 files respectively. Both used the planner's backfill record for 3974. The backup now contains 1,072 receipts, one more than the earlier rehearsal. All matched on restore, along with the same 25,505 catalog facts and 35 populated tables. Two base and twelve pending synthetic row checks all increased their expected counts.
-
-The [four grant differences](proposal-g.csv) were the only changes to the final catalog. All 37 populated tables had identical normalized rows. The order in which the database listed three tables differed, which caused the initial comparison to fail. Comparing by table name and keeping all row occurrences fixed that error. The final ledgers had 1,138 entries each. Only 4383 changed from an applied migration to an explicit backfill. Both verifiers still stopped on the ambiguous synthetic payout.
-
-The comparison used the other five local histories from the earlier 4385 rehearsal. All nine comparison CSVs matched the committed evidence, as did rollback.csv. A separate copy with a duplicate payment party, a missing rank_events table, reordered pending files, the wrong 4383 writer, another changed checksum and a short apply count produced six errors. No shared database or deployment override changed.
-
-## Event admission rollback
-
-On a disposable PostgreSQL 16.15 release replay through 4385, the API package passed all 24 tests in `node --import tsx/esm --test --test-concurrency=1 src/test/db/{eventCapacityCutOffers,eventWaitlistSeatLock}.db.test.ts` with LOCAL_DB_URL defined. These include simultaneous claims, capacity cuts, acceptances, a withdrawn offer and notification delivery claims.
-
-The [round trip](../event-roundtrip.mjs) runs on a new clone of the release plan copy before any constraints are removed. It checks 11 service-only functions, 11 enabled triggers and 21 policies across seven tables with row security enabled. It rolled back 4364, 4359 through 4356, 4337 and 3906, then reapplied all seven in ascending order with runPlan. The full catalog and ledger checksums matched. A synthetic Going RSVP, live offer and attendance record remained unchanged. These checks count policies and compare their definitions. They do not simulate every client or deployed permission.
-
-The [4337 rollback](../../../../db/rollback/2026-12-18-4337-event-admission-rollback.sql) refused a missing writer pause, later event migrations, changed receipt and changed function. Stop admission, attendance and queue writers before setting `SET rumazi.event_writers_paused = 'on'` in the rollback session. Keep them paused until replacement guards are active. The setting records an operator assertion and does not itself stop clients.
-
-The fresh shared CI rehearsal applied 237 files. With 4337 included, 58 scripts ran, none refused and eight were missing. The [report](rollback.csv) shows zero residual facts for both 4337 and 4357. Overall 268 catalog differences and 47 receipts remained. Backup restoration matched 25,505 facts, 35 populated tables and 1,072 receipts. No shared database was changed.
-
-On the same checkout, all 391 API and documentation checks passed with zero skips using `node --import tsx/esm --test --test-concurrency=2 src/test/{docCitations,eventAdmissionAuthority,eventWaitlist*,eventsWaitlist*}.test.ts`. The local rehearsal of prepare-plan-copy.sh restored the function-dependent constraints after the event clone closed. Both the original database and its plan copy returned the original constraint definitions.
-
-## Memory, postcard and group call recovery
-
-On the PostgreSQL 16.15 release clone through 4385 the [rehearsal](../event-roundtrip.mjs) tested four more migrations before the seven event migrations. Each pause setting records an operator assertion. Stop callers and disable automated applies before setting it. Confirm the two memory signatures were absent before installation. The scripts cannot tell whether an identical function once existed outside the migration ledger.
-
-| Migration | Session setting after stopping traffic | Recovery verified locally |
+| File | What it holds | Also confirmed on |
 | --- | --- | --- |
-| [4367](../../../../db/rollback/2026-12-18-4367-compass-memory-commit-rollback.sql) | `SET rumazi.memory_callers_paused = 'on'` | Remove only the commit function and its receipt. Reapply 4367 with the planner. |
-| [4377](../../../../db/rollback/2026-12-18-4377-memory-public-feed-scoped-rollback.sql) | `SET rumazi.memory_callers_paused = 'on'` | Remove only the scoped feed and its receipt. Reapply 4377 with the planner. An installation that skipped function creation needs review. |
-| [4338](../../../../db/rollback/2026-12-18-4338-postcard-shell-receipts-rollback.sql) | `SET rumazi.postcard_writers_paused = 'on'` | Suspend service execution and preserve request tombstones. Use the [resume script](../../../../db/rollback/2026-12-18-4338-postcard-shell-receipts-resume.sql) before restoring callers. |
-| [4339](../../../../db/rollback/2026-12-18-4339-group-call-presence-rollback.sql) | `SET rumazi.group_call_writers_paused = 'on'` | Drain live rooms first. Suspend both group operations and preserve joins and membership policy. Use the [resume script](../../../../db/rollback/2026-12-18-4339-group-call-presence-resume.sql) before restoring callers. |
+| `files-release.csv`, `files-pr827.csv`, `overlaps.csv`, `between-orders.csv`, `shared-tables.csv`, `indirect-tables.csv`, `readiness.csv`, `behaviour.csv` | What each file did, and where the two histories meet | PostgreSQL 16.15 locally, without the newest rows of `behaviour.csv`. Through 4384 or 4385 also in GitHub Actions on 16 and 17 |
+| `final-checks.csv` | Every migration's final check, run again at the end | PostgreSQL 16.15 locally |
+| `rollback.csv` | One row per pending file: did its rollback script run, and what did not come back | PostgreSQL 16.15 locally |
+| `proposals.csv`, `data-differences.csv`, `verifier.csv` | What the proposals change, which tables' rows differ, and what the target check prints | PostgreSQL 17.11 only |
+| `proposal-g.csv` | Written before its replay: the only differences proposal G may cause | Both versions, locally |
+| `final-checks-before-successors.csv` | The final checks before release's planner knew PR 827's files. Kept for comparison. Nothing reads it | PostgreSQL 17.11 only |
+| `rollback-through-4384.csv` | An older rehearsal, kept for comparison. Nothing reads it | PostgreSQL 16.15 locally |
 
-Attempts without a pause, with an absent receipt or with an unexpected anonymous grant failed. The memory scripts also refused absent functions and changes to security mode. The group scripts refused an active room. The postcard tombstone, ended call and participant join ID survived both transitions. The full catalog and ledger checksums matched after each recovery. The separate PostgreSQL 17.11 check used minimal table definitions and disabled function body validation to test the script guards and grant changes. Full hosted replay remains open.
+The comparison captures disagreements. It does not approve deployment. In particular, `between-orders.csv` shows four service role grants that depend on order. Keep 4383 on hold wherever the PR 827 withdrawals apply.
 
+## Final checks, behaviour and release suites on mixed databases
 
-The shared CI simulation used the 5771e157c migration set plus these four rollback scripts. All 62 available scripts ran, with four absent. The two memory functions left zero residual facts. Postcards retained 19 and group calls retained eight by design. Across all migrations, 259 catalog facts differed and 45 applied receipts remained. Backup restoration matched every one of 25,505 catalog facts, 35 populated tables and 1,072 receipts. See [the ordered results](rollback.csv).
+I ran these on the same local PostgreSQL 17.11 servers.
 
-## Payout balance at 4386
-
-All seven orders completed on disposable PostgreSQL 16.15 with the migration files in 29d37d3ed. Release alone applied 185 files. The mixed orders applied 238, except the proposed exclusion of 4383 which applied 237. The regenerated verifier includes the payout balance, credit, dispatch and posting function bodies. No shared ledger was changed.
-
-The shared CI simulation applied 67 remaining files. The rollback rehearsal ran 63 scripts and refused none. Four scripts are absent. The 4386 rollback removed its receipt and left zero residual catalog facts on this disposable data. It refuses when qualifying payout history exists. The aggregate still had 259 differences and 45 receipts. The backup restore matched 25,505 facts, 35 populated tables and 1,072 receipts.
-
-The USD fixture now stops two cross-version dispatch probes on a changed balance. A [separate control](../payout-unreserved.sql) ran inside rolled-back transactions on merged, release-first, PR 827-first and the proposed shared CI order without 4383. Both servers can still accept a first claim under the other server's marker. Keep older payout workers stopped. Resolve mixed ownership and reconcile provider evidence before switching.
-
-### Fare dispute and service grant rollbacks
-
-On the PostgreSQL 16.15 shared CI replay through 4386, [65 of 67 steps](rollback.csv) ran and none refused. The two missing scripts are 4075 and 4076. The remaining differences fell from 259 to 230 catalog facts and from 45 to 43 receipts. The backup still restored all 25,505 facts, 35 populated tables and 1,072 receipts. A full recovery still requires that backup.
-
-4320 restored the preceding 4285 function and removed the empty dispute table and the 4320 receipt. Seven refusal tests cover an unconfirmed drain, a changed receipt, missing grant, altered function, later owner, linked intent and stored dispute. 4383 preserved prior permissions when all, some or none of the four grants already existed. It refused a missing snapshot, an unconfirmed pause, a missing grant and unrelated permission drift. These probes run in rolled-back transactions on the disposable database.
-
-### Distribution and contributor stamps
-
-The PostgreSQL 16.15 shared CI rehearsal on the release migration set through 4386 applied 238 files across three stages. [All 67 rollback scripts](rollback.csv) ran. The two new steps left zero catalog differences attributed to them and removed their own receipts. The remaining 227 catalog differences and 41 receipts belong to other steps. Restoring the pre-apply backup matched all 25,505 catalog facts, 35 populated tables and 1,072 migration receipts.
-
-4075 refused an unconfirmed writer pause, missing snapshot, populated distribution table, changed writer permission and changed enum metadata. 4076 refused an unconfirmed pause, missing snapshot, edited tier, earned stamp, award event and stamp progress. A separate transaction retained an earlier bronze tier while removing the new silver and gold tiers. The positive run used empty statistics and no awards on the seeded tiers. Do not delete existing data to satisfy those conditions.
-
-## Notification cutover through 4387
-
-The disposable PostgreSQL 16.15 replay used the migrations in `746b29612`. Release alone applied 186 files. All four mixed orders applied 239 files. In each mixed order both guarded writers returned `duplicate` for the withheld mention and the permitted dispatch returned `created`. See [behaviour.csv](behaviour.csv).
-
-The shared CI simulation had 68 pending migrations. The 67 rollback scripts ran without refusals. The [paired step](rollback.csv) verifies that the 4362 transaction also removed the 4387 receipt. It retained the write gates and resolution history. Across all scripts, 261 catalog differences and 41 receipts remained. The separate backup restore matched all 25,505 catalog facts, 35 populated tables and 1,072 receipts. This rehearsal used synthetic data and does not establish hosted rollback readiness.
-
-## Historical assertions with baseline reference data
-
-On PostgreSQL 16.15, `047fbd3dc` restores 60 stamp definitions and the flag seeds before the default local replay. Through 4043, 617 migrations applied in order, including 2970. The two known local exceptions are 2490 (PostgreSQL 17 privilege) and 3982 (pgvector). Thirteen stamp definitions had the presence marker. The seven replay orders agreed with the recorded comparison and rollback CSVs. The backup restore with reference data matched 25,507 catalog facts, 36 populated tables and 1,072 ledger rows.
-
-For the two release runs below, the stage 4 runner was `recheck-postconditions.mjs` and its local database guard from Claude’s migration crosswalk work, using the release tree for the SQL and amendment planner and `6417cb3cc` for the PR 827 inputs. Both runs applied 186 release files after the common history. This measures postconditions only. It does not certify the hosted ledger or resolve the grant conflict with PR 827.
-
-| Release database | Release list | Last apply | Refused |
-| --- | --- | --- | --- |
-| Without synthetic rows (`CROSSWALK_FIXTURE=off`) | 867/867 passed | 29/29 passed | 0 |
-| With [fixture.sql](../fixture.sql) | 866/867 passed | 29/29 passed | 0 |
-
-The fixture inserts two legacy person relations but only one approved tag. Check 3675 correctly reported the extra relation. No exception was added for the fixture. The focused planner, postcondition, and stamp suites passed 404 tests including negative controls for the retired KYC override, the memory ownership trigger and private SQL helpers.
-
-## Final checks, money checks and release suites on mixed databases
-
-I ran these on local PostgreSQL 17.11 servers through 4386, with the release migrations at ee9b7b9a6 and PR 827 at 6417cb3cc. The local servers have a stand-in for pg_cron. Apart from the two `postconditionAmendments` failures on `shared-ci`, which [run 50268675663](https://github.com/portava/portava.app/actions/runs/50268675663) also shows, none of this has run in GitHub Actions yet. The replay workflow repeats the first five files below and compares them with the committed ones.
-
-- [final-checks.csv](final-checks.csv) comes from [recheck-postconditions.mjs](../recheck-postconditions.mjs) on all seven orders. It ran between 841 and 873 final checks on each order, once with each branch's list of replaced checks and once with both. The database refused none of them. Between 22 and 37 fail in every run, including on a clean order. Some need rows or an extension that the replay base lacks. Others check something that a later file replaced and that the list does not name. For the two clean orders the file names every failing check. For the mixed orders it lists each check that passes on at least one clean order, and two columns say what it does there. A check that fails on both clean orders is left out, so one that fails there for one reason and on a mixed database for another would not show. The `last apply` rows repeat the run that certification makes after an apply, which covers only the files just applied.
+- [final-checks.csv](final-checks.csv) comes from [recheck-postconditions.mjs](../recheck-postconditions.mjs) on all seven orders. It ran between 841 and 873 final checks on each order, once with each branch's list of replaced checks and once with both. The database refused none of them. With release's list one check fails on a clean release, because of a fixture row, and up to three on a mixed database. For the two clean orders the file names every failing check. For the mixed orders it lists each check that passes on at least one clean order, and two columns say what it does there. A check that fails on both clean orders is left out, so one that fails there for one reason and on a mixed database for another would not show. The columns for the clean orders give only pass or fail, not the message. The `last apply` rows repeat the run that certification makes after an apply, which covers only the files just applied, and name how many checks ran.
 - [proposals.csv](proposals.csv) records what each SQL proposal changed on each order, from the transaction that was rolled back afterwards.
-- [data-differences.csv](data-differences.csv) records every table whose rows differ between a mixed order and a clean release, with the number of rows.
+- [data-differences.csv](data-differences.csv) records every table whose rows differ between a mixed order and a clean release. Its third column, rows written by a branch and lost, counts versions of rows, so a row changed twice can count twice. The two in `rank_events` are `trail_open` rows that 4055 deletes.
 - [verifier.csv](verifier.csv) records the target check's STOP, REVIEW and RESULT lines for the end of every order, for every stage of `shared-ci` and `shared-ci-g`, and for each controlled change. Times are left out. For the role that cannot read the receipts, the lines about triggers, functions, privileges and readiness are left out too, because they all follow from that.
-- [behaviour.csv](behaviour.csv) has seven rows for allocation, lost disputes and held commission.
-- The release entries in [known-suite-failures.csv](../known-suite-failures.csv) come from eight release suites run on copies of `release`, `shared-ci`, `pr827-first` and `shared-ci` with proposals A, C, D, E and F. The replay's own receipts were removed from the copies first, because one suite checks that it left none behind. The last column holds part of the error each test gave.
-
-| Copy of | Passed | Failed |
-| --- | --- | --- |
-| `release` | 91 | 0 |
-| `shared-ci` | 77 | 14 |
-| `pr827-first` | 77 | 14 |
-| `shared-ci` with proposals A, C, D, E and F | 75 | 16 |
-
-I then ran the same eight suites with PR 827's version of every suite and helper file it changed, and both branches' lists of replaced checks together. Only `postconditionAmendments.db.test.ts` stayed release's. All 14 tests pass then. Three others fail on both mixed orders. Two are D1 again: PR 827's entry for 3376, and its check that the server role cannot read `discovery_shadow_serves`, do not hold once 4383 has run. The third shows why `discoveryRlsExplicitPolicies` needs a merge by hand: PR 827's version saves a place in a way that release's 4355 refuses.
+- [behaviour.csv](behaviour.csv) has rows for allocation, lost disputes, held commission, older servers' notices and push claims, and a payout whose amount changes after its clock has started.
+- The release entries in [known-suite-failures.csv](../known-suite-failures.csv) come from eight release suites run on copies of six databases: 119 tests pass on `release`, and 118 pass and one fails on each mixed copy. The replay's own receipts were removed from the copies first, because one suite checks that it left none behind. The last column holds part of the error each test gave.
+- [rollback.csv](rollback.csv): all 67 scripts ran and none refused, 261 facts did not return and 41 receipts stayed. The table is identical to the one from PostgreSQL 16.15. The restored backup matched all 25,504 facts, 36 populated tables and 1,072 receipts. I started the restored copy without the real pg_cron library, which this machine does not have.
 
 ## Recheck after integrating the mixed history
 
@@ -138,3 +43,108 @@ The updated [final checks](final-checks.csv) use PostgreSQL 16.15 with the refer
 PR 827 alone has 73 trip commands where the release expects 74. Its own list detects only the extra legacy relation. The three orders ending with the release grants still fail the 4059 and 4075 access checks. The release-first order and proposal G each leave only the extra relation. All seven last applies had zero failures and zero refusals.
 
 The [18 drift controls](../check-successors.mjs) passed on a disposable PR 827-first database. Each transaction changed one grant or switch, ran the specific assertion that should reject it, rolled back and verified the restored state. The generated target verifier and the rollback CSV matched their checked-in versions. The backup restore matched 25,507 catalog facts, 36 populated tables and 1,072 receipts. No shared database was used.
+
+## Earlier rehearsals
+
+These sections are kept as they were written. Each describes the migration set it names, and its numbers belong to that set.
+
+### First comparison through 4384
+
+The eight comparison CSVs were first derived from [the two PostgreSQL jobs on 0d7dd44cb](https://github.com/portava/portava.app/actions/runs/50268675530). They cover 53 PR 827 files and 183 release files through 4384. The release migration files are identical at f65e455f8. The rollback scripts are different and require their own rehearsal.
+
+Both jobs failed. The recorded CSVs were missing at the time. Their generated comparisons agreed across PostgreSQL 16 and 17 after sorting the per-table writes for migration 4053. Sorting preserves each table name and all three write counts. Replaying the comparator on the full PostgreSQL 16 artifact against the integrated release and PR 827 at 6417cb3cc reproduced all eight CSVs. Removing one row from a temporary copy of between-orders.csv made it exit 1.
+
+The plan-only schema comparison failed separately. Tool version 1.0.10 could not process the function-dependent constraint map_telemetry_events_no_raw_location_check. The PostgreSQL 16 catalogs show the same validated expression in the clean release and all three mixed orders. No plan was produced or applied. The automated plan check remains required.
+
+### Integrated rollback through 4384
+
+The PostgreSQL 16.15 rehearsal for f65e455f8 used the shared CI ordering on an isolated local server. It applied the 118 release files, 53 PR 827 files and 65 remaining release files, with no ledger checksum drift. The input predated the addition of 4385. The [historical rollback table](rollback-through-4384.csv) is kept separate from the required current rollback.csv to avoid using the previous migration set as the new baseline.
+
+Of 65 pending files, 45 rollback scripts ran, 11 refused and 9 had no script. There were 49 receipts left and 324 catalog differences. The only changed CSV field versus the hosted rehearsal was the 4362 receipt, now removed on rollback. Restoring the backup instead matched all 25,505 catalog facts, all 35 populated tables measured and all 1,071 ledger entries. This verifies the disposable restore mechanism only. It does not authorize an operation on shared CI.
+
+### Payment fence at 4385
+
+The independent PostgreSQL 16.15 release replay of 4a73ec0c3 applied all 184 release files. Every one of the previous 183 rows in files-release.csv matched, including the recorded write counts. The final row records 4385 with seven catalog facts added and three changed. The other reports above describe the earlier run through 4384 until the mixed orders complete.
+
+The verifier at 5f6f48c21 checks the new receipt and four payment and review function bodies. On an isolated copy of the release replay it reported zero stops and four reviews for synthetic data affected by PR 827. Renaming the pending-capture function in that copy made verification exit 3 with a missing-function stop. This result covers the release order only.
+
+The local PostgreSQL 16.15 shared CI replay through 4385 applied 118 release files, 53 from PR 827 and another 66 from the release with zero checksum drift. With the dispatchers paused on this disposable copy, the rehearsal from b6756fc15 ran 57 scripts, none refused and nine were absent. The 66 individual outcomes matched the rehearsal JSON. Reverse scripts left 48 receipts and 282 catalog differences. Restoring the backup matched 25,505 catalog facts, 35 populated tables and 1,071 receipts. A shared deployment still requires a verified backup and a separate drain.
+
+### Proposal G
+
+proposal-g.csv is the one file here that was written before its replay ran. It states the expected difference between the `shared-ci` order and the same order finished with proposal G: the four privileges that 4383 grants back, and nothing else. The replay workflow compares its own result with it, and also fails if any data row differs or if 4383 is not recorded as `backfill`.
+
+### Seven-order comparison through 4385
+
+At 13a4015f4, two fresh PostgreSQL 16.15 copies ran the shared CI order with and without 4383. They applied 237 and 236 files respectively. Both used the planner's backfill record for 3974. The backup now contains 1,072 receipts, one more than the earlier rehearsal. All matched on restore, along with the same 25,505 catalog facts and 35 populated tables. Two base and twelve pending synthetic row checks all increased their expected counts.
+
+The [four grant differences](proposal-g.csv) were the only changes to the final catalog. All 37 populated tables had identical normalized rows. The order in which the database listed three tables differed, which caused the initial comparison to fail. Comparing by table name and keeping all row occurrences fixed that error. The final ledgers had 1,138 entries each. Only 4383 changed from an applied migration to an explicit backfill. Both verifiers still stopped on the ambiguous synthetic payout.
+
+The comparison used the other five local histories from the earlier 4385 rehearsal. All nine comparison CSVs matched the committed evidence, as did rollback.csv. A separate copy with a duplicate payment party, a missing rank_events table, reordered pending files, the wrong 4383 writer, another changed checksum and a short apply count produced six errors. No shared database or deployment override changed.
+
+### Event admission rollback
+
+On a disposable PostgreSQL 16.15 release replay through 4385, the API package passed all 24 tests in `node --import tsx/esm --test --test-concurrency=1 src/test/db/{eventCapacityCutOffers,eventWaitlistSeatLock}.db.test.ts` with LOCAL_DB_URL defined. These include simultaneous claims, capacity cuts, acceptances, a withdrawn offer and notification delivery claims.
+
+The [round trip](../event-roundtrip.mjs) runs on a new clone of the release plan copy before any constraints are removed. It checks 11 service-only functions, 11 enabled triggers and 21 policies across seven tables with row security enabled. It rolled back 4364, 4359 through 4356, 4337 and 3906, then reapplied all seven in ascending order with runPlan. The full catalog and ledger checksums matched. A synthetic Going RSVP, live offer and attendance record remained unchanged. These checks count policies and compare their definitions. They do not simulate every client or deployed permission.
+
+The [4337 rollback](../../../../db/rollback/2026-12-18-4337-event-admission-rollback.sql) refused a missing writer pause, later event migrations, changed receipt and changed function. Stop admission, attendance and queue writers before setting `SET rumazi.event_writers_paused = 'on'` in the rollback session. Keep them paused until replacement guards are active. The setting records an operator assertion and does not itself stop clients.
+
+The fresh shared CI rehearsal applied 237 files. With 4337 included, 58 scripts ran, none refused and eight were missing. The report shows zero residual facts for both 4337 and 4357. Overall 268 catalog differences and 47 receipts remained. Backup restoration matched 25,505 facts, 35 populated tables and 1,072 receipts. No shared database was changed.
+
+On the same checkout, all 391 API and documentation checks passed with zero skips using `node --import tsx/esm --test --test-concurrency=2 src/test/{docCitations,eventAdmissionAuthority,eventWaitlist*,eventsWaitlist*}.test.ts`. The local rehearsal of prepare-plan-copy.sh restored the function-dependent constraints after the event clone closed. Both the original database and its plan copy returned the original constraint definitions.
+
+### Memory, postcard and group call recovery
+
+On the PostgreSQL 16.15 release clone through 4385 the [rehearsal](../event-roundtrip.mjs) tested four more migrations before the seven event migrations. Each pause setting records an operator assertion. Stop callers and disable automated applies before setting it. Confirm the two memory signatures were absent before installation. The scripts cannot tell whether an identical function once existed outside the migration ledger.
+
+| Migration | Session setting after stopping traffic | Recovery verified locally |
+| --- | --- | --- |
+| [4367](../../../../db/rollback/2026-12-18-4367-compass-memory-commit-rollback.sql) | `SET rumazi.memory_callers_paused = 'on'` | Remove only the commit function and its receipt. Reapply 4367 with the planner. |
+| [4377](../../../../db/rollback/2026-12-18-4377-memory-public-feed-scoped-rollback.sql) | `SET rumazi.memory_callers_paused = 'on'` | Remove only the scoped feed and its receipt. Reapply 4377 with the planner. An installation that skipped function creation needs review. |
+| [4338](../../../../db/rollback/2026-12-18-4338-postcard-shell-receipts-rollback.sql) | `SET rumazi.postcard_writers_paused = 'on'` | Suspend service execution and preserve request tombstones. Use the [resume script](../../../../db/rollback/2026-12-18-4338-postcard-shell-receipts-resume.sql) before restoring callers. |
+| [4339](../../../../db/rollback/2026-12-18-4339-group-call-presence-rollback.sql) | `SET rumazi.group_call_writers_paused = 'on'` | Drain live rooms first. Suspend both group operations and preserve joins and membership policy. Use the [resume script](../../../../db/rollback/2026-12-18-4339-group-call-presence-resume.sql) before restoring callers. |
+
+Attempts without a pause, with an absent receipt or with an unexpected anonymous grant failed. The memory scripts also refused absent functions and changes to security mode. The group scripts refused an active room. The postcard tombstone, ended call and participant join ID survived both transitions. The full catalog and ledger checksums matched after each recovery. The separate PostgreSQL 17.11 check used minimal table definitions and disabled function body validation to test the script guards and grant changes. Full hosted replay remains open.
+
+
+The shared CI simulation used the 5771e157c migration set plus these four rollback scripts. All 62 available scripts ran, with four absent. The two memory functions left zero residual facts. Postcards retained 19 and group calls retained eight by design. Across all migrations, 259 catalog facts differed and 45 applied receipts remained. Backup restoration matched every one of 25,505 catalog facts, 35 populated tables and 1,072 receipts. See rollback.csv for the current results.
+
+### Payout balance at 4386
+
+All seven orders completed on disposable PostgreSQL 16.15 with the migration files in 29d37d3ed. Release alone applied 185 files. The mixed orders applied 238, except the proposed exclusion of 4383 which applied 237. The regenerated verifier includes the payout balance, credit, dispatch and posting function bodies. No shared ledger was changed.
+
+The shared CI simulation applied 67 remaining files. The rollback rehearsal ran 63 scripts and refused none. Four scripts are absent. The 4386 rollback removed its receipt and left zero residual catalog facts on this disposable data. It refuses when qualifying payout history exists. The aggregate still had 259 differences and 45 receipts. The backup restore matched 25,505 facts, 35 populated tables and 1,072 receipts.
+
+The USD fixture now stops two cross-version dispatch probes on a changed balance. A [separate control](../payout-unreserved.sql) ran inside rolled-back transactions on merged, release-first, PR 827-first and the proposed shared CI order without 4383. Both servers can still accept a first claim under the other server's marker. Keep older payout workers stopped. Resolve mixed ownership and reconcile provider evidence before switching.
+
+#### Fare dispute and service grant rollbacks
+
+On the PostgreSQL 16.15 shared CI replay through 4386, 65 of 67 steps ran and none refused. The two missing scripts are 4075 and 4076. The remaining differences fell from 259 to 230 catalog facts and from 45 to 43 receipts. The backup still restored all 25,505 facts, 35 populated tables and 1,072 receipts. A full recovery still requires that backup.
+
+4320 restored the preceding 4285 function and removed the empty dispute table and the 4320 receipt. Seven refusal tests cover an unconfirmed drain, a changed receipt, missing grant, altered function, later owner, linked intent and stored dispute. 4383 preserved prior permissions when all, some or none of the four grants already existed. It refused a missing snapshot, an unconfirmed pause, a missing grant and unrelated permission drift. These probes run in rolled-back transactions on the disposable database.
+
+#### Distribution and contributor stamps
+
+The PostgreSQL 16.15 shared CI rehearsal on the release migration set through 4386 applied 238 files across three stages. All 67 rollback scripts ran. The two new steps left zero catalog differences attributed to them and removed their own receipts. The remaining 227 catalog differences and 41 receipts belong to other steps. Restoring the pre-apply backup matched all 25,505 catalog facts, 35 populated tables and 1,072 migration receipts.
+
+4075 refused an unconfirmed writer pause, missing snapshot, populated distribution table, changed writer permission and changed enum metadata. 4076 refused an unconfirmed pause, missing snapshot, edited tier, earned stamp, award event and stamp progress. A separate transaction retained an earlier bronze tier while removing the new silver and gold tiers. The positive run used empty statistics and no awards on the seeded tiers. Do not delete existing data to satisfy those conditions.
+
+### Notification cutover through 4387
+
+The disposable PostgreSQL 16.15 replay used the migrations in `746b29612`. Release alone applied 186 files. All four mixed orders applied 239 files. In each mixed order both guarded writers returned `duplicate` for the withheld mention and the permitted dispatch returned `created`. See [behaviour.csv](behaviour.csv).
+
+The shared CI simulation had 68 pending migrations. The 67 rollback scripts ran without refusals. The [paired step](rollback.csv) verifies that the 4362 transaction also removed the 4387 receipt. It retained the write gates and resolution history. Across all scripts, 261 catalog differences and 41 receipts remained. The separate backup restore matched all 25,505 catalog facts, 35 populated tables and 1,072 receipts. This rehearsal used synthetic data and does not establish hosted rollback readiness.
+
+### Historical assertions with baseline reference data
+
+On PostgreSQL 16.15, `047fbd3dc` restores 60 stamp definitions and the flag seeds before the default local replay. Through 4043, 617 migrations applied in order, including 2970. The two known local exceptions are 2490 (PostgreSQL 17 privilege) and 3982 (pgvector). Thirteen stamp definitions had the presence marker. The seven replay orders agreed with the recorded comparison and rollback CSVs. The backup restore with reference data matched 25,507 catalog facts, 36 populated tables and 1,072 ledger rows.
+
+For the two release runs below, the stage 4 runner was `recheck-postconditions.mjs` and its local database guard from Claude’s migration crosswalk work, using the release tree for the SQL and amendment planner and `6417cb3cc` for the PR 827 inputs. Both runs applied 186 release files after the common history. This measures postconditions only. It does not certify the hosted ledger or resolve the grant conflict with PR 827.
+
+| Release database | Release list | Last apply | Refused |
+| --- | --- | --- | --- |
+| Without synthetic rows (`CROSSWALK_FIXTURE=off`) | 867/867 passed | 29/29 passed | 0 |
+| With [fixture.sql](../fixture.sql) | 866/867 passed | 29/29 passed | 0 |
+
+The fixture inserts two legacy person relations but only one approved tag. Check 3675 correctly reported the extra relation. No exception was added for the fixture. The focused planner, postcondition, and stamp suites passed 404 tests including negative controls for the retired KYC override, the memory ownership trigger and private SQL helpers.
