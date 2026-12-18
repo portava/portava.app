@@ -22,6 +22,7 @@
  */
 
 import React from 'react';
+import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 import { StyleSheet } from 'react-native';
 import { render, screen, within } from '@testing-library/react-native';
 
@@ -104,6 +105,8 @@ describe('GridTile — stamp disc and view count in separate slots', () => {
     await render(<GridTile item={makeItem(overrides)} index={0} cellWidth={190} cellHeight={250} onPress={() => {}} />);
     const row = screen.getByTestId('grid-tile-meta-row');
     const disc = screen.getByTestId('grid-tile-stamp-disc');
+    expectSeparateAction(screen.getByRole('button', { name: /^(Photo|Video)/ }));
+    expectSeparateAction(within(disc).getByLabelText('Stamp'));
     const rs = StyleSheet.flatten(row.props.style);
     const ds = StyleSheet.flatten(disc.props.style);
 

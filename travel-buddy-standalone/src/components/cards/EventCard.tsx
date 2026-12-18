@@ -88,12 +88,7 @@ export function EventCard({
   });
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}${location ? `, ${location}` : ''}`}
-    >
+    <View style={styles.card}>
       {/* Left accent stripe */}
       <View style={[styles.stripe, { backgroundColor: stateColor }]} />
 
@@ -106,6 +101,7 @@ export function EventCard({
             resizeMode="cover"
             onError={() => setImgFailed(true)}
           />
+          <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onPress} />
           <ImageSourceBadge
             sourceLabel={coverPlaceImage.sourceLabel}
             disclaimerRequired={coverPlaceImage.disclaimerRequired}
@@ -113,30 +109,36 @@ export function EventCard({
           />
         </View>
       ) : (
-        <View style={[styles.thumb, styles.thumbFallback, { backgroundColor: stateColor + '22' }]}>
+        <Pressable accessible={false} onPress={onPress} style={[styles.thumb, styles.thumbFallback, { backgroundColor: stateColor + '22' }]}>
           <CalendarClock size={18} color={stateColor} />
-        </View>
+        </Pressable>
       )}
 
       {/* Content */}
       <View style={styles.content}>
-        {category ? (
-          <Text style={styles.category} numberOfLines={1}>{category}</Text>
-        ) : null}
-        <Text style={styles.title} numberOfLines={2}>{title}</Text>
+        <Pressable
+          style={({ pressed }) => [{ gap: 4 }, pressed && { opacity: layout.pressedOpacity }]}
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`${title}${location ? `, ${location}` : ''}`}
+        >
+          {category ? (
+            <Text style={styles.category} numberOfLines={1}>{category}</Text>
+          ) : null}
+          <Text style={styles.title} numberOfLines={2}>{title}</Text>
 
-        <View style={styles.metaRow}>
-          <CalendarClock size={11} color={color.mute} />
-          <Text style={styles.meta} numberOfLines={1}>{formatDate(startsAt)}</Text>
-        </View>
-
-        {location ? (
           <View style={styles.metaRow}>
-            <MapPin size={11} color={color.mute} />
-            <Text style={styles.meta} numberOfLines={1}>{location}</Text>
+            <CalendarClock size={11} color={color.mute} />
+            <Text style={styles.meta} numberOfLines={1}>{formatDate(startsAt)}</Text>
           </View>
-        ) : null}
 
+          {location ? (
+            <View style={styles.metaRow}>
+              <MapPin size={11} color={color.mute} />
+              <Text style={styles.meta} numberOfLines={1}>{location}</Text>
+            </View>
+          ) : null}
+        </Pressable>
         <View style={styles.footer}>
           <View style={styles.metaRow}>
             <Users size={11} color={color.mute} />
@@ -148,7 +150,7 @@ export function EventCard({
           {onToggleSave ? (
             <Pressable
               style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.6 }]}
-              onPress={(e) => { e.stopPropagation?.(); onToggleSave(); }}
+              onPress={() => { onToggleSave(); }}
               accessibilityRole="button"
               accessibilityLabel={isSaved ? 'Unsave event' : 'Save event'}
               hitSlop={8}
@@ -163,7 +165,7 @@ export function EventCard({
           {isOpen && !myRsvp && onRsvp ? (
             <Pressable
               style={({ pressed }) => [styles.rsvpBtn, pressed && { opacity: 0.7 }]}
-              onPress={(e) => { e.stopPropagation?.(); onRsvp(); }}
+              onPress={() => { onRsvp(); }}
               accessibilityRole="button"
               accessibilityLabel="RSVP to event"
             >
@@ -176,7 +178,7 @@ export function EventCard({
           ) : null}
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 

@@ -103,94 +103,94 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
   const { resizeMode, needsLetterbox, onReadyForDisplay } = useSmartVideoFit(cellWidth, cellHeight);
 
   return (
-    <Pressable
-      style={[styles.cell, { width: cellWidth, height: cellHeight }]}
-      onPress={() => onPress(item, index)}
-      accessibilityRole="button"
-      accessibilityLabel={
-        isVideo
-          ? `Video${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
-          : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
-      }
-    >
-      {loadMedia && (
-        <DisplayMediaImage
-          uri={posterUri}
-          width={cellWidth}
-          height={cellHeight}
-          thumbnailWidth={posterWidth}
-          videoBackdrop={showVideo && needsLetterbox}
-          resizeMode="cover" fallbackBg={color.mute}
-          style={StyleSheet.absoluteFill}
-        />
-      )}
+    <View style={[styles.cell, { width: cellWidth, height: cellHeight }]}>
+      <Pressable style={StyleSheet.absoluteFill}
+        onPress={() => onPress(item, index)}
+        accessibilityRole="button"
+        accessibilityLabel={
+          isVideo
+            ? `Video${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
+            : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
+        }
+      >
+        {loadMedia && (
+          <DisplayMediaImage
+            uri={posterUri}
+            width={cellWidth}
+            height={cellHeight}
+            thumbnailWidth={posterWidth}
+            videoBackdrop={showVideo && needsLetterbox}
+            resizeMode="cover" fallbackBg={color.mute}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
 
-      {/* Expo applies shouldPlay on load and unloads on unmount. The poster stays
-          in place during a slow load, a failed load or a quick scroll past. */}
-      {showVideo ? (
-        <Video
-          source={hydratedMediaSource(videoUri, sources) ?? undefined}
-          style={StyleSheet.absoluteFill}
-          resizeMode={resizeMode}
-          shouldPlay
-          isLooping
-          isMuted
-          useNativeControls={false}
-          onError={() => {}}
-          onReadyForDisplay={onReadyForDisplay}
-        />
-      ) : null}
+        {/* Expo applies shouldPlay on load and unloads on unmount. The poster stays
+            in place during a slow load, a failed load or a quick scroll past. */}
+        {showVideo ? (
+          <Video
+            source={hydratedMediaSource(videoUri, sources) ?? undefined}
+            style={StyleSheet.absoluteFill}
+            resizeMode={resizeMode}
+            shouldPlay
+            isLooping
+            isMuted
+            useNativeControls={false}
+            onError={() => {}}
+            onReadyForDisplay={onReadyForDisplay}
+          />
+        ) : null}
 
-      {/* ── Processing overlay (owner's uploading items) ─────────── */}
-      {isProcessing && (
-        <View style={styles.processingOverlay}>
-          <ActivityIndicator size="small" color={color.onInk} />
-          <Text style={styles.processingText} numberOfLines={1}>
-            {item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'}
-          </Text>
+        {/* ── Processing overlay (owner's uploading items) ─────────── */}
+        {isProcessing && (
+          <View style={styles.processingOverlay}>
+            <ActivityIndicator size="small" color={color.onInk} />
+            <Text style={styles.processingText} numberOfLines={1}>
+              {item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'}
+            </Text>
+          </View>
+        )}
+
+        {/* ── Top row: content-type badge (left) + place label (right) */}
+        <View style={styles.topRow} pointerEvents="none">
+          {item.contentType ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText} numberOfLines={1}>
+                {item.contentType}
+              </Text>
+            </View>
+          ) : null}
+          {item.locationLabel ? (
+            <View style={[styles.badge, styles.badgeRight]}>
+              <MapPin size={8} color={color.onInk} strokeWidth={2.5} />
+              <Text style={styles.badgeText} numberOfLines={1}>
+                {item.locationLabel}
+              </Text>
+            </View>
+          ) : null}
         </View>
-      )}
 
-      {/* ── Top row: content-type badge (left) + place label (right) */}
-      <View style={styles.topRow} pointerEvents="none">
-        {item.contentType ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText} numberOfLines={1}>
-              {item.contentType}
-            </Text>
-          </View>
+        {/* ── Verified location stamp — bottom-left overlay ────────── */}
+        {item.locationVerified && item.locationLabel ? (
+          <VerifiedLocationStamp
+            locationName={item.locationLabel}
+            style={[styles.verifiedStamp, { maxWidth: verifiedStampMaxWidth(cellWidth, discWidth) }]}
+          />
         ) : null}
-        {item.locationLabel ? (
-          <View style={[styles.badge, styles.badgeRight]}>
-            <MapPin size={8} color={color.onInk} strokeWidth={2.5} />
-            <Text style={styles.badgeText} numberOfLines={1}>
-              {item.locationLabel}
-            </Text>
-          </View>
-        ) : null}
-      </View>
 
-      {/* ── Verified location stamp — bottom-left overlay ────────── */}
-      {item.locationVerified && item.locationLabel ? (
-        <VerifiedLocationStamp
-          locationName={item.locationLabel}
-          style={[styles.verifiedStamp, { maxWidth: verifiedStampMaxWidth(cellWidth, discWidth) }]}
-        />
-      ) : null}
-
-      {/* ── Bottom row: duration (left) + view count (right) ──────── */}
-      <View style={styles.bottomRow} pointerEvents="none" testID="grid-tile-meta-row">
-        {isVideo && item.durationMs != null ? (
-          <Text style={styles.metaText}>{formatDuration(item.durationMs)}</Text>
-        ) : null}
-        {qualifiedViews > 0 ? (
-          <View style={styles.viewCount}>
-            <VideoIcon size={8} color={color.onInk} strokeWidth={2.5} />
-            <Text style={styles.metaText}>{formatViewCount(qualifiedViews)}</Text>
-          </View>
-        ) : null}
-      </View>
-
+        {/* ── Bottom row: duration (left) + view count (right) ──────── */}
+        <View style={styles.bottomRow} pointerEvents="none" testID="grid-tile-meta-row">
+          {isVideo && item.durationMs != null ? (
+            <Text style={styles.metaText}>{formatDuration(item.durationMs)}</Text>
+          ) : null}
+          {qualifiedViews > 0 ? (
+            <View style={styles.viewCount}>
+              <VideoIcon size={8} color={color.onInk} strokeWidth={2.5} />
+              <Text style={styles.metaText}>{formatViewCount(qualifiedViews)}</Text>
+            </View>
+          ) : null}
+        </View>
+      </Pressable>
       {/* ── Stamp-it collect button — bottom-right corner ─────────── */}
       <View style={styles.stampBtnWrapper} pointerEvents="box-none" testID="grid-tile-stamp-disc" onLayout={(e) => { const w = Math.ceil(e.nativeEvent.layout.width); setDiscWidth((prev) => (prev === w ? prev : w)); }}>
         <StampButton
@@ -201,7 +201,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
           iconSize={16} tone="onDark"
         />
       </View>
-    </Pressable>
+    </View>
   );
 }
 

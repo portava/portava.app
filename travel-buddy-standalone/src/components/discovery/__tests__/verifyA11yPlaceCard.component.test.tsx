@@ -1,3 +1,4 @@
+import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 /**
  * VERIFICATION LANE V4 — ACCESSIBILITY on the Discovery card's controls.
  *
@@ -301,6 +302,7 @@ describe('PlaceCard — the two icon buttons that were never swept', () => {
     };
 
     for (const n of pressables) {
+      expectSeparateAction(n);
       const id = String(n.props.testID ?? '(no testID)');
       // A NAME is an explicit label OR the control's own visible text. Either
       // gives a reader something to say; neither is the defect.

@@ -88,25 +88,27 @@ interface CollectionCardProps {
 
 function CollectionCard({ col, onPress, onDelete, onRename, deleting }: CollectionCardProps) {
   return (
-    <Pressable
-      style={({ pressed }) => [s.colCard, pressed && { opacity: 0.8 }]}
-      onPress={onPress}
-      disabled={deleting}
-    >
-      <View style={s.colCoverPlaceholder}>
-        <Folder size={28} color={color.signal} />
-      </View>
-      <View style={s.colCardBody}>
-        <Text style={s.colName} numberOfLines={1}>{col.name}</Text>
-        <Text style={s.colMeta}>
-          {col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}
-        </Text>
-      </View>
+    <View style={s.colCard}>
+      <Pressable accessibilityRole="button"
+        style={({ pressed }) => [s.openCollection, pressed && { opacity: 0.8 }]}
+        onPress={onPress}
+        disabled={deleting}
+      >
+        <View style={s.colCoverPlaceholder}>
+          <Folder size={28} color={color.signal} />
+        </View>
+        <View style={s.colCardBody}>
+          <Text style={s.colName} numberOfLines={1}>{col.name}</Text>
+          <Text style={s.colMeta}>
+            {col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}
+          </Text>
+        </View>
+      </Pressable>
       <View style={s.colCardActions}>
         {!col.isDefault && onRename && (
           <Pressable
             hitSlop={8}
-            onPress={(e) => { (e as any).stopPropagation?.(); onRename(); }}
+            onPress={onRename} accessibilityRole="button"
             style={s.actionBtn}
             disabled={deleting}
             accessibilityLabel={`Rename ${col.name}`}
@@ -117,7 +119,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
         {!col.isDefault && onDelete && (
           <Pressable
             hitSlop={8}
-            onPress={(e) => { (e as any).stopPropagation?.(); onDelete(); }}
+            onPress={() => { onDelete(); }} accessibilityRole="button"
             style={s.actionBtn}
             disabled={deleting}
             accessibilityLabel={`Delete ${col.name}`}
@@ -127,7 +129,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
         )}
         <ChevronRight size={16} color={color.faint} />
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -801,6 +803,7 @@ const s = StyleSheet.create({
     backgroundColor: `${color.signal}12`,
     alignItems: 'center', justifyContent: 'center',
   },
+  openCollection: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
   colCardBody: { flex: 1, gap: 4 },
   colName:   { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   colMeta:   { ...t.small, color: color.mute, fontSize: 12 },

@@ -232,6 +232,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
     Linking.openURL(url).catch(() => {});
   };
 
+  const openPlace = () => { reportTap(place.id, place.recommendationId); onPress(); };
   const fallbackDesc = getPlaceCategoryFallback(place.category);
 
   const placeImage = usePlaceImage({
@@ -245,17 +246,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   });
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
-      onPress={() => { reportTap(place.id, place.recommendationId); onPress(); }}
-      // The whole card opens the place. Without the role it announced as a
-      // group of text a reader could walk but not obviously act on. NO
-      // accessibilityLabel on purpose: `accessible` already derives the name
-      // from the card's own text (name, category, distance, rating), and a
-      // hand-written label would REPLACE all of it with just the name.
-      accessibilityRole="button"
-      testID={`place-card-${place.id}`}
-    >
+    <View style={styles.card}>
       {/* Header image — category fallback when no real image available */}
       <View style={styles.imageHeader} testID={`place-card-image-${place.id}`}>
         <DisplayMediaImage
@@ -276,6 +267,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           }
           testID={`place-card-img-${place.id}`}
         />
+        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={openPlace} />
         {/* Image source badge — accuracy pipeline labels supersede legacy AI representation label */}
         {placeImage.sourceLabel !== null ? (
           <ImageSourceBadge
@@ -297,7 +289,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         {liveOpenNow != null && (
           <View
             style={[styles.liveOverlay, liveOpenNow ? styles.liveOverlayOpen : styles.liveOverlayClosed]}
-            testID={`card-open-now-${place.id}`}
+            pointerEvents="none" testID={`card-open-now-${place.id}`}
             accessibilityLabel={liveOpenNow ? 'Open now — verified live' : 'Closed now — verified live'}
           >
             <Text style={[styles.liveOverlayText, { color: liveOpenNow ? '#047857' : '#B91C1C' }]}>
@@ -307,7 +299,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         )}
         {/* Rating overlay on image */}
         {place.rating != null && (
-          <View style={styles.ratingOverlay}>
+          <View pointerEvents="none" style={styles.ratingOverlay}>
             <Text style={styles.ratingOverlayStar}>★</Text>
             <Text style={styles.ratingOverlayValue}>{place.rating.toFixed(1)}</Text>
           </View>
@@ -343,110 +335,117 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         <View style={[styles.strip, { backgroundColor: accent }]} />
 
         <View style={styles.body}>
-          {/* Top row: name + chevron */}
-          <View style={styles.titleRow}>
-            <Text style={styles.name} numberOfLines={1}>{place.name}</Text>
-            <ChevronRight size={16} color={color.faint} />
-          </View>
-
-          {/* Type + distance + hours */}
-          <View style={styles.metaRow}>
-            {/* Specific place type (e.g. "café", not just "food") */}
-            {(place.type || place.category) && (
-              <View style={[styles.typePill, { backgroundColor: accent + '22' }]}>
-                <Text style={[styles.typeText, { color: accent }]} numberOfLines={1}>
-                  {capitalize(place.type ?? place.category)}
-                </Text>
-              </View>
-            )}
-            {place.distanceKm != null && showDistance && (
-              <View style={styles.distBadge}>
-                <MapPin size={10} color="#0891B2" />
-                <Text style={styles.distBadgeText}>
-                  {place.distanceKm < 1
-                    ? `${Math.round(place.distanceKm * 1000)} m`
-                    : `${place.distanceKm} km`}
-                </Text>
-              </View>
-            )}
-            {place.openingHours ? ( // lead ruling D-67: stored hours are a listing, never a live check — labelled as such
-              <Text style={styles.hours} numberOfLines={1} testID="place-card-listed-hours">{listedHoursText(formatHoursShort(place.openingHours))}</Text>
-            ) : null}
-          </View>
-
-          {/* Neighborhood + address line */}
-          {(place.neighborhood || place.address) && (
-            <View style={styles.addressRow}>
-              <MapPin size={10} color={color.faint} />
-              <Text style={styles.addressText} numberOfLines={1}>
-                {[place.neighborhood, place.address].filter(Boolean).join(' · ')}
-              </Text>
+          <Pressable
+            style={({ pressed }) => [{ gap: space.xs }, pressed && { opacity: layout.pressedOpacity }]}
+            onPress={openPlace}
+            // Use the visible summary as the button name. Keep independent actions outside.
+            accessibilityRole="button"
+            testID={`place-card-${place.id}`}
+          >
+            {/* Top row: name + chevron */}
+            <View style={styles.titleRow}>
+              <Text style={styles.name} numberOfLines={1}>{place.name}</Text>
+              <ChevronRight size={16} color={color.faint} />
             </View>
-          )}
 
-          {/* Description */}
-          {place.description ? (
-            <Text style={styles.desc} numberOfLines={2}>{place.description}</Text>
-          ) : null}
-
-          {/* DiscoveryCandidate projection — DSV2-04 (observed vs predicted, and
-              stale why-now) and DC-22 (reason labels). Additive: renders nothing
-              at all unless the server attached a `candidate`, which it only does
-              with `discovery_candidate_projection_enabled` on. */}
-          <DiscoveryCandidateChips candidate={place.candidate} />
-
-          {/* Tags — raw OSM node/way/relation IDs (e.g. "osm:node/123") are
-              internal data and must never be shown to users. */}
-          {place.tags.filter((t) => !isInternalTag(t)).length > 0 && (
-            <View style={styles.tagRow}>
-              {place.tags.filter((t) => !isInternalTag(t)).map((tag) => (
-                <View key={tag} style={styles.tag}>
-                  <Text style={styles.tagText}>{tag}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-
-          {/* Community vote / review counts */}
-          {((place.worthItCount != null && place.worthItCount > 0) ||
-            (place.avgRating != null && place.avgRating > 0)) && (
-            <View style={styles.voteRow}>
-              {place.avgRating != null && place.avgRating > 0 && (
-                <View style={styles.voteBadge}>
-                  <Text style={styles.voteStar}>★</Text>
-                  <Text style={styles.voteText}>
-                    {place.avgRating.toFixed(1)}
-                    {place.reviewCount != null && place.reviewCount > 0
-                      ? ` (${place.reviewCount})`
-                      : ''}
+            {/* Type + distance + hours */}
+            <View style={styles.metaRow}>
+              {/* Specific place type (e.g. "café", not just "food") */}
+              {(place.type || place.category) && (
+                <View style={[styles.typePill, { backgroundColor: accent + '22' }]}>
+                  <Text style={[styles.typeText, { color: accent }]} numberOfLines={1}>
+                    {capitalize(place.type ?? place.category)}
                   </Text>
                 </View>
               )}
-              {place.worthItCount != null && place.worthItCount > 0 && (
-                <View style={styles.voteBadge}>
-                  <ThumbsUp size={10} color={color.signal} />
-                  <Text style={styles.voteText}>{place.worthItCount} worth it</Text>
+              {place.distanceKm != null && showDistance && (
+                <View style={styles.distBadge}>
+                  <MapPin size={10} color="#0891B2" />
+                  <Text style={styles.distBadgeText}>
+                    {place.distanceKm < 1
+                      ? `${Math.round(place.distanceKm * 1000)} m`
+                      : `${place.distanceKm} km`}
+                  </Text>
                 </View>
               )}
+              {place.openingHours ? ( // lead ruling D-67: stored hours are a listing, never a live check — labelled as such
+                <Text style={styles.hours} numberOfLines={1} testID="place-card-listed-hours">{listedHoursText(formatHoursShort(place.openingHours))}</Text>
+              ) : null}
             </View>
-          )}
 
-          {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}
-          {/* Saved-to-trips badge */}
-          {savedCount > 0 && (
-            <View style={styles.savedBadge}>
-              <ListPlus size={11} color={color.deep} />
-              <Text style={styles.savedBadgeText}>
-                {savedCount === 1 ? 'Saved to 1 trip' : `Saved to ${savedCount} trips`}
-              </Text>
-            </View>
-          )}
+            {/* Neighborhood + address line */}
+            {(place.neighborhood || place.address) && (
+              <View style={styles.addressRow}>
+                <MapPin size={10} color={color.faint} />
+                <Text style={styles.addressText} numberOfLines={1}>
+                  {[place.neighborhood, place.address].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            )}
 
-          {/* FSQ attribution — required by CC BY 4.0 wherever FSQ data is displayed */}
-          {place.attribution ? (
-            <Text style={styles.attribution} numberOfLines={1}>{place.attribution}</Text>
-          ) : null}
+            {/* Description */}
+            {place.description ? (
+              <Text style={styles.desc} numberOfLines={2}>{place.description}</Text>
+            ) : null}
 
+            {/* DiscoveryCandidate projection — DSV2-04 (observed vs predicted, and
+                stale why-now) and DC-22 (reason labels). Additive: renders nothing
+                at all unless the server attached a `candidate`, which it only does
+                with `discovery_candidate_projection_enabled` on. */}
+            <DiscoveryCandidateChips candidate={place.candidate} />
+
+            {/* Tags — raw OSM node/way/relation IDs (e.g. "osm:node/123") are
+                internal data and must never be shown to users. */}
+            {place.tags.filter((t) => !isInternalTag(t)).length > 0 && (
+              <View style={styles.tagRow}>
+                {place.tags.filter((t) => !isInternalTag(t)).map((tag) => (
+                  <View key={tag} style={styles.tag}>
+                    <Text style={styles.tagText}>{tag}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* Community vote / review counts */}
+            {((place.worthItCount != null && place.worthItCount > 0) ||
+              (place.avgRating != null && place.avgRating > 0)) && (
+              <View style={styles.voteRow}>
+                {place.avgRating != null && place.avgRating > 0 && (
+                  <View style={styles.voteBadge}>
+                    <Text style={styles.voteStar}>★</Text>
+                    <Text style={styles.voteText}>
+                      {place.avgRating.toFixed(1)}
+                      {place.reviewCount != null && place.reviewCount > 0
+                        ? ` (${place.reviewCount})`
+                        : ''}
+                    </Text>
+                  </View>
+                )}
+                {place.worthItCount != null && place.worthItCount > 0 && (
+                  <View style={styles.voteBadge}>
+                    <ThumbsUp size={10} color={color.signal} />
+                    <Text style={styles.voteText}>{place.worthItCount} worth it</Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}
+            {/* Saved-to-trips badge */}
+            {savedCount > 0 && (
+              <View style={styles.savedBadge}>
+                <ListPlus size={11} color={color.deep} />
+                <Text style={styles.savedBadgeText}>
+                  {savedCount === 1 ? 'Saved to 1 trip' : `Saved to ${savedCount} trips`}
+                </Text>
+              </View>
+            )}
+
+            {/* FSQ attribution — required by CC BY 4.0 wherever FSQ data is displayed */}
+            {place.attribution ? (
+              <Text style={styles.attribution} numberOfLines={1}>{place.attribution}</Text>
+            ) : null}
+          </Pressable>
           {/* Action row */}
           <View style={styles.actionRow}>
             <Pressable
@@ -612,7 +611,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           reportSave(place.id, place.recommendationId);
         }}
       />
-    </Pressable>
+    </View>
   );
 }
 

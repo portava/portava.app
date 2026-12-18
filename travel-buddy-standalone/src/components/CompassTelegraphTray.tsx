@@ -205,44 +205,47 @@ function CardRow({
   const bg = typeBg(card.type);
 
   return (
-    <Pressable
-      style={[cr.card, isSelected && cr.cardSelected]}
-      onPress={onSelect}
-      accessibilityRole="button"
-      accessibilityLabel={`Preview ${card.title ?? typeLabel(card.type)}`}
-    >
+    <View style={[cr.card, isSelected && cr.cardSelected]}>
       {/* Image (optional) */}
-      {card.imageUrl ? (
-        <CachedImage source={{ uri: card.imageUrl }} style={cr.image} resizeMode="cover" />
-      ) : (
-        <View style={[cr.imageFallback, { backgroundColor: bg }]}>
-          <Compass size={22} color={tc} />
-        </View>
-      )}
-
-      <View style={cr.body}>
-        <View style={cr.topRow}>
-          <View style={[cr.typeBadge, { backgroundColor: bg }]}>
-            <Text style={[cr.typeText, { color: tc }]}>{typeLabel(card.type)}</Text>
+      <Pressable accessible={false} onPress={onSelect}>
+        {card.imageUrl ? (
+          <CachedImage source={{ uri: card.imageUrl }} style={cr.image} resizeMode="cover" />
+        ) : (
+          <View style={[cr.imageFallback, { backgroundColor: bg }]}>
+            <Compass size={22} color={tc} />
           </View>
-          {card.city ? (
-            <View style={cr.cityChip}>
-              <MapPin size={9} color={color.faint} />
-              <Text style={cr.cityText} numberOfLines={1}>{card.city}</Text>
+        )}
+      </Pressable>
+      <View style={cr.body}>
+        <Pressable
+          style={{ gap: 4 }}
+          onPress={onSelect}
+          accessibilityRole="button"
+          accessibilityLabel={`Preview ${card.title ?? typeLabel(card.type)}`}
+        >
+          <View style={cr.topRow}>
+            <View style={[cr.typeBadge, { backgroundColor: bg }]}>
+              <Text style={[cr.typeText, { color: tc }]}>{typeLabel(card.type)}</Text>
             </View>
+            {card.city ? (
+              <View style={cr.cityChip}>
+                <MapPin size={9} color={color.faint} />
+                <Text style={cr.cityText} numberOfLines={1}>{card.city}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          <Text style={cr.title} numberOfLines={2}>
+            {card.title ?? card.category ?? typeLabel(card.type)}
+          </Text>
+
+          {card.description ? (
+            <Text style={cr.desc} numberOfLines={isSelected ? undefined : 2}>{card.description}</Text>
           ) : null}
-        </View>
-
-        <Text style={cr.title} numberOfLines={2}>
-          {card.title ?? card.category ?? typeLabel(card.type)}
-        </Text>
-
-        {card.description ? (
-          <Text style={cr.desc} numberOfLines={isSelected ? undefined : 2}>{card.description}</Text>
-        ) : null}
-
+        </Pressable>
         {isSelected && (
           <Pressable
+            accessibilityRole="button"
             style={[cr.shareBtn, isShared && cr.shareBtnSent]}
             onPress={() => onShare(card)}
             disabled={isShared}
@@ -254,7 +257,7 @@ function CardRow({
           </Pressable>
         )}
       </View>
-    </Pressable>
+    </View>
   );
 }
 

@@ -777,23 +777,16 @@ function EventsTabScreen() {
                 </View>
               </View>
               {drafts.map((d) => (
-                <Pressable
-                  key={d.id}
-                  style={styles.draftCard}
-                  onPress={() => router.push({ pathname: '/events/create', params: { draftId: d.id } } as any)}
-                >
-                  <View style={{ flex: 1 }}>
+                <View key={d.id} style={styles.draftCard}>
+                  <Pressable style={{ flex: 1 }} accessibilityRole="button"
+                    onPress={() => router.push({ pathname: '/events/create', params: { draftId: d.id } } as any)}
+                  >
                     <Text style={styles.draftTitle} numberOfLines={1}>{d.title ?? 'Untitled draft'}</Text>
                     <Text style={styles.draftMeta}>Saved {formatDraftDate(d.updatedAt)}</Text>
-                  </View>
+                  </Pressable>
                   <Pressable
                     hitSlop={12}
-                    onPress={(e) => {
-                      // This button sits inside the draft card's own Pressable
-                      // (which navigates to the editor) — without stopping
-                      // propagation, the tap bubbles up and the card's onPress
-                      // fires instead, so the Alert never opens.
-                      (e as any).stopPropagation?.();
+                    onPress={() => {
                       const active = focused.current;
                       const reviewed = page.current;
                       Alert.alert('Discard draft?', 'This draft will be permanently deleted.', [
@@ -813,7 +806,7 @@ function EventsTabScreen() {
                     <Text style={styles.draftDiscardText}>{discarding === d.id ? 'Discarding…' : 'Discard'}</Text>
                   </Pressable>
                   <ChevronRight size={14} color={color.mute} />
-                </Pressable>
+                </View>
               ))}
             </View>
           )}
