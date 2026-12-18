@@ -98,6 +98,11 @@ Before a hold is placed the same checks apply to the offer to place one. A refus
 table. The screen explains why a new hold is unavailable without claiming that funds are
 already held. The checkout and capture commands still check the current terms independently.
 
+When the processor cannot be read, the payment's state is `reconciling`. A new hold is then neither
+offered nor refused for money that was last seen held, collected or released, or whose capture has no
+outcome yet. Only a payment about which nothing is on record is still offered: asking again is how
+its outcome is found out. The last verified state stays on the screen.
+
 ## Cancelling and releasing (4395)
 
 **Only the processor ends a payment.** Asking to cancel ends the permission, so nothing new is
@@ -210,6 +215,7 @@ the processor's file, not from what a worker says.
 | Duplicate submissions, from two workers at once and later | K4 |
 | Delayed webhooks | K6, K8, K17 |
 | Late holds, stale workers, two workers on one release | K7 to K10 |
+| A processor that cannot be read, and what is offered meanwhile | K18 |
 | An earlier quote of the same request | K11: it blocks both payment answers of the review, and not the new quote's own permission |
 | A replaced review, and no second charge | K12 |
 | Leaving, and a whole withdrawal with two payments | K13, K14 |

@@ -302,8 +302,10 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     // Reading the status may itself have put the outcome on record after this row was read.
     const open=row.capture_pending && status.state!=='canceled' && !('captured' in status && (status.captured??0)>0);
     const takeable=local && 'fullHold' in status && Boolean(status.fullHold) && !row.withdrawn && !row.native_canceled;
+    // The processor may be unreadable just now. Nothing is said about a new hold for money it was last seen holding, taking or letting go.
+    const seen=row.last_verified, past=row.capture_pending || Boolean(seen && (seen.captured || ['requires_capture','succeeded','canceled'].includes(seen.state)));
     const holdable=local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
-      !row.withdrawn && !row.native_canceled;
+      !row.withdrawn && !row.native_canceled && !past;
     const blocked=takeable || holdable ? await collectionBlocked(row) : null;
     // Asking for a release also ends the permission. It is not shown as withdrawn while the payment can still be taken.
     return {...summary,...status,...(row.capture_pending===undefined?{}:{capture_pending:open}),withdrawn:row.withdrawn && !open,can_void:canVoid,

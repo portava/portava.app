@@ -69,9 +69,9 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
   const shown = async (p: Payment, by = other) => { const r = await p.row(by); return { state: r.state, pending: r.capture_pending, withdrawn: r.withdrawn, asked: r.cancel_requested, may_ask: r.can_request_cancel, hold: r.hold }; };
   const CANCELED = { state: "canceled", pending: false, withdrawn: true, asked: true, may_ask: false, hold: "released" };
   const respond = async (p: Payment, who: "ana" | "ben", action: string) => {
-    const mine = await p.booking.read(who);
+    const mine = await p.booking.read(who), { private_walks: _, ...facts } = mine.my_facts;
     return other.call("http", w.id[who], "POST", `/trips/${p.trip}/plan/whole-trails/${p.booking.request}/responses`, { action, version: p.booking.version, expected: mine.revision,
-      ...(action === "withdraw" ? {} : { quote: p.booking.quote, generation: mine.generation }) });
+      ...(action === "share" ? { facts } : action === "withdraw" ? {} : { quote: p.booking.quote, generation: mine.generation }) });
   };
   const dueAgain = () => w.all("UPDATE public.trail_fare_instructions SET release_tried_at=release_tried_at-interval '1 day' WHERE release_tried_at IS NOT NULL RETURNING 1");
   /** Everything another test left behind is settled first, so that a sweep's counts are about this test alone. */
@@ -405,6 +405,29 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     assert.deepEqual([await standing(own), await standing(p), (await shown(own)).withdrawn, (await shown(p)).withdrawn], [RELEASED, HELD, true, false]);
     capture.release();
     assert.deepEqual([await capture.slow, taken(p), taken(own)], [{ state: "captured" }, 1, 0]);
+  });
+
+  it("K18 the processor cannot be read: no new hold is offered or refused for money that is already held, taken, released or being taken", async () => {
+    const unread = (method: string, real: any) => method === "getPaymentIntent" ? { status: "unavailable", provider: real.provider, reason: "provider_unreachable", message: "no reply", retryable: true } : real;
+    const hold = async (p: Payment) => {
+      w.distort(unread);
+      try { const r = await p.row(other); return [r.state, r.can_place_hold, r.hold_blocked ?? null]; } finally { w.distort(null); }
+    };
+    const onHold = await held(), collected = await held(), released = await held(), ended = await held(), started = await neverSent();
+    assert.deepEqual(await collected.act("capture", worker), { state: "captured" });
+    assert.equal((await released.act("withdraw", other))?.withdrawn, true);
+    const [link] = await w.all<{ intent: string }>("SELECT intent FROM public.trail_fare_intent_links WHERE instruction=$1", [ended.instruction]);
+    assert.equal((await processor.provider.cancelPaymentIntent({ intent: { intentRef: link!.intent, recipientRef: null, chargeModel: "platform" }, idempotencyKey: `ended-by-the-processor:${ended.instruction}`, reason: "service_unavailable" })).status, "ok");
+    await w.deliver(other, {});
+    // The answer to the hold was lost, so nothing is known about this one: asking again is how it is found out.
+    const lost = await approvedPayment(w, worker, `Day ${++made}`);
+    w.distort((method, real) => method === "getPaymentIntent" ? unread(method, real) : /PaymentIntent$/.test(method) ? { status: "unavailable", provider: real.provider, reason: "provider_unreachable", message: "no reply", retryable: true } : real);
+    try { assert.deepEqual(await lost.act("place_hold", worker), { state: "reconciling" }); } finally { w.distort(null); }
+    const all = { onHold, collected, released, ended, started, lost }, none = ["reconciling", false, null];
+    const told = async () => { const r: Record<string, unknown[]> = {}; for (const [what, p] of Object.entries(all)) r[what] = await hold(p); return r; };
+    assert.deepEqual(await told(), { onHold: none, collected: none, released: none, ended: none, started: none, lost: ["reconciling", true, null] }, "the same terms");
+    for (const p of Object.values(all)) assert.equal((await respond(p, "ana", "share")).status, 200);
+    assert.deepEqual(await told(), { onHold: none, collected: none, released: none, ended: none, started: none, lost: ["reconciling", false, "terms_changed"] }, "other terms");
   });
 
   it("K15 only the service role reaches the new functions, and nobody writes the marks by hand", async () => {
