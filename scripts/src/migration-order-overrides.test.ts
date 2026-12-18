@@ -751,13 +751,19 @@ describe("the release hold on databases with PR 827's history", () => {
         : new Response(${JSON.stringify(JSON.stringify(ledger))}, { status: 200 });
       return new Response(sql.startsWith('select m.filename from') ? ${JSON.stringify(JSON.stringify(present.map((filename) => ({ filename }))))} : '[]', { status: 200 });
     };`;
-    const r = spawnSync(process.execPath, ["--import", "tsx/esm", "--import", `data:text/javascript,${encodeURIComponent(stub)}`, join(HERE, "apply-migrations.ts"), ...args], {
+    // A file, not a data: URL. Linux refuses to start a program with one argument over 128 KiB, and a full ledger is longer.
+    const dir = mkdtempSync(join(tmpdir(), "release-hold-"));
+    const connection = join(dir, "connection.mjs");
+    writeFileSync(connection, stub);
+    const r = spawnSync(process.execPath, ["--import", "tsx/esm", "--import", pathToFileURL(connection).href, join(HERE, "apply-migrations.ts"), ...args], {
       cwd: resolve(HERE, ".."), encoding: "utf8", maxBuffer: 1 << 26,
       env: {
         PATH: process.env.PATH, HOME: process.env.HOME, SUPABASE_URL: "https://aaaaaaaaaaaaaaaaaaaa.supabase.co", SUPABASE_PROJECT_TOKEN: "not-a-token",
         CI_SUPABASE_PROJECT_REF: "aaaaaaaaaaaaaaaaaaaa", KNOWN_PROD_PROJECT_REF: "bbbbbbbbbbbbbbbbbbbb",
       },
     });
+    rmSync(dir, { recursive: true, force: true });
+    assert.ifError(r.error);
     return { status: r.status, text: r.stdout + r.stderr, sent: r.stdout.split("\n").filter((l) => l.startsWith("SENT ")) };
   };
   // Shared CI's shape: everything through 4043 applied, PR 827's files recorded, the release files pending.
