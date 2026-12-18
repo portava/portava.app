@@ -245,8 +245,8 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.equal(r.httpStatus, 200, JSON.stringify(r));
     return figures(r.body);
   };
-  const writeOff = (b: Pick<Paid, "party">, amountMinor: number | null, seenMinor: number, over: Json = {}) =>
-    writeOffDebt(finance, { partyId: b.party, currency: "USD", operatorUserId: fin, reason: WHY, amountMinor, seenMinor, takeBack: amountMinor === null, ...over });
+  const writeOff = (b: Pick<Paid, "party" | "payment">, amountMinor: number | null, seenMinor: number, over: Json = {}) =>
+    writeOffDebt(finance, { partyId: b.party, currency: "USD", operatorUserId: fin, reason: WHY, amountMinor, seenMinor, ...(amountMinor === null ? { takeBack: true } : { paymentId: b.payment }), ...over });
 
   // ── e) taking 4393 back ────────────────────────────────────────────────────
 
@@ -411,13 +411,12 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
       ["another dispute", won, { disputeRef: lost.dispute }, "evidence_does_not_match"],
       ["another currency", won, { amount: { amountMinor: HALF, currency: "EUR" } }, "evidence_does_not_match"],
       ["live mode", won, { livemode: true }, "evidence_does_not_match"],
-      ["a loss that was booked for another amount", lost, usd(HALF), "amount_differs"],
       ["more than the charge", won, usd(WHOLE + 1), "exceeds_charge"],
     ] as Array<[string, Disputed, Json, string]>) assert.deepEqual(await answers(c, change), [409, refused, undefined], what);
     deps = { ...deps, now: () => new Date(Date.now() - 11 * 60_000) };
     assert.deepEqual(await answers(won, {}), [409, "not_conclusive", "old_reading"]);
     deps = { ...deps, now: () => new Date() };
-    assert.equal((await settle({ payment: other.payment, dispute: won.dispute })).body["error"], "evidence_does_not_match", "a dispute of somebody else's charge");
+    assert.equal((await settle({ payment: other.payment, dispute: won.dispute })).body["error"], "not_found", "a dispute of somebody else's charge");
     assert.equal((await settle({ payment: randomUUID(), dispute: won.dispute })).httpStatus, 404);
     assert.equal((await settle({ ...won, dispute: "dp_unknown" })).httpStatus, 404);
     assert.deepEqual([await everything(lost), await everything(won), await everything(other)], was);
@@ -449,7 +448,7 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
       ["an old reading", said({ checkedAt: new Date(Date.now() - 601_000).toISOString() }), "not_conclusive", "old_reading"],
       ["a reading from later", said({ checkedAt: new Date(Date.now() + 660_000).toISOString() }), "not_conclusive", "old_reading"],
       ["still open", said({ state: "under_review" }), "not_conclusive", "still_open"],
-      ["another amount than the loss that is booked", said({ amountMinor: HALF }), "amount_differs"],
+      ["a loss of another amount than the row says", said({ state: "lost", amountMinor: HALF }), "evidence_does_not_match"],
       ["the outcome of the row is not the provider's", rowed({ disputes: { [c.dispute]: { ...entry, accepted: { ...entry.accepted, state: "lost" } } } }), "evidence_does_not_match"],
       ["another state than follows", rowed({ state: "refunded" }), "evidence_does_not_match"],
       ["more than the dispute is changed", rowed({ amount_refunded_minor: 4400 }), "evidence_does_not_match"],
@@ -525,9 +524,9 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     const books = await journal(c);
     await hear([restated(c.opening, "lost"), restated(c.opening, "under_review")]);
     assert.deepEqual([await journal(c), await payable(c), (await decisions(c)).length], [books, WHOLE, 1]);
-    // Should it hold the payment again, the same provider settles it again, and that costs nothing twice.
+    // It does not hold the payment again. Running the settlement again only names the decision that was made.
     const again = await settle(c);
-    assert.deepEqual([again.httpStatus, again.body["outcome"], again.body["feeGivenUpMinor"]], [200, "won", 0]);
+    assert.deepEqual([again.httpStatus, again.body["outcome"], again.body["feeGivenUpMinor"], again.body["decisionId"], (await decisions(c)).length], [200, "won", 800, (await decisions(c))[0]!["id"], 1]);
     assert.deepEqual([await journal(c), (await row(c))["held"], (await row(c))["state"]], [books, 0, "succeeded"]);
   });
 
@@ -559,7 +558,7 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
 
   it("only an administrator who is a Finance operator now: anyone else is refused, and the provider is not asked", async () => {
     const c = await contradicted(await paid("who"), "won", "lost"), was = await everything(c), path = `rent-a-buddy/payments/${c.payment}/disputes/${c.dispute}/settle`;
-    const paths: Array<[string, Json?]> = [[path, { reason: WHY, operatorUserId: fin }], [`rent-a-buddy/debts/${c.party}/USD`], [`rent-a-buddy/debts/${c.party}/USD/write-off`, { reason: WHY, amountMinor: 1, seenMinor: 1 }],
+    const paths: Array<[string, Json?]> = [[path, { reason: WHY, operatorUserId: fin }], [`rent-a-buddy/debts/${c.party}/USD`], [`rent-a-buddy/debts/${c.party}/USD/write-off`, { reason: WHY, paymentId: c.payment, amountMinor: 1, seenMinor: 1 }],
       [`trail-fares/${randomUUID()}/disputes/${c.dispute}/write-off`, { reason: WHY, amountMinor: 60 }]];
     let asked = 0;
     reading = (r) => { asked++; return r as never; };
@@ -588,12 +587,12 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
       try { await s.query("BEGIN"); if (role) await s.query(`SET LOCAL ROLE ${role}`); await s.query(sql); return "allowed"; }
       catch (e) { return (e as Json)["code"]; } finally { await s.query("ROLLBACK"); s.release(); }
     };
-    const insert = `INSERT INTO public.rab_finance_decisions(kind,party_id,currency,amount_minor,operator_id,reason,evidence,previous) VALUES('debt_written_off','${c.party}','USD',1,'${fin}','typed by hand','{}','{}')`;
-    const change = "UPDATE public.rab_finance_decisions SET reason='changed afterwards'", remove = "DELETE FROM public.rab_finance_decisions", empty = "TRUNCATE public.rab_finance_decisions";
+    const insert = `INSERT INTO public.rab_finance_decisions(kind,payment_id,charge_net_minor,party_id,currency,amount_minor,operator_id,reason,evidence,previous) VALUES('debt_written_off','${c.payment}',0,'${c.party}','USD',1,'${fin}','typed by hand','{}','{}')`;
+    const change = "UPDATE public.rab_finance_decisions SET reason='changed afterwards'", remove = "DELETE FROM public.rab_finance_decisions", empty = "TRUNCATE public.rab_finance_decisions CASCADE";
     for (const role of ["anon", "authenticated", "service_role"]) for (const sql of [insert, change, remove, empty, "ALTER TABLE public.rab_finance_decisions DISABLE TRIGGER ALL"]) assert.equal(await as(role, sql), "42501", `${role}: ${sql}`);
-    for (const role of ["anon", "authenticated"]) for (const sql of ["SELECT 1 FROM public.rab_finance_decisions", `SELECT public.rab_buddy_debt('${c.party}','USD')`, `SELECT public.rab_write_off_debt('${fin}','${c.party}','USD',1,1,'${WHY}')`,
+    for (const role of ["anon", "authenticated"]) for (const sql of ["SELECT 1 FROM public.rab_finance_decisions", `SELECT public.rab_buddy_debt('${c.party}','USD')`, `SELECT public.rab_write_off_debt('${fin}','${c.party}','USD','${c.payment}',1,1,'${WHY}')`,
       `SELECT public.rab_settle_dispute('${fin}','${c.payment}','${c.dispute}','${WHY}','{}','{}',0,'{}','[]')`, `SELECT public.rab_write_off_fare_loss('${fin}','${randomUUID()}','dp',1,'${WHY}')`]) assert.equal(await as(role, sql), "42501", `${role}: ${sql}`);
-    for (const sql of [`SELECT public.rab_take_back('${fin}','${c.party}','USD','${WHY}','{}')`, `SELECT public.rab_write_payment('${c.payment}','{}','{}',NULL,'[]')`]) assert.equal(await as("service_role", sql), "42501", sql);
+    for (const sql of [`SELECT public.rab_take_back('${fin}','${c.party}','USD','${c.payment}','${WHY}','{}')`, `SELECT public.rab_write_payment('${c.payment}','{}','{}',NULL,'[]')`]) assert.equal(await as("service_role", sql), "42501", sql);
     for (const sql of [change, remove, empty]) assert.equal(await as("", sql), "RB409", sql);
     assert.equal((await decisions(c)).length, 1);
   });
@@ -701,8 +700,8 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.deepEqual([rest.httpStatus, figures(rest.body)], [200, [0, 0, NET, 0]]);
     const made = await decisions(b);
     assert.deepEqual(made.map((d) => [d["id"], d["kind"], d["party_id"], d["payment_id"], d["amount"], d["operator_id"], d["reason"], d["evidence"], figures(d["previous"])]), [
-      [part.body["decisionId"], "debt_written_off", b.party, null, 1000, fin, WHY, { debtSeenMinor: NET }, [NET, NET, 0, 0]],
-      [rest.body["decisionId"], "debt_written_off", b.party, null, 2600, fin2, "The Buddy cannot be reached", { debtSeenMinor: 2600 }, [2600, 2600, 1000, 0]]]);
+      [part.body["decisionId"], "debt_written_off", b.party, b.payment, 1000, fin, WHY, { debtSeenMinor: NET }, [NET, NET, 0, 0]],
+      [rest.body["decisionId"], "debt_written_off", b.party, b.payment, 2600, fin2, "The Buddy cannot be reached", { debtSeenMinor: 2600 }, [2600, 2600, 1000, 0]]]);
     const books = await journal(b);
     assert.deepEqual(books.slice(0, was.journal.length), was.journal, "the loss and the payout stay booked as they were");
     assert.deepEqual(books.slice(was.journal.length).map((t) => [t["key"], t["entries"]]), [[`decision:${made[0]!["id"]}`, { platform_revenue: -1000, user_payable: 1000 }], [`decision:${made[1]!["id"]}`, { platform_revenue: -2600, user_payable: 2600 }]]);
@@ -753,7 +752,7 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.equal(await w.one("SELECT count(*)::int FROM public.payment_parties WHERE profile_id=$1", [b.user]), 0, "premise: no account is linked to it any more");
     const books = await journal(b);
     assert.deepEqual(await debt(b), [NET, NET, 0, 0]);
-    const done = await call(fin, `rent-a-buddy/debts/${b.party}/USD/write-off`, { reason: "The account was erased", amountMinor: NET, seenMinor: NET });
+    const done = await call(fin, `rent-a-buddy/debts/${b.party}/USD/write-off`, { reason: "The account was erased", paymentId: b.payment, amountMinor: NET, seenMinor: NET });
     assert.deepEqual([done.status, figures(done.body), await payable(b)], [200, [0, 0, NET, 0], 0]);
     assert.deepEqual((await journal(b)).slice(0, books.length), books);
     const [made] = await decisions(b);
@@ -871,15 +870,20 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.deepEqual([(await losses(f)).map((l) => l["status"]), await w.one("SELECT count(*)::int FROM public.payment_transactions WHERE cause_id=$1", [f.id])], [["written_off"], 0]);
   });
 
-  it("a fare that was not lost, one with contradictory reports, one lost twice over, and one already booked are not written off", async () => {
+  it("a fare that was not lost, one with contradictory reports and one lost twice over are not written off. One booked before its payer's account was erased is", async () => {
     const payer = await person("fare_other"), won = await fare(payer, "won", [["dp", "won", 10]]), both = await fare(payer, "both", [["dp", "won", 10], ["dp", "lost", 12]]);
     const over = await fare(payer, "over", [["dp", "lost", 10], ["dp2", "lost", 12]]), booked = await fare(payer, "booked", [["dp", "lost", 10]]);
     assert.equal((await recoverFareChargebacks(deps.ledger, true)).posted, 1, "premise: this payer's one clear loss is booked against the payer");
     await erase(payer);
-    for (const [f, error, status] of [[won, "not_found", undefined], [both, "not_owed", "conflicting_reports"], [over, "not_owed", "exceeds_fare"], [booked, "not_owed", "posted"]] as Array<[Fare, string, string?]>) {
+    for (const [f, error, status] of [[won, "not_found", undefined], [both, "not_owed", "conflicting_reports"], [over, "not_owed", "exceeds_fare"]] as Array<[Fare, string, string?]>) {
       const no = await giveUp(f);
       assert.deepEqual([no.body["error"], no.body["status"], await fareDecisions(f)], [error, status, []]);
     }
+    // What that loss took stands on an account that nobody will ever pay into again: Portava bears it, there and not twice.
+    const done = [await giveUp(booked), await giveUp(booked)], made = await fareDecisions(booked);
+    assert.deepEqual([done.map((r) => [r.httpStatus, r.body["writtenOffNowMinor"], r.body["replayed"]]), made.map((d) => [d["amount"], d["previous"]])], [[[200, 60, false], [200, 60, true]], [[60, { status: "posted" }]]]);
+    assert.deepEqual(await w.all(`SELECT a.account_type AS account, e.amount_minor::int AS minor FROM public.payment_transactions t JOIN public.payment_ledger_entries e ON e.transaction_id=t.id JOIN public.payment_accounts a ON a.id=e.account_id
+      WHERE t.idempotency_key=$1 ORDER BY 1`, [`decision:${made[0]!["id"]}`]), [{ account: "platform_revenue", minor: -60 }, { account: "user_receivable", minor: 60 }]);
   });
 
   // Last: every decision above is on record.

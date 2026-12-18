@@ -55,7 +55,9 @@ function decided(f: ChargeFigures) {
   const refundFee = R === 0 ? 0 : R >= C ? F : approved !== null ? Math.min(approved, F) : floor(F, R, C);
   const left = C - R, earned = C - F - R + Math.min(G, refundFee) - P;
   const buddy = left === 0 ? 0 : floor(Math.max(earned, 0), Math.min(L, left), left), portava = L - buddy;
-  return { buddy, portava, earned, surplus: Math.max(0, G - refundFee - portava), feeTarget: Math.min(F, refundFee + portava), adjustment: L === 0 ? 0 : Math.max(0, portava - Math.max(0, G - refundFee)) };
+  // The fee to be back in all counts the refund's own fee as back: a part of it that is missing is not returned twice.
+  const owed = L === 0 ? 0 : left === 0 ? L : L - floor(Math.max(C - F - R + refundFee - P, 0), Math.min(L, left), left);
+  return { buddy, portava, earned, surplus: Math.max(0, G - refundFee - portava), feeTarget: Math.min(F, refundFee + owed), adjustment: L === 0 ? 0 : Math.max(0, portava - Math.max(0, G - refundFee)) };
 }
 
 interface Generated { row: Json; approved: { tax: number; commission: number } | null; evidence: DisputeEvidence; figures: ChargeFigures; traits: string[] }
@@ -614,7 +616,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     await tell(c, lose(c).lost);
     await hear(c);
     const writeOff = (over: Json) => writeOffDebt(finance, { partyId: c.party, currency: "USD", operatorUserId: operator, reason: "Account closed, case 12", amountMinor: null, seenMinor: 3600, ...over });
-    const done = await writeOff({ amountMinor: 3600 });
+    const done = await writeOff({ paymentId: c.id, amountMinor: 3600 });
     assert.equal(done.httpStatus, 200, JSON.stringify(done.body));
     assert.deepEqual([await findings(c), done.body["debtMinor"]], [[], 0], "a debt of 36.00, and 36.00 written off");
     assert.equal(fake.control.advancePayout(payoutRef).state, "returned");
@@ -694,8 +696,8 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     for (const { name, call } of found) for (const role of ["anon", "authenticated", "service_role"] as const)
       assert.equal((await refusal(role, call))?.message === `permission denied for function ${name}`, !(role === "service_role" && functions[name]), `${role}: ${call}`);
 
-    const insert = `INSERT INTO public.rab_finance_decisions(kind,party_id,currency,amount_minor,operator_id,reason,evidence,previous) SELECT 'debt_written_off',id,'USD',1,'${operator}','a synthetic decision','{}','{}' FROM public.payment_parties LIMIT 1`;
-    const changes = ["UPDATE public.rab_finance_decisions SET amount_minor=2", "DELETE FROM public.rab_finance_decisions", "TRUNCATE public.rab_finance_decisions"];
+    const insert = `INSERT INTO public.rab_finance_decisions(kind,payment_id,charge_net_minor,party_id,currency,amount_minor,operator_id,reason,evidence,previous) SELECT 'debt_written_off',id,0,recipient_party_id,'USD',1,'${operator}','a synthetic decision','{}','{}' FROM public.rent_buddy_booking_payments LIMIT 1`;
+    const changes = ["UPDATE public.rab_finance_decisions SET amount_minor=2", "DELETE FROM public.rab_finance_decisions", "TRUNCATE public.rab_finance_decisions CASCADE"];
     const read = "SELECT 1 FROM public.rab_finance_decisions", share = "UPDATE public.rent_buddy_booking_payments SET loss_adjustment_minor=1";
     for (const role of ["anon", "authenticated", "service_role"] as const) for (const s of [insert, ...changes]) assert.equal(await as(role, s), "42501", `${role}: ${s}`);
     for (const role of ["anon", "authenticated"] as const) for (const s of [read, share]) assert.equal(await as(role, s), "42501", `${role}: ${s}`);

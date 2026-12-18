@@ -59,9 +59,9 @@ const POLICY = { minimumByCurrency: { USD: 100, EUR: 100 } };
 describe("what a dispute holds and what a payout does, over real restarts", { skip: !HAVE_DB }, () => {
   let w: World, worker: Worker, other: Worker, third: Worker;
 
-  // ── the processor, with what lost disputes took ────────────────────────────
+  // ── the processor, with what disputes took: all of it when one opens, and back when it is won ──
   const simulator = createFakePaymentProvider(), { control } = simulator;
-  const taken: Record<string, number> = {};
+  const taken: Record<string, number> = {}, undecided: Record<string, number> = {};
   /** Every payout and fee return asked of the processor, in order. */
   const asked: Array<{ what: "payout" | "fee"; of: string; minor: number; status: string; ref: string | null; key: string }> = [];
   let refuseFee: PaymentRefusal | null = null, beforeAnswer: (() => Promise<void>) | null = null;
@@ -142,12 +142,18 @@ describe("what a dispute holds and what a payout does, over real restarts", { sk
   }
   const open = (c: Charge, minor = CHARGE) => {
     let ref = "";
-    const [event] = events(() => { ref = control.openDispute(c.intent, "fraudulent", minor).disputeRef; });
+    const [event] = events(() => {
+      const d = control.openDispute(c.intent, "fraudulent", minor), of = d.recipientRef!;
+      ref = d.disputeRef;
+      taken[of] = (taken[of] ?? 0) + minor;
+      undecided[of] = (undecided[of] ?? 0) + minor;
+    });
     return { ref, event: event! };
   };
   const close = (ref: string, how: "won" | "lost"): WebhookDelivery => events(() => {
-    const d = control.resolveDispute(ref, how);
-    if (how === "lost") taken[d.recipientRef!] = (taken[d.recipientRef!] ?? 0) + d.amount.amountMinor;
+    const d = control.resolveDispute(ref, how), of = d.recipientRef!;
+    undecided[of]! -= d.amount.amountMinor;
+    if (how === "won") taken[of]! -= d.amount.amountMinor;
   })[0]!;
   /** A dispute opened and lost; only the loss is handed out. */
   const lose = (c: Charge, minor = CHARGE) => close(open(c, minor).ref, "lost");
@@ -217,16 +223,17 @@ describe("what a dispute holds and what a payout does, over real restarts", { sk
     }
     const [own] = await w.all<{ fee: number; moving: number }>(`SELECT (SELECT coalesce(sum(platform_fee_collected_minor-platform_fee_refunded_minor),0)::int FROM public.rent_buddy_booking_payments WHERE recipient_ref=$1 AND currency='USD') AS fee,
       (SELECT coalesce(sum(amount_minor),0)::int FROM public.rent_buddy_monthly_payouts WHERE recipient_ref=$1 AND state IN ('requested','pending','in_transit')) AS moving`, [b.recipient]);
-    assert.equal(0 - (net["processor_clearing"] ?? 0), left(b) + own!.fee + own!.moving, "the journal holds what the processor holds");
+    assert.equal(0 - (net["processor_clearing"] ?? 0), left(b) + (undecided[b.recipient] ?? 0) + own!.fee + own!.moving, "the journal holds what the processor holds, and what it took for an open dispute");
     assert.deepEqual((await w.all<{ finding: string }>(`SELECT DISTINCT finding FROM (${UNRESOLVED}) r WHERE record=$1 OR record IN (SELECT id::text FROM public.rent_buddy_booking_payments WHERE recipient_ref=$2
       UNION SELECT id::text FROM public.rent_buddy_monthly_payouts WHERE recipient_ref=$2) ORDER BY 1`, [b.party, b.recipient])).map((x) => x.finding), unresolved);
   }
 
   // ── H. what an open dispute holds ──────────────────────────────────────────
-  /** Which charge each dispute is on, and for how much. `held` is what they hold of the Buddy's earnings on two charges. */
+  /** Which charge each dispute is on, and for how much. `held` is what they hold of the Buddy's earnings on two charges: all
+   *  that the processor took, also where Portava's fee is in it and this charge earned less. */
   const HOLDS: Array<[string, Array<[0 | 1, number]>, number]> = [
     ["a quarter of one charge", [[0, PART]], PART],
-    ["the whole of one charge", [[0, CHARGE]], NET],
+    ["the whole of one charge", [[0, CHARGE]], CHARGE],
     ["two parts of one charge", [[0, PART], [0, 500]], PART + 500],
     ["a part of each charge", [[0, PART], [1, 2000]], PART + 2000],
   ];
@@ -241,7 +248,7 @@ describe("what a dispute holds and what a payout does, over real restarts", { sk
       for (const [i, d] of opened.entries()) {
         const won = close(d.ref, "won");
         assert.deepEqual([await hear(won), await hear(won), await hear(restated(won))], [[200, "applied"], [200, "duplicate"], [200, "stale"]]);
-        const released = Math.min(disputes[i]![1], NET);
+        const released = disputes[i]![1];
         assert.equal(await pay(b), released, "what this one held");
         paid += released;
         await agree(b, 2 * NET - paid);

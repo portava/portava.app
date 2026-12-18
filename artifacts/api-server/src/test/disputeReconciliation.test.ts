@@ -32,7 +32,7 @@ import { createMemoryLedger, createMemoryStore, partyIdFor, type MemoryLedger, t
 type Json = Record<string, any>;
 const LOCAL = { NODE_TEST_CONTEXT: "child-v8" } as unknown as NodeJS.ProcessEnv;
 const OPERATOR = "operator-1", ADMIN = "admin-1", WHY = "Provider record checked", NOW = "2026-08-10T12:00:00.000Z";
-const PARTY = partyIdFor("buddy-user-1"), FARE = "0ea7f5d4-62bc-4a51-948a-52237592fbd6";
+const PARTY = partyIdFor("buddy-user-1"), FARE = "0ea7f5d4-62bc-4a51-948a-52237592fbd6", PAYMENT = "5b0e6c52-8f0f-4a53-9c5a-3f4f3b1f8f11";
 const ok = <T>(value: T) => ({ ok: true as const, value }), fail = (detail: string) => ({ ok: false as const, detail });
 
 let fake: FakePaymentProvider, store: MemoryStore, ledger: MemoryLedger, deps: PaymentSliceDeps;
@@ -77,6 +77,11 @@ beforeEach(() => {
       return ok({ outcome: d.evidence["state"], state, decisionId: "decision-1", feeGivenUpMinor: d.feeGivenUpMinor, writeOffTakenBackMinor: 25 });
     },
     debt: async (partyId, currency) => { asked.debt.push({ partyId, currency }); return says.debt ? says.debt(partyId, currency) : ok({ debtMinor: 3600, journalDebtMinor: 3600, writtenOffMinor: 0, unusedWriteOffMinor: 0 }); },
+    decision: async (paymentId, disputeRef) => {
+      if (says.decision) return says.decision(paymentId, disputeRef);
+      const made = asked.settle.findLast((d) => d["payment"].id === paymentId && d["disputeRef"] === disputeRef);
+      return ok(made ? { id: "decision-1", feeGivenUpMinor: made["feeGivenUpMinor"] } : null);
+    },
     writeOffDebt: async (d) => { asked.writeOff.push(d); return says.writeOffDebt ? says.writeOffDebt(d) : ok({ decisionId: "decision-2", writtenOffNowMinor: d.amountMinor }); },
     writeOffFareLoss: async (d) => { asked.fare.push(d); return says.writeOffFareLoss ? says.writeOffFareLoss(d) : ok({ decisionId: "decision-3", writtenOffNowMinor: d.amountMinor, currency: "USD", replayed: false }); },
   };
@@ -262,7 +267,7 @@ describe("settleDispute", () => {
 
 describe("debts and lost fares", () => {
   const debt = (over: Json = {}) => readDebt(finance, { partyId: PARTY, currency: "USD", operatorUserId: OPERATOR, ...over });
-  const off = (over: Json = {}) => writeOffDebt(finance, { partyId: PARTY, currency: "USD", operatorUserId: OPERATOR, reason: WHY, amountMinor: 1000, seenMinor: 3600, ...over });
+  const off = (over: Json = {}) => writeOffDebt(finance, { partyId: PARTY, currency: "USD", operatorUserId: OPERATOR, reason: WHY, paymentId: PAYMENT, amountMinor: 1000, seenMinor: 3600, ...over });
   const fare = (over: Json = {}) => writeOffFareLoss(finance, { fareId: FARE, disputeRef: "dp_1", operatorUserId: OPERATOR, reason: WHY, amountMinor: 60, ...over });
 
   it("readDebt: the figures, for an operator only", async () => {
@@ -278,9 +283,9 @@ describe("debts and lost fares", () => {
     const done = await off({ reason: ` ${WHY} ` });
     assert.deepEqual(done, { httpStatus: 200, body: { partyId: PARTY, currency: "USD", decisionId: "decision-2", writtenOffNowMinor: 1000 } });
     says = { writeOffDebt: async () => ok({ takenBackMinor: 3600 }) };
-    assert.equal((await off({ amountMinor: undefined, takeBack: true })).body["takenBackMinor"], 3600);
+    assert.equal((await off({ paymentId: undefined, amountMinor: undefined, takeBack: true })).body["takenBackMinor"], 3600);
     const as = { operatorUserId: OPERATOR, partyId: PARTY, currency: "USD", seenMinor: 3600, reason: WHY };
-    assert.deepEqual(asked.writeOff, [{ ...as, amountMinor: 1000 }, { ...as, amountMinor: null }]);
+    assert.deepEqual(asked.writeOff, [{ ...as, paymentId: PAYMENT, amountMinor: 1000 }, { ...as, paymentId: null, amountMinor: null }]);
   });
 
   it("writeOffDebt: anything unclear is refused, and taking back has to be said in so many words", async () => {
@@ -289,7 +294,7 @@ describe("debts and lost fares", () => {
     for (const amountMinor of [undefined, null, 0, ...BAD_AMOUNTS]) assert.deepEqual(said(await off({ amountMinor })), [400, "invalid_request"], `amount ${String(amountMinor)}`);
     for (const seenMinor of [undefined, null, ...BAD_AMOUNTS]) {
       assert.deepEqual(said(await off({ seenMinor })), [400, "invalid_request"], `seen ${String(seenMinor)}`);
-      assert.deepEqual(said(await off({ seenMinor, amountMinor: undefined, takeBack: true })), [400, "invalid_request"], `taking back, seen ${String(seenMinor)}`);
+      assert.deepEqual(said(await off({ seenMinor, paymentId: undefined, amountMinor: undefined, takeBack: true })), [400, "invalid_request"], `taking back, seen ${String(seenMinor)}`);
     }
     for (const takeBack of ["true", 1, {}, false]) assert.deepEqual(said(await off({ amountMinor: undefined, takeBack })), [400, "invalid_request"], `takeBack ${String(takeBack)}`);
     assert.deepEqual(said(await off({ takeBack: true })), [400, "invalid_request"], "an amount and taking back together");
@@ -343,7 +348,6 @@ describe("the four routes", () => {
     const r = await fetch(`${base}/${path}`, { method: get ? "GET" : "POST", headers: { "content-type": "application/json", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body !== undefined && !get && { body: JSON.stringify(body) }) });
     return { httpStatus: r.status, body: await r.json().catch(() => ({})) as Json };
   };
-  const PAYMENT = randomUUID();
   const SETTLE = `rent-a-buddy/payments/${PAYMENT}/disputes/dp_1/settle`, DEBT = `rent-a-buddy/debts/${PARTY}/USD`, OFF = `${DEBT}/write-off`, FARE_OFF = `trail-fares/${FARE}/disputes/dp_1/write-off`;
   const none = () => assert.deepEqual([asks, asked], [0, { settle: [], debt: [], writeOff: [], fare: [] }], "nothing was read or written");
 
@@ -367,9 +371,9 @@ describe("the four routes", () => {
 
   it("the operator is the one who signed in, and only the named fields are read", async () => {
     const claims = { operatorUserId: ADMIN, partyId: "x", currency: "EUR", outcome: "won", state: "won", evidence: {}, decisionId: "mine" };
-    const off = await call(OPERATOR, OFF, { reason: WHY, amountMinor: 1000, seenMinor: 3600, ...claims }), lost = await call(OPERATOR, FARE_OFF, { reason: WHY, amountMinor: 60, ...claims }), debt = await call(OPERATOR, DEBT);
+    const off = await call(OPERATOR, OFF, { reason: WHY, paymentId: PAYMENT, amountMinor: 1000, seenMinor: 3600, ...claims }), lost = await call(OPERATOR, FARE_OFF, { reason: WHY, amountMinor: 60, ...claims }), debt = await call(OPERATOR, DEBT);
     assert.deepEqual([off.httpStatus, off.body["decisionId"], lost.httpStatus, lost.body["decisionId"], debt.httpStatus, debt.body["debtMinor"]], [200, "decision-2", 200, "decision-3", 200, 3600]);
-    assert.deepEqual(asked.writeOff, [{ operatorUserId: OPERATOR, partyId: PARTY, currency: "USD", amountMinor: 1000, seenMinor: 3600, reason: WHY }]);
+    assert.deepEqual(asked.writeOff, [{ operatorUserId: OPERATOR, partyId: PARTY, currency: "USD", paymentId: PAYMENT, amountMinor: 1000, seenMinor: 3600, reason: WHY }]);
     assert.deepEqual(asked.fare, [{ operatorUserId: OPERATOR, fareId: FARE, disputeRef: "dp_1", amountMinor: 60, reason: WHY }]);
     assert.deepEqual(asked.debt, [{ partyId: PARTY, currency: "USD" }]);
     await call(OPERATOR, OFF, { reason: WHY, seenMinor: 3600, takeBack: true });
