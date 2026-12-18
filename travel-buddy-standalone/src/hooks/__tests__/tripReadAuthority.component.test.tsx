@@ -1,12 +1,23 @@
+import { AppState } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import { useMyTrips, useTrip } from '../useBackend.ts';
 import { updateTrip } from '../../services/trips.ts';
+
+let mockFocused = true;
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useFocusEffect(callback: () => () => void) {
+    const React = require('react');
+    const focused = mockFocused;
+    React.useEffect(() => focused ? callback() : undefined, [callback, focused]);
+  },
+}));
 
 let mockViewer = 'a';
 const mockRead = jest.fn();
 const mockApi = jest.fn();
 // NOTE: Run the actual Trips read and edit code with deterministic session and I/O boundaries.
-jest.mock('../usePrivateSurfaceKey.ts', () => ({ usePrivateSurfaceKey: () => mockViewer }));
+jest.mock('../usePrivateSurfaceKey.ts', () => ({ ...jest.requireActual('../usePrivateSurfaceKey.ts'), usePrivateSurfaceKey: () => mockViewer }));
 jest.mock('../../services/messagingOwnerRequest.ts', () => ({
   ...jest.requireActual('../../services/messagingOwnerRequest.ts'),
   captureMessagingOwnerRequest: () => {
@@ -39,6 +50,7 @@ function deferred() {
 
 beforeEach(() => {
   jest.spyOn(global, 'fetch').mockImplementation((url, options) => mockApi(String(url).replace(/^.*\/api\//, '/api/'), options));
+  mockFocused = true;
   mockViewer = 'a';
   mockRead.mockReset().mockImplementation((id: string) => reply(row(id, id)));
   mockApi.mockReset().mockResolvedValue(ok({ trips: [row('one', 'Before')] }));
@@ -119,4 +131,58 @@ it('does not invalidate on a wrong acknowledgement, rejected edit or after unmou
   mockApi.mockResolvedValueOnce(ok(row('one', 'Edit')));
   await act(async () => { await edit(); });
   expect(mockRead).toHaveBeenCalledTimes(1);
+});
+
+it('withdraws detail and list on blur, ignores hidden edits and rechecks membership once on return', async () => {
+  const view = await renderHook(() => ({ detail: useTrip('one'), list: useMyTrips() }));
+  expect(view.result.current.detail.data?.id).toBe('one');
+  expect(view.result.current.list.data).toHaveLength(1);
+  const slow = deferred();
+  mockRead.mockReturnValueOnce(slow.promise);
+  await act(async () => { void view.result.current.detail.reload(); });
+  mockFocused = false;
+  await view.rerender({});
+  expect(view.result.current.list.data).toEqual([]);
+  mockApi.mockResolvedValueOnce(ok(row('one', 'Edit')));
+  await act(async () => { await edit(); });
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  expect(mockApi).toHaveBeenCalledTimes(2);
+  mockRead.mockResolvedValueOnce(reply(null));
+  mockApi.mockResolvedValueOnce(ok({ trips: [] }));
+  mockFocused = true;
+  await view.rerender({});
+  await act(async () => { slow.finish(reply(row('one', 'Before removal'))); });
+  expect(view.result.current.detail).toMatchObject({ data: null, loading: false, error: null });
+  expect(view.result.current.list).toMatchObject({ data: [], loading: false, error: null });
+  expect(mockRead).toHaveBeenCalledTimes(3);
+  expect(mockApi).toHaveBeenCalledTimes(3);
+});
+
+it('hides a trip across background, rechecks on resume and never restores an older answer on failure', async () => {
+  let notify: (state: 'active' | 'inactive' | 'background') => void = () => {};
+  const remove = jest.fn();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_name, listener) => {
+    notify = listener as typeof notify;
+    return { remove };
+  });
+  const view = await renderHook(() => useTrip('one'));
+  expect(view.result.current.data?.id).toBe('one');
+  await act(async () => { notify('inactive'); notify('active'); });
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  await act(async () => { notify('background'); });
+  expect(view.result.current.data).toBeNull();
+  await act(async () => { await view.result.current.reload(); });
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  const retry = deferred();
+  mockRead.mockReturnValueOnce(retry.promise);
+  await act(async () => { notify('active'); notify('active'); });
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  expect(view.result.current).toMatchObject({ data: null, loading: true });
+  await act(async () => { retry.finish({ data: null, error: { message: 'offline' } }); });
+  expect(view.result.current.data).toBeNull();
+  expect(view.result.current.error).toBeTruthy();
+  await act(async () => { await view.result.current.reload(); });
+  expect(view.result.current.data?.id).toBe('one');
+  await view.unmount();
+  expect(remove).toHaveBeenCalledTimes(1);
 });

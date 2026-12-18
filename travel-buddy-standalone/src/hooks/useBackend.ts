@@ -4,7 +4,7 @@
  * configured these return empty/false so the app still runs on mock screens.
  */
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
 import { useEffect, useLayoutEffect, useMemo, useState, useCallback } from 'react';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { getSessionUserId, onAuthChange } from '../services/auth.ts';
@@ -34,13 +34,13 @@ function useTripRead<T>(
 ) {
   const viewer = usePrivateSurfaceKey();
   const scope = useMemo(() => ({
-    owner: enabled ? captureMessagingOwnerRequest() : null, mounted: true, sequence: 0,
+    owner: enabled ? captureMessagingOwnerRequest() : null, focused: false, sequence: 0,
   }), [viewer, enabled, tripId]);
   const [saved, setSaved] = useState<{ scope: typeof scope; data?: T; error?: string }>();
   const reload = useCallback(async () => {
-    if (!enabled || !scope.mounted || !scope.owner?.isCurrent()) return;
+    if (!enabled || !scope.focused || !scope.owner?.isCurrent()) return;
     const ticket = ++scope.sequence;
-    const current = () => scope.mounted && scope.sequence === ticket && !!scope.owner?.isCurrent();
+    const current = () => scope.focused && scope.sequence === ticket && !!scope.owner?.isCurrent();
     setSaved(undefined);
     try {
       const data = await read({ owner: scope.owner, isCurrent: current });
@@ -50,21 +50,25 @@ function useTripRead<T>(
     }
   }, [enabled, scope, read]);
 
-  useLayoutEffect(() => {
-    scope.mounted = true;
+  // A saved notice can outlive membership. Withdraw the old result before
+  // returning to this route, even if the account and trip ID did not change.
+  useLayoutEffect(() => () => { scope.focused = false; }, [scope]);
+  usePrivateFocusEffect(useCallback(() => {
+    scope.focused = true;
     const unsubscribe = enabled ? onTripSaved(id => {
       if (!tripId || id === tripId) void reload();
     }) : undefined;
+    void reload();
     return () => {
-      scope.mounted = false;
+      scope.focused = false;
       scope.sequence++;
       unsubscribe?.();
+      setSaved(undefined);
     };
-  }, [enabled, scope, tripId, reload]);
-  useEffect(() => { void reload(); }, [reload]);
+  }, [enabled, scope, tripId, reload]));
 
   const authorized = !!scope.owner?.isCurrent();
-  const visible = authorized && saved?.scope === scope ? saved : undefined;
+  const visible = authorized && scope.focused && saved?.scope === scope ? saved : undefined;
   return {
     data: visible?.data,
     loading: authorized && !visible,
