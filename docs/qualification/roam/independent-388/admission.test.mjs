@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { admission, wireKey, Unsupported, actionReply } from './admission.mjs';
-const ctx = { outing:'O', checkpoint:3, requestId:'R', bookerId:'B', party:4, stepKey:'step-5' };
+const ctx = { outing:'O', card:'reviewed', checkpoint:3, requestId:'R', bookerId:'B', party:4, stepKey:'step-5' };
 test('intent survives changed terms and explicit stale checkpoints', () => {
   const request = {op:'request', checkpoint:1, party:3, key:'a1'};
   const first = admission(request,ctx);
   assert.equal(first.body.checkpoint,1);
+  assert.equal(first.body.card,'reviewed');
+  assert.throws(()=>admission(request,{...ctx,card:null}),Unsupported);
   assert.equal(first.body.key,admission({...request,party:5},ctx).body.key);
   assert.equal(wireKey(first.body.key),first.body.key);
   assert.notEqual(first.body.key,wireKey('a2'));

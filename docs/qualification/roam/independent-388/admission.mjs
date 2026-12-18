@@ -33,6 +33,10 @@ export function admission(cmd, ctx) {
   if (!Number.isSafeInteger(checkpoint)) throw new Unsupported('No observed meeting revision');
   const body = { action, key, checkpoint };
   if (['request','waitlist','resize'].includes(action)) body.party = cmd.party;
+  if (['request','waitlist'].includes(action)) {
+    if (!ctx.card) throw new Unsupported('No reviewed public card');
+    body.card = ctx.card;
+  }
   if (['approve','offer','take_offer','resize','accept_move','withdraw','checkin'].includes(action)) {
     if (!ctx.requestId) throw new Unsupported('No observed request identifier');
     body.requestId = ctx.requestId;
@@ -76,6 +80,10 @@ export function actionReply(status, data) {
       (outcome === 'ended' && data.action === 'end'))) {
     const result = { outcome:'ok' };
     if (data.checkpoint !== undefined) result.plan_checkpoint = data.checkpoint;
+    if (data.party !== undefined) {
+      if (['approve','offer'].includes(data.action)) result.target = { actual_party:data.party };
+      else result.actual_party = data.party;
+    }
     if (data.replayed !== undefined) result.replayed = data.replayed;
     return result;
   }
