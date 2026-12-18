@@ -15,7 +15,9 @@ import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const code = path.dirname(new URL(import.meta.url).pathname);
+// HELDOUT_DIR runs another directory that has its own expected file and sums.
+const here = process.env.HELDOUT_DIR ?? code;
 // HELDOUT_BATCH=b selects the second frozen batch.
 const batch = process.env.HELDOUT_BATCH === "b" ? "-b" : "";
 const sums = Object.fromEntries(readFileSync(path.join(here, "SHA256SUMS" + batch), "utf8").trim().split("\n").map((l) => l.split(/\s+/).reverse()));
@@ -53,6 +55,8 @@ try {
   sql(`CREATE ROLE ${login} LOGIN NOINHERIT; GRANT service_role, anon TO ${login};
     INSERT INTO feature_flags(flag,enabled) VALUES ${["roam_activity_enabled", "roam_public_live_plans_enabled", "shared_moments_enabled", "external_places_enabled", "live_places_enabled", "place_days_enabled"].map((f) => `('${f}',true)`)}
     ON CONFLICT(flag) DO UPDATE SET enabled=true`);
+  // Optional: try a proposal on the disposable copy before any scenario runs.
+  if (process.env.HELDOUT_SETUP) sql(readFileSync(process.env.HELDOUT_SETUP, "utf8"));
   const probe = createServer().listen(0, "127.0.0.1");
   await once(probe, "listening");
   const port = probe.address().port;
@@ -103,7 +107,7 @@ db-schemas = "public"\ndb-anon-role = "anon"\nserver-host = "127.0.0.1"\nserver-
     }
   }
   function worker(principal, mode = "") {
-    const child = spawn(process.execPath, ["--import", "tsx/esm", path.join(here, "worker.mjs")], {
+    const child = spawn(process.execPath, ["--import", "tsx/esm", path.join(code, "worker.mjs")], {
       env: { ...process.env, HELDOUT_WORKER: JSON.stringify({ origin, service, base, token: "tok:" + principal, principal, mode }) },
       stdio: ["ignore", "inherit", "inherit", "ipc"] });
     return new Promise((done) => {
