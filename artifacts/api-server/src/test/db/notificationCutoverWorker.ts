@@ -15,6 +15,9 @@
  *                        it reaches the gateway. That leaves the plain insert
  *                        and the inline route, which is what the older process
  *                        did; anything else that differed in it is not here.
+ *   retry   "current"    the current push retry worker.
+ *           "main"       main's retry worker at 9cb623a50, that source itself
+ *                        (fixtures/legacyPushRetryQueue.ts).
  *   inbox   "cursor"     the current GET /me/notifications.
  *           "offset"     the list from before the cursor walk
  *                        (fixtures/legacyNotificationInbox.ts).
@@ -39,6 +42,7 @@ import { PushRetryQueue, _setTestNow } from "../../lib/pushRetryQueue.ts";
 import notifications from "../../routes/notifications.ts";
 import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.ts";
 import { legacyInboxRouter } from "./fixtures/legacyNotificationInbox.ts";
+import { PushRetryQueue as MainPushRetryQueue, _setTestNow as _setMainTestNow } from "./fixtures/legacyPushRetryQueue.ts";
 
 interface Config {
   label: string;
@@ -48,6 +52,7 @@ interface Config {
   sessions: string;
   writer: "guarded" | "unguarded";
   inbox: "cursor" | "offset";
+  retry?: "current" | "main";
 }
 type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
 
@@ -149,10 +154,11 @@ app.post("/__control/recover", async (_req, res) => {
 });
 app.post("/__control/retry", async (req, res) => {
   const at = typeof req.body?.now === "string" ? req.body.now : null;
-  _setTestNow(at ? () => at : null);
-  try { await new PushRetryQueue(client).processQueue(); res.json({ ok: true }); }
+  const old = cfg.retry === "main";
+  (old ? _setMainTestNow : _setTestNow)(at ? () => at : null);
+  try { await (old ? new MainPushRetryQueue(client) : new PushRetryQueue(client)).processQueue(); res.json({ ok: true }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
-  finally { _setTestNow(null); }
+  finally { (old ? _setMainTestNow : _setTestNow)(null); }
 });
 if (cfg.inbox === "offset") app.use("/api", legacyInboxRouter());
 app.use("/api", notifications);
