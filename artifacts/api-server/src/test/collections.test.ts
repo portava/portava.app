@@ -487,10 +487,12 @@ describe("Collections & Saves", () => {
     assert.equal(res.status, 200);
     const body: unknown = await res.json();
     assert.ok(body && typeof body === "object" && "items" in body && Array.isArray(body.items));
-    assert.equal(body.items.length, ids.length, "keep the owner's filing even if the preview is withheld");
+    const items: unknown[] = body.items;
+    assert.equal(items.length, ids.length, "keep the owner's filing even if the preview is withheld");
     for (const [i, id] of ids.entries()) {
-      const row = body.items.find((item: Row) => item.entityId === id);
-      assert.ok(row, "missing saved reference");
+      const row: unknown = items.find(item =>
+        item && typeof item === "object" && "entityId" in item && item.entityId === id);
+      assert.ok(row && typeof row === "object" && "title" in row && "hashtagSlug" in row, "missing saved reference");
       assert.equal(row.title, i === 0 ? "#travel" : null);
       assert.equal(row.hashtagSlug, i === 0 ? "travel" : null);
     }
