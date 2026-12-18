@@ -8,22 +8,25 @@ import { fileURLToPath } from 'node:url';
 export const EXIT = { passed: 0, unexplained: 1, onlyKnownFailures: 3 };
 export const exitCode = ({ problems, known }) => (problems.length ? EXIT.unexplained : known.length ? EXIT.onlyKnownFailures : EXIT.passed);
 
+// A runner that is killed leaves half a line. Say so, and go on judging the rest.
+const parsed = (file, line) => { try { return JSON.parse(line); } catch { return { file, name: 'unreadable result line', status: 'unreadable', error: line.slice(0, 200) }; } };
 /** Every test, keyed "file<TAB>name"; null when the job left no results. */
 export function readResults(dir) {
   if (!existsSync(dir)) return null;
   const all = new Map();
   for (const f of readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort()) for (const line of readFileSync(join(dir, f), 'utf8').split('\n')) {
     if (!line) continue;
-    const t = JSON.parse(line);
+    const t = parsed(f, line);
     // A describe block counts only for what its tests do not already say: skipped, or a failed hook.
     if (t.kind === 'suite' && (t.status === 'pass' || t.failure === 'subtestsFailed')) continue;
-    let key = `${t.file}\t${t.name}`; while (all.has(key)) key += ' (again)';
+    // A name can span lines. The list holds one entry per line, so compare names on one line.
+    let key = `${t.file}\t${oneLine(t.name)}`; while (all.has(key)) key += ' (again)';
     all.set(key, t);
   }
   return all;
 }
 const cells = (line) => [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] ?? m[2] ?? '').replace(/""/g, '"'));
-/** suites,order,file,test,finding,error. The error is a piece of the recorded message, so another cause in the same test is not taken for this one. */
+/** suites,order,file,test,finding,error. The error is a piece of the recorded message, so most other causes in the same test are not taken for this one. Two causes that raise the same text cannot be told apart: the two discoveryRequestEventClock tests ask the same of several roles, so the behaviour check on what clients may use covers the other roles. */
 export const knownFailures = (path) => readFileSync(path, 'utf8').split('\n').slice(1).filter(Boolean).map(cells).map(([tree, order, file, test, finding, error]) => ({ tree, order, key: `${file}\t${test}`, finding, error }));
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 export const LIST = join(dirname(fileURLToPath(import.meta.url)), 'known-suite-failures.csv');
@@ -55,7 +58,7 @@ export function judge(dir, tree, order, list = LIST) {
   for (const f of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
     const path = join(dir, f.replace('.jsonl', '.exit'));
     const exit = existsSync(path) ? readFileSync(path, 'utf8').trim() : 'never written';
-    const failed = readFileSync(join(dir, f), 'utf8').split('\n').some((l) => l && JSON.parse(l).status === 'fail');
+    const failed = readFileSync(join(dir, f), 'utf8').split('\n').some((l) => l && parsed(f, l).status === 'fail');
     if (!['0', '1'].includes(exit)) problems.push(`the runner for ${f} was cut short: exit ${exit}`);
     else if (exit === '1' && !failed) problems.push(`the runner for ${f} ended with exit 1 and named no failed test`);
     else if (exit === '0' && failed) problems.push(`the runner for ${f} ended with exit 0 although a test failed`);

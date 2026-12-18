@@ -1,7 +1,8 @@
 -- PROPOSAL F: DO NOT NUMBER. Not a migration: no number is claimed and nothing applies it.
--- It is not safe to apply while two workers can send, so it waits for decision D3. Either
--- one worker sends, and the other's claim path is closed, or every claim through 4082
--- writes release's mark and checks the balance, whatever the clock says. F does neither.
+-- It waits for decision D3. Cases 1 and 3 below need PR 827's claim: they close if one worker
+-- sends and the other's claim path is closed, or if every claim through 4082 writes release's
+-- mark and checks the balance, whatever the clock says. Case 2 needs only one sender, and
+-- stays open wherever 4082's clock decides.
 --
 -- What it does. Each server keeps its own mark of a payout that may have been sent: PR 827
 -- writes first_dispatch_attempted_at (4082), release writes failure_code='no_answer_recorded'.
@@ -11,9 +12,9 @@
 -- What it leaves open, shown by payout-clock-check.sql with F applied:
 -- 1. Unsafe. Release clears its mark when nothing was sent after all: the provider answered
 --    429, for example, or a payment changed just before sending. The clock stays. A later
---    claim through 4082 leaves that clock as it is, so F writes no mark. If that request loses its reply, release reads a payout that was
---    never sent: it can be held or refunded, and a later refusal is taken as final and
---    frees the charges for another payout.
+--    claim through 4082 leaves that clock as it is, so F writes no mark. If that request loses
+--    its reply, release reads a payout that was never sent: it can be held or refunded, and a
+--    later refusal is taken as final and frees the charges for another payout.
 -- 2. Stuck. After the same clearing, 23 hours later F refuses release's mark for good and 4082
 --    refuses its claim. The worker reports only write_failed, and Finance cannot settle the
 --    payout because that needs the mark. verify-target.sql counts the row as a STOP.
@@ -26,6 +27,9 @@
 -- has to look them up at the provider. A row whose clock is later than its creation was
 -- claimed by PR 827's server, so it also gets release's mark. A clock equal to the creation
 -- time may only be 4082's own backfill, so it is left for a person.
+-- On a database with 4386 the second UPDATE below runs 4386's balance check. If a person PR 827
+-- has tried to pay has a balance that differs from the row's adjustment_minor, it raises
+-- "payout balance changed" and F does not apply. No replay had such a row.
 -- A merged sender must use 4082's claim alone: a second write that compares the mark read
 -- before the claim matches no row and sends nothing.
 -- Rollback: drop the trigger and the function. Keep the marks.

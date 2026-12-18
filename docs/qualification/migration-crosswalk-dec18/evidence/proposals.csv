@@ -26,6 +26,7 @@ pr827-first,f-one-payout-clock.sql,applies,"applies, and applies again",
 pr827-first,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
 pr827-first,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
 pr827-first,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+pr827-first,f-one-payout-clock.sql,"check: release corrects the amount of a payout whose 23 hours have started, as it does since 4386 just before sending",error 23514: Dispatched payout terms and retry clock are immutable,
 pr827-first,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
 pr827-first,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
 pr827-first,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
@@ -56,6 +57,7 @@ shared-ci,f-one-payout-clock.sql,applies,"applies, and applies again",
 shared-ci,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
 shared-ci,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
 shared-ci,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+shared-ci,f-one-payout-clock.sql,"check: release corrects the amount of a payout whose 23 hours have started, as it does since 4386 just before sending",error 23514: Dispatched payout terms and retry clock are immutable,
 shared-ci,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
 shared-ci,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
 shared-ci,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
@@ -80,6 +82,7 @@ release-first,f-one-payout-clock.sql,applies,"applies, and applies again",
 release-first,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
 release-first,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
 release-first,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+release-first,f-one-payout-clock.sql,"check: release corrects the amount of a payout whose 23 hours have started, as it does since 4386 just before sending",error 23514: Dispatched payout terms and retry clock are immutable,
 release-first,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
 release-first,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
 release-first,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
@@ -110,6 +113,7 @@ merged,f-one-payout-clock.sql,applies,"applies, and applies again",
 merged,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
 merged,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
 merged,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+merged,f-one-payout-clock.sql,"check: release corrects the amount of a payout whose 23 hours have started, as it does since 4386 just before sending",error 23514: Dispatched payout terms and retry clock are immutable,
 merged,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
 merged,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
 merged,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
@@ -134,6 +138,7 @@ shared-ci-g,f-one-payout-clock.sql,applies,"applies, and applies again",
 shared-ci-g,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
 shared-ci-g,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
 shared-ci-g,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+shared-ci-g,f-one-payout-clock.sql,"check: release corrects the amount of a payout whose 23 hours have started, as it does since 4386 just before sending",error 23514: Dispatched payout terms and retry clock are immutable,
 shared-ci-g,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
 shared-ci-g,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
 shared-ci-g,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,

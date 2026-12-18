@@ -194,6 +194,12 @@ INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,per
 VALUES ('00000000-0000-4000-bc00-000000000012','00000000-0000-4000-bb00-000000000001','fixture','2026-04','USD',500,'planned','cw-payout-12','cw','2026-12-15');
 SELECT public.claim_rent_buddy_payout_dispatch('00000000-0000-4000-bc00-000000000012','2026-12-15');
 SELECT CASE WHEN failure_code='no_answer_recorded' THEN 'no: it reads as possibly sent' ELSE 'yes: it reads as never sent' END FROM public.rent_buddy_monthly_payouts WHERE id='00000000-0000-4000-bc00-000000000012';
+-- check: release corrects the amount of a payout whose 23 hours have started, as it does since 4386 just before sending
+INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,created_at,updated_at)
+VALUES ('00000000-0000-4000-bc00-000000000013','00000000-0000-4000-bb00-000000000001','fixture','2026-03','USD',1500,'planned','cw-payout-13','cw',now()-interval '1 hour','2026-12-15');
+DO $$ BEGIN IF to_regprocedure('public.claim_rent_buddy_payout_dispatch(uuid,timestamptz)') IS NOT NULL THEN PERFORM public.claim_rent_buddy_payout_dispatch('00000000-0000-4000-bc00-000000000013','2026-12-15'); END IF; END $$;
+UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded',updated_at=now(),adjustment_minor=public.rab_payout_balance(recipient_party_id,currency,id),amount_minor=amount_minor+public.rab_payout_balance(recipient_party_id,currency,id)
+ WHERE id='00000000-0000-4000-bc00-000000000013' AND state='planned' AND failure_code IS NULL RETURNING 'marked to send ' || amount_minor;
 -- check: the release payout planner meets a booking whose commission PR 827 holds
 SET LOCAL session_replication_role = replica;
 UPDATE public.rent_buddy_bookings SET hold_booking_commission=true WHERE id='00000000-0000-4000-b800-000000000002';
@@ -212,6 +218,8 @@ SET LOCAL session_replication_role = origin;
 UPDATE public.rent_buddy_booking_payments SET payout_id='00000000-0000-4000-bc00-000000000001' WHERE id='00000000-0000-4000-bd00-000000000001' RETURNING 'linked';
 -- check: signed-in clients may insert post_media rows directly
 SELECT has_column_privilege('authenticated','public.post_media','storage_path','INSERT');
+-- check: clients may use what D1 is about (audit, recommendations and shadow select, rate insert; then PR 827's old purge), signed out then signed in
+SELECT string_agg(has_table_privilege(r,'public.discovery_admin_audit_events','SELECT')||' '||has_table_privilege(r,'public.recommendations','SELECT')||' '||has_table_privilege(r,'public.discovery_shadow_serves','SELECT')||' '||has_table_privilege(r,'public.creator_rule_versions','INSERT')||' '||coalesce(has_function_privilege(r,to_regprocedure('public.purge_discovery_requests_by_creation_time(integer)'),'EXECUTE')::text,'no function'),' / ' ORDER BY r) FROM unnest(ARRAY['anon','authenticated']) r;
 -- check: a deleted host's tour photo receipt still names them (rows left)
 INSERT INTO public.rent_buddy_landmark_photos(id,owner_id,package_id,ready) VALUES ('00000000-0000-4000-c100-000000000001','00000000-0000-4000-a000-00000000000c','00000000-0000-4000-b700-000000000001',true);
 DELETE FROM auth.users WHERE id='00000000-0000-4000-a000-00000000000c';

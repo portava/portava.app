@@ -47,7 +47,7 @@ export function finalCheckRows(runs, mixed) {
   const out = [];
   for (const order of ['release', 'pr827']) if (runs[order]) out.push(...rows(order, 'whole ledger', order, runs[order].lists[order], undefined, false));
   for (const order of mixed) for (const [list, r] of Object.entries(runs[order]?.lists ?? {})) out.push(...rows(order, 'whole ledger', list, r, (c) => onRelease(c) === 'passes' || on827(c) === 'passes'));
-  for (const order of ['release', ...mixed]) if (runs[order]) out.push(...rows(order, `last apply (${runs[order].lastApply.files})`, 'release', runs[order].lastApply));
+  for (const order of ['release', ...mixed]) if (runs[order]) out.push(...rows(order, `last apply (${runs[order].lastApply.files} files, ${runs[order].lastApply.checks.length} checks)`, 'release', runs[order].lastApply));
   return out;
 }
 
