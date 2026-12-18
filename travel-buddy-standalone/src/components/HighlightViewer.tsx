@@ -614,25 +614,25 @@ export function HighlightViewer({
             </Pressable>
           )}
           {isOwner && onAddHighlight && (
-            <Pressable onPress={onAddHighlight} hitSlop={8} style={[s.closeBtn, s.addBtn]}>
+            <Pressable onPress={onAddHighlight} hitSlop={8} style={[s.closeBtn, s.addBtn]} accessibilityRole="button" accessibilityLabel="Add a highlight">
               <Plus size={20} color="#fff" />
             </Pressable>
           )}
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close highlights">
             <X size={20} color="#fff" />
           </Pressable>
         </View>
 
-        {/* Tap zones */}
-        <View style={s.tapZones} pointerEvents={isReference ? "none" : "box-none"}>
+        {/* Tap zones. A referenced post has its own Previous and Next, so there these are hidden from assistive technology as well as from touch. "First" is a state, not `disabled`, which would also switch off hold-to-pause. */}
+        <View style={s.tapZones} pointerEvents={isReference ? "none" : "box-none"} accessibilityElementsHidden={isReference} importantForAccessibility={isReference ? 'no-hide-descendants' : 'auto'}>
           <Pressable
-            style={s.tapLeft}
+            style={s.tapLeft} accessibilityRole="button" accessibilityLabel="Previous highlight" accessibilityState={{ disabled: index === 0 }}
             onPress={goPrev}
             onLongPress={() => setPaused(true)}
             onPressOut={() => setPaused(false)}
           />
           <Pressable
-            style={s.tapRight}
+            style={s.tapRight} accessibilityRole="button" accessibilityLabel="Next highlight" accessibilityHint={index === localHighlights.length - 1 ? 'Last highlight. Closes the viewer.' : undefined}
             onPress={goNext}
             onLongPress={() => setPaused(true)}
             onPressOut={() => setPaused(false)}
@@ -684,7 +684,7 @@ export function HighlightViewer({
                   onPress={handleLike}
                   onLongPress={() => setLikerHighlightId(current.id)}
                   hitSlop={HIT_SLOP}
-                  testID="highlight-like"
+                  testID="highlight-like" accessibilityRole="button" accessibilityLabel="Like this highlight" accessibilityState={{ selected: likeState.liked }}
                 >
                   <ActionStampIcon
                     active={likeState.liked}
@@ -700,7 +700,7 @@ export function HighlightViewer({
             )}
 
             {!isOwner && !replyOpen && (
-              <Pressable onPress={() => setReplyOpen(true)} style={s.actionBtn} hitSlop={HIT_SLOP}>
+              <Pressable onPress={() => setReplyOpen(true)} style={s.actionBtn} hitSlop={HIT_SLOP} accessibilityRole="button" accessibilityLabel="Reply to this highlight">
                 <MessageCircle size={POST_ACTION_ICON_SIZE} color="#fff" />
               </Pressable>
             )}

@@ -258,12 +258,12 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />
         <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={s.grab} />
           <View style={s.head}>
             <Text style={s.headTitle}>New Highlight</Text>
-            <Pressable onPress={close} hitSlop={8} style={s.closeBtn}>
+            <Pressable onPress={close} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close new highlight">
               <X size={18} color={color.ink} />
             </Pressable>
           </View>
@@ -295,7 +295,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                   ) : (
                     <Image source={{ uri: mediaUri }} style={s.mediaPreview} resizeMode="cover" />
                   )}
-                  <Pressable style={s.mediaRemove} disabled={submitting} onPress={() => { setMediaUri(null); uploadReceipt.current = null; publishIntent.current = null; }} hitSlop={8}>
+                  <Pressable style={s.mediaRemove} disabled={submitting} onPress={() => { setMediaUri(null); uploadReceipt.current = null; publishIntent.current = null; }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove selected media">
                     <X size={14} color="#fff" />
                   </Pressable>
                   {isVideo && videoDuration != null && (
@@ -345,21 +345,21 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
             {/* Location */}
             <View style={s.field}>
               <Text style={s.fieldLabel}>Location</Text>
-              <Pressable
-                style={[s.locPickerBtn, loc.source !== 'none' && s.locPickerBtnActive]}
-                onPress={() => setPlacePickerOpen(true)}
-                disabled={submitting}
-              >
-                <MapPin size={14} color={loc.source !== 'none' ? color.signal : color.mute} />
-                <Text style={[s.locPickerText, loc.source === 'none' && s.locPickerPlaceholder]} numberOfLines={1}>
-                  {locLabel ?? 'Add a location…'}
-                </Text>
+              <View style={[s.locPickerBtn, loc.source !== 'none' && s.locPickerBtnActive]}>
+                <Pressable style={[s.locChoose, loc.source !== 'none' && s.locChooseBesideClear]} onPress={() => setPlacePickerOpen(true)}
+                  disabled={submitting}
+                  accessibilityRole="button" accessibilityLabel={locLabel ? `Change location, ${locLabel}` : 'Add a location'}>
+                  <MapPin size={14} color={loc.source !== 'none' ? color.signal : color.mute} />
+                  <Text style={[s.locPickerText, loc.source === 'none' && s.locPickerPlaceholder]} numberOfLines={1}>
+                    {locLabel ?? 'Add a location…'}
+                  </Text>
+                </Pressable>
                 {loc.source !== 'none' && (
-                  <Pressable hitSlop={8} onPress={() => setLoc({ source: 'none' })}>
+                  <Pressable style={s.locClear} disabled={submitting} hitSlop={8} onPress={() => setLoc({ source: 'none' })} accessibilityRole="button" accessibilityLabel="Clear location">
                     <X size={13} color={color.mute} />
                   </Pressable>
                 )}
-              </Pressable>
+              </View>
             </View>
 
             {/* Visibility */}
@@ -477,11 +477,11 @@ const s = StyleSheet.create({
   input: { ...t.body, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10 },
   multiline: { height: 80, paddingTop: 10 },
   locLabel: { ...t.small, color: color.success, fontWeight: '600' },
-  locPickerBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    backgroundColor: color.paperRaised, paddingHorizontal: space.md, paddingVertical: 12,
-  },
+  locPickerBtn: { flexDirection: 'row', borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, backgroundColor: color.paperRaised },
+  // The row's padding lives in its two actions, so the whole field stays pressable and nothing in it moves.
+  locChoose: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, paddingVertical: 12 },
+  locChooseBesideClear: { paddingRight: 8 },
+  locClear: { justifyContent: 'center', paddingRight: space.md },
   locPickerBtnActive: { borderColor: color.signal },
   locPickerText: { flex: 1, ...t.body, color: color.ink },
   locPickerPlaceholder: { color: color.faint },
