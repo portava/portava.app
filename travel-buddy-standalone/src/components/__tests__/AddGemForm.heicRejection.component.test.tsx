@@ -16,6 +16,7 @@ import { router } from 'expo-router';
 import { render, act, waitFor, fireEvent, screen } from '@testing-library/react-native';
 import { AddGemForm } from '../media/AddGemForm.tsx';
 import AddGemScreen from '../../../app/media/add-gem.tsx';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { submitGem } from '../../services/hiddenGems.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 import * as creationAssistance from '../../hooks/useCreationAssistance.ts';
@@ -355,6 +356,51 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     expect(screen.getByPlaceholderText(CITY).props.value).toBe('Hoi An');
   });
 
+  it('retries a failed upload in place once, then reuses it if publication fails', async () => {
+    mockUploadMedia.mockResolvedValueOnce({ ok: false, message: 'Transfer interrupted' });
+    mockSubmitGem.mockRejectedValueOnce(new Error('Try publishing again'));
+    await openDetails();
+    await choose(LANTERN);
+    await fillRest();
+    await publish();
+    expect(screen.getByText('Transfer interrupted')).toBeTruthy();
+    expect(mockSubmitGem).not.toHaveBeenCalled();
+    await publish();
+    expect(mockPickMedia).toHaveBeenCalledTimes(1);
+    expect(mockUploadMedia.mock.calls.map(([a]) => a.uri)).toEqual(['file:///test/one.jpg', 'file:///test/one.jpg']);
+    expect(mockSubmitGem).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Try publishing again')).toBeTruthy();
+    await publish();
+    expect(mockUploadMedia).toHaveBeenCalledTimes(2);
+    expect(mockSubmitGem).toHaveBeenCalledTimes(2);
+    expect(payload(1)).toEqual(payload(0));
+    expect(payload(1)).toMatchObject({ name: LANTERN.name, imageUrl: 'https://cdn.example.com/gem.jpg', canonicalPlaceId: LANTERN.canonicalId });
+    expect(screen.getByText('Your gem is being prepared')).toBeTruthy();
+  });
+
+  it('retires an interrupted upload and the selected file when the mounted viewer changes', async () => {
+    let release!: (value: unknown) => void;
+    mockUploadMedia.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    setDiscoveryViewerFromSession('owner-a');
+    const view = await render(<AddGemScreen />);
+    try {
+      await press(screen.getByText(PICK));
+      await press(screen.getByText(NEXT));
+      await choose(LANTERN);
+      await fillRest();
+      await act(async () => { void fireEvent.press(screen.getByText('Publish Gem')); });
+      await waitFor(() => expect(mockUploadMedia).toHaveBeenCalledTimes(1));
+      await act(async () => { setDiscoveryViewerFromSession('owner-b'); });
+      await act(async () => { release(uploaded('https://cdn.example.com/old.jpg')); });
+      expect(screen.getByText(PICK)).toBeTruthy();
+      expect(screen.queryByText('Publish Gem')).toBeNull();
+      expect(mockSubmitGem).not.toHaveBeenCalled();
+    } finally {
+      await view.unmount();
+      setDiscoveryViewerFromSession(null);
+    }
+  });
+
   it('a failed publish can be retried after clearing, without the old place or a second upload', async () => {
     mockSubmitGem.mockRejectedValueOnce(new Error('Network request failed'));
     await openDetails();
@@ -468,12 +514,15 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     await fillRest();
     await publish();
     expect(screen.getByText(/This photo format isn't supported/)).toBeTruthy();
+    await publish();
+    expect(mockUploadMedia).toHaveBeenCalledTimes(1);
     expect(mockSubmitGem).not.toHaveBeenCalled();
     await press(screen.getByText('← Back'));
     await press(button('Remove photo'));
     await press(screen.getByText(PICK));
     await press(screen.getByText(NEXT));
     expect(screen.queryByText(/This photo format isn't supported/)).toBeNull();
+    expect(screen.queryByText(/Media upload failed/)).toBeNull();
     await publish();
     expect(payload(0)).toMatchObject({ name: 'Lantern Steps', description: 'Quiet at dawn', canonicalPlaceId: LANTERN.canonicalId, imageUrl: 'https://cdn.example.com/gem.jpg' });
   });
