@@ -79,16 +79,6 @@ export interface ListNotificationsOptions {
   since?: string;
 }
 
-/**
- * NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: how long a retired row keeps its
- * place for offset walkers (listOffsetPageWithRetiredRows). Unset, zero or
- * unreadable means OFF, which is today's behaviour. Capped at one hour.
- */
-export function legacyOffsetGraceMs(env: Record<string, string | undefined> = process.env): number {
-  const seconds = Number(env['NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS']);
-  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) * 1000 : 0;
-}
-
 export function rowToDto(r: any): NotificationRow {
   return {
     id:           r.id,
@@ -483,4 +473,14 @@ async function insertUnlessDuplicate(db: SupabaseClient, row: Record<string, unk
     return { kind: 'written', data: out.row ?? null, error: null, queued: !!dispatch };
   }
   return { kind: 'written', data: null, error: new Error('guarded insert: unrecognised answer') };
+}
+
+/**
+ * NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: how long a retired row keeps its
+ * place for offset walkers (listOffsetPageWithRetiredRows). Unset, zero or
+ * unreadable means OFF, which is today's behaviour. Capped at one hour.
+ */
+export function legacyOffsetGraceMs(env: Record<string, string | undefined> = process.env): number {
+  const seconds = Number(env['NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS']);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) * 1000 : 0;
 }
