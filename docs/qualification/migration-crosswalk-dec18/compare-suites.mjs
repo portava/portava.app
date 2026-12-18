@@ -17,7 +17,7 @@ for (const [tree, control] of [['release', 'release'], ['pr827', 'pr827']]) {
   const base = load(tree, control); if (!base?.size) { problems.push(`no results for the ${tree} suites on ${control}`); continue; }
   const tally = (m) => [...m.values()].reduce((c, t) => ({ ...c, [t.status]: (c[t.status] ?? 0) + 1 }), {});
   report[tree] = { control: tally(base) };
-  for (const arm of ['shared-ci', 'pr827-first']) {
+  for (const arm of ['shared-ci', 'pr827-first', 'shared-ci+acdef']) {
     const h = load(tree, arm); if (!h?.size) { problems.push(`no results for the ${tree} suites on ${arm}`); continue; }
     const worse = [];
     for (const [k, t] of base) { const s = h.get(k)?.status ?? 'did not run'; if (t.status !== 'pass' || s === 'pass') continue; worse.push([tree, arm, t.file, t.name, t.status, s, h.get(k)?.error ?? '']); if (!known.some((x) => x.tree === tree && x.order === arm && x.key === k)) problems.push(`${tree} suites on ${arm}: passes on the control, ${s} here, not explained: ${k.replace('\t', ' > ')}`); }

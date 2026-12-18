@@ -9,6 +9,7 @@ Everything ran on disposable PostgreSQL clusters in GitHub Actions with syntheti
 - **The two histories apply together.** All 236 files applied without an error in every order tested, on PostgreSQL 16 and 17.
 - **One real schema conflict.** Release 4383 gives the server role back four privileges that PR 827 removes on purpose. Which side wins depends only on whether 4383 runs after the PR 827 files. On shared CI it would, so PR 827's protection would be lost.
 - **A merged checkout cannot be applied to a fresh database as it stands.** The planner refuses it, because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses it too. Shared CI is not affected, since its PR 827 files are already recorded.
+- **PR 827's own tests fail on a mixed database.** 5 of its 26 tests fail in both mixed orders and pass on PR 827 alone. Four fail because of 4383. The fifth fails because release allows a host only one active booking at a time.
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
 - **Do not apply the 65 pending files to shared CI yet.** Decisions D1 to D3 below come first.
 
@@ -22,6 +23,8 @@ Everything ran on disposable PostgreSQL clusters in GitHub Actions with syntheti
 | `shared-ci` | 118 (4200 to 4317), 53, then 65 | The order the CI logs show for the shared CI project |
 | `release-first` | 183, then 53 | The other way to apply a merged tree to a fresh target |
 | `merged` | All 236 in filename order | What `local-db/up.sh` runs from a merged checkout |
+
+Both branches' own database suites then ran on the clean orders and on the mixed ones. @@SUITES
 
 Each order starts from its own new cluster, and the job stops if the starting points differ. The repository's planner decides what is pending, in which order, and writes each receipt. After every file the job fingerprints tables, columns, constraints, indexes, functions, triggers and whether each is enabled, policies, row security, views, enums and all grants. It records rows and ledger entries separately.
 
@@ -48,11 +51,32 @@ The full lists are in [evidence/](evidence/).
 
 No function, policy, enum, index or constraint is defined by both sides. PR 827 replaces nine older functions and release replaces seven; none is the same. Every trigger from both sides is present and enabled in every mixed order. [shared-tables.csv](evidence/shared-tables.csv) lists the files for each kind of object.
 
+### Tables one side changes and the other only uses
+
+A list of shared objects misses these. A trigger or rule from one branch can refuse, or quietly change, a write from the other branch's server. There are @@INDIRECT such tables, listed in [indirect-tables.csv](evidence/indirect-tables.csv) with the files and writes involved. Each was read in both trees.
+
+`rent_buddy_monthly_payouts` matters most. Each server keeps its own note that a payout may already have been sent, and neither reads the other's:
+
+| | Mark | 23 hours counted from |
+| --- | --- | --- |
+| PR 827, 4082 | `first_dispatch_attempted_at` | that column, which cannot be changed later |
+| Release | `failure_code = 'no_answer_recorded'` | nothing |
+| Release with Task 2 (`claude/rc-dispute-receipts`, `01b7a9b72`) | the same `failure_code` | `updated_at` |
+
+The limit exists because the provider forgets a request's key after about a day, and a repeat after that can pay twice. Three things go wrong when the servers alternate on one database:
+
+1. PR 827's claim answers `first` for a payout release already asked for days ago, and starts a new 23 hours.
+2. The same claim moves `updated_at`, so Task 2's window starts again too.
+3. Release reads a payout PR 827 sent without an answer as never sent. It will send it again at any age.
+
+@@CLOCK Proposal F makes either mark set the other and refuses a late repeat from any server.
+
 ## Order dependencies
 
 1. **4383 against 4053, 4059, 4075 and 4076.** Whichever runs last decides four `service_role` privileges: SELECT on `discovery_admin_audit_events`, `recommendations` and `discovery_shadow_serves`, and INSERT on `creator_rule_versions`. @@ORDER
 2. **The two 4075 and 4076 pairs.** Their SQL touches different objects, and the results match in either order. Only the planner and the prefix gate object.
-3. **Column position in `rent_buddy_bookings`.** It differs by order. It matters only to code that inserts without naming columns.
+3. **Rules that check rows already there.** 4200 refuses to apply while one host has two overlapping active bookings, which PR 827's server allows. 4380 refuses while reviewer credits are repeated. Both stop cleanly, and the verifier counts the rows first.
+4. **Column position in `rent_buddy_bookings`.** It differs by order. It matters only to code that inserts without naming columns.
 
 @@BETWEEN
 
@@ -85,7 +109,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | --- | --- | --- |
 | D1 | Who may read raw expired Discovery rows and Trail audit rows, and publish creator rates alone? | Keep PR 827's limits: merge its bounded readers first, then proposal A. Or keep release's access: proposal B. Today's files do neither completely. |
 | D2 | How does a merged tree reach a fresh database? | Apply one history and then the other, which works today with no renaming. Or renumber the release 4075 and 4076, but only after every target's ledger shows they were never applied. |
-| D3 | Which payment server is the base? | The evidence supports release's webhook, refund and dispute code as the base, with PR 827's held commission checks, dispute parsing and dispatch claim carried over. |
+| D3 | Which payment server is the base, and which payout clock? | The evidence supports release's webhook, refund and dispute code as the base, with PR 827's held commission checks, dispute parsing and dispatch claim carried over. The clock must be one or the other: 4082's column, or Task 2's use of `updated_at`. Who settles a payout past 23 hours with no answer is also open. |
 | D4 | May trip crew see a route inside a Trail? | PR 827's SQL and owner decision 9 say no. Release's server says yes. |
 | D5 | Which store holds the approved tour route? | `rent_buddy_package_itineraries` (PR 827) or `included_stops` (release studio) |
 | D6 | Does referral credit need a recorded view, and does a two-person event chat count as having messaged someone? | Each side answers differently |
@@ -107,8 +131,9 @@ I have not chosen any of these.
 | [C](proposals/c-withheld-notice-outcome.sql) | Makes 4362 report a notice withheld for consent instead of an empty "created" | @@PC |
 | [D](proposals/d-erase-mention-author.sql) | Lets account deletion clear a mention author's id and dismisses the notice | @@PD |
 | [E](proposals/e-refuse-held-payout.sql) | Refuses to link a payout to a booking under Finance hold, whichever server runs | @@PE |
+| [F](proposals/f-one-payout-clock.sql) | Gives a payout one clock for both servers, and refuses a repeat after 23 hours | @@PF |
 
-A and B are alternatives. Each proposal ran twice in a transaction that was rolled back, followed by every behaviour check. C overlaps [PR 838](https://github.com/portava/portava.app/pull/838), which is qualifying 4362, so coordinate the two.
+A and B are alternatives. Each proposal ran twice in a transaction that was rolled back, followed by every behaviour check. C overlaps [PR 838](https://github.com/portava/portava.app/pull/838), which is qualifying 4362, so coordinate the two. F touches the same marks as Task 2's payout change, so decide it together with D3. Both branches' suites also ran with A, C, D, E and F applied: @@SUITESP
 
 `pg-schema-diff` 1.0.10 ran in plan mode only, from each mixed database to a clean release. @@PGSD Its output would remove PR 827's work. Do not run it.
 
@@ -155,14 +180,32 @@ Do not roll back by deleting receipts or dropping the other branch's objects.
 
 ## Run it again
 
-The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and the [suites workflow](../../../.github/workflows/migration-crosswalk-suites.yml) run on a push to this branch, or by hand. They use no secrets, and the scripts refuse any database that is not on the same machine.
+One command repeats everything: all six orders on PostgreSQL 16 and 17, the target verifier, the proposals, the rollback rehearsal and both branches' database suites.
+
+```bash
+gh workflow run migration-crosswalk.yml --repo portava/portava.app --ref <branch>
+```
+
+`<branch>` must hold this directory and the final set of migrations. New release files, from 4385 on, are picked up without any edit. If PR 827 moves, change `PR827_SHA` in both workflow files.
+
+A rerun on a changed set is meant to fail the first time, because the committed evidence is the record:
+
+1. Read every `::error::` line. Each is a result that is new or gone, a file nobody recorded, or work that did not run.
+2. If the change is right, copy the CSV files and `verify-target.sql` from the `crosswalk-summary-pg16` artifact over the committed ones.
+3. Run the command again. It must pass, because the first run tested the old verifier.
+
+A suite job fails when a suite file is missing or reports nothing, when a test is skipped, when the runner stops without naming a failure, and on any failure not in [known-suite-failures.csv](known-suite-failures.csv). An entry there that no longer fails is an error too. Nothing in that list is waived. Each entry names the finding or decision that explains it.
+
+Earlier versions of these jobs could pass with failed suites inside. [Run 50263372673](https://github.com/portava/portava.app/actions/runs/50263372673) is an example: two of its green jobs hold five failed tests each.
+
+The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and the [suites workflow](../../../.github/workflows/migration-crosswalk-suites.yml) use no secrets, and the scripts refuse any database that is not on the same machine.
 
 | File | Purpose |
 | --- | --- |
 | `replay.mjs`, `run-arm.sh` | Replay one order and record what each file did |
 | `catalog.sql`, `fixture.sql`, `scenarios.sql` | Fingerprint, synthetic rows and behaviour checks |
 | `compare.mjs`, `plan-merged-tree.mjs` | Three-way comparison, and the planner's answer for a merged tree |
-| `run-suites.sh`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases |
+| `run-suites.sh`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
 | `make-verifier.mjs`, `verify-target.sql` | Generate the target check. CI fails if the committed copy is stale |
 | `rehearse-rollback.mjs` | Run the repository's rollback files on a disposable replay |
 
