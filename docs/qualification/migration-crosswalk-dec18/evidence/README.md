@@ -60,3 +60,11 @@ Attempts without a pause, with an absent receipt or with an unexpected anonymous
 
 
 The shared CI simulation used the 5771e157c migration set plus these four rollback scripts. All 62 available scripts ran, with four absent. The two memory functions left zero residual facts. Postcards retained 19 and group calls retained eight by design. Across all migrations, 259 catalog facts differed and 45 applied receipts remained. Backup restoration matched every one of 25,505 catalog facts, 35 populated tables and 1,072 receipts. See [the ordered results](rollback.csv).
+
+## Payout balance at 4386
+
+All seven orders completed on disposable PostgreSQL 16.15 with the migration files in 29d37d3ed. Release alone applied 185 files. The mixed orders applied 238, except the proposed exclusion of 4383 which applied 237. The regenerated verifier includes the payout balance, credit, dispatch and posting function bodies. No shared ledger was changed.
+
+The shared CI simulation applied 67 remaining files. The rollback rehearsal ran 63 scripts and refused none. Four scripts are absent. The 4386 rollback removed its receipt and left zero residual catalog facts on this disposable data. It refuses when qualifying payout history exists. The aggregate still had 259 differences and 45 receipts. The backup restore matched 25,505 facts, 35 populated tables and 1,072 receipts.
+
+The USD fixture now stops two cross-version dispatch probes on a changed balance. A [separate control](../payout-unreserved.sql) ran inside rolled-back transactions on merged, release-first, PR 827-first and the proposed shared CI order without 4383. Both servers can still accept a first claim under the other server's marker. Keep older payout workers stopped. Resolve mixed ownership and reconcile provider evidence before switching.

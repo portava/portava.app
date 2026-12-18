@@ -22,7 +22,7 @@ import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/d
 import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
-import { executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
+import { resolvePayout, executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
 import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
@@ -100,7 +100,7 @@ const buddyDeps: PaymentSliceDeps = {
 };
 const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unknown>> = {
   onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: startBookingCheckout, confirm: confirmBookingPayment,
-  refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts, hold: holdOrReleasePayout,
+  refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts, resolve: resolvePayout, hold: holdOrReleasePayout,
 };
 
 /** The real routers on a loopback port, opened by the first request. */

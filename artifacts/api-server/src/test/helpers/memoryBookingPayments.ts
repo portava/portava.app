@@ -13,6 +13,7 @@
  *           entry; a replayed key with the SAME content replays, with
  *           DIFFERENT content conflicts; it can be made unavailable.
  */
+import { netForRecipientMinor, payoutMayHaveLeft } from "../../services/payments/bookingPayments/payouts.js";
 import type {
   BookingForPayment,
   BookingPaymentRecord,
@@ -164,8 +165,24 @@ export function createMemoryStore(): MemoryStore {
       disputeEvidence.set(id, clone(patch.disputes));
       return ok;
     }),
+    releasedPayoutCredits: () => r("releasedPayoutCredits", () => [...payouts.values()].filter(payoutMayHaveLeft)),
+    payoutBalance: (party, currency, exclude) => r("payoutBalance", () => {
+      const committed = [...payouts.values()].filter(x => x.id !== exclude && x.recipientPartyId === party && x.currency === currency && payoutMayHaveLeft(x));
+      let balance = -committed.reduce((sum, x) => sum + x.amountMinor, 0);
+      for (const p of payments.values()) {
+        if (p.recipientPartyId !== party || p.amount.currency !== currency) continue;
+        let net = netForRecipientMinor(p), held = 0;
+        for (const { accepted } of Object.values(disputeEvidence.get(p.id) ?? {})) {
+          if (accepted?.state === "lost") net -= accepted.amountMinor;
+          else if (accepted && accepted.state !== "won") held += accepted.amountMinor;
+        }
+        if (committed.some(x => x.id === p.payoutId)) balance += Math.max(net - held, Math.min(net, 0));
+        else if (p.state === "reversed") balance += Math.min(net, 0);
+      }
+      return balance;
+    }),
     listUnpaidSucceededPayments: (partyId) => r("listUnpaidSucceededPayments", () =>
-      clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed")))),
+      clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed" || p.state === "reversed")))),
     releasePayoutPayments: (payoutId, updatedAt) => w("releasePayoutPayments", () => {
       for (const [id, p] of payments) if (p.payoutId === payoutId) payments.set(id, { ...p, payoutId: null, updatedAt });
       return ok;

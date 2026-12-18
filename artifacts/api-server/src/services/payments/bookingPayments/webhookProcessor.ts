@@ -291,6 +291,10 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
   const newer = isNewer(payoutBody(payout.lastSnapshot), { kind: "payout", payout: snap }, bodyTime);
   if (newer) {
     const state = PAYOUT_STATE[snap.state];
+    if (payout.resolution && (state === "pending" || state === "in_transit" || state === payout.state))
+      return (await settlePayout(deps, payout.id))?.detail ?? "stale";
+    if (payout.resolution && state !== payout.state && !(payout.state === "paid" && state === "returned"))
+      return "provider report conflicts with manual payout resolution";
     // Its charges were let go and may be in another payout by now: money reported to have left after all is for Finance
     // to reconcile, not for this row to take back. The unprocessed event keeps the provider's word.
     if (payoutEnded(payout.state) && !payoutEnded(state)) return `payout reported ${snap.state} after it was recorded ${payout.state}`;

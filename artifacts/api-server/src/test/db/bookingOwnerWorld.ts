@@ -84,6 +84,13 @@ export async function bookingOwnerWorld(label: string) {
     return { rows, release: async () => { await s.all("ROLLBACK"); await s.end(); } };
   }
 
+  /** One reading in which every one of these sessions is waiting for a lock: they overlap, none has run ahead. */
+  async function waitingTogether(...pids: number[]) {
+    for (const pid of pids) await waitingOnLock(pid);
+    assert.equal(await watch.one("SELECT count(*)::int FROM pg_stat_activity WHERE pid=ANY($1::int[]) AND wait_event_type='Lock'", [pids]), pids.length,
+      "every session is still waiting in the same reading");
+  }
+
   /** Wait until `pid` is waiting for a lock: the explicit synchronization point of a schedule. */
   async function waitingOnLock(pid: number) {
     for (let n = 0; n < 400; n++) {
@@ -160,7 +167,7 @@ export async function bookingOwnerWorld(label: string) {
   }
 
   return {
-    name, session, root, hold, waitingOnLock, kill, replyLost, ownerEndpoint, url: urlFor(name),
+    name, session, root, hold, waitingOnLock, waitingTogether, kill, replyLost, ownerEndpoint, url: urlFor(name),
     /** End every session a test opened, and with them any lock a failed test still held. */
     async sweep() {
       const ended = open.filter((c) => !kept.has(c));

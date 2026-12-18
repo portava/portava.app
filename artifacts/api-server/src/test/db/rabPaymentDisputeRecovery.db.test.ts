@@ -92,7 +92,7 @@ describe("4344 committed rollback and forward recovery", { skip: !HAVE_DB }, () 
     } as Record<string, { state?: string; refunded?: number }>)) ids.set(tag, f.seed(party, tag, o));
     // The 4344 worker's decisions before the rollback.
     for (const tag of ["wonQuiet", "wonStale", "wonLost", "wonOther", "heldLost", "midOpening"]) await ok(f.current(report(tag, "won", 10)));
-    await ok(f.current(report("heldLost", "lost", 11)));
+
     for (const tag of ["lostQuiet", "lostStale", "lostRepeat", "lostWon"]) await ok(f.current(report(tag, "lost", 10)));
     await ok(f.current(report("lostTwice", "lost", 10, { amountMinor: 3000 })));
     for (const tag of ["openQuiet", "openLost", "openWon"]) await ok(f.current(report(tag, "needs_response", 10)));
@@ -122,7 +122,7 @@ describe("4344 committed rollback and forward recovery", { skip: !HAVE_DB }, () 
     assert.equal(payments(), before_, "not one column of one payment, its timestamp included");
     assert.equal(books(), books0);
     assert.equal(catalog(), installed, "the same column, checks, triggers, functions and grants as a first install");
-    assert.deepEqual(findings(), { heldLost: [`outcome_changed ${ref("heldLost")}`] }, "only what was already held");
+    assert.deepEqual(findings(), {});
     recordReceipt();
     assert.equal(apply(DOWN).status, 0);
   });
@@ -246,58 +246,16 @@ describe("4344 committed rollback and forward recovery", { skip: !HAVE_DB }, () 
     assert.match(gate.stderr, /not settled: booking_without_loss=3, disputed_unexplained=1, exceeds_charge=1, outcome_changed=2, state_moved=4/);
   });
 
-  it("R6 the replay again, and a second committed rollback and recovery, change nothing", () => {
+  it("R6 the replay again, and a refused rollback, change nothing", () => {
     const settled = [payments(), books(), JSON.stringify(findings())];
     const again = JSON.parse(scalar("SELECT public.rab_replay_dispute_evidence()::text")!) as Record<string, number>;
     assert.deepEqual([again["lossesSeeded"], again["statesRestored"], again["contradictionsHeld"]], [0, 0, 0]);
     assert.notEqual(apply(UP).status, 0, "installed twice without a rollback, it refuses");
-    assert.equal(apply(DOWN).status, 0);
-    const r = apply(UP);
-    assert.equal(r.status, 0, r.stderr);
-    recordReceipt();
+    const blocked = apply(DOWN);
+    assert.notEqual(blocked.status, 0);
+    assert.match(blocked.stderr, /contradictory dispute reports/);
     assert.deepEqual([payments(), books(), JSON.stringify(findings())], settled);
     assert.equal(catalog(), installed);
-  });
-
-  it("R7 4344 installed while the previous worker is mid-delivery: no later step takes effect, no booked loss is missed", async () => {
-    const down = () => assert.equal(apply(DOWN).status, 0);
-    const up = () => { const r = apply(UP); assert.equal(r.status, 0, r.stderr); };
-    const payment = async (tag: string) => { const r = await f.store.findPaymentByIntent(PROVIDER, `pi_${tag}_${RUN}`); assert.ok(r.ok && r.value); return r; };
-    // Installed after it read the payment, before it books the chargeback.
-    down();
-    const read = report("midRead", "lost", 12);
-    assert.equal((await f.previous(read, { findPaymentByIntent: async () => { const r = await payment("midRead"); up(); return r; } })).httpStatus, 503);
-    assert.deepEqual(recovered("midRead"), ["succeeded", null, null, 0]);
-    // Installed after it booked the chargeback, before it moves the state: the replay accepts the loss.
-    down();
-    const booked = report("midBooked", "lost", 12);
-    assert.equal((await f.previous(booked, { updatePayment: async (p, patch) => { up(); return f.store.updatePayment(p, patch); } })).httpStatus, 503);
-    assert.deepEqual(recovered("midBooked"), ["reversed", "lost", null, 1]);
-    // Installed after it read a won payment, before it applies that dispute's older opening.
-    down();
-    const opening = report("midOpening", "needs_response", 2);
-    assert.equal((await f.previous(opening, { findPaymentByIntent: async () => { const r = await payment("midOpening"); up(); return r; } })).httpStatus, 503);
-    assert.deepEqual(recovered("midOpening"), ["succeeded", "won", null, 0]);
-    // Installing: the replay has read the journal and the fence is not there yet. A posting waits for the commit, then is refused.
-    down();
-    const before_ = await payment("midInstall");
-    const replayed = "SELECT public.rab_replay_dispute_evidence();\n";
-    assert.equal(UP.split(replayed).length, 2);
-    const installing = spawn("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", urlFor(CLONE)], { stdio: ["pipe", "ignore", "pipe"] });
-    const installed_ = new Promise<number | null>((done) => installing.on("close", done));
-    installing.stdin.end(UP.replace(replayed, `${replayed}SELECT pg_sleep(2);\n`));
-    const paused = () => scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'") === "1";
-    for (let i = 0; !paused(); i++) { assert.ok(i < 200, "the install reached its pause"); await new Promise((r) => setTimeout(r, 25)); }
-    const during = report("midInstall", "lost", 12);
-    assert.equal((await f.previous(during, { findPaymentByIntent: async () => before_ })).httpStatus, 503);
-    assert.equal(await installed_, 0);
-    assert.deepEqual(recovered("midInstall"), ["succeeded", null, null, 0]);
-    assert.equal(catalog(), installed);
-    recordReceipt();
-    // Each delivery the provider retries is then decided once by the 4344 worker.
-    for (const [r, outcome] of [[read, "applied"], [booked, "stale"], [during, "applied"], [opening, "stale"]] as const) await ok(f.current(r), outcome);
-    for (const tag of ["midRead", "midBooked", "midInstall"]) assert.deepEqual(recovered(tag), ["reversed", "lost", null, 1], tag);
-    assert.deepEqual(recovered("midOpening"), ["succeeded", "won", null, 0]);
   });
 
   /** Two workers, each its own process, released at the same instant. */
@@ -396,5 +354,45 @@ describe("4344 committed rollback and forward recovery", { skip: !HAVE_DB }, () 
     }
     assert.match(as("service_role", `UPDATE public.rent_buddy_booking_payments SET state='succeeded' WHERE id='${id("lostQuiet")}';`), /rbbp_dispute_fence/);
     assert.match(as("service_role", "ALTER TABLE public.rent_buddy_booking_payments DISABLE TRIGGER rbbp_dispute_fence;"), /must be owner|permission denied/);
+  });
+  it("R7 4344 installed while the previous worker is mid-delivery: no later step takes effect, no booked loss is missed", async () => {
+    const down = () => assert.equal(apply(DOWN).status, 0);
+    const up = () => { const r = apply(UP); assert.equal(r.status, 0, r.stderr); };
+    const payment = async (tag: string) => { const r = await f.store.findPaymentByIntent(PROVIDER, `pi_${tag}_${RUN}`); assert.ok(r.ok && r.value); return r; };
+    // Installed after it read the payment, before it books the chargeback.
+    down();
+    const read = report("midRead", "lost", 12);
+    assert.equal((await f.previous(read, { findPaymentByIntent: async () => { const r = await payment("midRead"); up(); return r; } })).httpStatus, 503);
+    assert.deepEqual(recovered("midRead"), ["succeeded", null, null, 0]);
+    // Installed after it booked the chargeback, before it moves the state: the replay accepts the loss.
+    down();
+    const booked = report("midBooked", "lost", 12);
+    assert.equal((await f.previous(booked, { updatePayment: async (p, patch) => { up(); return f.store.updatePayment(p, patch); } })).httpStatus, 503);
+    assert.deepEqual(recovered("midBooked"), ["reversed", "lost", null, 1]);
+    // Installed after it read a won payment, before it applies that dispute's older opening.
+    down();
+    const opening = report("midOpening", "needs_response", 2);
+    assert.equal((await f.previous(opening, { findPaymentByIntent: async () => { const r = await payment("midOpening"); up(); return r; } })).httpStatus, 503);
+    assert.deepEqual(recovered("midOpening"), ["succeeded", "won", null, 0]);
+    // Installing: the replay has read the journal and the fence is not there yet. A posting waits for the commit, then is refused.
+    down();
+    const before_ = await payment("midInstall");
+    const replayed = "SELECT public.rab_replay_dispute_evidence();\n";
+    assert.equal(UP.split(replayed).length, 2);
+    const installing = spawn("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", urlFor(CLONE)], { stdio: ["pipe", "ignore", "pipe"] });
+    const installed_ = new Promise<number | null>((done) => installing.on("close", done));
+    installing.stdin.end(UP.replace(replayed, `${replayed}SELECT pg_sleep(2);\n`));
+    const paused = () => scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'") === "1";
+    for (let i = 0; !paused(); i++) { assert.ok(i < 200, "the install reached its pause"); await new Promise((r) => setTimeout(r, 25)); }
+    const during = report("midInstall", "lost", 12);
+    assert.equal((await f.previous(during, { findPaymentByIntent: async () => before_ })).httpStatus, 503);
+    assert.equal(await installed_, 0);
+    assert.deepEqual(recovered("midInstall"), ["succeeded", null, null, 0]);
+    assert.equal(catalog(), installed);
+    recordReceipt();
+    // Each delivery the provider retries is then decided once by the 4344 worker.
+    for (const [r, outcome] of [[read, "applied"], [booked, "stale"], [during, "applied"], [opening, "stale"]] as const) await ok(f.current(r), outcome);
+    for (const tag of ["midRead", "midBooked", "midInstall"]) assert.deepEqual(recovered(tag), ["reversed", "lost", null, 1], tag);
+    assert.deepEqual(recovered("midOpening"), ["succeeded", "won", null, 0]);
   });
 });

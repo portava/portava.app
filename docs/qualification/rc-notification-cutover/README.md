@@ -357,6 +357,8 @@ the provider's ticket. That trade is listed under decisions, not taken.
     a permanent HTTP 400 as failed. Older records can still include false
     successes. Treat a recorded outcome as local evidence only when
     reconciling older claims. It cannot confirm delivery to a device.
+    Two workers competed for a single 429 retry and the test sink received one
+    push. The queue still uses fixed delays and ignores Retry-After.
 16. **A missing receipt fails quietly (V1).** With 4362's functions present
     and its receipt absent or mismatched, a producer gets 201 and the person
     gets nothing. Nothing alerts. Either alert on rows in

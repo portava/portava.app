@@ -20,6 +20,8 @@
 --
 -- class
 --   submitted                      the request was made; its receipt is the record
+--   refused                        the owner answered and made no request (the outing had ended, for
+--                                  example); its refusal is the record, and the link cannot execute again
 --   retired                        replaced by the booker; cannot execute
 --   closed                         the outing ended or is inactive
 --   not_delegated                  no coordinator grant is stored
@@ -33,13 +35,15 @@
 SELECT
   l.id AS link,
   CASE
-    WHEN l.receipt IS NOT NULL THEN 'submitted'
+    WHEN l.receipt ->> 'requestId' IS NOT NULL THEN 'submitted'
+    WHEN l.receipt IS NOT NULL THEN 'refused'
     WHEN l.retired_by_request IS NOT NULL THEN 'retired'
     WHEN NOT (o.active AND o.ends_at > clock_timestamp()) THEN 'closed'
     WHEN d.link IS NULL THEN 'not_delegated'
     WHEN NOT l.people <@ l.consented THEN 'consent_incomplete'
     ELSE 'consent_history_not_recorded'
   END AS class,
+  l.receipt ->> 'outcome' AS receipt_outcome,
   (SELECT string_agg(j.state, ',' ORDER BY j.state)
      FROM public.roam_core_jobs j
     WHERE j.link = l.id AND j.principal = d.principal AND j.review = d.review) AS job,

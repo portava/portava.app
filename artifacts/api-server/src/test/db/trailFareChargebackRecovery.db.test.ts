@@ -143,6 +143,22 @@ describe("4347 lost trail fare disputes reach the journal", { skip: SKIP }, () =
     assert.equal(scalar(`SELECT count(*) FROM public.trail_fare_disputes WHERE processor='${PROCESSOR}'`), "0");
   });
 
+  it("R7 the rollback restores 4320's recorder exactly, and a loss acknowledged under it is found once 4347 is back", () => {
+    const f = seedFare();
+    const p = { disputeRef: `dp_${RUN}_r7`, intentRef: f.intent, recipientRef: null, state: "lost", amount: { amountMinor: 60, currency: "USD" }, updatedAt: at(5) };
+    const source = `SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trail_record_fare_dispute(text,jsonb)'::regprocedure;`;
+    const recorder4320 = /CREATE FUNCTION public\.trail_record_fare_dispute\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/.exec(readFileSync(MIGRATION_4320, "utf8"))![1]!;
+    const out = exec(["BEGIN;", source, bodyOf(ROLLBACK), source,
+      `SELECT count(*) FROM pg_proc WHERE proname IN ('trail_fare_losses','trail_unposted_fare_losses','trail_post_fare_chargeback');`,
+      "SET LOCAL ROLE service_role;", `SELECT public.trail_record_fare_dispute('${PROCESSOR}',${jsonLiteral(p)}::jsonb)->>'state';`, "RESET ROLE;",
+      bodyOf(MIGRATION), source,
+      `SELECT status FROM public.trail_fare_losses('${f.id}');`, "ROLLBACK;"].join("\n"));
+    const want = scalar(`SELECT md5(${jsonLiteral(recorder4320)}::jsonb#>>'{}')`);
+    assert.notEqual(out[0], want);
+    assert.deepEqual(out.slice(1), [want, "0", "lost", out[0], "owed"]);
+    assert.ok(scalar("SELECT to_regprocedure('public.trail_unposted_fare_losses(text,integer)')::text"), "rolled back: 4347 is still in force");
+  });
+
   it("R1 recovers a loss the previous worker acknowledged, with no further webhook, and only once", async () => {
     const loss = { dispute: `dp_${RUN}_r1`, state: "lost", minute: 5 };
     const f = seedFare([{ ...loss, state: "needs_response", minute: 0 }, loss]);
@@ -272,22 +288,6 @@ describe("4347 lost trail fare disputes reach the journal", { skip: SKIP }, () =
     assert.deepEqual(posted(f), []);
     assert.deepEqual(await deliver(f, loss, `evt_${RUN}_r6`), [200, "applied"]);
     assert.equal(posted(f).length, 1);
-  });
-
-  it("R7 the rollback restores 4320's recorder exactly, and a loss acknowledged under it is found once 4347 is back", () => {
-    const f = seedFare();
-    const p = { disputeRef: `dp_${RUN}_r7`, intentRef: f.intent, recipientRef: null, state: "lost", amount: { amountMinor: 60, currency: "USD" }, updatedAt: at(5) };
-    const source = `SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trail_record_fare_dispute(text,jsonb)'::regprocedure;`;
-    const recorder4320 = /CREATE FUNCTION public\.trail_record_fare_dispute\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/.exec(readFileSync(MIGRATION_4320, "utf8"))![1]!;
-    const out = exec(["BEGIN;", source, bodyOf(ROLLBACK), source,
-      `SELECT count(*) FROM pg_proc WHERE proname IN ('trail_fare_losses','trail_unposted_fare_losses','trail_post_fare_chargeback');`,
-      "SET LOCAL ROLE service_role;", `SELECT public.trail_record_fare_dispute('${PROCESSOR}',${jsonLiteral(p)}::jsonb)->>'state';`, "RESET ROLE;",
-      bodyOf(MIGRATION), source,
-      `SELECT status FROM public.trail_fare_losses('${f.id}');`, "ROLLBACK;"].join("\n"));
-    const want = scalar(`SELECT md5(${jsonLiteral(recorder4320)}::jsonb#>>'{}')`);
-    assert.notEqual(out[0], want);
-    assert.deepEqual(out.slice(1), [want, "0", "lost", out[0], "owed"]);
-    assert.ok(scalar("SELECT to_regprocedure('public.trail_unposted_fare_losses(text,integer)')::text"), "rolled back: 4347 is still in force");
   });
 
   it("R9 books nothing when a contradicting report lands between deciding and posting, by webhook or by recovery", async () => {

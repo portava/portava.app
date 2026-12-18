@@ -25,7 +25,7 @@
  * every writer, and its fence refuses any dispute write, or chargeback, without
  * the evidence for it, so a worker that ignores the evidence can decide nothing)
  *   any accepted loss        `reversed`, and that loss owes one chargeback
- *   any open or held one     `disputed`, so the payment is out of payouts
+ *   any open or held one     `disputed`, so payout planning checks its held amount
  *   otherwise                the money state from the payment's own counters: a
  *                            won dispute after a refund restores neither credit
  *                            nor payout eligibility

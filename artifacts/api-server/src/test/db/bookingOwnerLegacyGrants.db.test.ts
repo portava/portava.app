@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { HAVE_DB } from "./localDb.ts";
-import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
+import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 
 type Json = Record<string, any>;
@@ -115,7 +115,17 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
   });
 
   it("the report names those rows, classes the rest by what is recorded, and writes nothing", async () => {
+    // A link whose dispatch the owner refused: the outing ended while it was in transit. Its receipt is a refusal, not a request.
+    const refused = await r.stop(), hold = gate(), held = r.ownerFault(refused.link, "execute", { hold: hold.opened });
+    const run = (await r.worker(refused)).run(); run.catch(() => {});
+    await held.arrived();
+    assert.equal((await refused.hostAction("end")).outcome, "ended");
+    hold.open();
+    assert.equal(await run, "submitted");
+    assert.deepEqual([(await refused.request())?.outcome.requestId, (await refused.durable()).parties], [null, []], "the owner's answer names no request and nobody is seated");
     const rows = await report();
+    assert.deepEqual([rows[refused.link]!.class, rows[refused.link]!.receipt_outcome, rows[refused.link]!.job], ["refused", "ended", "submitted"]);
+    assert.deepEqual([rows[s.submitted.link]!.receipt_outcome, rows[s.pending.link]!.receipt_outcome, rows[s.continuous.link]!.receipt_outcome], ["pending", "pending", null]);
     const classes = Object.fromEntries(Object.entries(s).map(([name, x]) => [name, rows[x.link]?.class]));
     assert.deepEqual(classes, { submitted: "submitted", pending: "submitted", continuous: "consent_history_not_recorded", revived: "consent_history_not_recorded",
       revivedToFence: "consent_history_not_recorded", revisedThenRevived: "consent_history_not_recorded", withdrawn: "not_delegated", proposal: "not_delegated" });
