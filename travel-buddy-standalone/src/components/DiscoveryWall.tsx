@@ -377,7 +377,10 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           <Pressable
             style={g.saveIcon}
             hitSlop={layout.hitSlop}
-            disabled={saving}
+            accessibilityRole="button"
+            accessibilityLabel={saved ? `Saved ${gem.name}` : `Save ${gem.name}`}
+            accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}
+            disabled={saving || saved}
             onPress={save}
           >
             <Bookmark size={15} color={color.onInk} fill={saved ? color.onInk : 'none'} />
@@ -547,7 +550,10 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
         <Pressable
           style={({ pressed }) => [tpk.saveBtn, pressed && { opacity: layout.pressedOpacity }]}
           hitSlop={layout.hitSlop}
-          disabled={saving}
+          accessibilityRole="button"
+          accessibilityLabel={saved ? `Saved ${pick.place}` : `Save ${pick.place}`}
+          accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}
+          disabled={saving || saved}
           onPress={save}
         >
           <Bookmark size={14} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />

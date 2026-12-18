@@ -10,6 +10,8 @@
  */
 
 import React from 'react';
+import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
+import { followUser } from '../../../services/follows.ts';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { saveItem, unsaveItem } from '../../../services/collections.ts';
 import { router } from 'expo-router';
@@ -38,7 +40,7 @@ jest.mock('../../interaction/UserAvatarButton.tsx', () => ({
 }));
 
 // NOTE: intentionally exhaustive — follows service makes real fetch calls;
-// none of the follow/unfollow actions are exercised in this test file.
+// the follow tests control the service reply.
 jest.mock('../../../services/follows.ts', () => ({
   followUser:   jest.fn(),
   unfollowUser: jest.fn(),
@@ -216,8 +218,27 @@ it.each(['going','waitlisted','refused'])('search shows the actual admission res
   const updated = jest.fn();
   (rsvpEvent as jest.Mock).mockResolvedValue({ok:status!=='refused',data:{status,eventId:'market'}});
   const screen = await render(<SearchResultCard result={result} onActionStateChange={updated} />);
+  expectSeparateAction(screen.getByRole('button', { name: 'Join' }));
   await fireEvent.press(screen.getByText('Join'));
   expect(screen.getByText(status==='going'?'Attending':status==='waitlisted'?'Waitlisted':'Join')).toBeTruthy();
   if(status==='refused') expect(updated).not.toHaveBeenCalled();
   else expect(updated).toHaveBeenCalledWith('market',status==='going'?{isAttending:true}:{isWaitlisted:true});
+});
+
+it.each([true, false])('keeps a traveler action separate from navigation for private=%s', async isPrivate => {
+  jest.mocked(router.push).mockClear();
+  (followUser as jest.Mock).mockResolvedValue({ ok: true });
+  const result = makePlaceResult({ type: 'travelers', id: 'alex', title: 'Alex', privacyState: { isPrivate } });
+  const view = await render(<SearchResultCard result={result} />);
+  const follow = view.getByRole('button', { name: isPrivate ? 'Request to follow' : 'Follow' });
+  expectSeparateAction(follow);
+  await fireEvent.press(follow);
+  expect(followUser).toHaveBeenCalledWith('alex');
+  const next = await view.findByRole('button', { name: isPrivate ? 'Requested' : 'Unfollow' });
+  if (isPrivate) expect(next).toBeDisabled();
+  expect(router.push).not.toHaveBeenCalled();
+  const link = view.getByRole('link', { name: 'Alex' });
+  expectSeparateAction(link);
+  await fireEvent.press(link);
+  expect(router.push).toHaveBeenCalledTimes(1);
 });

@@ -472,18 +472,20 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
   }
 
   return (
-    <Pressable style={styles.row} onPress={navigate}>
-      {details}
+    <View style={styles.row}>
+      <Pressable style={styles.resultLink} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate}>
+        {details}
+      </Pressable>
       {/* Right — type-specific action buttons */}
 
       {/* Public traveler: Follow ↔ Following */}
       {isTraveler && !isPrivate && (
         <Pressable
           style={[styles.actionBtn, isFollowing && styles.actionBtnActive]}
-          onPress={(e) => {
-            e.stopPropagation();
-            handleFollowToggle();
-          }}
+          accessibilityRole="button"
+          accessibilityLabel={isFollowing ? 'Unfollow' : 'Follow'}
+          accessibilityState={{ busy: followToggling, disabled: followToggling }}
+          onPress={() => { void handleFollowToggle(); }}
           disabled={followToggling}
           hitSlop={8}
         >
@@ -507,14 +509,10 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
       {isTraveler && isPrivate && !isFollowing && (
         <Pressable
           style={[styles.actionBtn, isRequestSent && styles.actionBtnActive]}
-          onPress={
-            isRequestSent
-              ? undefined
-              : (e) => {
-                  e.stopPropagation();
-                  handleFollowToggle();
-                }
-          }
+          accessibilityRole="button"
+          accessibilityLabel={isRequestSent ? 'Requested' : 'Request to follow'}
+          accessibilityState={{ busy: followToggling, disabled: followToggling || isRequestSent }}
+          onPress={isRequestSent ? undefined : () => { void handleFollowToggle(); }}
           disabled={followToggling || isRequestSent}
           hitSlop={8}
         >
@@ -533,7 +531,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
 
       {/* Invite-only event or trip: Request Access → navigates to detail */}
       {showRequestAccess && (
-        <Pressable style={styles.actionBtnOutline} onPress={navigate} hitSlop={8}>
+        <Pressable accessibilityRole="button" style={styles.actionBtnOutline} onPress={navigate} hitSlop={8}>
           <Lock size={11} color={color.mute} />
           <Text style={styles.actionBtnOutlineText}>Request</Text>
         </Pressable>
@@ -571,6 +569,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           joining is handled contextually on the trip detail screen. */}
       {isTrip && !showRequestAccess && (
         <Pressable
+          accessibilityRole="button"
           style={[styles.actionBtnOutline, isTripMember && styles.actionBtnActive]}
           onPress={navigate}
           hitSlop={8}
@@ -580,7 +579,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           </Text>
         </Pressable>
       )}
-    </Pressable>
+    </View>
   );
 }
 
