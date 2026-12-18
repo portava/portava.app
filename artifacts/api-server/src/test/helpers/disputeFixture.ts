@@ -46,6 +46,8 @@ export function disputeFixture(run: string, provider: string) {
   const deps = {
     provider: {
       id: provider,
+      // This provider cannot give a platform fee back, so Portava's share of a loss stays an adjustment in the books (4393).
+      capabilities: () => ({ exactPlatformFeeReturn: false }),
       // Verification is the provider adapter's job, proven in its own suites; here a delivery IS its event.
       async verifyAndParseWebhook(d: WebhookDelivery) { return { status: "ok", value: JSON.parse(d.rawBody) as PaymentWebhookEvent }; },
     } as unknown as PaymentProvider,
@@ -82,6 +84,12 @@ export function disputeFixture(run: string, provider: string) {
           4400,4000,0,0,400,400,0,0,1000,'fixture','fake','US','US',4400,${o.refunded ?? 0},400,'2026-12-16T08:00:00Z');
         SET session_replication_role = origin;`, { single: true });
       return id;
+    },
+    /** A loss as a worker from before 4393 left it when the journal could not be reached: accepted, and nothing booked for it. */
+    acceptOnly(id: string, r: Report): void {
+      const accepted = { state: "lost", amountMinor: r.amountMinor ?? 4400, currency: r.currency ?? "USD", updatedAt: at(r.at) };
+      exec(`SET ROLE service_role; UPDATE public.rent_buddy_booking_payments SET state='reversed', updated_at=now(),
+        disputes='${JSON.stringify({ [r.ref ?? `dp_${r.tag}`]: { accepted, reconcile: null } })}' WHERE id='${id}';`, { single: true });
     },
     async current(r: Report): Promise<Reply> {
       const x = await processPaymentWebhook(deps, delivery(r));

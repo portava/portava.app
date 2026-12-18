@@ -77,6 +77,8 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
   let clock = Date.parse("2026-12-16T10:00:00.000Z");
   const provider = {
     id: PROVIDER,
+    // This provider cannot give a platform fee back, so Portava's share of a loss stays an adjustment in the books (4393).
+    capabilities: () => ({ exactPlatformFeeReturn: false }),
     // Verification is the provider adapter's job and is proven in its own suites; here a delivery IS its event.
     async verifyAndParseWebhook(d: WebhookDelivery) { return { status: "ok", value: JSON.parse(d.rawBody) as PaymentWebhookEvent }; },
   } as unknown as PaymentProvider;
@@ -160,8 +162,8 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
     const found = await store.findPaymentByIntent(PROVIDER, `pi_${tag}`);
     assert.ok(found.ok && found.value);
     assert.equal((await processPaymentWebhook(deps, delivery(`evt_open_${tag}`, snap(tag, {})))).httpStatus, 200);
-    const late = await store.recordDisputeEvidence(id, found.value, { state: "succeeded", disputes: {}, updatedAt: new Date(clock += 1000).toISOString() });
-    assert.deepEqual(late, { ok: false, conflict: true, detail: "write matched no row" });
+    const late = await store.commitPayment(id, found.value, { state: "succeeded", disputes: {}, updatedAt: new Date(clock += 1000).toISOString() }, []);
+    assert.deepEqual(late, { ok: false, conflict: true, detail: "payment changed since it was read" });
     assert.equal(row(id).state, "disputed");
   });
 
@@ -308,10 +310,13 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
     assert.equal((await post(`dp_${tag}`, 2000)).ok, false, "still open");
     assert.deepEqual(chargebacks(id), []);
     const lost = delivery(`evt_lost_${tag}`, snap(tag, { state: "lost", updatedAt: at(5), amount: { amountMinor: 2000, currency: "USD" } }));
-    // Accepted, not booked yet: the journal could not be reached.
-    const down = { ...deps, ledger: { ...ledger, post: async () => ({ ok: false, reason: "ledger_unavailable", detail: "fixture" }) } } as unknown as PaymentSliceDeps;
+    // The journal cannot be reached: the loss is not recorded without its chargeback (4393).
+    const off = async () => ({ ok: false, reason: "ledger_unavailable", detail: "fixture" });
+    const down = { ...deps, ledger: { ...ledger, post: off, prepare: off } } as unknown as PaymentSliceDeps;
     assert.equal((await processPaymentWebhook(down, lost)).httpStatus, 503);
-    assert.equal(row(id).disputes[`dp_${tag}`]!.accepted!.state, "lost");
+    assert.equal(row(id).disputes[`dp_${tag}`]!.accepted!.state, "needs_response");
+    // Accepted, not booked yet, as a worker from before 4393 could leave it.
+    assert.equal(asWorker(`UPDATE public.rent_buddy_booking_payments SET state='reversed', disputes=jsonb_set(disputes,'{dp_${tag},accepted}','${JSON.stringify({ state: "lost", amountMinor: 2000, currency: "USD", updatedAt: at(5) })}') WHERE id='${id}';`), "ok");
     assert.equal((await post(`dp_${tag}`, 1999)).ok, false, "not at another amount");
     assert.deepEqual(chargebacks(id), []);
     assert.equal((await processPaymentWebhook(deps, lost)).httpStatus, 200);

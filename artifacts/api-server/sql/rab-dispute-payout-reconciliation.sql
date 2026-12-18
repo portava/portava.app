@@ -1,10 +1,10 @@
 -- What is still unresolved about disputes and Buddy payouts and refunds, and whether the journal agrees with itself per
--- currency. It does not look at captures, at trail refunds, or at anything only the provider knows.
+-- currency. It does not look at trail refunds, or at anything only the provider knows.
 --
--- It needs 4344 and 4347 both in place. With either rolled back it stops at once and prints nothing.
+-- It needs 4344, 4347 and 4393 in place. With one of them rolled back it stops at once and prints nothing.
 --
 -- READ ONLY. It runs in one read-only snapshot, writes nothing, calls no provider and creates nothing. Run it as the
--- database owner: the functions it reads (4344, 4347) are closed to every API role. It names rows and provider
+-- database owner: the functions it reads (4344, 4347, 4393) are closed to every API role. It names rows and provider
 -- references, never people.
 --
 --   psql "$DATABASE" -X -v ON_ERROR_STOP=1 -f artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
@@ -13,8 +13,17 @@
 -- A posting that was reversed does not count as booked, until its reversal is itself reversed.
 --   buddy_dispute   the findings of 4344's rab_dispute_findings(), by their own names. Those count a chargeback as not
 --                   booked once anybody has reversed it, also when that reversal was itself reversed.
+--                   Finance settles a contradiction with settle-dispute.
+--   buddy_loss      the findings of 4393's rab_loss_findings(): who bears a loss, and what is still to be done about it
+--     loss_share_not_booked         Portava's share is not in the books: a loss accepted before 4393, or a provider fee reported
+--                                   since. The next event of that dispute books it, and so does settle-dispute.
+--     loss_fee_not_returned         Portava's share is booked, and its fee is not back with the Buddy at the provider yet
+--     loss_cover_not_funded         no fee is left to cover this much of Portava's share. Finance funds the Buddy's balance.
+--     journal_differs_from_payment  what is booked for this payment is not what its row says (by this much)
+--     write_off_exceeds_debt        more is written off for this party than it owed. Take the rest back with write-off-debt.
 --   trail_dispute   a lost fare dispute that is not booked: `owed` (the recovery books it), `owed_by_erased_account`
---                   (it cannot: the payer's account is gone), `loss_booked_then_reversed`, or held, by 4347's reasons
+--                   (it cannot: the payer's account is gone. Finance writes it off with write-off-fare-loss),
+--                   `loss_booked_then_reversed`, or held, by 4347's reasons. One written off is not listed.
 --   payout_outcome_unknown      asked for, and no answer was recorded. It may have left. The provider's event settles it,
 --                               or an admin can use resolve-payout with verified evidence after 23 hours. Never resend.
 --   payout_no_final_report      asked for, and nothing heard for over 7 days. Look it up at the provider.
@@ -33,7 +42,8 @@
 --   unsent_payout_changed       a planned or held payout whose charges no longer add up to it (a dispute, or a refund since):
 --                               dispatch recalculates disputes and offsets, while changed refunds require review
 --   payouts_exceed_payable      the payouts not yet booked add up to more than the payee is owed (by this much)
---   payee_owes_platform         the payee's balance is below zero (by this much). The Buddy owes it against future earnings.
+--   payee_owes_platform         the payee's balance is below zero (by this much). The Buddy owes it against future earnings,
+--                               unless Finance writes it off with write-off-debt.
 --   refund_not_sent             a refund recorded over an hour ago that no worker has sent
 --   refund_outcome_unknown      a refund recorded over an hour ago that was sent, and no answer was recorded. It may have left.
 --   refund_no_final_report      a refund the provider took, and nothing heard for over 7 days
@@ -69,11 +79,13 @@ SELECT 'buddy_dispute' AS area, f.finding, f.payment_id::text AS record, f.dispu
        coalesce(p.disputes -> f.dispute_ref -> 'accepted' ->> 'amountMinor', p.disputes -> f.dispute_ref -> 'reconcile' ->> 'amountMinor')::bigint AS minor, p.updated_at AS since
   FROM public.rab_dispute_findings() f LEFT JOIN public.rent_buddy_booking_payments p ON p.id = f.payment_id
 UNION ALL
+SELECT 'buddy_loss', f.finding, f.record::text, NULL, f.currency, f.minor, NULL FROM public.rab_loss_findings() f
+UNION ALL
 SELECT 'trail_dispute', l.finding, l.instruction::text, l.dispute, l.currency, l.amount_minor, l.at
   FROM (SELECT l.*, CASE WHEN l.status = 'owed' AND NOT EXISTS (SELECT FROM public.profiles u WHERE u.id = l.payer) THEN 'owed_by_erased_account'
          WHEN l.status = 'posted' AND NOT EXISTS (SELECT FROM booked b WHERE b.scope = 'trail_fare' AND b.key = l.journal_key) THEN 'loss_booked_then_reversed'
          ELSE l.status END AS finding FROM public.trail_fare_losses(NULL) l) l
- WHERE l.finding <> 'posted'
+ WHERE l.finding NOT IN ('posted', 'written_off')
 UNION ALL
 SELECT 'payout', x.finding, o.id::text, o.payout_ref, o.currency, o.amount_minor, o.updated_at
   FROM payouts o CROSS JOIN LATERAL (VALUES
@@ -84,17 +96,11 @@ SELECT 'payout', x.finding, o.id::text, o.payout_ref, o.currency, o.amount_minor
     ('payout_booked_not_paid', o.state NOT IN ('paid', 'failed', 'returned', 'canceled') AND o.paid_booked),
     ('payout_paid_after_return', o.state = 'paid' AND o.return_booked),
     ('payout_return_not_owed', o.return_booked AND NOT o.paid_booked),
-    -- Compare the planned cash amount after the recorded adjustment and current dispute holds.
+    -- Compare the planned cash amount after the recorded adjustment, every loss and what disputes hold now (4393).
     ('unsent_payout_changed', o.state IN ('planned', 'held') AND o.amount_minor IS DISTINCT FROM o.adjustment_minor +
-       (SELECT coalesce(sum(CASE WHEN d.conflict THEN 0 ELSE greatest(0,p.amount_captured_minor - p.platform_fee_collected_minor
-         - (p.amount_refunded_minor - p.platform_fee_refunded_minor) - CASE WHEN p.settlement #>> '{providerFee,paidBy}' = 'recipient'
-           AND p.settlement #>> '{providerFee,amount,currency}' = p.currency THEN (p.settlement #>> '{providerFee,amount,amountMinor}')::bigint ELSE 0 END
-         - coalesce(d.unavailable,0)) END),0)
-       FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (
-         SELECT bool_or(v->'reconcile'->>'reason' IS NOT NULL) AS conflict,
-           sum((v->'accepted'->>'amountMinor')::bigint) FILTER (WHERE v->'accepted'->>'state'<>'won') AS unavailable
-         FROM jsonb_each(p.disputes) x(k,v)
-       ) d WHERE p.id = ANY (o.booking_payment_ids) AND p.payout_id = o.id
+       (SELECT coalesce(sum(greatest(0, c.net_minor) - c.held_minor), 0)
+       FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_charge_position(p) c
+       WHERE p.id = ANY (o.booking_payment_ids) AND p.payout_id = o.id
          AND p.state IN ('succeeded','partially_refunded','disputed','reversed')))) AS x(finding, found)
  WHERE x.found
 UNION ALL

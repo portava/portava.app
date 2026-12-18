@@ -118,7 +118,7 @@ const payment = (o: Partial<BookingPaymentRecord> = {}): BookingPaymentRecord =>
   platformFee: { commissionMinor: 400, payerFeeMinor: 0, taxMinor: 400 }, commissionBps: 1000, commissionRuleVersion: "v",
   taxProvider: "fake", taxCalculationRefs: [], buyerMarket: "US", sellerMarket: "US",
   amountCapturedMinor: 0, amountRefundedMinor: 0, platformFeeCollectedMinor: 0, platformFeeRefundedMinor: 0,
-  settlement: null, lastSnapshot: null, failureReason: null, providerCancelOwed: false, payoutId: null, createdAt: "t", updatedAt: "t", ...o,
+  settlement: null, lastSnapshot: null, failureReason: null, providerCancelOwed: false, payoutId: null, createdAt: "t", updatedAt: "2026-08-10T12:00:00.000Z", ...o,
 });
 const zero = { capturedMinor: 0, refundedMinor: 0, feeCollectedMinor: 0, feeRefundedMinor: 0 };
 

@@ -47,17 +47,32 @@ export interface RefundFinance {
   settle(decision: { readonly operatorUserId: string; readonly refund: RefundRecord; readonly reason: string; readonly evidence: RefundEvidence; readonly snapshot: RefundSnapshot | null }): Promise<Read<Record<string, unknown>>>;
 }
 
+/** One read or command of Finance's. A failure says nothing about whether a command was carried out. */
+export async function financeRead<T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (data: unknown) => T): Promise<Read<T>> {
+  try {
+    const { data, error } = await q;
+    return error ? readFail(String((error as { code?: unknown }).code ?? "finance read failed")) : readOk(map(data));
+  } catch {
+    return readFail("finance read threw");
+  }
+}
+
+export const isFinanceOperator = (sc: any, userId: string): Promise<Read<boolean>> => financeRead(sc.rpc("rab_finance_operator", { p_user: userId }), (v) => v === true);
+
+/** Who is asking and why, before anything is read or said about the money. The database checks both again beside the write. */
+export async function admitOperator(finance: Pick<RefundFinance, "isOperator">, userId: string, given: unknown): Promise<{ readonly ok: true; readonly reason: string } | { readonly ok: false; readonly answer: SliceOutcome }> {
+  const no = (answer: SliceOutcome) => ({ ok: false as const, answer });
+  const operator = await finance.isOperator(userId);
+  if (!operator.ok) return no(refusal(503, "degraded_unavailable", "Finance's records could not be read. Nothing was changed."));
+  if (!operator.value) return no(refusal(403, "not_a_finance_operator", "Only a Finance operator can do this."));
+  const reason = typeof given === "string" ? given.trim() : "";
+  return reason.length < 5 || reason.length > 2000 ? no(refusal(400, "invalid_request", "A reason of 5 to 2,000 characters is required.")) : { ok: true, reason };
+}
+
 export function supabaseRefundFinance(sc: any): RefundFinance {
-  const read = async <T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (data: unknown) => T): Promise<Read<T>> => {
-    try {
-      const { data, error } = await q;
-      return error ? readFail("finance read failed") : readOk(map(data));
-    } catch {
-      return readFail("finance read threw");
-    }
-  };
+  const read = financeRead;
   return {
-    isOperator: (userId) => read(sc.rpc("rab_finance_operator", { p_user: userId }), (v) => v === true),
+    isOperator: (userId) => isFinanceOperator(sc, userId),
     async load(refundId) {
       const refund = await read(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("id", refundId).maybeSingle(), (r) => (r ? toRefund(r as Record<string, unknown>) : null));
       if (!refund.ok || refund.value === null) return refund as Read<null>;
@@ -116,12 +131,9 @@ export async function reconcileRefund(deps: PaymentSliceDeps, finance: RefundFin
     const [status, message] = REFUSED[why] ?? [503, "This could not be settled now. Nothing was changed."];
     return refusal(status, why, message, extra);
   };
-  // Before anything is read or said about the refund. The database checks it again beside the write.
-  const operator = await finance.isOperator(req.operatorUserId);
-  if (!operator.ok) return refusal(503, "degraded_unavailable", "Finance's records could not be read. Nothing was changed.");
-  if (!operator.value) return refused("not_a_finance_operator");
-  const reason = typeof req.reason === "string" ? req.reason.trim() : "";
-  if (reason.length < 5 || reason.length > 2000) return refused("invalid_request");
+  const admitted = await admitOperator(finance, req.operatorUserId, req.reason);
+  if (!admitted.ok) return admitted.answer;
+  const { reason } = admitted;
   const reference = req.reference ?? null;
   if (reference !== null && (typeof reference !== "string" || !/^[\w.:-]{1,255}$/.test(reference))) return refusal(400, "invalid_reference", "That is not a provider reference.");
   if (!deps.provider.findRefund) return refusal(503, "capability_not_supported", "The payment provider cannot look a refund up.");

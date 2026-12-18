@@ -1,0 +1,79 @@
+-- Undo 4393. Drain the API workers that came with it first, and deploy the ones from before it afterwards: every payment
+-- write of the new ones goes through rab_commit_payment, so in between they answer 503 and the provider sends again.
+-- Refused once a share is booked or Finance has decided anything, because only 4393 can read or explain either.
+BEGIN;
+SET LOCAL lock_timeout='3s';
+LOCK TABLE public.rent_buddy_booking_payments,public.rab_finance_decisions IN ACCESS EXCLUSIVE MODE;
+DO $rollback$
+DECLARE definition text; pair text[];
+BEGIN
+ IF EXISTS(SELECT FROM public.rab_finance_decisions) THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4393): a Finance decision is on record.'; END IF;
+ IF EXISTS(SELECT FROM public.rent_buddy_booking_payments WHERE loss_adjustment_minor<>0)
+   OR EXISTS(SELECT FROM public.payment_transactions WHERE scope='rab_payments' AND idempotency_key LIKE 'rabpay:%:lossshare:%') THEN
+  RAISE EXCEPTION 'ROLLBACK REFUSED (4393): a share of a lost dispute is booked.';
+ END IF;
+ -- 4347's two reads, as it defined them.
+ FOREACH pair SLICE 1 IN ARRAY ARRAY[
+  ['public.trail_fare_losses(uuid)','WHEN EXISTS(SELECT FROM public.rab_finance_decisions w WHERE w.fare_key=j.key) THEN ''written_off''
+   WHEN j.fits IS NOT TRUE THEN ''fare_differs''','WHEN j.fits IS NOT TRUE THEN ''fare_differs'''],
+  ['public.trail_unposted_fare_losses(text,integer)','h.status NOT IN (''owed'',''posted'',''written_off'')','h.status NOT IN (''owed'',''posted'')']] LOOP
+  definition:=pg_get_functiondef(pair[1]::regprocedure);
+  IF array_length(string_to_array(definition,pair[2]),1)<>2 THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4393): % is not the function 4393 left.',pair[1]; END IF;
+  EXECUTE replace(definition,pair[2],pair[3]);
+ END LOOP;
+ IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
+  DELETE FROM public.schema_migration_ledger WHERE filename='4393_rab_loss_share.sql';
+ END IF;
+END $rollback$;
+
+-- 4386's balance, credits and index, as it defined them.
+CREATE OR REPLACE FUNCTION public.rab_payout_balance(p_party uuid,p_currency text,p_exclude uuid DEFAULT NULL)
+RETURNS bigint LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS $$
+ WITH committed AS (
+   SELECT id,amount_minor FROM public.rent_buddy_monthly_payouts
+   WHERE recipient_party_id=p_party AND currency=p_currency AND id IS DISTINCT FROM p_exclude
+     AND (state IN ('requested','pending','in_transit','paid') OR (state='planned' AND failure_code='no_answer_recorded'))
+ ), earnings AS (
+   SELECT p.payout_id,
+     p.amount_captured_minor-p.platform_fee_collected_minor-p.amount_refunded_minor+p.platform_fee_refunded_minor
+     - CASE WHEN p.settlement#>>'{providerFee,paidBy}'='recipient' AND p.settlement#>>'{providerFee,amount,currency}'=p_currency
+            THEN (p.settlement#>>'{providerFee,amount,amountMinor}')::bigint ELSE 0 END
+     - coalesce(d.lost,0) AS net, coalesce(d.held,0) AS held, d.contradiction
+   FROM public.rent_buddy_booking_payments p
+   CROSS JOIN LATERAL (
+     SELECT bool_or(v->'reconcile'->>'reason' IS NOT NULL) contradiction,
+       sum((v->'accepted'->>'amountMinor')::bigint) FILTER (WHERE v->'accepted'->>'state'='lost') lost,
+       sum((v->'accepted'->>'amountMinor')::bigint) FILTER (WHERE v->'accepted'->>'state' IN ('needs_response','under_review')) held
+     FROM jsonb_each(p.disputes) x(k,v)
+   ) d
+   WHERE p.recipient_party_id=p_party AND p.currency=p_currency
+     AND (p.state='reversed' OR p.payout_id IS NOT NULL)
+     AND (p.state='reversed' OR p.payout_id IN (SELECT id FROM committed))
+ )
+ SELECT (coalesce(sum(CASE WHEN payout_id IN (SELECT id FROM committed)
+   AND NOT coalesce(contradiction,false) THEN greatest(net-held,least(net,0)) ELSE least(net,0) END),0)
+   - coalesce((SELECT sum(amount_minor) FROM committed),0))::bigint FROM earnings
+$$;
+CREATE OR REPLACE FUNCTION public.rab_payout_credits() RETURNS jsonb
+LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS $$
+ WITH destinations AS MATERIALIZED (
+   SELECT DISTINCT ON (recipient_party_id,currency) recipient_party_id,currency,recipient_ref,provider
+     FROM public.rent_buddy_monthly_payouts
+    WHERE state IN ('requested','pending','in_transit','paid') OR (state='planned' AND failure_code='no_answer_recorded')
+    ORDER BY recipient_party_id,currency,created_at DESC,id
+ )
+ SELECT coalesce(jsonb_agg(to_jsonb(d)),'[]'::jsonb) FROM destinations d
+ WHERE public.rab_payout_balance(d.recipient_party_id,d.currency,NULL)>0
+$$;
+DROP INDEX public.rbbp_party_currency;
+CREATE INDEX rbbp_party_currency ON public.rent_buddy_booking_payments(recipient_party_id,currency)
+ WHERE payout_id IS NOT NULL OR state='reversed';
+
+DROP FUNCTION public.rab_write_off_fare_loss(uuid,uuid,text,bigint,text),public.rab_settle_dispute(uuid,uuid,text,text,jsonb,jsonb,bigint,jsonb,jsonb),
+ public.rab_write_off_debt(uuid,uuid,text,bigint,bigint,text),public.rab_take_back(uuid,uuid,text,text,jsonb),public.rab_buddy_debt(uuid,text),
+ public.rab_portava_account(text,text,text),public.rab_book_decision(uuid,uuid,uuid,text,bigint),public.rab_loss_findings(),
+ public.rab_loss_share(public.rent_buddy_booking_payments),public.rab_payment_books(uuid),public.rab_commit_payment(uuid,jsonb,jsonb,jsonb),
+ public.rab_write_payment(uuid,jsonb,jsonb,text,jsonb),public.rab_payout_position(uuid,text,uuid),public.rab_charge_position(public.rent_buddy_booking_payments);
+DROP TABLE public.rab_finance_decisions;
+ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_loss_adjustment, DROP COLUMN loss_adjustment_minor;
+COMMIT;

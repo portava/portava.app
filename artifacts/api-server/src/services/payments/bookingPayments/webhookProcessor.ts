@@ -15,16 +15,17 @@
  *   3. decide stale vs new against the stored snapshot with the SAME ordering
  *      rule as paymentEventFold.ts (a later instant wins; equal instants are
  *      ordered by the counters that only grow)
- *   4. post the ledger postings the counter change implies — idempotent by key
- *   5. write the new snapshot and state; then the booking's payment_status
+ *   4. write the new snapshot, state and disputes together with the postings
+ *      they owe, in ONE transaction (4393, paymentWrite.ts); then the booking's
+ *      payment_status
+ *   5. return the fee Portava owes on a lost dispute (lossShare.ts)
  *   6. mark the event processed — LAST
  * A failure at 2–6 answers 503 and marks nothing, so the provider re-delivers
- * and every step re-runs; steps 4–5 are idempotent, so a re-run converges. The
- * ledger is booked BEFORE the state changes: a booking never reads as paid on
- * money the books do not hold (`09` §2: the ledger is the source of truth).
- * Disputes (4344) and payouts go the other way round: the provider's fact is
- * recorded first, because the books may have to refuse it, and the posting it
- * owes is asserted again on every later delivery until they take it.
+ * and every step re-runs; step 4 happens once and step 5 asks for a total, so a
+ * re-run converges. A booking never reads as paid on money the books do not
+ * hold (`09` §2: the ledger is the source of truth). Payouts are recorded
+ * first, because the books may have to refuse them, and the posting one owes is
+ * asserted again on every later delivery until they take it.
  *
  * ── WHAT EACH ANSWER MEANS TO THE PROVIDER ──────────────────────────────────
  *   200  processed (applied / duplicate / stale / ignored) — do not retry
@@ -34,6 +35,7 @@
  *   503  could not be processed now (store or ledger unavailable) — retry
  */
 import {
+  intentHandle,
   type DisputeSnapshot,
   type PaymentIntentSnapshot,
   type PaymentWebhookBody,
@@ -47,13 +49,10 @@ import { applyPaymentEvent, emptyPaymentEventState } from "../paymentEventFold.j
 import { outcome, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { stateFromIntent } from "./checkout.js";
 import { decideDispute, heldDispute, stateWithDisputes } from "./disputeEvidence.js";
-import {
-  planChargebackPosting,
-  planPaymentPostings,
-  planProviderFeePosting,
-  type LedgerPosting,
-} from "./ledgerPostings.js";
+import { planChargebackPosting } from "./ledgerPostings.js";
+import { lostMinor } from "./lossShare.js";
 import type { BookingPaymentRecord, MonthlyPayoutState, RefundRecord, WebhookEventOutcome } from "./model.js";
+import { feeReturnKey, lossShareOf, planChange, writeChange } from "./paymentWrite.js";
 import { payoutEnded, settlePayout } from "./payoutSettlement.js";
 
 const RETRY = (why: string): SliceOutcome => outcome(503, { error: "retry_later", detail: why });
@@ -87,14 +86,6 @@ const bodyTime = (b: PaymentWebhookBody): string => {
   }
 };
 
-async function postAll(deps: PaymentSliceDeps, postings: readonly LedgerPosting[]): Promise<string | null> {
-  for (const p of postings) {
-    const r = await deps.ledger.post(p);
-    if (!r.ok) return `${r.reason}: ${r.detail}`;
-  }
-  return null;
-}
-
 function bookingStatusFor(state: string): "pending" | "captured" | "partial" | "refunded" | "failed" | null {
   switch (state) {
     case "succeeded": return "captured";
@@ -119,13 +110,43 @@ function bookingStatusFor(state: string): "pending" | "captured" | "partial" | "
 const CAS_MISS = Symbol("cas_miss");
 const CAS_ATTEMPTS = 4;
 
-/** Book what the provider says about one charge, once. Also used by refundReconciliation.ts, so both book under the same keys. */
+/** Book what the provider says about one charge, once. Also used by refundReconciliation.ts, so both book the same. */
 export async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
+  const r = await bookIntent(deps, snap, occurredAt);
+  return done(r) ? (await returnLossFee(deps, snap.intentRef)) ?? r : r;
+}
+
+const done = (r: string): boolean => r === "applied" || r === "stale";
+
+async function bookIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const r = await applyIntentOnce(deps, snap, occurredAt);
     if (r !== CAS_MISS) return r;
   }
   return "payment changed concurrently on every attempt";
+}
+
+/**
+ * Portava bears its share of a lost dispute by giving its fee back to the Buddy at the provider, up to the total the
+ * rule names (lossShare.ts). The books hold that share as an adjustment until the provider confirms the fee; the Buddy is
+ * owed the same either way. Asked by every event of the charge and before the Buddy's next payout, always as a total
+ * under one key per charge, so a fee is never returned twice. Null when there is nothing to do, it is done, or the
+ * provider refused for good: rab_loss_findings() lists what is left for Finance. A text says why to try again later.
+ */
+export async function returnLossFee(deps: PaymentSliceDeps, intentRef: string): Promise<string | null> {
+  const found = await deps.store.findPaymentByIntent(deps.provider.id, intentRef);
+  if (!found.ok) return "store unreadable";
+  const p = found.value;
+  if (p?.state !== "reversed" || !p.lossAdjustmentMinor || p.platformFeeRefundedMinor >= p.platformFeeCollectedMinor) return null;
+  const evidence = await deps.store.readDisputeEvidence(p.id);
+  if (!evidence.ok) return "dispute evidence unreadable";
+  const { feeTargetMinor } = lossShareOf(p, p, evidence.value);
+  if (feeTargetMinor <= p.platformFeeRefundedMinor || !deps.provider.capabilities().exactPlatformFeeReturn) return null;
+  const r = await deps.provider.returnPlatformFee({ idempotencyKey: feeReturnKey(p.id), intent: intentHandle({ ...p, intentRef }), totalReturnedMinor: feeTargetMinor, lostDispute: true });
+  // Another total was asked for under this key a moment ago: the next reading sees what came of it.
+  if (r.status !== "ok") return (r.status === "failed" || r.status === "unavailable") && (r.retriable || r.reason === "idempotency_conflict") ? `fee of a lost dispute not returned yet: ${r.reason}` : null;
+  const booked = await bookIntent(deps, r.value, r.value.updatedAt);
+  return done(booked) ? null : booked;
 }
 
 /** The booking's payment_status from the payment row as it stands; CAS_MISS when the row moved underneath. */
@@ -157,23 +178,17 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
     return "stale";
   }
 
-  const prev = {
-    capturedMinor: payment.amountCapturedMinor,
-    refundedMinor: payment.amountRefundedMinor,
-    feeCollectedMinor: payment.platformFeeCollectedMinor,
-    feeRefundedMinor: payment.platformFeeRefundedMinor,
-  };
+  // Only a lost dispute changes what the counters owe the journal.
+  const evidence = payment.state === "reversed" ? await deps.store.readDisputeEvidence(payment.id) : { ok: true as const, value: {} };
+  if (!evidence.ok) return "dispute evidence unreadable";
   const next = {
-    capturedMinor: snap.amountCapturedMinor,
-    refundedMinor: snap.amountRefundedMinor,
-    feeCollectedMinor: snap.platformFeeCollectedMinor,
-    feeRefundedMinor: snap.platformFeeRefundedMinor,
+    amountCapturedMinor: snap.amountCapturedMinor,
+    amountRefundedMinor: snap.amountRefundedMinor,
+    platformFeeCollectedMinor: snap.platformFeeCollectedMinor,
+    platformFeeRefundedMinor: snap.platformFeeRefundedMinor,
+    settlement: snap.settlement ?? payment.settlement,
   };
-  const feeOf = (st: PaymentIntentSnapshot["settlement"]): number =>
-    st?.providerFee && st.providerFee.paidBy === "recipient" && st.providerFee.amount.currency === payment.amount.currency ? st.providerFee.amount.amountMinor : 0;
-  const providerFee = planProviderFeePosting(payment, feeOf(payment.settlement), feeOf(snap.settlement ?? payment.settlement), occurredAt);
-  const failure = await postAll(deps, [...planPaymentPostings(payment, prev, next, occurredAt), ...(providerFee ? [providerFee] : [])]);
-  if (failure) return failure;
+  const change = planChange(payment, evidence.value, evidence.value, next, occurredAt);
 
   let state = stateFromIntent(snap);
   if (payment.state === "disputed" || payment.state === "reversed") state = payment.state; // a dispute outranks the money status
@@ -185,23 +200,17 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   else if (snap.state === "requires_payment_method" && (payment.state === "processing" || payment.intentState === "requires_action")) state = "failed";
   // A `requires_confirmation` snapshot predates any confirmation: it never moves a submitted payment backwards.
   else if (snap.state === "requires_confirmation" && payment.state === "processing") state = "processing";
-  const nowIso = deps.now().toISOString();
-  const updatedAt = Date.parse(nowIso) > Date.parse(payment.updatedAt) ? nowIso : new Date(Date.parse(payment.updatedAt) + 1).toISOString(); // strictly after what was read (as instants, NEW-1), so the next compare-and-set sees this write
-  const w = await deps.store.updatePaymentIfUnchanged(payment.id, payment, {
+  const w = await writeChange(deps, payment, {
+    ...next,
     intentState: snap.state,
     state,
-    ...(snap.state === "canceled" || next.capturedMinor > 0 ? { providerCancelOwed: false } : {}),
-    amountCapturedMinor: next.capturedMinor,
-    amountRefundedMinor: next.refundedMinor,
-    platformFeeCollectedMinor: next.feeCollectedMinor,
-    platformFeeRefundedMinor: next.feeRefundedMinor,
-    settlement: snap.settlement ?? payment.settlement,
+    ...(snap.state === "canceled" || next.amountCapturedMinor > 0 ? { providerCancelOwed: false } : {}),
+    lossAdjustmentMinor: change.lossAdjustmentMinor,
     lastSnapshot: snap,
     failureReason: state === "failed" ? "payment_failed_after_confirmation" : payment.failureReason,
-    updatedAt,
-  });
-  if (!w.ok) return w.conflict ? CAS_MISS : "payment write failed";
-  const projected = await projectBooking(deps, { ...payment, state, updatedAt });
+  }, change.postings);
+  if (!w.ok) return w.conflict ? CAS_MISS : `payment not written: ${w.detail}`;
+  const projected = await projectBooking(deps, { ...payment, state, updatedAt: w.updatedAt });
   if (projected === CAS_MISS) return CAS_MISS; // the stale-path re-run re-projects from the newer row; this delivery's money is already booked and idempotent
   if (projected !== null) return projected;
   return "applied";
@@ -321,16 +330,15 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
  * A dispute event, in any order (4344). Each dispute's accepted facts are held
  * on the payment row and ordered on their own (disputeEvidence.ts), so an older
  * opening, even under a new event id, can no longer overwrite a closed dispute.
- * Order: record the evidence and its state (compare-and-set), THEN post what an
- * accepted loss owes, THEN the processor marks the receipt. Every delivery of a
- * dispute re-asserts its loss's chargeback (an idempotent replay), so a posting
- * that failed after the loss was recorded is completed by whichever delivery
- * of that dispute comes next.
+ * The evidence, its state, the chargeback and what Portava bears of it are one
+ * write. A loss recorded before 4393 may lack its chargeback or its share; the
+ * next delivery of that dispute books what is missing. disputeReconciliation.ts
+ * also comes through here, with what it read from the provider itself.
  */
-async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot): Promise<WebhookEventOutcome | string> {
+export async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot): Promise<WebhookEventOutcome | string> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const r = await applyDisputeOnce(deps, snap);
-    if (r !== CAS_MISS) return r;
+    if (r !== CAS_MISS) return done(r) ? (await returnLossFee(deps, snap.intentRef)) ?? r : r;
   }
   return "payment changed concurrently on every attempt";
 }
@@ -351,19 +359,25 @@ async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot): 
   if (!held.ok) return "dispute evidence unreadable";
   const decision = decideDispute(held.value, snap, payment);
   const evidence = decision.kind === "stale" ? held.value : decision.evidence;
-  if (decision.kind !== "stale") {
-    const state = stateWithDisputes(payment, evidence);
-    const nowIso = deps.now().toISOString();
-    const updatedAt = Date.parse(nowIso) > Date.parse(payment.updatedAt) ? nowIso : new Date(Date.parse(payment.updatedAt) + 1).toISOString();
-    const w = await deps.store.recordDisputeEvidence(payment.id, payment, { state, disputes: evidence, updatedAt });
-    if (!w.ok) return w.conflict ? CAS_MISS : "dispute evidence write failed";
+  if (lostMinor(evidence) > 0 && payment.amountCapturedMinor === 0) {
+    // The loss came before the capture it takes back. Who bears it depends on that capture, so it is booked first.
+    const live = await deps.provider.getPaymentIntent(intentHandle({ ...payment, intentRef: snap.intentRef }));
+    if (live.status !== "ok" || live.value.amountCapturedMinor === 0) return "a lost dispute on a charge with no capture yet";
+    // As of the whole second it was read in, like the provider's own events: none made after it then looks older.
+    const booked = await bookIntent(deps, { ...live.value, updatedAt: new Date(Math.floor(Date.parse(live.value.updatedAt) / 1000) * 1000).toISOString() }, live.value.updatedAt);
+    return done(booked) ? CAS_MISS : booked;
   }
-  const accepted = heldDispute(evidence, snap.disputeRef)?.accepted;
-  if (accepted?.state === "lost" && accepted.amountMinor > 0) {
-    // Keyed by the dispute and timed by the provider's own report of the loss, so every delivery posts the SAME content.
-    const f = await postAll(deps, [planChargebackPosting(payment, snap.disputeRef, accepted.amountMinor, accepted.updatedAt)]);
-    if (f) return f;
+  const change = planChange(payment, held.value, evidence, payment, snap.updatedAt);
+  if (decision.kind === "stale") {
+    const accepted = heldDispute(evidence, snap.disputeRef)?.accepted;
+    if (accepted?.state === "lost" && accepted.amountMinor > 0) {
+      const posted = await deps.ledger.post(planChargebackPosting(payment, snap.disputeRef, accepted.amountMinor, accepted.updatedAt));
+      if (!posted.ok) return `${posted.reason}: ${posted.detail}`;
+    }
+    if (change.lossAdjustmentMinor === (payment.lossAdjustmentMinor ?? 0)) return "stale";
   }
+  const w = await writeChange(deps, payment, { state: stateWithDisputes(payment, evidence), disputes: evidence, lossAdjustmentMinor: change.lossAdjustmentMinor }, change.postings);
+  if (!w.ok) return w.conflict ? CAS_MISS : `dispute not written: ${w.detail}`;
   return decision.kind === "stale" ? "stale" : "applied";
 }
 

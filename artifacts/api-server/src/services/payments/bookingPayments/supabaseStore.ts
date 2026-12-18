@@ -13,7 +13,7 @@
  * than a production statement.
  */
 import type { PaymentIntentSnapshot, PayoutSnapshot, RefundSnapshot, SettlementDetails } from "../PaymentProvider.js";
-import { ensurePaymentAccount } from "../PaymentLedger.js";
+import { classifyLedgerError, ensurePaymentAccount } from "../PaymentLedger.js";
 import { majorDecimalToMinor } from "./bookingQuote.js";
 import { serviceStartInstant } from "./serviceStart.js";
 import {
@@ -54,7 +54,9 @@ export const PAYMENT_COLUMNS =
   "id, booking_id, attempt_no, provider, idempotency_key, intent_ref, recipient_ref, recipient_party_id, charge_model, state, intent_state, currency, amount_minor, " +
   "service_minor, payer_fee_minor, tip_minor, tax_minor, commission_minor, platform_payer_fee_minor, platform_tax_minor, commission_bps, commission_rule_version, " +
   "tax_provider, tax_calculation_refs, buyer_market, seller_market, amount_captured_minor, amount_refunded_minor, platform_fee_collected_minor, " +
-  "platform_fee_refunded_minor, settlement, last_snapshot, failure_reason, provider_cancel_owed, payout_id, created_at, updated_at";
+  "platform_fee_refunded_minor, loss_adjustment_minor, settlement, last_snapshot, failure_reason, provider_cancel_owed, payout_id, created_at, updated_at";
+/** With the fee a Finance review approved, which decides how much of the fee a refund takes back. */
+export const PAYMENT_WITH_REVIEW_COLUMNS = PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)";
 export const REFUND_COLUMNS =
   "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, created_at, updated_at";
 export const PAYOUT_COLUMNS =
@@ -161,6 +163,7 @@ export function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
     amountRefundedMinor: num(r["amount_refunded_minor"]),
     platformFeeCollectedMinor: num(r["platform_fee_collected_minor"]),
     platformFeeRefundedMinor: num(r["platform_fee_refunded_minor"]),
+    lossAdjustmentMinor: num(r["loss_adjustment_minor"]),
     settlement: (r["settlement"] ?? null) as BookingPaymentRecord["settlement"],
     lastSnapshot: (r["last_snapshot"] ?? null) as PaymentIntentSnapshot | null,
     failureReason: str(r["failure_reason"]),
@@ -200,6 +203,12 @@ function unchanged(q: any, held: PaymentCasKey): any {
   return held.intentState === null ? f.is("intent_state", null) : f.eq("intent_state", held.intentState);
 }
 
+/** The same key, as rab_commit_payment and rab_settle_dispute (4393) compare it. */
+export const heldRow = (held: PaymentCasKey): Record<string, unknown> => ({
+  updated_at: held.updatedAt, state: held.state, intent_state: held.intentState,
+  amount_captured_minor: held.amountCapturedMinor, amount_refunded_minor: held.amountRefundedMinor,
+});
+
 /** The row for a (partial) payment record. Only the keys present are written. */
 export function paymentRow(p: Partial<BookingPaymentRecord>): Record<string, unknown> {
   const paymentColumnsWritten: Record<string, unknown> = {
@@ -215,6 +224,7 @@ export function paymentRow(p: Partial<BookingPaymentRecord>): Record<string, unk
     buyer_market: p.buyerMarket, seller_market: p.sellerMarket,
     amount_captured_minor: p.amountCapturedMinor, amount_refunded_minor: p.amountRefundedMinor,
     platform_fee_collected_minor: p.platformFeeCollectedMinor, platform_fee_refunded_minor: p.platformFeeRefundedMinor,
+    loss_adjustment_minor: p.lossAdjustmentMinor,
     settlement: p.settlement === undefined ? undefined : projectSettlement(p.settlement),
     last_snapshot: p.lastSnapshot === undefined ? undefined : projectIntentSnapshot(p.lastSnapshot),
     failure_reason: p.failureReason, provider_cancel_owed: p.providerCancelOwed, payout_id: p.payoutId,
@@ -449,7 +459,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       }, { onConflict: "party_id" }).select("party_id")),
 
     listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
-    findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)").eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
+    findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_WITH_REVIEW_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
     updatePayment: (id, patch) => {
       const q = sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id);
@@ -471,12 +481,25 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       if (!r.ok) return r;
       return r.value ? readOk(r.value) : readFail("dispute evidence missing or malformed");
     },
-    recordDisputeEvidence: (id, held, patch) => {
-      const disputeEvidenceWritten: Record<string, unknown> = {
-        state: patch.state, disputes: projectDisputeEvidence(patch.disputes), updated_at: patch.updatedAt,
-      };
-      return touched(unchanged(sc.from("rent_buddy_booking_payments").update(disputeEvidenceWritten).eq("id", id), held).select("id"), true);
+    async commitPayment(id, held, { disputes, ...patch }, postings) {
+      // `state` only when it moves: 4344's fence reads every write that names it as a decision about a dispute.
+      const row = paymentRow({ ...patch, id: undefined, state: patch.state === held.state ? undefined : patch.state });
+      try {
+        const { data, error } = await sc.rpc("rab_commit_payment", {
+          p_payment: id, p_held: heldRow(held), p_row: disputes ? { ...row, disputes: projectDisputeEvidence(disputes) } : row, p_postings: postings,
+        });
+        if (error) {
+          const why = classifyLedgerError(error);
+          return writeFail(`${why.reason}: ${why.detail}`, why.reason === "retryable_contention");
+        }
+        const answer = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+        return Array.isArray(answer["postings"]) ? writeOk : writeFail("payment changed since it was read", "conflict" in answer);
+      } catch {
+        return writeFail("write threw");
+      }
     },
+    listUncoveredLosses: (partyId, currency) =>
+      many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("recipient_party_id", partyId).eq("currency", currency).eq("state", "reversed").gt("loss_adjustment_minor", 0), toPayment),
     listUnpaidSucceededPayments: (partyId) => {
       let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed", "reversed"]);
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);

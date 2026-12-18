@@ -161,8 +161,10 @@ describe("4344 committed rollback and forward recovery", { skip: !HAVE_DB }, () 
     const T = "ALTER TABLE public.rent_buddy_booking_payments";
     const bad = `SET session_replication_role = replica; UPDATE public.rent_buddy_booking_payments SET disputes='{"dp":{"accepted":{"state":"lost"},"reconcile":null}}' WHERE id='${id("plainOpen")}'; SET session_replication_role = origin;`;
     const undo = `SET session_replication_role = replica; UPDATE public.rent_buddy_booking_payments SET disputes='{}' WHERE id='${id("plainOpen")}'; SET session_replication_role = origin;`;
+    // 4393's check reads the column, so another type is possible only without it.
+    const share = scalar("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='rbbp_loss_adjustment'")!;
     for (const [name, drift, repair, says] of [
-      ["another type", `${T} ALTER disputes DROP DEFAULT, ALTER disputes TYPE text USING disputes::text;`, `${T} ALTER disputes TYPE jsonb USING disputes::jsonb, ALTER disputes SET DEFAULT '{}'::jsonb;`, /not the column this file defines/],
+      ["another type", `${T} DROP CONSTRAINT rbbp_loss_adjustment; ${T} ALTER disputes DROP DEFAULT, ALTER disputes TYPE text USING disputes::text;`, `${T} ALTER disputes TYPE jsonb USING disputes::jsonb, ALTER disputes SET DEFAULT '{}'::jsonb; ${T} ADD CONSTRAINT rbbp_loss_adjustment ${share};`, /not the column this file defines/],
       ["nullable", `${T} ALTER disputes DROP NOT NULL;`, `${T} ALTER disputes SET NOT NULL;`, /not the column this file defines/],
       ["no default", `${T} ALTER disputes DROP DEFAULT;`, `${T} ALTER disputes SET DEFAULT '{}'::jsonb;`, /not the column this file defines/],
       ["another default", `${T} ALTER disputes SET DEFAULT '[]'::jsonb;`, `${T} ALTER disputes SET DEFAULT '{}'::jsonb;`, /not the column this file defines/],

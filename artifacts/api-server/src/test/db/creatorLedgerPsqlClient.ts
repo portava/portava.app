@@ -221,7 +221,8 @@ export function creatorPsqlClient(opts: CreatorPsqlClientOptions = {}): any {
     async rpc(fn: string, args: Record<string, unknown>) {
       ident(fn);
       const named = Object.entries(args ?? {})
-        .map(([k, v]) => `${ident(k)} => ${lit(v)}::jsonb`)
+        // An object is the function's JSON. Anything else is left untyped, so it takes the declared type, as in PostgREST.
+        .map(([k, v]) => `${ident(k)} => ${typeof v === "object" ? `${lit(v)}::jsonb` : lit(typeof v === "number" ? String(v) : v)}`)
         .join(", ");
       const sql = `SELECT public.${fn}(${named}) AS r`;
       log.push({ table: `rpc:${fn}`, sql });

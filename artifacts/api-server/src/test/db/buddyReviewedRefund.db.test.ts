@@ -72,9 +72,10 @@ describe("a reviewed refund returns the fee Finance approved", { skip: !HAVE_DB 
       await w.deliver(next);
       assert.equal((await settle(next)).state, "reconciled");
       assert.deepEqual(await money(), SETTLED);
-      // A repeated key may be sent again; only one refund and one step of the fee took effect.
+      // A repeated key may be sent again; only one refund and one step of the fee took effect. The fee's key is the charge's own,
+      // the same for a refund and for a lost dispute (4393).
       assert.deepEqual([...new Set(w.operations.filter((o) => /^refund|^return/.test(o.method)).map((o) => `${o.method} ${o.key.split(":").slice(2).join(":")}`))],
-        [`refundPayment support_decision:req:segment/${maya.booking}`, `returnPlatformFee support_decision:req:segment/${maya.booking}:fee`]);
+        [`refundPayment support_decision:req:segment/${maya.booking}`, "returnPlatformFee "]);
       assert.equal(Number(await w.one("SELECT count(*) FROM public.rent_buddy_payment_refunds")), 1);
     });
   }

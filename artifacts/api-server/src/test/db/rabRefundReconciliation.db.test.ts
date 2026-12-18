@@ -46,6 +46,7 @@ type Json = Record<string, any>;
 const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "whsec_platform_stub", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_connect_stub",
   [STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV]: "express_platform_liable" } as unknown as NodeJS.ProcessEnv;
 const ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4392-rab-refund-reconciliation-rollback.sql", import.meta.url));
+const LATER = ["../../../../../db/rollback/2026-12-18-4393-rab-loss-share-rollback.sql", "../../migrations/4393_rab_loss_share.sql"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8"));
 const MIGRATION = fileURLToPath(new URL("../../migrations/4392_rab_refund_reconciliation.sql", import.meta.url));
 const SCRIPT = fileURLToPath(new URL("../../scripts/reconcile-refund", import.meta.url));
 const WHY = "Stripe dashboard checked, case 4392";
@@ -235,9 +236,10 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     sim.control.settleRefund((ref.body as Json)["data"][0]["id"], "failed", { lowersCharge });
     const answer = await settle(refund);
     assert.deepEqual([answer.body["outcome"], answer.body["state"], (await refunds(b))[0]!["state"], (await decisions(refund)).map((d) => d["outcome"])], ["failed", "failed", "failed", ["failed"]]);
-    // The books follow Stripe's own counters: here it gave the fee back with the refund, and has not taken it again.
+    // The books follow Stripe's own counters: here it gave the fee back with the refund, and has not taken it again. The sale
+    // stands in full, so all its tax is owed and what Portava gave away is its own (4393).
     assert.deepEqual([(await counters(b))["refunded"], (await books(b)).net], lowersCharge
-      ? [0, { processor_clearing: -4400, user_payable: 3800, platform_revenue: 300, tax_withheld: 300 }] : [1100, AFTER_1100.net]);
+      ? [0, { processor_clearing: -4400, user_payable: 3800, platform_revenue: 200, tax_withheld: 400 }] : [1100, AFTER_1100.net]);
     // Support may decide again. That is a new refund, under a key of its own.
     const again = await back(b);
     assert.deepEqual([again.httpStatus, (await refunds(b)).map((r) => r["state"])], [202, ["failed", "succeeded"]]);
@@ -421,7 +423,8 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
   it("stopped between the record and the books: the next run books it, once", async () => {
     const b = await unheard("stopped");
     const { ledger } = deps;
-    deps = { ...deps, ledger: { ...ledger, post: async () => ({ ok: false, reason: "ledger_unavailable", detail: "stopped" }) } as never };
+    const stopped = async () => ({ ok: false, reason: "ledger_unavailable", detail: "stopped" });
+    deps = { ...deps, ledger: { ...ledger, post: stopped, prepare: stopped } as never };
     const first = await settle(b.refund);
     assert.deepEqual([first.httpStatus, first.body["error"], first.body["outcome"]], [503, "recorded_not_booked", "made"]);
     assert.equal(await payoutOf(b), "refund_pending", "a refund that is not in the books holds its charge");
@@ -528,12 +531,18 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
       const used = await shape(c);
       // The history is set aside on a copy of nobody else's: this suite's own database, its last case.
       await c.query("ALTER TABLE public.rab_refund_reconciliations DISABLE TRIGGER rrr_append_only; DELETE FROM public.rab_refund_reconciliations; ALTER TABLE public.rab_refund_reconciliations ENABLE TRIGGER rrr_append_only");
+      await assert.rejects(c.query(readFileSync(ROLLBACK, "utf8")), /depend/, "4393 goes first");
+      await c.query("ROLLBACK");
+      await c.query(LATER[0]!);
+      const before_ = await shape(c);
       await c.query(readFileSync(ROLLBACK, "utf8"));
       const gone = await shape(c);
       const ours = /rab_finance_(operator|record)|rab_refund_(reconciliations|in_flight|success_guard)|rab_reconcile_refund|rbprf_success_guard/;
-      assert.equal(gone, used.split("\n").filter((line) => !ours.test(line)).join("\n"));
-      assert.ok(gone.length < used.length);
+      assert.equal(gone, before_.split("\n").filter((line) => !ours.test(line)).join("\n"));
+      assert.ok(gone.length < before_.length);
       await c.query(readFileSync(MIGRATION, "utf8"));
+      assert.equal(await shape(c), before_);
+      await c.query(LATER[1]!);
       assert.equal(await shape(c), used);
     } finally { await c.end(); }
   });

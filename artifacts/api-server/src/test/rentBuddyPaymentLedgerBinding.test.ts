@@ -249,7 +249,7 @@ it("reconciles a replacement correction to the original recipient across split u
   let revision=0;
   const keys=new Set<string>();
   for (const next of [{...zero,capturedMinor:19,feeCollectedMinor:3},capture,partial,capture,partial,final,final]) {
-    const source={...original,lastSnapshot:{updatedAt:new Date(1800000000000+revision++).toISOString()}};
+    const source={...original,updatedAt:new Date(1800000000000+revision++).toISOString()};
     const planned=planPaymentPostings(source,previous,next,"fixture");
     assert.deepEqual(planned,planPaymentPostings(source,previous,next,"fixture"));
     for (const posting of planned) {

@@ -20,13 +20,15 @@ import { fileURLToPath } from "node:url";
 import {
   BOOKING_COLUMNS, PAYMENT_COLUMNS, PAYOUT_COLUMNS, RECIPIENT_COLUMNS, REFUND_COLUMNS,
   T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS,
-  earliestStartInstant, paymentRow, payoutRow, refundRow,
+  earliestStartInstant, paymentRow, payoutRow, refundRow, supabaseBookingPaymentStore,
 } from "../services/payments/bookingPayments/supabaseStore.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migration = readFileSync(join(here, "../migrations/3931_rent_buddy_payments.sql"), "utf8");
 const baseline = readFileSync(join(here, "../../baseline/20260819_baseline_structure.sql"), "utf8");
 const m2212 = readFileSync(join(here, "../migrations/2212_rent_buddy_country_snapshot.sql"), "utf8");
+
+const m4393 = readFileSync(join(here, "../migrations/4393_rab_loss_share.sql"), "utf8");
 
 /** Column names of `CREATE TABLE [IF NOT EXISTS] public.<table> ( … );` in `sql`. */
 function columnsOf(sql: string, table: string): Set<string> {
@@ -43,6 +45,9 @@ function columnsOf(sql: string, table: string): Set<string> {
   if (table === T_PAYOUTS) {
     const alter = readFileSync(join(here, "../migrations/4386_rab_payout_balance.sql"), "utf8");
     for (const match of alter.matchAll(/ADD COLUMN (\w+)/g)) cols.add(match[1]!);
+  }
+  if (table === T_PAYMENTS) {
+    for (const match of m4393.matchAll(/ALTER TABLE public\.rent_buddy_booking_payments ADD COLUMN (\w+)/g)) cols.add(match[1]!);
   }
   return cols;
 }
@@ -152,7 +157,7 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
   });
 
-  it("every column a 3931 write or read names, as the extractor sees it, exists after 3931, 4344 and 4386", () => {
+  it("every column a 3931 write or read names, as the extractor sees it, exists after 3931, 4344, 4386 and 4393", () => {
     const m4344 = readFileSync(join(here, "../migrations/4344_rab_payment_dispute_evidence.sql"), "utf8");
     for (const s of sites) {
       if (![T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS].includes(s.table)) continue;
@@ -167,7 +172,23 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     const full = new Proxy({}, { get: (_t, p) => (p === "amount" ? { amountMinor: 1, currency: "USD" } : p === "components" ? { serviceMinor: 1, payerFeeMinor: 0, tipMinor: 0, taxMinor: 0 } : p === "platformFee" ? { commissionMinor: 0, payerFeeMinor: 0, taxMinor: 0 } : p === "taxCalculationRefs" || p === "bookingPaymentIds" ? [] : "x") });
     assert.ok(!Object.keys(paymentRow(full as never)).includes("disputes"), "not in the payment row every write uses (a FULL record, as above)");
     const evidenceSites = sites.filter((s) => s.table === T_PAYMENTS && s.columns.includes("disputes"));
-    assert.equal(evidenceSites.length, 2, "one read and one compare-and-set write");
+    assert.deepEqual(evidenceSites.map((s) => s.method), ["select"], "one read; the one write is rab_commit_payment (4393)");
+  });
+
+  it("rab_commit_payment takes every column a payment write can carry, and nothing a caller may not move", async () => {
+    let sent: Record<string, Record<string, unknown>> = {};
+    const store = supabaseBookingPaymentStore({ rpc: async (_name: string, args: typeof sent) => { sent = args; return { data: { postings: [] }, error: null }; } });
+    const at = "2026-12-18T00:00:00.000Z";
+    const held = { updatedAt: at, state: "succeeded", intentState: "succeeded", amountCapturedMinor: 1, amountRefundedMinor: 0 } as const;
+    assert.deepEqual(await store.commitPayment("x", held, {
+      state: "reversed", intentState: "succeeded", amountCapturedMinor: 1, amountRefundedMinor: 1, platformFeeCollectedMinor: 1, platformFeeRefundedMinor: 1, lossAdjustmentMinor: 1,
+      settlement: null, lastSnapshot: null, failureReason: null, providerCancelOwed: false, disputes: {}, updatedAt: at,
+    }, []), { ok: true });
+    const allowed = [.../k NOT IN \('state','intent_state'([\s\S]*?)\)\)/.exec(m4393)![0].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+    assert.deepEqual(Object.keys(sent["p_row"]!).sort(), allowed.sort());
+    const cols = columnsOf(migration, T_PAYMENTS);
+    for (const c of allowed) assert.ok(c === "disputes" || cols.has(c!), c);
+    for (const c of Object.keys(sent["p_held"]!)) assert.ok(m4393.includes(`p_held->>'${c}'`), `${c} is compared`);
   });
 
   // What the extractor reads must be what the builder WRITES. A key added to a

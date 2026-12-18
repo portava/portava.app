@@ -35,6 +35,7 @@ import type {
   RefundState,
 } from "../PaymentProvider.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
+import type { PreparedPosting } from "./ledgerPostings.js";
 
 export type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly detail: string };
 export type Write = { readonly ok: true } | { readonly ok: false; readonly conflict: boolean; readonly detail: string };
@@ -159,6 +160,8 @@ export interface BookingPaymentRecord {
   readonly amountRefundedMinor: number;
   readonly platformFeeCollectedMinor: number;
   readonly platformFeeRefundedMinor: number;
+  /** What Portava bears of this charge's lost disputes and no returned fee covers yet (4393). It states what is booked. Absent: nothing. */
+  readonly lossAdjustmentMinor?: number;
   /** Settlement and conversion details exactly as the provider reported them (`09` §8). */
   readonly settlement: PaymentIntentSnapshot["settlement"];
   /** The last applied provider snapshot, for stale/duplicate decisions. */
@@ -264,6 +267,10 @@ export interface WebhookEventReceipt {
   readonly alreadyProcessed: boolean;
 }
 
+/** The parts of a payment that only the provider's word changes, and what it has told about the charge's disputes (4344). */
+export type PaymentMoneyPatch = Partial<Pick<BookingPaymentRecord, "state" | "intentState" | "amountCapturedMinor" | "amountRefundedMinor" | "platformFeeCollectedMinor" |
+  "platformFeeRefundedMinor" | "lossAdjustmentMinor" | "settlement" | "lastSnapshot" | "failureReason" | "providerCancelOwed">> & { readonly disputes?: DisputeEvidence; readonly updatedAt: string };
+
 export interface BookingPaymentStore {
   loadBooking(bookingId: string): Promise<Read<BookingForPayment | null>>;
   /** The only booking write this slice makes: the `payment_status` projection. */
@@ -309,11 +316,13 @@ export interface BookingPaymentStore {
    */
   readDisputeEvidence(paymentId: string): Promise<Read<DisputeEvidence>>;
   /**
-   * Write the evidence and the state it implies in ONE compare-and-set
-   * statement, on the same key as updatePaymentIfUnchanged: `conflict: true`
-   * when another write landed first.
+   * What the provider said about a charge's money or disputes, and the postings that owes the journal, in ONE database
+   * transaction (4393) on the same compare-and-set key as updatePaymentIfUnchanged. Both stand or neither does:
+   * `conflict: true` when another write landed first, and any refusal of the journal takes the payment back with it.
    */
-  recordDisputeEvidence(id: string, held: PaymentCasKey, patch: { state: BookingPaymentState; disputes: DisputeEvidence; updatedAt: string }): Promise<Write>;
+  commitPayment(id: string, held: PaymentCasKey, patch: PaymentMoneyPatch, postings: readonly PreparedPosting[]): Promise<Write>;
+  /** Charges with a lost dispute whose share Portava has booked and not yet returned as fee (lossShare.ts). */
+  listUncoveredLosses(recipientPartyId: string, currency: string): Promise<Read<readonly BookingPaymentRecord[]>>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
   /** Every payment a payout has been given, as it stands now. */

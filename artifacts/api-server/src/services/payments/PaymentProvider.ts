@@ -759,6 +759,8 @@ export interface ReturnPlatformFeeRequest {
   readonly intent: IntentHandle;
   /** Everything returned on this charge once this is done, in the intent's currency. At most the fee collected. */
   readonly totalReturnedMinor: number;
+  /** The platform bears its part of a dispute lost on this charge. Without it a fee only goes back beside a refund. */
+  readonly lostDispute?: true;
 }
 
 export type RefundState = "pending" | "succeeded" | "failed" | "canceled";
@@ -1020,6 +1022,21 @@ export interface SeenRefund {
   readonly requestKey: string | null;
 }
 
+/** One dispute, by the provider's own reference, on the charge it is said to be about. */
+export interface FindDisputeRequest {
+  readonly intent: IntentHandle;
+  readonly disputeRef: string;
+}
+
+/** What the provider says about that dispute and its charge, read now. It sends nothing. */
+export interface DisputeReading {
+  readonly dispute: DisputeSnapshot;
+  readonly intent: PaymentIntentSnapshot;
+  /** The provider's own ids for the requests this was read with. */
+  readonly requestIds: readonly string[];
+  readonly checkedAt: string;
+}
+
 /** Everything the provider says about the refunds of one charge, read now. It sends nothing. */
 export interface RefundSearch {
   /** The charge, read AFTER its refunds: money it says went back and no refund here explains was missed or is newer. */
@@ -1040,6 +1057,8 @@ export interface PaymentProvider {
    * Optional: without it nothing can be settled by hand.
    */
   findRefund?(req: FindRefundRequest): Promise<PaymentResult<RefundSearch>>;
+  /** Read one dispute, for Finance to settle reports that contradict each other (bookingPayments/disputeReconciliation.ts). Optional likewise. */
+  findDispute?(req: FindDisputeRequest): Promise<PaymentResult<DisputeReading>>;
   /** Authoritative settled operations for one native intent. Absence withholds posting. */
   readFareMovements?(intent: IntentHandle): Promise<readonly ConfirmedFareMovement[] | null>;
   /** Read the original intent behind a refund delivered without a companion intent event. */
@@ -1439,13 +1458,13 @@ export function validateReturnPlatformFee(provider: string, req: ReturnPlatformF
   return null;
 }
 
-/** May this fee be returned, GIVEN the charge it was taken on? Only beside a refund, and never more than was collected. Pure. */
+/** May this fee be returned, GIVEN the charge it was taken on? Only beside a refund or for a lost dispute, and never more than was collected. Pure. */
 export function validateFeeReturnAgainstIntent(
   provider: string,
   intent: Pick<PaymentIntentSnapshot, "amountRefundedMinor" | "platformFeeCollectedMinor">,
   req: ReturnPlatformFeeRequest,
 ): PaymentRefusal | null {
-  if (intent.amountRefundedMinor <= 0) return paymentFailed(provider, "illegal_state", "nothing has been refunded on this charge, so no fee goes back");
+  if (intent.amountRefundedMinor <= 0 && req.lostDispute !== true) return paymentFailed(provider, "illegal_state", "nothing has been refunded on this charge, so no fee goes back");
   if (req.totalReturnedMinor > intent.platformFeeCollectedMinor) return paymentFailed(provider, "amount_exceeds_refundable", "cannot return more of the platform's fee than was collected");
   return null;
 }
@@ -1561,6 +1580,11 @@ export function isDisputeSnapshot(v: unknown): v is DisputeSnapshot {
     isObject(v) && nonEmpty(v["disputeRef"]) && nonEmpty(v["intentRef"]) && DISPUTE_STATES.includes(v["state"] as DisputeState) && isMoney(v["amount"]) &&
     typeof v["livemode"] === "boolean" && isIsoInstant(v["updatedAt"])
   );
+}
+
+export function isDisputeReading(v: unknown): v is DisputeReading {
+  return isObject(v) && isDisputeSnapshot(v["dispute"]) && isPaymentIntentSnapshot(v["intent"]) &&
+    Array.isArray(v["requestIds"]) && v["requestIds"].every(nonEmpty) && isIsoInstant(v["checkedAt"]);
 }
 
 export function isRefundSearch(v: unknown): v is RefundSearch {
@@ -1839,9 +1863,24 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     }
   };
 
+  const findDispute = async (req: FindDisputeRequest): Promise<PaymentResult<DisputeReading>> => {
+    try {
+      const refusal = precheck();
+      if (refusal) return refusal;
+      if (!isObject(req) || !isIntentHandle(req.intent) || !nonEmpty(req.disputeRef)) return paymentFailed(id, "invalid_request", "a dispute is read by its charge and its reference");
+      const answer: unknown = await (target["findDispute"] as (r: FindDisputeRequest) => unknown).call(inner, req);
+      const refused = isObject(answer) && (answer["status"] === "failed" || answer["status"] === "unavailable") && isPaymentResultFor("getPaymentIntent", answer);
+      if (refused || (isObject(answer) && answer["status"] === "ok" && isDisputeReading(answer["value"]))) return answer as unknown as PaymentResult<DisputeReading>;
+      return paymentFailed(id, "provider_error", "the provider adapter returned something that is not a dispute", true);
+    } catch (err) {
+      return paymentResultFromThrown(id, err);
+    }
+  };
+
   return Object.freeze({
     id,
     ...(typeof target["findRefund"] === "function" && { findRefund }),
+    ...(typeof target["findDispute"] === "function" && { findDispute }),
     capabilities: (): PaymentProviderCapabilities => {
       try {
         const method = target["capabilities"];

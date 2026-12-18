@@ -35,6 +35,7 @@
 import type { CancelReason, RefundReason, UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
+import { feeReturnKey } from "./paymentWrite.js";
 import { payoutMayHaveLeft } from "./payouts.js";
 
 export type RefundTrigger = "provider_cancelled" | "service_unavailable" | "safety_issue_upheld" | "cancelled_before_service" | "support_decision";
@@ -518,7 +519,7 @@ async function receipt(deps: PaymentSliceDeps, payment: BookingPaymentRecord, ro
     const a = await approvedFee(deps, payment);
     if (a.ok) approved = a.value;
     else feeUnread = true; // the refund is on record all the same: its fee is answered as still to come
-    if (approved !== null && row.state === "succeeded" && payment.platformFeeRefundedMinor < approved) fee = await returnApprovedFee(deps, payment, row, approved);
+    if (approved !== null && row.state === "succeeded" && payment.platformFeeRefundedMinor < approved) fee = await returnApprovedFee(deps, payment, approved);
   }
   // A settled full refund has a final receipt. A pending fee still needs reconciliation.
   const final = payment.state === "refunded" && row.state === "succeeded" && !feeUnread &&
@@ -592,7 +593,7 @@ async function sendRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord,
     return now?.refundRef ? receipt(deps, payment, now, approved !== null) : unconfirmed(503, "answer_not_recorded");
   }
   if (r.value.state === "failed" || r.value.state === "canceled") return receipt(deps, payment, { ...record, state: r.value.state }, approved !== null);
-  const fee = approved === null || r.value.state !== "succeeded" ? null : await returnApprovedFee(deps, payment, record, approved);
+  const fee = approved === null || r.value.state !== "succeeded" ? null : await returnApprovedFee(deps, payment, approved);
   return outcome(202, {
     refundId: record.id,
     state: r.value.state,
@@ -605,16 +606,16 @@ async function sendRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord,
 
 type FeeReturn = { readonly state: "returned"; readonly returnedMinor: number } | { readonly state: "pending"; readonly returnedMinor: null };
 
-/** Bring the fee returned on this charge up to the approved total. Unconfirmed is `pending`: the money already sent back stands either way. */
-async function returnApprovedFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord, record: RefundRecord, approved: number): Promise<FeeReturn> {
+/** Bring the fee returned on this charge up to at least the approved total. Unconfirmed is `pending`: the money already sent back stands either way. */
+async function returnApprovedFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord, approved: number): Promise<FeeReturn> {
   const pending: FeeReturn = { state: "pending", returnedMinor: null };
   if (!canReturnExactFee(deps)) return pending;
   const r = await deps.provider.returnPlatformFee({
-    idempotencyKey: `${record.idempotencyKey}:fee`,
+    idempotencyKey: feeReturnKey(payment.id),
     intent: { intentRef: payment.intentRef as string, chargeModel: payment.chargeModel, recipientRef: payment.recipientRef },
     totalReturnedMinor: approved,
   });
-  return r.status === "ok" && r.value.platformFeeRefundedMinor === approved ? { state: "returned", returnedMinor: approved } : pending;
+  return r.status === "ok" && r.value.platformFeeRefundedMinor >= approved ? { state: "returned", returnedMinor: r.value.platformFeeRefundedMinor } : pending;
 }
 
 /**
@@ -648,7 +649,7 @@ export async function settleReviewedSegment(
     if (!a.ok) return READ_FAILED;
     if (asked.state === "requested" || (asked.state === "pending" && !asked.refundRef)) return dispatch(deps, who.bookingId, asked, true, false);
     if (asked.state === "succeeded" && a.value !== null && p.platformFeeRefundedMinor < a.value) {
-      const fee = await returnApprovedFee(deps, p, asked, a.value);
+      const fee = await returnApprovedFee(deps, p, a.value);
       return outcome(202, { refundId: asked.id, state: asked.state, approvedPlatformFeeMinor: a.value, platformFeeReturn: fee.state });
     }
   }

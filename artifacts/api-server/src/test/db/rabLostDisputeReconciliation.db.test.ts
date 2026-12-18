@@ -60,7 +60,8 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
   function unresolved(): Finding[] {
     const whole = psql(REPORT);
     assert.equal(whole.status, 0, whole.stderr);
-    return rows<Finding>(`SELECT area, finding, record, provider_ref, currency, minor FROM (${UNRESOLVED}) r`);
+    // This fixture books no capture, so every one of its payments differs from the journal by that much: rabLossShare.db.test.ts covers that line.
+    return rows<Finding>(`SELECT area, finding, record, provider_ref, currency, minor FROM (${UNRESOLVED}) r WHERE finding<>'journal_differs_from_payment'`);
   }
   /** A lost fare as 4320's recorder leaves it. An erased payer has no profile any more. */
   function fare(name: string, reports: Array<[string, string, number]>, by = payer): string {
@@ -130,14 +131,14 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     for (const [currency, id] of ids) {
       assert.deepEqual(chargebacks(id), [{ ref: `dp_cur${currency}`, amount: 4400, entries: 2, sum: 0 }], currency);
       assert.equal(held(id).state, "reversed");
-      assert.equal(payable(currency), -4400, `${currency} is taken back in ${currency} and nowhere else`);
+      assert.equal(payable(currency), -4000, `${currency} is taken back in ${currency} and nowhere else, less the 400 Portava bears`);
     }
     balanced();
-    assert.deepEqual(unresolved().filter((x) => x.area !== "payout"), []);
-    assert.deepEqual(unresolved().map((x) => [x.finding, x.currency, x.minor]), [["payee_owes_platform", "EUR", 4400], ["payee_owes_platform", "JPY", 4400], ["payee_owes_platform", "USD", 4400]],
+    assert.deepEqual(unresolved().filter((x) => x.area !== "payout").map((x) => [x.finding, x.currency, x.minor]), ["EUR", "JPY", "USD"].map((currency) => ["loss_fee_not_returned", currency, 400]), "this provider cannot give the fee back");
+    assert.deepEqual(unresolved().filter((x) => x.area === "payout").map((x) => [x.finding, x.currency, x.minor]), [["payee_owes_platform", "EUR", 4000], ["payee_owes_platform", "JPY", 4000], ["payee_owes_platform", "USD", 4000]],
       "no capture is booked in this fixture, so each loss is owed by the payee: an amount with nobody named to carry it");
     const table = rows<{ currency: string; account_type: string; entries_minor: number; balances_minor: number }>(PER_CURRENCY);
-    assert.deepEqual(table.filter((x) => x.account_type === "user_payable").map((x) => [x.currency, x.entries_minor, x.balances_minor]), [["EUR", -4400, -4400], ["JPY", -4400, -4400], ["USD", -4400, -4400]]);
+    assert.deepEqual(table.filter((x) => x.account_type === "user_payable").map((x) => [x.currency, x.entries_minor, x.balances_minor]), [["EUR", -4000, -4000], ["JPY", -4000, -4000], ["USD", -4000, -4000]]);
     for (const currency of ["EUR", "JPY", "USD"]) assert.equal(table.filter((x) => x.currency === currency).reduce((sum, x) => sum + x.balances_minor, 0), 0, currency);
   });
 
@@ -148,22 +149,25 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
       for (let i = 0; i < 2; i++) assert.equal((await f.current(r)).httpStatus, 200);
     }
     assert.deepEqual(chargebacks(id).map((c) => [c.ref, c.amount, c.sum]), [["dp_a", 3000, 0], ["dp_b", 1400, 0]]);
-    assert.equal(payable("USD") - was, -4400);
+    assert.equal(payable("USD") - was, -4000, "two losses for parts cost the Buddy what one for the whole does");
     assert.deepEqual(unresolved().filter((x) => x.area === "buddy_dispute").map((x) => [x.finding, x.record, x.provider_ref]), [["exceeds_charge", id, "dp_c"]]);
     balanced();
     // For the cases below: a person decides that the third report was not a dispute of this charge.
     exec(`UPDATE public.rent_buddy_booking_payments SET disputes=disputes-'dp_c' WHERE id='${id}';`);
   });
 
-  it("L3 a loss recorded while the journal is unreachable is named until a later delivery books it", async () => {
-    const id = f.seed(party, "late"), loss = f.delivery(report("late", "lost", 10));
+  it("L3 the journal is unreachable: the loss is not recorded without it. One an older worker left unbooked is named until a later delivery books it", async () => {
+    const id = f.seed(party, "late"), r = report("late", "lost", 10), loss = f.delivery(r);
     for (let i = 0; i < 2; i++) assert.equal((await processPaymentWebhook({ ...f.deps, ledger: LEDGER_NOT_AVAILABLE }, loss)).httpStatus, 503);
-    assert.deepEqual([held(id).state, chargebacks(id)], ["reversed", []]);
+    assert.deepEqual([held(id).state, chargebacks(id)], ["succeeded", []]);
+    f.acceptOnly(id, r);
     assert.deepEqual(unresolved().filter((x) => x.area === "buddy_dispute").map((x) => [x.finding, x.record, x.minor]), [["loss_not_booked", id, 4400]]);
+    assert.deepEqual(unresolved().filter((x) => x.record === id && x.area === "buddy_loss").map((x) => [x.finding, x.minor]), [["loss_share_not_booked", 400]]);
     assert.notEqual(psql("SELECT public.rab_require_settled_disputes();").status, 0, "the release step stops");
     assert.equal((await processPaymentWebhook(f.deps, loss)).httpStatus, 200);
     assert.equal(chargebacks(id).length, 1);
     assert.deepEqual(unresolved().filter((x) => x.area === "buddy_dispute"), []);
+    assert.deepEqual(unresolved().filter((x) => x.record === id).map((x) => [x.finding, x.minor]), [["loss_fee_not_returned", 400]], "and its share with it");
     balanced();
   });
 
@@ -252,8 +256,8 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     assert.deepEqual(found.filter((x) => x.area === "event").map((x) => [x.finding, x.provider_ref]), [["event_not_processed", `evt_${RUN}_open`]]);
     assert.deepEqual(rows<Finding>(`SELECT area, finding, record, provider_ref, currency, minor FROM (${WAITING}) r`).map((x) => [x.area, x.finding, x.record, x.provider_ref, x.minor]), [
       ["buddy_dispute", "dispute_open", openDispute, "dp_openone", 4400], ["event", "event_matched_nothing", "dispute.updated", `evt_${RUN}_none`, null], ["trail_dispute", "dispute_open", fares.open, "dp_w", 60]]);
-    // 4400 was lost, 400 more was booked out than came back, and 100 came back for nothing: 4700 below zero. The live payouts nobody booked come to 12400.
-    assert.deepEqual(found.filter((x) => x.currency === "EUR" && /payable|owes/.test(x.finding)).map((x) => [x.finding, x.minor]), [["payee_owes_platform", 4700], ["payouts_exceed_payable", 17100]]);
+    // 4000 of the loss is the Buddy's, 400 more was booked out than came back, and 100 came back for nothing: 4300 below zero. The live payouts nobody booked come to 12400.
+    assert.deepEqual(found.filter((x) => x.currency === "EUR" && /payable|owes/.test(x.finding)).map((x) => [x.finding, x.minor]), [["payee_owes_platform", 4300], ["payouts_exceed_payable", 16700]]);
     assert.deepEqual(found.filter((x) => x.area === "journal"), []);
     // A balance that is not its entries is named, whichever side is wrong.
     const drift = psql(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.payment_account_balances SET balance_minor=balance_minor+7 WHERE account_id=(SELECT id FROM public.payment_accounts WHERE owner_id='${party}' AND currency='JPY' AND account_type='user_payable');
@@ -263,8 +267,8 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
   });
 
   it("L5 4344's rollback refuses over a loss nobody booked and changes nothing; booked, it runs and can be run again", async () => {
-    const id = f.seed(party, "refuse"), loss = f.delivery(report("refuse", "lost", 10));
-    assert.equal((await processPaymentWebhook({ ...f.deps, ledger: LEDGER_NOT_AVAILABLE }, loss)).httpStatus, 503);
+    const id = f.seed(party, "refuse"), r = report("refuse", "lost", 10), loss = f.delivery(r);
+    f.acceptOnly(id, r);
     const heldId = f.seed(party, "contradicted");
     for (const [state, minute] of [["won", 10], ["lost", 12]] as const) assert.equal((await f.current(report("contradicted", state, minute))).httpStatus, 200);
     // Booked, then reversed in the journal by a person: both movements are on record, so it is not a loss nobody booked.

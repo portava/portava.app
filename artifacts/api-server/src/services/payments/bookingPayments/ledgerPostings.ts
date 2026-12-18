@@ -30,9 +30,10 @@
  * profile id (#598 refuses a profile id in any ledger text column).
  */
 import type { BookingPaymentRecord, MonthlyPayoutRecord } from "./model.js";
+import { refundFeeMinor, share } from "./lossShare.js";
 
 export type LedgerAccount = "user_receivable" | "processor_clearing" | "user_payable" | "platform_revenue" | "tax_withheld";
-export type LedgerReason = "principal" | "tip" | "platform_fee" | "processor_fee" | "tax" | "refund" | "chargeback" | "payout" | "payout_return";
+export type LedgerReason = "principal" | "tip" | "platform_fee" | "processor_fee" | "tax" | "refund" | "chargeback" | "payout" | "payout_return" | "adjustment";
 export type LedgerPostingKind = "capture" | "refund" | "fee" | "chargeback" | "payout" | "payout_return";
 
 export interface LedgerEntry {
@@ -66,17 +67,26 @@ export interface LedgerPosting {
   readonly entries: readonly LedgerEntry[];
 }
 
+/**
+ * A posting in the form its own journal takes, with nothing booked yet. Only a store that writes to the same database can
+ * book it: BookingPaymentStore.commitPayment does, together with the payment it belongs to (4393).
+ */
+export type PreparedPosting = Readonly<Record<string, unknown>>;
+
 export type LedgerPostResult =
   | { readonly ok: true; readonly replayed: boolean }
-  | {
-      readonly ok: false;
-      /** ledger_unavailable: no ledger that can record settled money is reachable (PR #598 not merged/applied). held: a lost trail fare dispute other evidence contradicts (4347). */
-      readonly reason: "ledger_unavailable" | "held" | "idempotency_conflict" | "unbalanced" | "rejected";
-      readonly detail: string;
-    };
+  | LedgerRefusal;
+export type LedgerRefusal = {
+  readonly ok: false;
+  /** ledger_unavailable: no ledger that can record settled money is reachable (PR #598 not merged/applied). held: a lost trail fare dispute other evidence contradicts (4347). */
+  readonly reason: "ledger_unavailable" | "held" | "idempotency_conflict" | "unbalanced" | "rejected";
+  readonly detail: string;
+};
 
 export interface PaymentLedgerPort {
   post(posting: LedgerPosting): Promise<LedgerPostResult>;
+  /** The same posting, made ready and not booked. A port that cannot leaves it out, and a payment that owes a posting is then not written. */
+  prepare?(posting: LedgerPosting): Promise<{ readonly ok: true; readonly posting: PreparedPosting } | LedgerRefusal>;
   /** Whether a transaction is booked under this key and has not been reversed. A port that cannot say leaves it out, and its callers stop. */
   booked?(key: string): Promise<{ readonly ok: true; readonly value: boolean } | { readonly ok: false }>;
 }
@@ -108,21 +118,18 @@ function compact(entries: Array<LedgerEntry | null>): LedgerEntry[] {
   return entries.filter((e): e is LedgerEntry => e !== null);
 }
 
-/** floor(a × b / c) in integers, sign-preserving toward zero; 0 when c is 0. */
-function share(a: number, b: number, c: number): number {
-  if (c === 0) return 0;
-  return Number((BigInt(a) * BigInt(b)) / BigInt(c));
-}
-
 export interface CaptureCounters {
   readonly capturedMinor: number;
   readonly refundedMinor: number;
   readonly feeCollectedMinor: number;
   readonly feeRefundedMinor: number;
+  /** Every dispute lost on this charge, and the part of it Portava bears that no returned fee covers (lossShare.ts). */
+  readonly lostMinor?: number;
+  readonly lossAdjustmentMinor?: number;
 }
 
 type PaymentForPosting = Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "intentRef" | "recipientPartyId" | "amount" | "components" | "platformFee" | "refundAllocation"> & {
-  readonly lastSnapshot?: { readonly updatedAt:string } | null;
+  readonly updatedAt?: string;
 };
 
 const base = (p: Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "intentRef" | "amount">, occurredAt: string) => ({
@@ -136,8 +143,11 @@ const base = (p: Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "i
 
 /**
  * The postings that move a payment's books from `prev` to `next` counters.
- * Up to two: the capture delta and the refund delta. Each may be negative (a
- * reported counter fell) and then plans the exact reversal of that difference.
+ * Up to two: the capture delta, and the refund delta with what Portava bears of
+ * a lost dispute. Each may be negative (a reported counter fell) and then plans
+ * the exact reversal of that difference. The fee Portava returns for a loss and
+ * the adjustment it replaces are one entry: the Buddy is owed the same before
+ * and after, and the tax on the fee stays owed, because the service was sold.
  *
  * The money of a DIRECT charge sits with the PROCESSOR (on the buddy's account
  * there), so the debit side is the processor's clearing account — 3821 lets
@@ -172,32 +182,42 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
     });
   }
 
+  const credit = payment.refundAllocation;
+  const approved = credit ? credit.taxCreditMinor + credit.commissionCreditMinor : null;
+  const refundedTax = (fee: number): number => {
+    if (!credit || approved === null) return share(fee, payment.platformFee.taxMinor, feeTotal);
+    if (fee <= approved) return share(fee, credit.taxCreditMinor, approved);
+    return credit.taxCreditMinor + share(fee - approved, payment.platformFee.taxMinor - credit.taxCreditMinor, feeTotal - approved);
+  };
+  /** What refunds and losses have moved in all, as the journal has it at these counters (+ debit). */
+  const moved = (c: CaptureCounters) => {
+    const lost = (c.lostMinor ?? 0) > 0, adjustment = c.lossAdjustmentMinor ?? 0;
+    const forRefunds = refundFeeMinor({ ...c, approvedFeeMinor: approved });
+    // Tax goes back only with a refund. A fee returned for anything else is Portava's own loss. One unit is the provider's rounding.
+    const taxedFee = lost || c.refundedMinor <= 0 ? Math.min(c.feeRefundedMinor, forRefunds) : approved === null ? Math.min(c.feeRefundedMinor, forRefunds + 1) : c.feeRefundedMinor;
+    const tax = refundedTax(taxedFee);
+    return { payable: c.refundedMinor - c.feeRefundedMinor - adjustment, revenue: c.feeRefundedMinor + adjustment - tax, tax };
+  };
+  const was = moved(prev), is = moved(next);
   const dRef = next.refundedMinor - prev.refundedMinor;
   const dFeeRef = next.feeRefundedMinor - prev.feeRefundedMinor;
-  if (dRef !== 0 || dFeeRef !== 0) {
-    const refundedTax = (fee: number) => {
-      const credit = payment.refundAllocation;
-      if (!credit) return share(fee, payment.platformFee.taxMinor, feeTotal);
-      const target = credit.taxCreditMinor + credit.commissionCreditMinor;
-      if (fee <= target) return share(fee, credit.taxCreditMinor, target);
-      return credit.taxCreditMinor + share(fee - target, payment.platformFee.taxMinor - credit.taxCreditMinor, feeTotal - target);
-    };
-    // A refused refund can unwind and later settle at the same counters.
-    // Retries before the payment-row write share the same predecessor.
-    const predecessor = payment.refundAllocation
-      ? `:from:${prev.refundedMinor}:${prev.feeRefundedMinor}:${payment.lastSnapshot?.updatedAt ?? "initial"}` : "";
-    const taxPart = refundedTax(next.feeRefundedMinor) - refundedTax(prev.feeRefundedMinor);
-    const revenue = dFeeRef - taxPart;
+  const refund = dRef !== 0 || dFeeRef !== 0;
+  const reason: LedgerReason = refund ? "refund" : "adjustment";
+  const entries = compact([
+    entry("processor_clearing", null, -dRef, reason),
+    entry("user_payable", party, is.payable - was.payable, reason),
+    entry("platform_revenue", null, is.revenue - was.revenue, reason),
+    entry("tax_withheld", null, is.tax - was.tax, reason),
+  ]);
+  if (entries.length > 0) {
+    // Counters can fall and rise again to the same totals. The row this change starts from is written once and never
+    // stands again, so its time tells the second change from the first, and a retry of either is still the same.
+    const from = payment.updatedAt === undefined ? "" : `:from:${new Date(payment.updatedAt).toISOString()}`;
     out.push({
-      key: `rabpay:${payment.id}:refunded:${next.refundedMinor}:feeref:${next.feeRefundedMinor}${predecessor}`,
-      kind: "refund",
+      key: (refund ? `rabpay:${payment.id}:refunded:${next.refundedMinor}:feeref:${next.feeRefundedMinor}` : `rabpay:${payment.id}:lossshare:${next.lossAdjustmentMinor ?? 0}`) + from,
+      kind: refund ? "refund" : "fee",
       ...base(payment, occurredAt),
-      entries: compact([
-        entry("processor_clearing", null, -dRef, "refund"),
-        entry("user_payable", party, dRef - dFeeRef, "refund"),
-        entry("platform_revenue", null, revenue, "refund"),
-        entry("tax_withheld", null, taxPart, "refund"),
-      ]),
+      entries,
     });
   }
   return out;

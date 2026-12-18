@@ -43,8 +43,11 @@
  */
 import type { UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
+import type { DisputeEvidence } from "./disputeEvidence.js";
+import { heldMinor, lostMinor, providerFeeMinor } from "./lossShare.js";
 import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord, Write } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
+import { returnLossFee } from "./webhookProcessor.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
 
@@ -83,14 +86,16 @@ export type IneligibleReason =
   | "settled_in_other_currency"
   | "booking_unreadable";
 
-/** What remains on the buddy's provider balance from one payment: captured − fee − provider fee − (refunded − fee refunded). */
+/**
+ * What one payment is worth to the buddy before its lost disputes are taken off: captured − fee − provider fee −
+ * (refunded − fee refunded), and what Portava bears of those disputes (lossShare.ts).
+ */
 export function netForRecipientMinor(p: BookingPaymentRecord): number {
-  const providerFee =
-    p.settlement?.providerFee && p.settlement.providerFee.paidBy === "recipient" && p.settlement.providerFee.amount.currency === p.amount.currency
-      ? p.settlement.providerFee.amount.amountMinor
-      : 0;
-  return p.amountCapturedMinor - p.platformFeeCollectedMinor - providerFee - (p.amountRefundedMinor - p.platformFeeRefundedMinor);
+  return p.amountCapturedMinor - p.platformFeeCollectedMinor - providerFeeMinor(p.settlement, p.amount.currency) - (p.amountRefundedMinor - p.platformFeeRefundedMinor) + (p.lossAdjustmentMinor ?? 0);
 }
+
+/** What a plan was made on. Only a refund, or another capture, changes it: a loss and the fee that covers it only reprice. */
+const plannedGrossMinor = (p: BookingPaymentRecord): number => p.amountCapturedMinor - p.platformFeeCollectedMinor - p.amountRefundedMinor;
 
 /**
  * Written to a payout's `failureCode` before it is sent, and replaced by whatever the provider answers. A row that still
@@ -118,16 +123,11 @@ export function payoutMayHaveLeft(payout: Pick<MonthlyPayoutRecord, "state" | "p
   return ["requested", "pending", "in_transit", "paid"].includes(payout.state) || (payout.payoutRef === null && payout.failureCode === NO_ANSWER);
 }
 
-// A loss already debits the journal. Only the still available portion of
-// this charge can enter a plan. An excess loss is in rab_payout_balance.
-function availableMinor(p: BookingPaymentRecord, evidence: import("./disputeEvidence.js").DisputeEvidence): number {
-  let net = netForRecipientMinor(p), held = 0;
-  for (const { accepted, reconcile } of Object.values(evidence)) {
-    if (reconcile || !accepted || accepted.currency !== p.amount.currency) return 0;
-    if (accepted.state === "lost") net -= accepted.amountMinor;
-    else if (accepted.state !== "won") held += accepted.amountMinor;
-  }
-  return Math.max(0, net - held);
+// Only what no dispute has taken or holds can enter a plan. An excess loss is in rab_payout_balance, whose
+// rab_charge_position (4393) is the same rule.
+function availableMinor(p: BookingPaymentRecord, evidence: DisputeEvidence): number {
+  const net = netForRecipientMinor(p) - lostMinor(evidence);
+  return Math.max(0, net) - heldMinor(evidence, p.amount.currency, net);
 }
 
 async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<number | null> {
@@ -151,12 +151,13 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
   if (!payments.ok) return "payments_unreadable";
   const planned = new Set(payout.bookingPaymentIds);
   if (payments.value.length !== planned.size || payments.value.some((p) => !planned.has(p.id))) return "payments_changed";
-  let owed = 0, gross = 0;
+  let owed = 0, gross = 0, net = 0;
   for (const p of payments.value) {
     if (!["succeeded", "partially_refunded", "disputed", "reversed"].includes(p.state) ||
         p.recipientPartyId !== payout.recipientPartyId || p.amount.currency !== payout.currency ||
         p.provider !== payout.provider || p.recipientRef !== payout.recipientRef) return "payments_changed";
-    gross += netForRecipientMinor(p);
+    gross += plannedGrossMinor(p);
+    net += netForRecipientMinor(p);
     const booking = await deps.store.loadBooking(p.bookingId);
     const refunds = await deps.store.listRefundsForPayment(p.id);
     if (!booking.ok || !booking.value || !refunds.ok) return "payments_unreadable";
@@ -169,7 +170,7 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
   const balance = await deps.store.payoutBalance(payout.recipientPartyId, payout.currency, payout.id);
   if (!balance.ok) return "balance_unreadable";
   const amountMinor = owed + balance.value;
-  if (!Number.isSafeInteger(amountMinor) || gross !== (payout.grossMinor ?? payout.amountMinor)) return "payments_changed";
+  if (!Number.isSafeInteger(amountMinor) || (payout.grossMinor == null ? net !== payout.amountMinor : gross !== payout.grossMinor)) return "payments_changed";
   if (amountMinor <= 0 || amountMinor < (payout.minimumMinor ?? 0)) return "carry_forward";
   return { ...payout, amountMinor, adjustmentMinor: balance.value };
 }
@@ -205,7 +206,7 @@ async function settlePlan(deps: PaymentSliceDeps, payoutId: string): Promise<"st
       continue;
     }
     const whole = tied.value.length === plan.bookingPaymentIds.length && tied.value.every((p) => plan.bookingPaymentIds.includes(p.id)) &&
-      (plan.grossMinor == null || tied.value.reduce((sum, p) => sum + netForRecipientMinor(p), 0) === plan.grossMinor);
+      (plan.grossMinor == null || tied.value.reduce((sum, p) => sum + plannedGrossMinor(p), 0) === plan.grossMinor);
     if (whole || plan.state !== "planned" || dispatchUncertain(plan)) return "stands";
     const back = await takePlanBack(deps, plan);
     if (!back.ok && !back.conflict) return "unsettled";
@@ -342,7 +343,7 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
       amountMinor,
       adjustmentMinor: balance.value,
       minimumMinor: minimum ?? null,
-      grossMinor: items.reduce((sum, payment) => sum + netForRecipientMinor(payment), 0),
+      grossMinor: items.reduce((sum, payment) => sum + plannedGrossMinor(payment), 0),
       state: carryReason ? "carried_forward" : "planned",
       idempotencyKey,
       payoutRef: null,
@@ -401,6 +402,10 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     const started = deps.now().getTime();
     const eligibilityRefusal = await payoutEligibilityRefusal(deps, payout);
     if (eligibilityRefusal) { results.push({ payoutId: id, result: eligibilityRefusal }); continue; }
+    // What Portava still owes this Buddy's balance at the provider goes back before they are paid from it. The amount owed
+    // does not depend on it, so a fee that cannot go back now does not stop the payout.
+    const losses = await deps.store.listUncoveredLosses(payout.recipientPartyId, payout.currency);
+    for (const p of losses.ok ? losses.value : []) if (p.intentRef) await returnLossFee(deps, p.intentRef);
     const checked = await checkedPayout(deps, payout);
     if (checked === "carry_forward") {
       // Free the charges so next month's earnings can clear a debt or meet the minimum.

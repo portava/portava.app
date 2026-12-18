@@ -349,12 +349,8 @@ export interface PostedPaymentTransaction {
   balances: Array<{ accountId: string; balanceMinor: MinorUnits }>;
 }
 
-export async function postPaymentTransaction(
-  sc: any,
-  input: PostPaymentTransactionInput,
-  // 4347's takes the same payload, and books a lost trail fare dispute only while nothing contradicts it.
-  fn: "payment_post_transaction" | "trail_post_fare_chargeback" = "payment_post_transaction",
-): Promise<PaymentLedgerResult<PostedPaymentTransaction>> {
+/** The request as payment_post_transaction (3822) takes it, for a caller that posts it inside a larger database transaction (4393). */
+export function paymentTransactionPayload(input: PostPaymentTransactionInput): PaymentLedgerResult<{ payload: Record<string, unknown> }> {
   const original = toMinorUnits(input.originalAmountMinor);
   if (original === null) return refuse("invalid_request", "originalAmountMinor is not a whole number of minor units");
 
@@ -388,7 +384,18 @@ export async function postPaymentTransaction(
   if (input.fxTransactionId) payload["fx_transaction_id"] = input.fxTransactionId;
   if (input.reversesTransactionId) payload["reverses_transaction_id"] = input.reversesTransactionId;
   if (input.externalRef) payload["external_ref"] = input.externalRef;
+  return { ok: true, payload };
+}
 
+export async function postPaymentTransaction(
+  sc: any,
+  input: PostPaymentTransactionInput,
+  // 4347's takes the same payload, and books a lost trail fare dispute only while nothing contradicts it.
+  fn: "payment_post_transaction" | "trail_post_fare_chargeback" = "payment_post_transaction",
+): Promise<PaymentLedgerResult<PostedPaymentTransaction>> {
+  const built = paymentTransactionPayload(input);
+  if (!built.ok) return built;
+  const { payload } = built;
   const r = fn === "trail_post_fare_chargeback" ? await call(sc, "trail_post_fare_chargeback", payload) : await call(sc, "payment_post_transaction", payload);
   if (!r.ok) return r;
   if (fn === "trail_post_fare_chargeback" && typeof r.data.held === "string") return refuse("held", r.data.held);

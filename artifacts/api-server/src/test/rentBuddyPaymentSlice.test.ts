@@ -304,18 +304,19 @@ describe("checkout -> confirm -> signed webhook -> ledger -> booking state", () 
     assert.equal([...w.ledger.postings.values()].filter((p) => p.kind === "capture").length, 1);
   });
 
-  it("the ledger booked but the payment write FAILED: the redelivery re-plans the SAME posting and the ledger replays it", async () => {
+  it("the payment write FAILED: nothing is booked without it, and the redelivery books it once", async () => {
     seedBooking(w);
     await onboardBuddy(w);
     await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
     await confirmBookingPayment(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, paymentMethodRef: "fake_pm", returnUrl: null });
     const pending = w.fake.control.webhooks.pending();
-    w.store.failNext("updatePaymentIfUnchanged", 3); // the webhook's payment write is the compare-and-set one (F1)
+    w.store.failNext("commitPayment", 3); // the webhook's payment write, which books too (4393)
     await deliverAll(w);
+    assert.equal(w.ledger.postings.size, 0, "a payment and its postings land together or not at all (4393)");
     for (const e of pending) await processPaymentWebhook(w.deps, w.fake.control.webhooks.redeliver(e.providerEventId));
     assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus, "captured");
     assert.equal(w.ledger.balance("user_payable", BUDDY_PARTY, "USD"), -3600, "booked once");
-    assert.ok(w.ledger.replays() >= 1, "the re-run replayed the posting rather than booking it twice");
+    assert.equal([...w.ledger.postings.values()].filter((p) => p.kind === "capture").length, 1);
   });
 });
 
@@ -645,7 +646,9 @@ describe("disputes: opened, won, lost (chargeback) — explicit and booked", () 
     w.fake.control.resolveDispute(d.disputeRef, "lost");
     await deliverAll(w);
     assert.equal(w.store.payments.get(p.id)?.state, "reversed");
-    assert.equal(w.ledger.balance("user_payable", BUDDY_PARTY, "USD"), -3600 + 4400, "the chargeback debits what the buddy was owed");
+    assert.equal(w.ledger.balance("user_payable", BUDDY_PARTY, "USD"), 0, "the Buddy loses the 3600 they earned; Portava bears its 800 (owner, 2026-12-18)");
+    assert.equal(w.store.payments.get(p.id)?.platformFeeRefundedMinor, 800, "and gives it back at the provider, which took all 4400 from the Buddy");
+    assert.equal(w.store.payments.get(p.id)?.lossAdjustmentMinor, 0);
     assert.equal([...w.ledger.postings.values()].filter((x) => x.kind === "chargeback").length, 1);
   });
 
@@ -818,25 +821,25 @@ describe("dispute events in any order: each dispute's closed outcome stands", ()
         w = world();
         const { paymentId, opening, closure } = await closedDispute(outcome);
         const realRead = w.store.readDisputeEvidence;
-        const realWrite = w.store.recordDisputeEvidence;
+        const realWrite = w.store.commitPayment;
         let reads = 0;
         let bothRead: () => void = () => {};
         const ready = new Promise<void>((res) => { bothRead = res; });
         let firstLanded: () => void = () => {};
         const landed = new Promise<void>((res) => { firstLanded = res; });
         w.store.readDisputeEvidence = async (id) => { const r = await realRead(id); if (++reads === 2) bothRead(); return r; };
-        w.store.recordDisputeEvidence = async (id, held, patch) => {
+        w.store.commitPayment = async (id, held, patch, postings) => {
           await ready;
-          const isClosure = Object.values(patch.disputes).some((e) => e.accepted?.state === "won" || e.accepted?.state === "lost");
+          const isClosure = Object.values(patch.disputes ?? {}).some((e) => e.accepted?.state === "won" || e.accepted?.state === "lost");
           const mine = isClosure ? "closure" : "opening";
           if (mine !== firstWriter) await landed;
-          const r = await realWrite(id, held, patch);
+          const r = await realWrite(id, held, patch, postings);
           if (mine === firstWriter) firstLanded();
           return r;
         };
         const results = await Promise.all([run(opening), run(closure)]);
         w.store.readDisputeEvidence = realRead;
-        w.store.recordDisputeEvidence = realWrite;
+        w.store.commitPayment = realWrite;
         assert.deepEqual(results.map((r) => r.httpStatus), [200, 200], JSON.stringify(results.map((r) => r.body)));
         assert.ok(reads >= 3, "premise: the delivery whose write was refused read again");
         assert.equal(stateOf(paymentId), closedState[outcome], `first writer: ${firstWriter}`);
@@ -884,13 +887,14 @@ describe("dispute events in any order: each dispute's closed outcome stands", ()
     }
   });
 
-  it("dispute events change nothing but the state: amounts, tax, commission, tip, payout link and booking history stay", async () => {
+  it("a loss changes the state and Portava's returned fee, and nothing else: amounts, tax, commission, tip, payout link and booking history stay", async () => {
     const { paymentId, closure, opening } = await closedDispute("lost");
     const before = w.store.payments.get(paymentId)!;
     const bookingWrites = w.store.bookingStatusWrites.length;
     for (const d of [closure, opening]) assert.equal((await run(d)).httpStatus, 200);
     const after = w.store.payments.get(paymentId)!;
-    const rest = (p: object) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "state" && k !== "updatedAt"));
+    const rest = (p: object) => Object.fromEntries(Object.entries(p).filter(([k]) => !["state", "updatedAt", "platformFeeRefundedMinor", "lossAdjustmentMinor", "lastSnapshot"].includes(k)));
+    assert.deepEqual([after.platformFeeRefundedMinor, after.lossAdjustmentMinor], [800, 0]);
     assert.equal(after.state, "reversed");
     assert.ok(Date.parse(after.updatedAt) > Date.parse(before.updatedAt));
     assert.deepEqual(rest(after), rest(before));
@@ -910,7 +914,7 @@ describe("dispute events in any order: each dispute's closed outcome stands", ()
 
   it("the evidence write fails: nothing is booked, and the provider's retry applies it", async () => {
     const { paymentId, closure } = await closedDispute("lost");
-    w.store.failNext("recordDisputeEvidence");
+    w.store.failNext("commitPayment");
     assert.equal((await run(closure)).httpStatus, 503);
     assert.equal(stateOf(paymentId), "succeeded");
     assert.equal(chargebacks().length, 0);
@@ -919,20 +923,32 @@ describe("dispute events in any order: each dispute's closed outcome stands", ()
     assert.equal(chargebacks().length, 1);
   });
 
-  it("the chargeback cannot be posted after the loss is recorded: the loss holds the payment and ANY later delivery of that dispute posts it", async () => {
+  it("the chargeback cannot be posted: the loss is not recorded without it, the open dispute still holds the amount, and the provider's retry applies both", async () => {
     const { paymentId, opening, closure } = await closedDispute("lost");
+    assert.equal((await run(opening)).httpStatus, 200);
     w.ledger.setAvailable(false);
     assert.equal((await run(closure)).httpStatus, 503, "not acknowledged while the chargeback is owed");
-    assert.equal(stateOf(paymentId), "reversed", "the recorded loss already keeps the payment out of payouts");
+    assert.equal(stateOf(paymentId), "disputed", "the amount stays held");
     assert.equal(chargebacks().length, 0);
     w.ledger.setAvailable(true);
+    assert.equal((await run(w.fake.control.webhooks.redeliver(JSON.parse(closure.rawBody).id))).httpStatus, 200);
+    assert.equal(stateOf(paymentId), "reversed");
+    assert.equal(chargebacks().length, 1);
+  });
+
+  it("a loss an older worker recorded without its chargeback: ANY later delivery of that dispute posts it, once", async () => {
+    const { paymentId, opening, closure } = await closedDispute("lost");
+    const { disputeRef, amount, updatedAt } = JSON.parse(closure.rawBody).data.dispute;
+    w.store.disputeEvidence.set(paymentId, { [disputeRef]: { accepted: { state: "lost", ...amount, updatedAt }, reconcile: null } });
+    w.store.payments.set(paymentId, { ...w.store.payments.get(paymentId)!, state: "reversed" });
     const late = await run(opening);
     assert.equal(late.httpStatus, 200);
     assert.equal(late.body["outcome"], "stale", "the older opening changes nothing…");
     assert.equal(chargebacks().length, 1, "…but it re-asserts the chargeback the loss owes");
-    assert.equal((await run(w.fake.control.webhooks.redeliver(JSON.parse(closure.rawBody).id))).httpStatus, 200);
+    assert.equal((await run(closure)).httpStatus, 200);
     assert.equal(chargebacks().length, 1);
-    assert.equal(w.ledger.replays(), 1, "the closure's retry replayed the same posting");
+    assert.equal(w.ledger.replays(), 1, "the closure replayed the same posting");
+    assert.equal(w.ledger.balance("user_payable", BUDDY_PARTY, "USD"), 0, "and the share that worker did not know of is booked too");
   });
 
   it("the receipt cannot be marked after the posting: the redelivery converges without a second chargeback", async () => {
@@ -1063,7 +1079,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       assert.equal((await plan("2026-09")).amountMinor, 0);
       add("another");
       const next = await plan("2026-10");
-      assert.equal(next.amountMinor, 2800);
+      assert.equal(next.amountMinor, 3600, "the debt is the 3600 they were paid, not the 4400 disputed");
       const key = String(next.payoutId);
       w.store.payouts.set(key, { ...w.store.payouts.get(key)!, state: "paid", payoutRef: "po_next" });
       add("last");
@@ -2722,21 +2738,26 @@ describe("F1: concurrent deliveries for the same intent end in the newest state"
     const { paymentId, older, newest } = await confirmedWithEvents();
     let newerWritten: () => void = () => {};
     const newerDone = new Promise<void>((res) => { newerWritten = res; });
-    // Both payment writers are wrapped, so the interleaving is forced whichever one the processor uses.
-    const realCas = w.store.updatePaymentIfUnchanged;
+    let gated = 0;
+    // Every payment writer is wrapped, so the interleaving is forced whichever one the processor uses.
+    const realCas = w.store.updatePaymentIfUnchanged, realCommit = w.store.commitPayment;
     const realPlain = w.store.updatePayment;
     const gate = async <T>(patch: { lastSnapshot?: { state?: string } | null }, write: () => Promise<T>): Promise<T> => {
       const isNewer = patch.lastSnapshot?.state === "succeeded";
+      gated++;
       if (!isNewer && patch.lastSnapshot) await newerDone; // the stale write waits until the newer one has landed
       const r = await write();
       if (isNewer) newerWritten();
       return r;
     };
     w.store.updatePaymentIfUnchanged = (id, held, patch) => gate(patch, () => realCas(id, held, patch));
+    w.store.commitPayment = (id, held, patch, postings) => gate(patch, () => realCommit(id, held, patch, postings));
     w.store.updatePayment = (id, patch) => gate(patch, () => realPlain(id, patch));
     const [rOld, rNew] = await Promise.all([processPaymentWebhook(w.deps, older), processPaymentWebhook(w.deps, newest)]);
     w.store.updatePaymentIfUnchanged = realCas;
+    w.store.commitPayment = realCommit;
     w.store.updatePayment = realPlain;
+    assert.ok(gated >= 2, "premise: both deliveries wrote through a wrapped writer");
     assert.equal(rOld.httpStatus, 200, JSON.stringify(rOld.body));
     assert.equal(rNew.httpStatus, 200, JSON.stringify(rNew.body));
     const p = w.store.payments.get(paymentId)!;
@@ -3026,7 +3047,7 @@ describe("NEW-1: with PostgREST-form timestamps an applied intent event is repor
   function asPostgrest(store: MemoryStore): void {
     const realFind = store.findPaymentByIntent;
     const realList = store.listPaymentsForBooking;
-    const realCas = store.updatePaymentIfUnchanged;
+    const realCas = store.updatePaymentIfUnchanged, realCommit = store.commitPayment;
     store.findPaymentByIntent = async (p, ref) => {
       const r = await realFind(p, ref);
       return r.ok && r.value ? { ok: true, value: { ...r.value, updatedAt: pgForm(r.value.updatedAt) } } : r;
@@ -3037,6 +3058,7 @@ describe("NEW-1: with PostgREST-form timestamps an applied intent event is repor
     };
     // Postgres compares timestamptz as instants: hand the memory CAS the stored text form of the same instant.
     store.updatePaymentIfUnchanged = (id, held, patch) => realCas(id, { ...held, updatedAt: new Date(held.updatedAt).toISOString() }, patch);
+    store.commitPayment = (id, held, patch, postings) => realCommit(id, { ...held, updatedAt: new Date(held.updatedAt).toISOString() }, patch, postings);
   }
 
   it("premise: the two forms differ as text and agree as instants", () => {

@@ -116,6 +116,8 @@ import {
   type RecipientOnboardingLinkRequest,
   type RecipientOnboardingState,
   type RecipientSnapshot,
+  type DisputeReading,
+  type FindDisputeRequest,
   type FindRefundRequest,
   type RefundPaymentRequest,
   type RefundSearch,
@@ -260,12 +262,12 @@ export interface FakePaymentControl {
    */
   providerInitiatedPayout(recipientRef: string, amountMinor: number): PayoutSnapshot;
   /**
-   * Open a dispute on a captured payment, for the amount not yet refunded. The
+   * Open a dispute on a captured payment, for the amount not yet refunded or the part of it named. The
    * fake REPORTS disputes (as webhook events) and moves no balance for them:
    * who is debited for a dispute depends on the charge model and the account
    * type, which an adapter — not the fake — must get right.
    */
-  openDispute(intentRef: string, reasonCode?: string): DisputeSnapshot;
+  openDispute(intentRef: string, reasonCode?: string, amountMinor?: number): DisputeSnapshot;
   resolveDispute(disputeRef: string, outcome: "won" | "lost"): DisputeSnapshot;
   /**
    * A refund of a direct charge that was accepted and did not arrive (a closed card, say): the money is back with the
@@ -869,6 +871,16 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
         complete: true, requestIds: [nextRef("req")], checkedAt: at,
       });
     },
+    async findDispute(req: FindDisputeRequest): Promise<PaymentResult<DisputeReading>> {
+      const refused = gate("getPaymentIntent");
+      if (refused) return refused;
+      const r = findIntent(req.intent);
+      if (isRefusal(r)) return r;
+      const d = disputes.get(req.disputeRef);
+      if (!d) return paymentFailed(id, "not_found", "no such dispute");
+      const at = tick();
+      return paymentOk(id, { dispute: { ...disputeSnapshot(d), updatedAt: at }, intent: { ...intentSnapshot(r), updatedAt: at }, requestIds: [nextRef("req")], checkedAt: at });
+    },
     async readRefundParent(snapshot: RefundSnapshot) {
       const refund=refunds.get(snapshot.refundRef), parent=intents.get(snapshot.intentRef);
       if(!refund || !parent || refund.intentRef!==parent.intentRef || refund.recipientRef!==snapshot.recipientRef ||
@@ -968,7 +980,8 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
     async returnPlatformFee(req: ReturnPlatformFeeRequest): Promise<PaymentResult<PaymentIntentSnapshot>> {
       const refused = gate("returnPlatformFee") ?? validateReturnPlatformFee(id, req);
       if (refused) return refused;
-      return once("returnPlatformFee", req.idempotencyKey, req, () => {
+      // One step per total already returned, as the Stripe adapter keys it: a later, larger total is another step.
+      return once("returnPlatformFee", `${req.idempotencyKey}:${intents.get(req.intent.intentRef)?.platformFeeRefundedMinor ?? 0}`, req, () => {
         if (!capabilities.exactPlatformFeeReturn) return paymentUnavailable(id, "capability_not_supported", "this provider cannot return a stated platform fee");
         const r = findIntent(req.intent);
         if (isRefusal(r)) return r;
@@ -1294,7 +1307,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       return payoutSnapshot(newPayout(recipient, { amountMinor, currency: recipient.settlementCurrency }, null));
     },
 
-    openDispute(intentRef, reasonCode = "fraudulent") {
+    openDispute(intentRef, reasonCode = "fraudulent", amountMinor) {
       const r = requireControl(intents.get(intentRef), `payment intent ${intentRef}`);
       if (r.state !== "succeeded") throw new Error(`fake payment provider: ${intentRef} is ${r.state}; only a captured payment can be disputed`);
       const d: DisputeRecord = {
@@ -1302,7 +1315,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
         intentRef,
         recipientRef: r.recipientRef,
         state: "needs_response",
-        amount: { amountMinor: r.amountCapturedMinor - r.amountRefundedMinor, currency: r.amount.currency },
+        amount: { amountMinor: amountMinor ?? r.amountCapturedMinor - r.amountRefundedMinor, currency: r.amount.currency },
         reasonCode,
         updatedAt: tick(),
       };

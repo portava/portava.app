@@ -327,9 +327,9 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
       w.evidence(`P7-${first}-first`, { answers, payout: row, journal: await booked(b) });
       assert.deepEqual([row.state, row.reported, (await charge(b)).state, await agreed(b)], ["paid", "paid", "reversed", before_], "the provider's word is recorded and the booking is as agreed");
       if (first === "paid") {
-        assert.deepEqual([answers.paid, moves, (await booked(b)).payable], [[200, "applied"], [PAID, LOST], -CHARGE]);
+        assert.deepEqual([answers.paid, moves, (await booked(b)).payable], [[200, "applied"], [PAID, LOST], -NET]);
       } else {
-        assert.deepEqual([answers.paid, moves, (await booked(b)).payable], [[200, "applied"], [LOST, PAID], -CHARGE]);
+        assert.deepEqual([answers.paid, moves, (await booked(b)).payable], [[200, "applied"], [LOST, PAID], -NET]);
         assert.deepEqual(await run(id, await w.worker()), { payoutId: id, result: "skipped_paid" });
         assert.deepEqual(await named(id), []);
       }
@@ -342,7 +342,7 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
       await hear(await advance(id));
       const paid = await advance(id), back = await advance(id), lost = lose(await charge(b));
       for (const d of first === "paid" ? [paid, lost, back] : [lost, paid, back, paid]) await hear(d);
-      assert.deepEqual([(await payout(id)).state, (await booked(b)).payable, (await payoutMoves(b)).filter(([k]) => k === LOST[0])], ["returned", NET - CHARGE, [LOST]]);
+      assert.deepEqual([(await payout(id)).state, (await booked(b)).payable, (await payoutMoves(b)).filter(([k]) => k === LOST[0])], ["returned", 0, [LOST]]);
       assert.equal((await processed(back)).done, true);
       assert.equal((await charge(b)).payout_id, null);
       assert.equal(await plan(b, 1), null, "a lost charge is not paid out");
@@ -370,7 +370,7 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     await earnAgain();
     const adjusted = await sent(b, 2);
     assert.deepEqual(await w.all("SELECT amount_minor::int AS cash, adjustment_minor::int AS adjustment FROM rent_buddy_monthly_payouts WHERE id=$1", [adjusted]),
-      [{ cash: 2 * NET - CHARGE, adjustment: -CHARGE }]);
+      [{ cash: NET, adjustment: -NET }]);
     await hear(await advance(adjusted)); await hear(await advance(adjusted));
     await earnAgain();
     const next = await plan(b, 3);
@@ -383,7 +383,7 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     const paidRow = await w.one<Json>("SELECT to_jsonb(x) FROM public.rent_buddy_monthly_payouts x WHERE id=$1", [id]), before_ = await agreed(b);
     const lost = lose(await charge(b));
     assert.deepEqual([await hear(lost), await hear(lost), await hear(restated2(lost))], [[200, "applied"], [200, "duplicate"], [200, "stale"]]);
-    assert.deepEqual([await payoutMoves(b), (await booked(b)).payable, (await charge(b)).state, (await charge(b)).payout_id], [[PAID, LOST], -CHARGE, "reversed", id]);
+    assert.deepEqual([await payoutMoves(b), (await booked(b)).payable, (await charge(b)).state, (await charge(b)).payout_id], [[PAID, LOST], -NET, "reversed", id]);
     assert.deepEqual([await w.one<Json>("SELECT to_jsonb(x) FROM public.rent_buddy_monthly_payouts x WHERE id=$1", [id]), await agreed(b)], [paidRow, before_]);
   });
   it("P9 the worker stops after the loss is booked, before and after its event is marked done: one chargeback", async () => {
@@ -398,7 +398,7 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     await again.lose("webhook", lost);
     assert.equal((await processed(lost)).done, true, "finished, and the answer was lost");
     assert.deepEqual(await hear(lost, await w.worker()), [200, "duplicate"]);
-    assert.deepEqual([await payoutMoves(b), (await booked(b)).payable, (await charge(b)).state], [[PAID, LOST], -CHARGE, "reversed"]);
+    assert.deepEqual([await payoutMoves(b), (await booked(b)).payable, (await charge(b)).state], [[PAID, LOST], -NET, "reversed"]);
   });
 
   /** The same dispute report under a new event id. */
@@ -422,7 +422,8 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     assert.deepEqual([(await payout(id)).state, (await payout(id)).failure_code, await payoutMoves(b), await named(id)], ["planned", "no_answer_recorded", [LOST], ["payout_outcome_unknown", "unsent_payout_changed"]]);
     assert.deepEqual(await hear(created[0]!), [200, "applied"]);
     assert.equal((await payout(id)).payout_ref, JSON.parse(created[0]!.rawBody).data.payout.payoutRef, "the provider's own payout");
-    assert.equal(atProcessor(b), 0, "one payout left, once");
+    // Portava's fee went back to the Buddy for the lost charge (4393). The payout took the 36.00 that was there, once.
+    assert.equal(atProcessor(b), CHARGE - NET, "one payout left, once");
   });
 
   it("P11 a payout whose answer was lost, found again after the provider may have forgotten the request: not asked again, nothing released", async () => {
@@ -492,7 +493,7 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     assert.deepEqual([row.state, (await charge(b)).state], ["paid", "reversed"]);
     assert.deepEqual(await run(id), { payoutId: id, result: "skipped_paid" });
     assert.equal(moves.length, 2);
-    assert.equal(booked_.payable, -CHARGE);
+    assert.equal(booked_.payable, -NET);
   });
 
   it("P13 paid reported after the payout was recorded failed and its charge was planned again: refused and kept", async () => {

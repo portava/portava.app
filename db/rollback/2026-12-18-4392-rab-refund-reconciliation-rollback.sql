@@ -1,4 +1,4 @@
--- Undo 4392. Deploy the API without the Finance command first: until then a run of it answers 503 and changes nothing.
+-- Undo 4392. Undo 4393 first: it keeps its decisions under 4392's rules. Deploy the API without the Finance command first: until then a run of it answers 503 and changes nothing.
 -- Refused once Finance has settled anything, because the decisions are the only record of who settled it and why.
 -- The list of Finance operators goes with it. Keep a copy if it must be put back.
 BEGIN;

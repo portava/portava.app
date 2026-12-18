@@ -116,6 +116,8 @@ import {
   type RecipientSnapshot,
   type RefundPaymentRequest,
   type RefundSearch,
+  type DisputeReading,
+  type FindDisputeRequest,
   type FindRefundRequest,
   type RefundReason,
   type RefundSnapshot,
@@ -745,6 +747,19 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         seen: refunds.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null })),
         complete, requestIds, checkedAt: at,
       });
+    },
+
+    async findDispute(req: FindDisputeRequest): Promise<PaymentResult<DisputeReading>> {
+      const { intent: h } = req, account = h.recipientRef;
+      if (h.chargeModel !== "direct" || !account) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
+      const at = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso(), requestIds: string[] = []; // in whole seconds, as in findRefund
+      const r: Call = await send("GET", `/v1/disputes/${encodeURIComponent(req.disputeRef)}`, { account, requestIds });
+      if (!r.ok) return r.refusal;
+      const dispute = disputeSnapshot(r.body, account, at);
+      if (!dispute) return malformed("dispute");
+      const read = await readIntentFull(h, at, undefined, requestIds);
+      if (read.status !== "ok") return read.status === "failed" || read.status === "unavailable" ? read : malformed("payment intent");
+      return paymentOk(id, { dispute, intent: read.value, requestIds, checkedAt: at });
     },
 
     async returnPlatformFee(req: ReturnPlatformFeeRequest): Promise<PaymentResult<PaymentIntentSnapshot>> {
