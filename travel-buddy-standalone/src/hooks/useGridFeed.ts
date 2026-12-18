@@ -13,6 +13,7 @@ import { useState, useCallback, useRef, useLayoutEffect } from 'react';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, ANONYMOUS_VIEWER } from '../services/discoveryViewerScope.ts';
+import { clearViewerContext } from '../lib/viewerContext.ts';
 import { fetchGridFeed } from '../services/mediaFeed.ts';
 import type { MediaGridItem, GridFilter } from '../types/media.ts';
 
@@ -27,6 +28,9 @@ interface NearbyCoords {
 interface GridSlot {
   items: MediaGridItem[];
   nextCursor: string | null;
+  issuedCursors: Set<string>;
+  seenIds: Set<string>;
+  manual: boolean;
   sessionId: string;
   loading: boolean;
   error: string | null;
@@ -36,6 +40,9 @@ function newSlot(sessionId: string): GridSlot {
   return {
     items: [],
     nextCursor: null,
+    issuedCursors: new Set(),
+    seenIds: new Set(),
+    manual: false,
     sessionId,
     loading: false,
     error: null,
@@ -63,7 +70,9 @@ export interface GridFeedState {
 
   /** Load the first page (or refresh the current filter). */
   loadFeed: () => Promise<void>;
-  /** Append the next page. No-op when there is no next cursor or already loading. */
+  /** Continue explicitly, including after a failed or fully filtered page. */
+  continuePage?: () => Promise<void>;
+  /** Automatic scrolling only continues after a page that added rows. */
   loadMore: () => Promise<void>;
 }
 
@@ -124,20 +133,32 @@ export function useGridFeed(): GridFeedState {
       pending.current = null;
 
       if (result.ok && result.data) {
-        const data = result.data;
+        const { items, nextCursor } = result.data;
+        // Only a current, successfully checked page can advance the cursor.
+        // A retry must use the original cursor until then.
+        const added = items.filter(item => {
+          if (s.seenIds.has(item.id)) return false;
+          s.seenIds.add(item.id);
+          return true;
+        });
+        const repeated = !!nextCursor && s.issuedCursors.has(nextCursor);
+        if (nextCursor) s.issuedCursors.add(nextCursor);
         slotRef.current = {
-          ...slotRef.current,
-          items: cursor
-            ? [...slotRef.current.items, ...data.items]
-            : data.items,
-          nextCursor: data.nextCursor,
-          sessionId: data.sessionId || slotRef.current.sessionId,
+          ...s,
+          items: added.length ? s.items.concat(added) : s.items,
+          nextCursor: repeated ? null : nextCursor,
+          manual: added.length === 0,
           loading: false,
-          error: null,
+          error: repeated ? 'Refresh posts to continue.' : null,
         };
       } else {
+        const reset = result.errorKind === 'auth' || result.errorKind === 'eligibility';
+        // A tap may have queued the sibling list before this refusal arrived.
+        if (reset) clearViewerContext();
+        const retained = reset ? newSlot(genSessionId()) : s;
         slotRef.current = {
-          ...slotRef.current,
+          ...retained,
+          nextCursor: result.errorKind === 'cursor' ? null : retained.nextCursor,
           loading: false,
           error: result.message ?? 'Failed to load grid feed',
         };
@@ -169,13 +190,17 @@ export function useGridFeed(): GridFeedState {
     await fetchPage(currentFilter, null);
   }, [filter, fetchPage, rerender]);
 
-  const loadMore = useCallback(async () => {
-    const s = slotRef.current;
-    if (!s.nextCursor || s.loading) return;
-    await fetchPage(filter, s.nextCursor);
-  }, [filter, fetchPage]);
-
   const slot = slotRef.current;
+  const continuePage = useCallback(async () => {
+    // A queued scroll or tap from a previous filter/page must not consume
+    // the next cursor of a newer page, even in the same viewer session.
+    if (slotRef.current !== slot || slot.loading || !slot.nextCursor) return;
+    await fetchPage(filter, slot.nextCursor);
+  }, [slot, filter, fetchPage]);
+
+  const loadMore = useCallback(async () => {
+    if (!slot.error && !slot.manual) await continuePage();
+  }, [slot, continuePage]);
 
   return {
     filter,
@@ -185,5 +210,6 @@ export function useGridFeed(): GridFeedState {
     error: slot.error,
     loadFeed,
     loadMore,
+    continuePage: slot.nextCursor ? continuePage : undefined,
   };
 }

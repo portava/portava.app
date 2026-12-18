@@ -80,6 +80,7 @@ export interface MasonryGridProps {
   refreshing: boolean;
   onRefresh(): void;
   onLoadMore(): void;
+  footer?: React.ReactNode;
   onTilePress(item: MediaGridItem, index: number): void;
   onScrollOffsetChange?(offset: number): void;
   /** Prepare the saved viewport on mount. Only native scrolling changes visibility. */
@@ -154,7 +155,7 @@ function visibleTileKey(
 
 export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
   function MasonryGrid(
-    { items, refreshing, onRefresh, onLoadMore, onTilePress, onScrollOffsetChange, restoreOffset = 0 },
+    { items, refreshing, onRefresh, onLoadMore, footer, onTilePress, onScrollOffsetChange, restoreOffset = 0 },
     ref,
   ) {
     const { width: gridWidth, height: viewportHeight, onLayout } = useGridBox();
@@ -346,6 +347,7 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
             </View>
           ))}
         </View>
+        {footer}
       </ScrollView>
     );
   },
