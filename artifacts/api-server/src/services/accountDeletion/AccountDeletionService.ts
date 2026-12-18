@@ -567,7 +567,7 @@ async function executeAccountDeletionSteps(
     });
     if (!eventsOk) { warnings.push('Media event erasure unconfirmed — deletion remains pending before content removal'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   }
-  if (!await step(steps, 'delete_sourceless_moment_contributions', () => deleteSourcelessContributions(sc, userId))) { warnings.push('Shared moment contributions could not be removed — nothing they point at was erased; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+  if (!await step(steps, 'delete_sourceless_moment_contributions', () => deleteSourcelessContributions(sc, userId, !opts.contentOnly))) { warnings.push('Shared moment contributions could not be removed — nothing they point at was erased; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   const mediaOk = await step(steps, "erase_canonical_account_media", () =>
     eraseAccountMedia(sc, userId, {
       receipt,
@@ -1846,10 +1846,17 @@ async function refuseHeldAccount(sc: any, userId: string): Promise<void> {
 /** A contribution with no caption is only a pointer to the person's own post or
  * photo. Once that is erased the row would be empty, which the schema refuses, and
  * the refusal would undo the erasure of the post after its objects are gone.
- * A captioned one survives without the name, as 2139 ruled. */
-async function deleteSourcelessContributions(sc: any, userId: string): Promise<void> {
+ * A captioned one survives without the name, as 2139 ruled, but only in somebody
+ * else's moment. The person's own moment goes with the account, and so does all
+ * of it. Their own rows go first: two references emptied on one row make the
+ * database check its moment again, which fails if the moment has already gone. */
+async function deleteSourcelessContributions(sc: any, userId: string, momentsGo: boolean): Promise<void> {
   const result = await sc.from('shared_moment_contributions').delete().eq('contributor_id', userId).is('caption', null);
-  if (!isAbsentTable(result?.error)) must(result, 'delete sourceless moment contributions');
+  if (isAbsentTable(result?.error)) return;
+  must(result, 'delete sourceless moment contributions');
+  if (momentsGo) for await (const ids of ownedIds(sc, 'shared_moments', 'owner_id', userId)) {
+    must(await sc.from('shared_moment_contributions').delete().eq('contributor_id', userId).in('moment_id', ids), 'delete contributions to own moments');
+  }
 }
 
 async function releaseKeptProfileShares(sc: any, userId: string): Promise<void> {

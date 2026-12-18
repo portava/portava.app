@@ -73,6 +73,10 @@ describe('receipt stamp', () => {
     const all = receiptStamp(VERSION, ['storage-unconfirmed', 'identity-requests-unrecorded', 'earlier-counts-unknown'], { steps: [{ step: 'request_provider_verification_deletion', ok: false }], warnings: [] });
     assert.deepEqual(readReceiptStamp(all), { version: VERSION, caveats: [...RECEIPT_CAVEATS], recordsCaveats: true });
     assert.equal(receiptStamp(VERSION, [...RECEIPT_CAVEATS], none), all, 'a later clean attempt drops nothing');
+    const refused = [{ step: 'delete_storage:post-media', ok: false }], unrecorded = [...refused, { step: 'record_storage_outcome', ok: false }];
+    assert.equal(receiptStamp(VERSION, [], { steps: refused, warnings: [] }), `${VERSION}+storage-unconfirmed`);
+    assert.equal(receiptStamp(VERSION, [], { steps: unrecorded, warnings: ['post media objects may remain in storage'] }), VERSION, 'its rows were kept, so the retry finds every object');
+    assert.equal(receiptStamp(VERSION, ['storage-unconfirmed'], { steps: unrecorded, warnings: [] }), `${VERSION}+storage-unconfirmed`, 'what an earlier attempt lost stays lost');
     assert.equal(new Set(caveatWarnings(RECEIPT_CAVEATS)).size, RECEIPT_CAVEATS.length);
   });
   it('marks storage unconfirmed for a failed removal, a failed path read and a short one', () => {
@@ -260,7 +264,8 @@ describe('schema holds', () => {
   });
   it('holds a captioned contribution only where two would become the same row', async () => {
     const own = (id: string, moment_id: string, caption: string | null = 'SYNTHETIC') => ({ id, moment_id, caption, contributor_id: USER, post_id: null, media_asset_id: null });
-    const held = (...rows: Row[]) => accountErasureHold(store({ shared_moment_contributions: rows }).client, USER);
+    const held = (...rows: Row[]) => accountErasureHold(store({ shared_moments: [{ id: 'mine', owner_id: USER }, { id: 'm1', owner_id: ADMIN }], shared_moment_contributions: rows }).client, USER);
+    assert.equal(await held(own('1', 'mine'), own('2', 'mine'), { ...own('3', 'mine'), contributor_id: null }, own('4', 'm1')), null, 'their own moment goes with the account');
     assert.equal(await held(own('1', 'm1'), own('2', 'm2'), own('3', 'm1', null)), null);
     assert.equal(await held(own('1', 'm1'), own('2', 'm1')), 'erasure_held:moment_contributions');
     assert.equal(await held(own('1', 'm1'), { ...own('2', 'm1'), contributor_id: null }), 'erasure_held:moment_contributions');
@@ -278,6 +283,8 @@ describe('schema holds', () => {
     assert.match(refused('erasure_hold_not_permitted')!, /Trying again will not help/);
     assert.equal(refused('terminal_dispatch_unverified'), null);
     assert.equal(refused('erasure_held:ledger_records', [{}]), null, 'a later check, after content may be gone');
+    assert.match(erasureHoldRefusal({ ok: false, steps: [{ step: 'check_erasure_holds', error: 'erasure_held:ledger_records' }, { step: 'finalize_execution_claim', error: 'x' }] })!, /ledger records\..*still claimed.*reconciled\.$/);
+    assert.equal(erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: 'x' }, { step: 'finalize_execution_claim', error: 'x' }] }), null);
   });
 });
 

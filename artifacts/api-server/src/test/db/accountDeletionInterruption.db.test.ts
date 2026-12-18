@@ -480,7 +480,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     return id;
   };
   const stranger = async () => (await db.seedUser('erasure-other')).id;
-  const moment = async () => { const id = randomUUID(), owner = await stranger();
+  const moment = async (by?: string) => { const id = randomUUID(), owner = by ?? await stranger();
     await db.exec(`WITH trip AS (INSERT INTO trips(title,destination_city,owner_id) VALUES('SYNTHETIC','SYNTHETIC','${owner}') RETURNING id)
       INSERT INTO shared_moments(id,owner_id,title,trip_id) SELECT '${id}','${owner}','SYNTHETIC',id FROM trip`);
     return id;
@@ -554,6 +554,15 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await assertComplete(s);
     assert.deepEqual((await db.query<Row>(`SELECT contributor_id,post_id,media_asset_id,caption FROM shared_moment_contributions WHERE moment_id IN ('${id}','${second}') ORDER BY caption`)),
       [{ contributor_id: null, post_id: null, media_asset_id: null, caption: 'Kept words' }, { contributor_id: theirs, post_id: null, media_asset_id: null, caption: 'Their words' }]);
+  });
+  it('everything in a moment of their own goes with them, captions and approvals included', async () => {
+    const s = await subject(), theirs = await stranger(), own = await moment(s.user);
+    await db.exec(`INSERT INTO shared_moment_contributions(moment_id,contributor_id,approved_by,caption,post_id) SELECT '${own}','${s.user}','${s.user}','SYNTHETIC',id FROM posts WHERE author_id='${s.user}';
+      INSERT INTO shared_moment_contributions(moment_id,contributor_id,approved_by,caption) VALUES('${own}','${theirs}','${s.user}','Their words'),('${own}',NULL,NULL,'SYNTHETIC')`);
+    const outcomes = await replay(s);
+    assert.equal(ok(outcomes), 1, JSON.stringify(outcomes.map(outcome => outcome.steps.filter(step => !step.ok))));
+    await assertComplete(s);
+    assert.deepEqual(await db.query(`SELECT id FROM shared_moments WHERE id='${own}' UNION ALL SELECT id FROM shared_moment_contributions WHERE moment_id='${own}'`), []);
   });
   it('a profile share kept for another person\'s reply lets the identity go', async () => {
     const s = await subject(), shared = randomUUID(), other = await stranger();
@@ -630,6 +639,23 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const keys = emptied.map(row => String(row.key)), held = (key: string) => listed.has(key);
     assert.deepEqual(keys.filter(key => !held(key) && !(key in reviewed)), [], 'a new emptied column under a rule needs a hold or a reason');
     assert.deepEqual(Object.keys(reviewed).filter(key => !keys.includes(key)), [], 'a reviewed column no longer needs a reason');
+  });
+  it('every row the cascade empties twice before its parent goes has been reviewed', async () => {
+    // Two updates of one row in one transaction make PostgreSQL check its other
+    // keys again. If the parent went first, that refuses the whole deletion, and
+    // which goes first depends on the order the keys were created in.
+    const twice = await db.query<Row>(`${GONE_TABLES}, emptied AS (SELECT c.conrelid AS rel FROM pg_constraint c JOIN gone ON gone.rel=c.confrelid WHERE c.contype='f' AND c.confdeltype IN ('n','d') GROUP BY 1 HAVING count(*)>1)
+      SELECT DISTINCT e.rel::regclass::text AS key FROM emptied e JOIN pg_constraint k ON k.conrelid=e.rel AND k.contype='f' AND k.confdeltype NOT IN ('n','d') JOIN gone ON gone.rel=k.confrelid
+      WHERE k.confrelid NOT IN ('public.profiles'::regclass,'auth.users'::regclass) ORDER BY 1`);
+    const reviewed: Record<string, string> = {
+      shared_moment_contributions: 'delete_sourceless_moment_contributions removes their rows in their own moments', posts: 'erased or anonymised one by one before the identity',
+      live_place_recaps: 'the moment_recap hold', rent_buddy_policy_flags: 'a rent_a_buddy hold', rent_buddy_safety_events: 'a rent_a_buddy hold',
+      buddy_booking_change_requests: 'only the other party may answer', rent_buddy_earnings_ledger: 'needs a booking with oneself', rent_buddy_tag_consents: 'needs a request to oneself',
+      rent_buddy_payouts: 'needs an administrator who held and released the payout of their own booking', trust_reviews: 'needs an administrator who reviewed themselves',
+      safe_return_live_shares: 'needs somebody who is their own contact',
+    };
+    const keys = twice.map(row => String(row.key));
+    assert.deepEqual([keys.filter(key => !(key in reviewed)), Object.keys(reviewed).filter(key => !keys.includes(key))], [[], []]);
   });
   it('every trigger that can refuse the cascade\'s deletes has been reviewed', async () => {
     const raising = await db.query<Row>(`${GONE_TABLES}

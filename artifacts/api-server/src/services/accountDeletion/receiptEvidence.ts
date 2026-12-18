@@ -89,10 +89,12 @@ export const caveatWarnings = (caveats: readonly ReceiptCaveat[]): string[] => c
  * name those objects are deleted later in the same attempt. */
 const STORAGE_STEP = /^(delete_storage:.*|collect_.*_paths)$/, STORAGE_WARNING = /objects may remain in storage/;
 /** The stamp for a receipt written now: what was inherited, plus whatever this
- * attempt has already left unconfirmed. */
+ * attempt has already left unconfirmed. An attempt that could not record a refused
+ * removal stops there and keeps the rows, so its retry still finds each object. */
 export function receiptStamp(version: string, inherited: readonly ReceiptCaveat[], outcome: { steps: readonly DeletionStepResult[]; warnings: readonly string[] }): string {
   const caveats = new Set<ReceiptCaveat>(inherited), failed = outcome.steps.filter(({ ok }) => !ok).map(({ step }) => step);
-  if (failed.some(step => STORAGE_STEP.test(step)) || outcome.warnings.some(text => STORAGE_WARNING.test(text))) caveats.add('storage-unconfirmed');
+  const stillNamed = failed.includes('record_storage_outcome');
+  if (!stillNamed && (failed.some(step => STORAGE_STEP.test(step)) || outcome.warnings.some(text => STORAGE_WARNING.test(text)))) caveats.add('storage-unconfirmed');
   if (failed.includes('request_provider_verification_deletion')) caveats.add('identity-copy-unconfirmed');
   const ordered = RECEIPT_CAVEATS.filter(name => caveats.has(name));
   return ordered.length > 0 ? `${version}+${ordered.join('.')}` : version;

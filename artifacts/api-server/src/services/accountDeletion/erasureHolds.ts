@@ -114,11 +114,14 @@ async function isHeld(sc: any, userId: string, { owned, by, references }: typeof
 
 /** Captioned contributions stay without the name, the post and the photo (2139).
  * One moment can keep only one such row: the key treats missing values as equal.
- * A second one, or one left by someone who is already gone, refuses this one. */
+ * A second one, or one left by someone who is already gone, refuses this one.
+ * A moment of their own goes with the account, so nothing there has to be kept. */
 async function contributionsCollide(sc: any, userId: string): Promise<boolean> {
   const seen = new Set<string>(), table = 'shared_moment_contributions';
   for await (const ids of ownedIds(sc, table, 'contributor_id', userId)) {
-    const kept = await rowsOf(table, sc.from(table).select('moment_id').in('id', ids).not('caption', 'is', null));
+    const captioned = await rowsOf(table, sc.from(table).select('moment_id').in('id', ids).not('caption', 'is', null));
+    const own = captioned.length === 0 ? [] : await rowsOf('shared_moments', sc.from('shared_moments').select('id').eq('owner_id', userId).in('id', captioned.map(row => row.moment_id)));
+    const kept = captioned.filter(row => !own.some(({ id }) => id === row.moment_id));
     for (const { moment_id } of kept) { if (seen.has(moment_id)) return true; seen.add(moment_id); }
     if (kept.length > 0 && (await rowsOf(table, sc.from(table).select('moment_id').in('moment_id', kept.map(row => row.moment_id))
       .is('contributor_id', null).is('post_id', null).is('media_asset_id', null).limit(1))).length > 0) return true;
@@ -160,14 +163,16 @@ export async function uncheckedRecords(sc: any): Promise<UncheckedRecord[]> {
 }
 
 const NOTHING_NOW = 'This attempt erased nothing. An earlier attempt may already have removed content; the reconciliation report says so.';
+const STILL_CLAIMED = 'The request could not be released afterwards, so it is still claimed. Another attempt is refused until that claim is reconciled.';
 const REFUSALS: Record<string, string> = {
   [ERASURE_HOLD_UNREADABLE]: `Records that could block this deletion could not be read. ${NOTHING_NOW}`,
   [ERASURE_HOLD_FORBIDDEN]: `This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision. ${NOTHING_NOW}`,
 };
 /** The words for an operator when an attempt stopped on a hold before its first removal. */
-export function erasureHoldRefusal(outcome: { ok: boolean; steps: ReadonlyArray<{ error?: string }> }): string | null {
+export function erasureHoldRefusal(outcome: { ok: boolean; steps: ReadonlyArray<{ step?: string; error?: string }> }): string | null {
   const error = outcome.steps[0]?.error ?? '';
   if (outcome.ok) return null;
-  return error.startsWith(`${ERASURE_HELD}:`)
+  const refusal = error.startsWith(`${ERASURE_HELD}:`)
     ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}. ${NOTHING_NOW}` : REFUSALS[error] ?? null;
+  return refusal && outcome.steps.some(({ step }) => step === 'finalize_execution_claim') ? `${refusal} ${STILL_CLAIMED}` : refusal;
 }
