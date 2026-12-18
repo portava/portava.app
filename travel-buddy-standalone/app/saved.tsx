@@ -6,6 +6,7 @@
  * The Saved places entry includes Discovery and map wishlist bookmarks.
  */
 import React, { useState, useCallback, useRef } from 'react';
+import { savedPlacePath } from '../src/lib/savedPlaceDestination.ts';
 import { savedHashtagTarget } from '../src/services/hashtag';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
@@ -55,18 +56,22 @@ function EntityIcon({ type, size = 14 }: { type: string; size?: number }) {
 function routeForItem(item: CollectionItem): string | null {
   switch (item.entityType) {
     case 'post':      return `/post/${item.entityId}`;
-    case 'event':     return `/event/${item.entityId}`;
+    case 'event':     return item.title?.trim() ? `/event/${encodeURIComponent(item.entityId)}` : null;
     case 'trip':      return `/trip/${item.entityId}`;
     // entityId is the profile's user id (uuid) — the /u/ route resolves
     // uuid params to the canonical handle via its UuidHandleRedirect fallback.
     case 'profile':   return `/u/${item.entityId}`;
-    case 'place':     return `/place/${encodeURIComponent(item.placeId ?? item.entityId)}`;
+    case 'place': {
+      const { placeId, placeKey } = item;
+      if (!item.title?.trim() || !placeId) return null;
+      return savedPlacePath(placeId, 'place', { placeId, key: placeKey ?? placeId });
+    }
     case 'hashtag': {
       const tag = savedHashtagTarget(item.hashtagSlug, item.entityId);
       return tag ? `/hashtag/${tag.slug}?savedHashtagId=${tag.id}` : null;
     }
     case 'memory':    return `/memory/${encodeURIComponent(item.entityId)}`;
-    case 'gem':       return `/gems/${encodeURIComponent(item.entityId)}`;
+    case 'gem':       return item.title?.trim() ? `/gems/${encodeURIComponent(item.entityId)}` : null;
     case 'highlight': return `/highlights/${encodeURIComponent(item.entityId)}`;
     default:          return null;
   }
@@ -155,11 +160,13 @@ function PlaceThumb({ coverUrl }: { coverUrl: string | null }) {
 function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrganize: (item: CollectionItem) => void }) {
   const dest = routeForItem(item);
   const isPlace = item.entityType === 'place';
-  const title = item.entityType === 'hashtag' ? (dest ? `#${item.hashtagSlug}` : null) : item.title;
+  const title = item.entityType === 'hashtag' ? (dest ? `#${item.hashtagSlug}` : null) : item.title?.trim() || null;
+  const missingLabel = item.entityType === 'event' ? 'Event unavailable' : isPlace ? 'Place unavailable'
+    : item.entityType === 'gem' ? 'Gem unavailable' : item.entityType === 'hashtag' ? 'Hashtag unavailable' : item.entityId.slice(0, 8);
   const inner = (
     <View style={s.itemRow}>
       {isPlace ? (
-        <PlaceThumb coverUrl={item.coverUrl} />
+        <PlaceThumb coverUrl={dest ? item.coverUrl : null} />
       ) : (
         <View style={s.itemIcon}>
           <EntityIcon type={item.entityType} size={15} />
@@ -167,7 +174,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
       )}
       <View style={s.itemBody}>
         <Text style={s.itemTitle} numberOfLines={1}>
-          {title ?? (item.entityType === 'hashtag' ? 'Hashtag unavailable' : item.entityId.slice(0, 8))}
+          {title ?? missingLabel}
         </Text>
         <Text style={s.itemMeta}>{isPlace ? 'Place' : item.entityType}</Text>
       </View>
@@ -178,7 +185,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {dest ? (
-        <Pressable onPress={() => router.push(dest as any)} style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.7 }]}>
+        <Pressable accessibilityRole="link" accessibilityLabel={title ?? missingLabel} onPress={() => router.push(dest as any)} style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.7 }]}>
           {inner}
         </Pressable>
       ) : <View style={{ flex: 1 }}>{inner}</View>}

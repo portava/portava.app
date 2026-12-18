@@ -146,9 +146,14 @@ jest.mock('../../src/components/search/SearchResultCard', () => {
   const React = require('react');
   const { View, Text } = require('react-native');
   return {
-    SearchResultCard: ({ result }: { result: { id: string } }) =>
+    SearchResultCard: ({ result, onActionStateChange }: {
+      result: { id: string; type: string; actionState?: { isSaved?: boolean } };
+      onActionStateChange: (id: string, patch: { isSaved: boolean }) => void;
+    }) =>
       React.createElement(View, { testID: `result-${result.id}` },
         React.createElement(Text, null, result.id),
+        React.createElement(Text, { onPress: () => onActionStateChange(result.id, { isSaved: true }) },
+          result.type + (result.actionState?.isSaved ? ' bookmarked' : ' unmarked')),
       ),
   };
 });
@@ -223,6 +228,17 @@ const PAST_DEBOUNCE = { timeout: 3000 };
 
 describe('SearchScreen — a refusal is not an empty result set', () => {
   afterEach(() => { jest.clearAllMocks(); });
+
+  it('a bookmark update does not affect another result type with the same ID', async () => {
+    mockSearchUnified.mockResolvedValue({ ok: true, data: {
+      results: ['places', 'hidden_gems'].map(type => ({ type, id: 'shared-id', title: type, actionState: { isSaved: false } })),
+      nextCursor: null, timeLabel: null,
+    } });
+    const view = await render(<SearchScreen />);
+    await fireEvent.press(await view.findByText('hidden_gems unmarked', undefined, PAST_DEBOUNCE));
+    expect(view.getByText('hidden_gems bookmarked')).toBeTruthy();
+    expect(view.getByText('places unmarked')).toBeTruthy();
+  });
 
   it.each([['Create Event', '/events/create'], ['Post in Pulse', '/create']])(
     'empty search opens the right composer for %s', async (label, target) => {

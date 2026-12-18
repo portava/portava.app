@@ -552,10 +552,10 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
     runSearch(query, activeTab, nextCursor, currentIntent);
   }
 
-  function handleActionStateChange(resultId: string, updates: Record<string, boolean>) {
+  function handleActionStateChange(source: UnifiedSearchResult, resultId: string, updates: Record<string, boolean>) {
     setResults((prev) =>
       prev.map((r) =>
-        r.id === resultId
+        r.id === resultId && r.type === source.type && r.recommendationId === source.recommendationId
           ? { ...r, actionState: { ...(r.actionState ?? {}), ...updates } }
           : r,
       ),
@@ -945,9 +945,9 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           data={results}
           keyExtractor={(item) => `${item.type}:${item.id}`}
           renderItem={({ item }) => (
-            <VisibleRecommendation item={item.id} token={item.recommendationId}><SearchResultCard
+            <VisibleRecommendation item={item.id} token={item.recommendationId}><SearchResultCard key={item.recommendationId}
               result={item}
-              onActionStateChange={handleActionStateChange} onSearchTerm={submitSearch}
+              onActionStateChange={(id, change) => handleActionStateChange(item, id, change)} onSearchTerm={submitSearch}
             /></VisibleRecommendation>
           )}
           contentContainerStyle={{ paddingBottom: plainInset }}

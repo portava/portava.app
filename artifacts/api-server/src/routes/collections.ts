@@ -473,7 +473,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
     byType[row.entity_type].push(row.entity_id as string);
   }
 
-  const previewMap: Record<string, { title: string; coverUrl: string | null; placeId?: string; hashtagSlug?: string }> = {};
+  const previewMap: Record<string, { title: string; coverUrl: string | null; placeId?: string; placeKey?: string; hashtagSlug?: string }> = {};
 
   // Resolve each type
   await Promise.all(
@@ -641,7 +641,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
         } else if (type === "place") {
           const places = await collectionPlacePreviews(sc, user.id, ids);
           for (const [id, place] of places) {
-            previewMap[`place:${id}`] = { title: place.title, coverUrl: place.coverUrl, placeId: place.placeId };
+            previewMap[`place:${id}`] = { title: place.title, coverUrl: place.coverUrl, placeId: place.placeId, placeKey: place.key };
           }
         } else if (type === "highlight") {
           // Same defect, louder payload: a caption AND a media URL, for any
@@ -683,7 +683,10 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
       savedAt:    row.saved_at as string,
       title:      previewMap[`${row.entity_type}:${row.entity_id}`]?.title ?? null,
       ...(row.entity_type === "hashtag" ? { hashtagSlug: previewMap[`hashtag:${row.entity_id}`]?.hashtagSlug ?? null } : {}),
-      ...(row.entity_type === "place" ? { placeId: previewMap[`place:${row.entity_id}`]?.placeId ?? null } : {}),
+      ...(row.entity_type === "place" ? {
+        placeId: previewMap[`place:${row.entity_id}`]?.placeId ?? null,
+        placeKey: previewMap[`place:${row.entity_id}`]?.placeKey ?? null,
+      } : {}),
       coverUrl:   previewMap[`${row.entity_type}:${row.entity_id}`]?.coverUrl ?? null,
     })),
     hasMore,

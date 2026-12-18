@@ -222,14 +222,15 @@ beforeEach(() => {
   mockParams = { id: 'place-uuid-1' };
 });
 
-it('opens an unsynced map save with the current signed-in library and no invented canonical request', async () => {
-  mockParams = { id: 'node/42', savedPlaceId: 'node/42' };
+it.each(['node/42', 'legacy-favourite'])('reopens %s from the current library without an invented canonical request', async id => {
+  const synced = id === 'legacy-favourite';
+  mockParams = { id, savedPlaceId: id };
   jest.mocked(getPlaceLiveStatus).mockClear();
   jest.mocked(checkSaved).mockClear();
-  jest.mocked(loadSavedPlaces).mockResolvedValueOnce({ state: 'offline', unavailableSources: ['wishlist'],
-    places: [{ key: 'node/42', placeId: 'node/42', collectionEntityId: null, title: 'Pier market', pending: true,
-      city: 'Lima', country: 'Peru', latitude: 0, longitude: -77, savedAt: null, sources: ['wishlist'],
-      listIds: ['global'], collectionIds: [] }] });
+  jest.mocked(loadSavedPlaces).mockResolvedValueOnce({ state: synced ? 'ready' : 'offline', unavailableSources: synced ? [] : ['wishlist'],
+    places: [{ key: id, placeId: id, collectionEntityId: synced ? 'private-reference' : null, title: 'Pier market', pending: !synced,
+      city: 'Lima', country: 'Peru', latitude: 0, longitude: -77, savedAt: null, sources: synced ? ['collections'] : ['wishlist'],
+      listIds: synced ? [] : ['global'], collectionIds: synced ? ['mine'] : [] }] });
   const view = await render(<PlaceDetailScreen />);
   expect(await view.findByText('Pier market')).toBeTruthy();
   expect(view.getByText('0.0000, -77.0000')).toBeTruthy();
