@@ -26,8 +26,9 @@ jest.mock('../../CachedImage.tsx', () => ({
   CachedImage: ({ source }: any) => require('react').createElement(require('react-native').Text, null, source.uri),
 }));
 let mockViewer: string | null = 'host-1';
-// NOTE: exhaustive by design — the sheet reads only userId from the session.
-jest.mock('../../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId: mockViewer }) }));
+let mockSessionRevision = 1;
+// NOTE: exhaustive by design — the sheet reads the viewer and session revision.
+jest.mock('../../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId: mockViewer, sessionRevision: mockSessionRevision }) }));
 const mockGenerate = jest.fn();
 const mockGet = jest.fn();
 const mockAccept = jest.fn();
@@ -72,6 +73,7 @@ beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   jest.resetAllMocks();
   mockViewer = 'host-1';
+  mockSessionRevision = 1;
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockGenerate.mockImplementation(({ entityId }: any) => Promise.resolve(ready(entityId)));
   mockAccept.mockResolvedValue({ ok: true, data: { ok: true } });
@@ -213,6 +215,23 @@ describe('a retired opening', () => {
 });
 
 describe('viewer', () => {
+  it('a replacement sign-in by the same viewer retires the old acceptance', async () => {
+    const late = held();
+    mockAccept.mockReturnValueOnce(late.promise);
+    const ui = await render(sheet('A'));
+    await begin('Use this image');
+    mockSessionRevision++;
+    await ui.rerender(sheet('A'));
+    await late.release({ ok: true, data: { ok: true } });
+    expect(outcome()).toEqual(UNTOUCHED);
+    expect(screen.queryByText('fixture-A')).toBeNull();
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    await press('Try again');
+    expect(mockGenerate).toHaveBeenCalledTimes(2);
+    await press('Use this image');
+    expect(outcome()).toEqual({ applied: [['fixture-A']], dismissed: 1 });
+  });
+
   it('a switch retires the preview and never generates for an account that did not open the sheet', async () => {
     const late = held();
     mockAccept.mockReturnValueOnce(late.promise);

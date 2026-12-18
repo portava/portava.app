@@ -1380,7 +1380,7 @@ describe("visuals route — accept confirms the write before reporting success",
     beforeWrite?: (db: Record<string, any[]>) => void;
     readReply?: Reply;
     /** Replaces the UPDATE's reply. Nothing is written. */
-    writeReply?: Reply;
+    writeReply?: Reply | ((patch: { accepted_at: string }) => Reply);
     visual?: Record<string, any>;
   }
 
@@ -1404,7 +1404,10 @@ describe("visuals route — accept confirms the write before reporting success",
           if (patch && table === "generated_visuals") opts.beforeWrite?.(db);
           const rows = (db[table] ?? []).filter((r) => filters.every(([c, v]) => r[c] === v));
           if (patch) {
-            if (opts.writeReply) { updates.push({ patch, matched: 0 }); return opts.writeReply; }
+            if (opts.writeReply) {
+              updates.push({ patch, matched: 0 });
+              return typeof opts.writeReply === "function" ? opts.writeReply(patch) : opts.writeReply;
+            }
             for (const r of rows) Object.assign(r, patch);
             updates.push({ patch, matched: rows.length });
             // PostgREST returns no rows unless the caller asked for them.
@@ -1489,6 +1492,24 @@ describe("visuals route — accept confirms the write before reporting success",
   test("a write that affects no row is a 409", async () => {
     acceptFixture({ writeReply: { data: null, error: null } });
     assertRefused(await accept(), 409);
+  });
+
+  test("a returned receipt for another visual is not an acceptance", async () => {
+    acceptFixture({ writeReply: ({ accepted_at }) => ({ data: { id: OTHER_EVENT_ID, accepted_at }, error: null }) });
+    assertRefused(await accept(), 409);
+  });
+
+  test("a returned receipt for a previous acceptance is not the current write", async () => {
+    acceptFixture({ writeReply: { data: { id: VISUAL_ID, accepted_at: "2020-01-01T12:00:00+00:00" }, error: null } });
+    assertRefused(await accept(), 409);
+  });
+
+  test("a returned receipt for the same instant in Postgres format is confirmed", async () => {
+    acceptFixture({ writeReply: ({ accepted_at }) => ({
+      data: { id: VISUAL_ID, accepted_at: accepted_at.replace("Z", "+00:00") }, error: null,
+    }) });
+    assert.equal((await accept()).status, 200);
+    assert.equal(acceptedEvents().length, 1);
   });
 
   test("a returned row that does not carry the acceptance is not a confirmation", async () => {

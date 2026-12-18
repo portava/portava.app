@@ -165,7 +165,7 @@ async function settle<T>(call: () => Promise<VisualApiResult<T>>): Promise<Visua
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, onAccepted }: Props) {
-  const { userId: viewerId } = useSession();
+  const { userId: viewerId, sessionRevision } = useSession();
   const [phase, setPhase]       = useState<Phase>('generating');
   const [visualId, setVisualId] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -179,7 +179,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
 
   const scopeRef = useRef<Scope | null>(null);
   /** Who opened the sheet; undefined while it is closed. */
-  const openedBy = useRef<string | null | undefined>(undefined);
+  const openedBy = useRef<{ viewerId: string | null; sessionRevision: number } | undefined>(undefined);
 
   const isCurrent = (scope: Scope) => scopeRef.current === scope;
 
@@ -302,8 +302,10 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
   // A layout effect, so a retired scope's preview is never painted for the next one.
   useLayoutEffect(() => {
     if (!visible) { openedBy.current = undefined; return; }
-    const viewerChanged = openedBy.current !== undefined && openedBy.current !== viewerId;
-    openedBy.current = viewerId;
+    // A fresh sign-in can reuse the same user ID. Token refreshes retain this revision.
+    const viewerChanged = openedBy.current !== undefined &&
+      (openedBy.current.viewerId !== viewerId || openedBy.current.sessionRevision !== sessionRevision);
+    openedBy.current = { viewerId, sessionRevision };
 
     const scope: Scope = {
       viewerId, entityType, entityId, busy: false, poll: null, reads: new AbortController(),
@@ -322,7 +324,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
       setPhase('config');
     } else if (viewerChanged) {
       // This account did not open the sheet: never generate on its behalf.
-      fail('The signed-in account changed while this was open.', 'Account changed');
+      fail('Your sign-in changed while this was open.', 'Account changed');
     } else {
       void triggerGenerate(scope);
     }
@@ -332,7 +334,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
       stopPoll(scope);
       scope.reads.abort();
     };
-  }, [visible, viewerId, entityType, entityId]); // eslint-disable-line react-hooks/exhaustive-deps -- one scope per opening, viewer and entity
+  }, [visible, viewerId, sessionRevision, entityType, entityId]); // eslint-disable-line react-hooks/exhaustive-deps -- one scope per opening, viewer and entity
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
 

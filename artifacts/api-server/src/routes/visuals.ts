@@ -272,7 +272,12 @@ router.post(
       .select("id, accepted_at")
       .maybeSingle();
     if (writeErr) return sendError(res, "db_error", writeErr.message);
-    if (!accepted?.accepted_at) return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
+    // PostgreSQL can serialize the same timestamptz using +00:00 instead of Z.
+    if (!accepted || accepted.id !== req.params.id.toLowerCase() ||
+        typeof accepted.accepted_at !== "string" ||
+        Date.parse(accepted.accepted_at) !== Date.parse(now)) {
+      return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
+    }
     emitVisualEvent("visual_generation_accepted", {
       entity_type: v.entity_type,
       entity_id:   v.entity_id,
