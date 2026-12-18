@@ -1,4 +1,7 @@
 import React from 'react';
+import type { FlatListProps } from 'react-native';
+import * as owner from '../../../services/messagingOwnerRequest.ts';
+import * as transport from '../../../services/ownedApiRequest.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { AVPlaybackStatus, AVPlaybackStatusToSet } from 'expo-av';
@@ -12,6 +15,9 @@ type FocusEntry = { enter: () => (() => void); leave?: () => void };
 const mockFocusEntries = new Set<FocusEntry>();
 const mockAppListeners = new Set<(state: string) => void>();
 let mockTapToPlay = false;
+let mockMeasureViews = false;
+let mockListProps: FlatListProps<MediaFeedItem>;
+let mockListInstance: unknown;
 let mockSingleTap: () => void;
 let mockNativeStatus: (status: AVPlaybackStatus) => void;
 let mockShouldPlay = false;
@@ -45,7 +51,15 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
   const React = require('react');
+  function ObservedList(props: FlatListProps<MediaFeedItem>) {
+    mockListProps = props;
+    return React.createElement(actual.FlatList, {
+      ...props,
+      ref: (instance: unknown) => { mockListInstance = instance; },
+    });
+  }
   return new Proxy(actual, { get(target, key) {
+    if (key === 'FlatList' && mockMeasureViews) return ObservedList;
     if (key === 'Modal') return ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? React.createElement(actual.View, null, children) : null;
     if (key === 'AppState') return { currentState: 'active', addEventListener: (_event: string, listener: (state: string) => void) => {
       mockAppListeners.add(listener); return { remove: () => mockAppListeners.delete(listener) };
@@ -59,7 +73,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('../../../context/FeatureFlagsContext.tsx', () => ({
   ...jest.requireActual('../../../context/FeatureFlagsContext.tsx'),
-  useFeatureFlags: () => ({ isEnabled: (key: string) => key === 'media_captions_enabled' || key === 'media_dubbing_enabled' || key === 'MEDIA_WATCH_TAP_TO_PLAY_ENABLED' && mockTapToPlay, loading: false }),
+  useFeatureFlags: () => ({ isEnabled: (key: string) => (key === 'MEDIA_RANKING_ENABLED' && mockMeasureViews) || key === 'media_captions_enabled' || key === 'media_dubbing_enabled' || key === 'MEDIA_WATCH_TAP_TO_PLAY_ENABLED' && mockTapToPlay, loading: false }),
 }));
 jest.mock('../../../context/SessionContext.tsx', () => ({
   ...jest.requireActual('../../../context/SessionContext.tsx'),
@@ -231,4 +245,116 @@ it('preserves a manual tap pause across focus restoration without admitting auxi
   await waitFor(() => expect(view.getByLabelText('Audio language options')).toBeTruthy());
   expect(mockShouldPlay).toBe(true);
   expect(mockSounds).toHaveLength(0);
+});
+
+describe('Watch exposure from the mounted list', () => {
+  const sessionId = '11111111-1111-4111-8111-111111111111';
+  const first = { ...item, id: '33333333-3333-4333-8333-333333333333' };
+  const second = { ...item, id: '44444444-4444-4444-8444-444444444444' };
+  const props = { ...feedProps, sessionId, items: [first] };
+
+  function observe() {
+    mockMeasureViews = true;
+    // Use real video status handling and the reporting hook. Keep the transport local.
+    jest.spyOn(owner, 'captureMessagingOwnerRequest').mockReturnValue({
+      ownerId: 'viewer', sessionId: 'login', isCurrent: () => true, invalidate: jest.fn(),
+    });
+    const send = jest.spyOn(transport, 'fetchOwnedApi').mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ stored: true }),
+    });
+    let now = 10000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const play = async () => {
+      for (const positionMillis of [0, 250]) {
+        now += 250;
+        await act(async () => { mockNativeStatus({ ...playingStatus, positionMillis } as AVPlaybackStatus); });
+      }
+    };
+    return { play, send };
+  }
+
+  function tokenFor(row: MediaFeedItem) {
+    const { keyExtractor, onViewableItemsChanged } = mockListProps;
+    const token = { key: keyExtractor!(row, 0), item: row, index: 0, isViewable: true };
+    return async (visible = true) => {
+      await act(async () => { onViewableItemsChanged!({ viewableItems: visible ? [token] : [], changed: [{ ...token, isViewable: visible }] }); });
+    };
+  }
+
+  afterEach(() => { mockMeasureViews = false; });
+
+  it('autoplays immediately but counts forward playback only after native visibility', async () => {
+    const { play, send } = observe();
+    await render(<WatchFeedList {...props} />);
+    expect(mockShouldPlay).toBe(true);
+    await play();
+    expect(send).not.toHaveBeenCalled();
+    await tokenFor(first)();
+    await play();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(`/api/media/${first.id}/view`,
+      expect.objectContaining({ body: expect.objectContaining({ type: 'impression', sessionId, watchedMs: 250 }) }));
+  });
+
+  it('does not transfer visibility to the replacement after hiding the first row', async () => {
+    const { play, send } = observe();
+    const view = await render(<WatchFeedList {...props} />);
+    const old = tokenFor(first);
+    await old();
+    await view.rerender(<WatchFeedList {...props} items={[second]} />);
+    await old();
+    await play();
+    expect(send).not.toHaveBeenCalled();
+    expect(feedProps.onActiveIndexChange).toHaveBeenCalledTimes(1);
+    await tokenFor(second)();
+    await play();
+    expect(send.mock.calls.map(([path]) => path)).toEqual([`/api/media/${second.id}/view`]);
+  });
+
+  it('retains a visible row across a count update and stops on loss of visibility', async () => {
+    const { play, send } = observe();
+    const view = await render(<WatchFeedList {...props} />);
+    await tokenFor(first)();
+    await view.rerender(<WatchFeedList {...props} items={[{ ...first, commentCount: 4 }]} />);
+    await play();
+    expect(send).toHaveBeenCalledTimes(1);
+    await tokenFor(first)(false);
+    await play();
+    expect(mockShouldPlay).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('retires the native visibility timer on a feed change and restores the cached position', async () => {
+    observe();
+    const view = await render(<WatchFeedList {...props} />);
+    const originalList = mockListInstance;
+    expect(originalList).toBeTruthy();
+    await view.rerender(<WatchFeedList {...props} items={[first, second]} />);
+    expect(mockListInstance).toBe(originalList);
+    // RN uses the current key extractor when a delayed viewability timer runs.
+    // A different feed must dispose that timer, even with the same first post.
+    await view.rerender(<WatchFeedList {...props} sessionId={assetId} items={[first, second]} activeIndex={1} />);
+    expect(mockListInstance).not.toBe(originalList);
+    expect(mockListProps.initialScrollIndex).toBe(1);
+    const nextList = mockListInstance;
+    await view.rerender(<WatchFeedList {...props} sessionId={assetId} items={[first, second]} activeIndex={0} />);
+    expect(mockListInstance).toBe(nextList);
+    expect(mockListProps.initialScrollIndex).toBe(1);
+  });
+
+  it('requires a fresh observation for the same post in another feed session', async () => {
+    const { play, send } = observe();
+    const view = await render(<WatchFeedList {...props} />);
+    const old = tokenFor(first);
+    await old();
+    await view.rerender(<WatchFeedList {...props} sessionId={assetId} items={[{ ...first }]} />);
+    await old();
+    await play();
+    expect(send).not.toHaveBeenCalled();
+    await tokenFor(first)();
+    await play();
+    expect(send.mock.calls.map(([, options]) => options?.body)).toEqual([
+      expect.objectContaining({ sessionId: assetId, type: 'impression' }),
+    ]);
+  });
 });

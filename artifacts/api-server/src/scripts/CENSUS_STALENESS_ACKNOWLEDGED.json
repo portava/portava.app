@@ -3044,7 +3044,7 @@
         "travel-buddy-standalone/src/services/media/postcardForeground.ts": "2f57da6381c761c6b2f1099ea9ee32ae8994e6a8",
         "travel-buddy-standalone/src/services/media/publicationCheckpoint.ts": "5d3e7ce2677f58852c3b0a0ba9ac6a064d99eea6",
         "travel-buddy-standalone/src/services/media/storyForeground.ts": "cf08e0a742724d40e6f81aa192819f0b7fcbf72c",
-        "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "0abf79a510707ecabcb68c6fafc3c3a6573d591d",
+        "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "3d9817e16d8fecd84336888d0e13d5742471aa94",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "cdb8b84d8ff21ba5126dad1d9f70728f9771c519",
         "travel-buddy-standalone/app/gems/submit.tsx": "9aa925e4fd07625718633e422cfa6488a33e0e28",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
@@ -3086,7 +3086,8 @@
         "travel-buddy-standalone/src/features/media/__tests__/mediaContrast.test.ts": "278ee2358566864fd9d8e42098b0055b7bd86719",
         "travel-buddy-standalone/src/hooks/useGemsFeed.ts": "46379849b60523ecaca462eb21ef4103ae45977e",
         "travel-buddy-standalone/src/hooks/useWatchFeed.ts": "827b95ccd0dfa6ce81d8b8c845963cc9d5a9db34",
-        "travel-buddy-standalone/src/services/mediaInteractions.ts": "fb36041e2340d16cf74c3996e8856633c1a17a10"
+        "travel-buddy-standalone/src/services/mediaInteractions.ts": "fb36041e2340d16cf74c3996e8856633c1a17a10",
+        "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.auxiliaryEligibility.component.test.tsx": "54ab66046b6f4e758deb3d543ff2d8b5eb56b656"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -3228,7 +3229,8 @@
       "review20261217GridRefresh": "Reviewed GridFeed and its two new restoration checks. Pull-to-refresh clears the old offset on both the view and the store. A newer scroll or filter retires the delayed restore. Loading, item access, tap and feed contracts are unchanged. Updated the retry color citation only. No grade change.",
       "review20261217GridReturn": "Grid now uses the current viewer and owned request on every page and scopes the adjacent-item list to the tapped destination. Remounts retire earlier positions, responses and taps. The same two columns, tile geometry, 50% playback threshold and page dots remain. Only media activation and retention moved. Existing viewer tests now use the tapped id, and mounted cases cover late navigation, refresh and audience changes. These are local changes and do not alter the earlier census grades or prove device rendering.",
       "review20261217GridPaging": "The Grid still reads one checked page per request. An explicit continuation now covers a fully filtered or short page. A failed append leaves prior rows for a bounded retry, and invalid or repeated cursors offer a fresh read. Unread eligibility sources, an unexpected session or refused access retire the list and its queued viewer context. Reviewed the existing retry fill, the new footer, and mounted tests using the real Grid service and synthetic replies. No change to the server gate, tile geometry or ranking.",
-      "review20261217MediaPreferences": "Reviewed both menu preference reasons and their typed dispatch. Watch and Grid suppress confirmed post hides. A Gem dismissal stays in this viewer's Media session only. A missing typed Gem cannot hide a same-ID post. Unread eligibility, cursor continuation after dismissal, failures, retries, account changes and stale pages have mounted cases. Existing moderation, optional counts, the private post writer and ranking are unchanged. The contrast check follows Grid's current retry callback and unchanged fill. This review does not certify device rendering. A refusal from either Watch tab leaves a fresh retry on the visible tab."
+      "review20261217MediaPreferences": "Reviewed both menu preference reasons and their typed dispatch. Watch and Grid suppress confirmed post hides. A Gem dismissal stays in this viewer's Media session only. A missing typed Gem cannot hide a same-ID post. Unread eligibility, cursor continuation after dismissal, failures, retries, account changes and stale pages have mounted cases. Existing moderation, optional counts, the private post writer and ranking are unchanged. The contrast check follows Grid's current retry callback and unchanged fill. This review does not certify device rendering. A refusal from either Watch tab leaves a fresh retry on the visible tab.",
+      "review20261217WatchVisibility": "Combined checkout only. Watch autoplay keeps its existing policy. Credit waits for native visibility at the same index for the current post and feed session. The native list retires its visibility timer on a feed switch. Mounted cases cover delayed callbacks, same-ID tab changes, replacement, count updates, loss of visibility and cached position. Existing media grades and reporting thresholds stand."
     },
     {
       "census": "census-sensing.md",

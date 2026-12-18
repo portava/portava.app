@@ -68,6 +68,7 @@ interface CellWrapperProps {
   sessionId?: string;
   item: MediaFeedItem;
   isActive: boolean;
+  observed: boolean;
   playbackEligible: boolean;
   isMuted: boolean;
   currentUserId?: string;
@@ -85,6 +86,7 @@ const CellWrapper = React.memo(function CellWrapper({
   sessionId,
   item,
   isActive,
+  observed,
   playbackEligible,
   isMuted,
   currentUserId,
@@ -373,7 +375,7 @@ const CellWrapper = React.memo(function CellWrapper({
         ref={cellVideoHandle}
         id={item.id}
         sessionId={sessionId}
-        observationEligible={!isScrubbing}
+        observationEligible={observed && !isScrubbing}
         videoUrl={item.videoUrl}
         posterUrl={item.posterUrl}
         isActive={effectiveActive}
@@ -517,7 +519,14 @@ export function WatchFeedList({
   savedSet,
 }: WatchFeedListProps) {
   const insets = useSafeAreaInsets();
-  const [hasVisibleItem, setHasVisibleItem] = useState(true);
+  // Autoplay can start before native layout. Only a matching token permits credit.
+  // undefined is initial playback, null is a confirmed empty viewport.
+  const [visible, setVisible] = useState<{ index: number; key: string } | null>();
+  const [start, setStart] = useState({ sessionId, index: activeIndex });
+  if (start.sessionId !== sessionId) {
+    setStart({ sessionId, index: activeIndex });
+    setVisible(undefined);
+  }
   const tapToPlayPolicy = useMediaSurfaceDecisions().tapToPlay;
   const tapToPlay = !autoplayOnView && tapToPlayPolicy;
   const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView }); // census-media §34 (F2): tapToPlay false — the seed — is today's autoplaying manager and cells
@@ -561,20 +570,32 @@ export function WatchFeedList({
 
   // ── Viewability ────────────────────────────────────────────────────────────
 
-  const onActiveIndexChangeRef = useRef(onActiveIndexChange);
-  useEffect(() => {
-    onActiveIndexChangeRef.current = onActiveIndexChange;
-  }, [onActiveIndexChange]);
+  const keyExtractor = useCallback((item: MediaFeedItem) => item.id, []);
+  const latest = useRef({ sessionId, items, onActiveIndexChange });
+  React.useLayoutEffect(() => {
+    latest.current = { sessionId, items, onActiveIndexChange };
+    if (visible && items[visible.index]?.id !== visible.key) setVisible(undefined);
+  }, [sessionId, items, onActiveIndexChange, visible]);
 
-  const onViewableItemsChanged = useRef(
+  const { setActiveId } = playback;
+  const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
-      setHasVisibleItem(viewableItems.length > 0);
-      if (viewableItems.length === 0) { void playback.setActiveId(null); return; }
+      const current = latest.current;
+      if (current.sessionId !== sessionId) return;
+      if (viewableItems.length === 0) {
+        setVisible(null);
+        void setActiveId(null);
+        return;
+      }
+      // A delayed callback after a hide cannot select the replacement at this index.
       const first = viewableItems[0];
-      const idx = first.index ?? 0;
-      onActiveIndexChangeRef.current(idx);
-      const item = first.item as MediaFeedItem;
-      playback.setActiveId(item.id);
+      const idx = first.index;
+      if (!first.isViewable || idx == null) return;
+      const item = current.items[idx];
+      if (!item || first.item?.id !== item.id || first.key !== item.id) return;
+      setVisible({ index: idx, key: first.key });
+      current.onActiveIndexChange(idx);
+      void setActiveId(item.id);
 
       // Increment seen-video counter for swipe hint discovery
       videoSeenCountRef.current += 1;
@@ -582,7 +603,8 @@ export function WatchFeedList({
         setShowSwipeHint(true);
       }
     },
-  ).current;
+    [sessionId, setActiveId],
+  );
 
   // ── Render item ────────────────────────────────────────────────────────────
 
@@ -591,7 +613,8 @@ export function WatchFeedList({
       <CellWrapper
         sessionId={sessionId}
         item={item}
-        isActive={hasVisibleItem && index === activeIndex}
+        isActive={visible !== null && index === activeIndex}
+        observed={visible?.index === index && visible.key === item.id}
         playbackEligible={playback.playbackEligible}
         isMuted={isMuted}
         currentUserId={currentUserId}
@@ -604,12 +627,10 @@ export function WatchFeedList({
         showSwipeHint={showSwipeHint} tapToPlay={tapToPlay}
       />
     ),
-    [sessionId, activeIndex, hasVisibleItem, isMuted, currentUserId, onComment, onSave, onMore,
+    [sessionId, activeIndex, visible, isMuted, currentUserId, onComment, onSave, onMore,
       playback.registerRef, playback.unregisterRef, playback.playbackEligible, savedSet,
       showSwipeHint, tapToPlay],
   );
-
-  const keyExtractor = useCallback((item: MediaFeedItem) => item.id, []);
 
   const getItemLayout = useCallback(
     (_: unknown, index: number) => ({
@@ -622,7 +643,10 @@ export function WatchFeedList({
 
   return (
     <View style={s.root}>
+      {/* Retire native minimumViewTime timers on feed switches only. */}
       <FlatList
+        key={sessionId}
+        initialScrollIndex={sessionId && start.index > 0 && start.index < items.length ? start.index : undefined}
         data={items}
         style={s.list}
         renderItem={renderItem}
