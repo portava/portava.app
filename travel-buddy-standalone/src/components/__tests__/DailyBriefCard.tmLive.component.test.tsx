@@ -102,6 +102,21 @@ describe('COMP-F14 daily brief actions', () => {
     expect(calls.some((c) => c.method === 'POST' && c.url === `http://api.test/api/trips/${TRIP}/daily-brief/actions/view_plan`)).toBe(true);
   });
 
+  it('carries the acknowledged prompt and meetup through the fallback URL exactly once', async () => {
+    const params = {prompt:'Dinner 50% off? A+B & 米', meetupId:'m1', meetupLocation:'Gate%20A', meetupTime:'18:00'};
+    const action = {id:'qa_telegraph', label:'Ask Telegraph', kind:'ask_telegraph', params};
+    serve((_,method) => method === 'GET' ? GET_OK(brief({quickActions:[action]})) :
+      {status:200,body:{ok:true,tripId:TRIP,actionId:action.kind}});
+    const view = await render(<DailyBriefCard tripId={TRIP} />);
+    await fireEvent.press(await view.findByTestId('daily-brief-action-ask_telegraph'));
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+    const expected = new URLSearchParams({
+      telegraphPrompt:params.prompt, telegraphMeetupId:params.meetupId,
+      telegraphMeetupTime:params.meetupTime, telegraphMeetupLocation:params.meetupLocation,
+    });
+    expect(router.push).toHaveBeenCalledWith(`/trip/${TRIP}?${expected}`);
+  });
+
   it('a refused action says so and does not navigate', async () => {
     serve((url, method) => {
       if (method === 'GET' && url.includes('/daily-brief')) return GET_OK();

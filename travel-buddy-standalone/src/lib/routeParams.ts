@@ -49,3 +49,23 @@ export function firstParam(v: string | string[] | undefined): string | null {
   if (Array.isArray(v)) return v[0] ?? null;
   return v ?? null;
 }
+
+/**
+ * Query text has already passed through URLSearchParams in Expo Router.
+ * The local hook can decode literal sequences such as %20 again. Use the
+ * original route value only when it agrees with the local screen's value.
+ * Absent is undefined. Ambiguous or conflicting input is null.
+ */
+export function singleQueryText(route: object | undefined, key: string, local: unknown): string | null | undefined {
+  if (local === undefined) return undefined;
+  if (typeof local !== 'string') return null;
+  if (!route || !Object.prototype.hasOwnProperty.call(route, key)) return local;
+  const original: unknown = Reflect.get(route, key);
+  if (typeof original !== 'string') return null;
+  if (original === local) return original;
+  try {
+    return decodeURIComponent(original) === local ? original : null;
+  } catch {
+    return null;
+  }
+}
