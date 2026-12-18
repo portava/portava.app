@@ -179,7 +179,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
                   if (!access.isCurrent()) return;
                   const del = await deleteMemory(memory.id, { access }); // HM-F09: a refused delete is said, not hidden behind router.back()
                   if (!access.isCurrent()) return;
-                  if (del.ok) router.back(); else Alert.alert('Could not delete', 'The memory was not deleted. Please try again.');
+                  if (del.ok) returnFromMemory(); else Alert.alert('Could not delete', 'The memory was not deleted. Please try again.');
                 },
               },
             ],
@@ -286,7 +286,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
   if (loading) {
     return (
       <View style={[s.centered, { paddingTop: insets.top }]}>
-        <ActivityIndicator color={color.signal} />
+        <ActivityIndicator color={color.signal} /><GoBackLink />
       </View>
     );
   }
@@ -299,9 +299,9 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
         {id && userId ? <Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={load} style={s.backLink}>
           <Text style={s.backLinkText}>Retry</Text>
         </Pressable> : null}
-        <Pressable onPress={() => router.back()} style={s.backLink}>
-          <Text style={s.backLinkText}>Go back</Text>
-        </Pressable>
+        {/* Shown in every one of these states: signed out, missing, withdrawn
+            or unreadable, it is the only way off the screen. */}
+        <GoBackLink />
       </View>
     );
   }
@@ -312,7 +312,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable onPress={returnFromMemory} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle} numberOfLines={1}>
@@ -579,3 +579,17 @@ import type { MemoryWithParticipants } from '../../src/services/memorySocial.ts'
 import { MemoryActionBar, isAutoAction } from '../../src/features/memories/actions/MemoryActionBar.tsx';
 import { MemoryResurfacingControl } from '../../src/features/memories/MemoryResurfacingControl.tsx';
 import { RememberTogetherPanel } from '../../src/features/memories/RememberTogetherPanel.tsx'; // §5 (census H53): appended so no cited line moves
+
+/** A Memory opened from a shared link is the only screen in the stack. */
+function returnFromMemory() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/(tabs)/');
+}
+
+function GoBackLink() {
+  return (
+    <Pressable onPress={returnFromMemory} accessibilityRole="button" accessibilityLabel="Go back" style={s.backLink}>
+      <Text style={s.backLinkText}>Go back</Text>
+    </Pressable>
+  );
+}

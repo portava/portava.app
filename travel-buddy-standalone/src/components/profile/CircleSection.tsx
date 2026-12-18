@@ -3,7 +3,8 @@
  * Renders: heading, stacked avatar chips, "N people you both know", "See all" link.
  * Returns null when viewer is unauthenticated, viewing own profile, or no mutuals.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
+import { usePrivateFocusEffect } from '../../hooks/usePrivateSurfaceKey.ts';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
 import { router } from 'expo-router';
@@ -23,10 +24,9 @@ export function CircleSection({ targetUserId }: Props) {
   const [mutuals, setMutuals] = useState<MutualFollowUser[]>([]);
   const [ready, setReady] = useState(false);
 
-  useEffect(() => {
+  usePrivateFocusEffect(useCallback(() => {
     if (!isAuthed || !targetUserId || viewerId === targetUserId) {
-      setReady(true);
-      return;
+      return () => {};
     }
     let alive = true;
     getMutualFollows(targetUserId).then((result) => {
@@ -34,8 +34,12 @@ export function CircleSection({ targetUserId }: Props) {
       setMutuals(result);
       setReady(true);
     });
-    return () => { alive = false; };
-  }, [isAuthed, targetUserId, viewerId]);
+    return () => {
+      alive = false;
+      setMutuals([]);
+      setReady(false);
+    };
+  }, [isAuthed, targetUserId, viewerId]));
 
   // Don't render anything until the fetch settles (avoids layout jump)
   if (!ready || !isAuthed || viewerId === targetUserId) return null;

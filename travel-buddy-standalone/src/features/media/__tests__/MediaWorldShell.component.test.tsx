@@ -27,7 +27,7 @@ import { getPerspectiveViewerContext, clearPerspectiveViewerContext } from '../s
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: (href: unknown) => mockPush(href), back: () => {}, replace: () => {} },
+  router: { push: (href: unknown) => mockPush(href), back: () => {}, replace: () => {} }, useLocalSearchParams: () => ({}),
 }));
 
 const TRIP = '33333333-3333-3333-3333-333333333333';
@@ -320,5 +320,75 @@ describe('MediaWorldShell', () => {
     // engagement and places the viewer by their trip, never GPS.
     expect(screen.getByText(/people you follow, and how fresh and useful a perspective is/)).toBeTruthy();
     expect(screen.queryByText(/creators you engage with/)).toBeNull();
+  });
+});
+
+// ── View Place, from the lens tap to the route's push ─────────────────────────
+// Appended at the tail so no line cited above moves. The whole caller path is
+// real: lens tap → handoff builder → staged context → app/media-perspective/[id]
+// → MediaPerspectiveViewerScreen → onViewPlace → router.push.
+import MediaPerspectiveRoute from '../../../../app/media-perspective/[id].tsx';
+// NOTE: intentionally exhaustive — stamp controls make their own network call and are not under test.
+jest.mock('../../../components/stamps/StampButton.tsx', () => ({ StampButton: () => null }));
+
+const placePushes = () => mockPush.mock.calls.map(([href]) => String(href)).filter((href) => href.startsWith('/place/'));
+
+/** Mount the real route over whatever the shell staged, and tap View Place when it is offered. */
+async function tapViewPlaceOnTheRoute(): Promise<boolean> {
+  await screen.unmount();
+  await render(
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <MediaPerspectiveRoute />
+    </SafeAreaProvider>,
+  );
+  expect(screen.getByLabelText('Ask Compass')).toBeTruthy(); // the viewer is up, with media on screen
+  const button = screen.queryByLabelText('View place');
+  if (button) await fireEvent.press(button);
+  return button !== null;
+}
+
+describe('World shell → contextual viewer → View Place', () => {
+  it.each([
+    ['event', 'Beach Festival'],
+    ['trip', 'Vietnam'],
+  ])('a perspective with no place in the %s "%s" never opens /place/<that id>', async (kind, title) => {
+    await render(<Shell cityName="Da Nang" lat={16.05} lng={108.22} />);
+    await openLens('Experiences');
+    await waitFor(() => expect(screen.getByLabelText(title)).toBeTruthy());
+    await fireEvent.press(screen.getByLabelText(title));
+    expect(getPerspectiveViewerContext()?.input.kind).toBe(kind);
+    const offered = await tapViewPlaceOnTheRoute();
+    expect(placePushes()).toEqual([]);
+    expect(offered).toBe(false);
+  });
+
+  it('a person\'s perspective with no place never opens /place/<that person\'s id>', async () => {
+    await render(<Shell cityName="Da Nang" />);
+    await openLens('People');
+    await waitFor(() => expect(screen.getAllByLabelText('Perspective').length).toBeGreaterThan(0));
+    await fireEvent.press(screen.getAllByLabelText('Perspective')[0]!);
+    expect(getPerspectiveViewerContext()?.input.entityId).toBe('maya');
+    const offered = await tapViewPlaceOnTheRoute();
+    expect(placePushes()).toEqual([]);
+    expect(offered).toBe(false);
+  });
+
+  it('a Place open still reaches that place', async () => {
+    const PLACE = '66666666-6666-6666-6666-666666666666';
+    mockChangingNow = [{ id: 'ch1', placeId: PLACE, title: 'Filling up on An Thuong', freshness: 'fresh', heroMedia: [] }];
+    const { mapPlaceCurrentView } = jest.requireActual('../services/mediaProjection.ts');
+    mockFetchPlaceView.mockResolvedValue({
+      ok: true,
+      data: mapPlaceCurrentView({
+        place: { id: PLACE, name: 'An Thuong' },
+        perspectives: { groups: [{ key: 'nightlife', label: 'Nightlife', perspectiveCount: 1, media: [{ id: 'h1', mediaType: 'image', placeId: PLACE, placeLabel: 'An Thuong' }] }] },
+      }),
+    });
+    await render(<Shell cityName="Da Nang" lat={16.05} lng={108.22} />);
+    await waitFor(() => expect(screen.getByLabelText('Filling up on An Thuong')).toBeTruthy());
+    await fireEvent.press(screen.getByLabelText('Filling up on An Thuong'));
+    await waitFor(() => expect(getPerspectiveViewerContext()).not.toBeNull());
+    expect(await tapViewPlaceOnTheRoute()).toBe(true);
+    expect(placePushes()).toEqual([`/place/${PLACE}`]);
   });
 });

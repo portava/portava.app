@@ -74,7 +74,7 @@ import {
   activeGroupKeyAt,
   groupLabelFor,
   firstIndexOfGroup,
-  relatedPerspectives,
+  relatedPerspectives, canonicalPlaceIdFor,
 } from '../state/perspectiveViewer.ts';
 import { relativeAgeLabel } from '../state/freshness.ts'; import { MediaContextSheet } from '../components/MediaContextSheet.tsx'; // §7 (census-media §19) — on this line so nothing below moves
 
@@ -186,7 +186,7 @@ export function MediaPerspectiveViewerScreen({
           <PerspectiveContext
             media={activeMedia}
             perspectiveLabel={activeLabel}
-            entityId={collection.entityId}
+            entityId={collection.entityId} placeId={canonicalPlaceIdFor(collection, activeMedia)}
             onViewPlace={onViewPlace}
             onAskCompass={onAskCompass}
           />
@@ -461,13 +461,13 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
 function PerspectiveContext({
   media,
   perspectiveLabel,
-  entityId,
+  entityId, placeId,
   onViewPlace,
   onAskCompass,
 }: {
   media: MediaProjection;
   perspectiveLabel: string | null;
-  entityId: string | null;
+  entityId: string | null; /** Canonical place of THIS media, or null — never the bare entry entity. */ placeId: string | null;
   onViewPlace?: (placeId: string) => void;
   onAskCompass?: (entityId: string | null) => void;
 }) {
@@ -482,8 +482,8 @@ function PerspectiveContext({
       ? `Perspective · ${age}`
       : 'Perspective';
 
-  // A View Place target only when this entry context is a real canonical place.
-  const placeId = media.place?.id ?? entityId ?? null;
+  // `entityId` is the entry entity (event, trip, person, …) and only Ask Compass
+  // takes it; View Place and the reputation subject take `placeId`.
 
   return (
     <View style={styles.contextBlock}>

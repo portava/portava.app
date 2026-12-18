@@ -16,7 +16,7 @@ import {
   experienceKindOf,
   personHandoff,
 } from '../state/entryContextHandoffs.ts';
-import { buildPerspectiveCollection } from '../state/perspectiveViewer.ts';
+import { buildPerspectiveCollection, canonicalPlaceIdFor } from '../state/perspectiveViewer.ts';
 import type { MediaProjection } from '../types/media.ts';
 import type { PlaceCurrentView } from '../types/perspective.ts';
 import type { MediaExperienceProjection } from '../types/mediaExperience.ts';
@@ -141,4 +141,33 @@ test('MD90 People: that PERSON\'s context — another contributor\'s media is dr
 
 test('a People group with no contributor id opens nothing', () => {
   assert.equal(personHandoff(person({ contributor: { id: '', displayName: 'x', verified: false } })), null);
+});
+
+test('a collection\'s entity is a View Place destination only for the Place and Map builders', () => {
+  const cluster = { placeId: PLACE, label: 'An Thuong', perspectiveCount: 2, freshness: 'fresh' as const };
+  const known = m('known', { place: { id: PLACE, name: 'An Thuong' } });
+  const missing = m('missing', { place: null });
+  const withheld = m('withheld', { place: { id: null, name: 'Da Nang' } }); // the server's withheld form
+  const media = [known, missing, withheld];
+  const handoffs = {
+    place: placeHandoff(view({ groups: [], heroMedia: media })),
+    map: mapClusterHandoff(cluster, view({ groups: [], heroMedia: media })),
+    event: experienceHandoff(experience({ heroMedia: media })),
+    trip: experienceHandoff(experience({ kind: 'trip', heroMedia: media })),
+    people: personHandoff(person({ media })),
+  };
+  const resolved = Object.fromEntries(
+    Object.entries(handoffs).map(([kind, h]) => {
+      const col = buildPerspectiveCollection(h!.input);
+      assert.deepEqual(col.items.map((i) => i.id), ['known', 'missing', 'withheld'], `${kind}: filtering is unchanged`);
+      return [kind, col.items.map((i) => canonicalPlaceIdFor(col, i))];
+    }),
+  );
+  assert.deepEqual(resolved, {
+    place: [PLACE, PLACE, null],
+    map: [PLACE, PLACE, null],
+    event: [PLACE, null, null],
+    trip: [PLACE, null, null],
+    people: [PLACE, null, null],
+  });
 });

@@ -785,10 +785,10 @@ function PublicPassportScreenNative() {
     const title = encodeURIComponent(displayName || displayHandle || '');
     router.push(`/${list}?userId=${profile.id}&title=${title}` as any);
   };
-
+  const exitAfterBlock = useExitAfterBlock(username);
   const navHeader = (
     <View style={styles.header}>
-      <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+      <Pressable onPress={returnFromProfile} accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} hitSlop={8}>
         <ArrowLeft size={22} color={color.ink} />
       </Pressable>
       <Text style={styles.headerTitle} numberOfLines={1}>
@@ -808,7 +808,7 @@ function PublicPassportScreenNative() {
             userId={profile.id}
             name={social.name}
             handle={social.handle}
-            onBlocked={() => router.back()}
+            onBlocked={exitAfterBlock}
           />
         </View>
       ) : (
@@ -955,7 +955,7 @@ function PublicPassportScreenNative() {
       );
     }
 
-    if (!profile) return null;
+    if (!profile) return <View style={{ flex: 1 }}>{navHeader}</View>;
 
     const countries = new Set([
       ...postcards.map((c) => c.locationCountry).filter(Boolean),
@@ -1410,3 +1410,23 @@ const styles = StyleSheet.create({
 
 // Alias so st.* works in sub-components above
 const st = styles;
+
+// At the tail so no cited line above moves.
+
+/** A profile opened from a shared link is the only screen in the stack. */
+function returnFromProfile() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/(tabs)/');
+}
+
+/**
+ * Leaves the profile once an acknowledged block finds it in front. The answer
+ * can arrive after the person went back or opened another screen; navigating
+ * then would close a screen they did not ask to leave.
+ */
+function useExitAfterBlock(username: string | undefined) {
+  const [blockedName, setBlockedName] = useState<string>();
+  const due = blockedName !== undefined && blockedName === username;
+  useFocusEffect(useCallback(() => { if (due) returnFromProfile(); }, [due]));
+  return () => setBlockedName(username);
+}
