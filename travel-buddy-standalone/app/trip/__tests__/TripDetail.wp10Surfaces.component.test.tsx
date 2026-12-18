@@ -129,8 +129,9 @@ jest.mock('../../../src/services/tripIntel', () => ({
   fetchTripReadiness: jest.fn().mockResolvedValue({ state: 'off' }),
 }));
 // NOTE: intentional stub — not under test here.
+const mockActiveSession = jest.fn();
 jest.mock('../../../src/services/safeReturn', () => ({
-  getActiveSession: jest.fn().mockResolvedValue({ session: null }),
+  getActiveSession: () => mockActiveSession(),
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/services/messaging',  () => ({ openTripChat:      jest.fn() }));
@@ -177,7 +178,7 @@ jest.mock('../../../src/components/TripPage', () => ({
   TripMapPreview:            () => null,
 }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/safeReturn/ActiveSafeReturnCard',  () => ({ ActiveSafeReturnCard:   () => null }));
+jest.mock('../../../src/components/safeReturn/ActiveSafeReturnCard',  () => ({ ActiveSafeReturnCard: mockMarker('active-safe-return') }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/safeReturn/SafeReturnSetupSheet',  () => ({ SafeReturnSetupSheet:   () => null }));
 // NOTE: intentional stub — not under test here.
@@ -238,8 +239,31 @@ describe('Trip Detail — WP-10 surfaces', () => {
     mockTripRead = 'visible';
     mockSessionValue = { isAuthed: true, configured: true, userId: 'u1' };
     mockRunLifecycleAction.mockReset();
+    mockActiveSession.mockReset().mockResolvedValue({ session: null });
     mockGetTripMemberRole.mockReset().mockResolvedValue(null);
     mockCreateInviteLink.mockReset();
+  });
+
+  it('keeps the active Safe Return card through both kinds of read failure until a confirmed empty read', async () => {
+    jest.useFakeTimers();
+    try {
+      const session = { id: 'active', tripId: 'trip-abc', status: 'active' };
+      mockActiveSession.mockResolvedValueOnce({ session })
+        .mockResolvedValueOnce({ unavailable: true, session: null })
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ session: null });
+      const view = await render(<TripDetail />);
+      const poll = () => act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+      expect(props('active-safe-return').session).toEqual(session);
+      await poll();
+      expect(props('active-safe-return').session).toEqual(session);
+      await poll();
+      expect(props('active-safe-return').session).toEqual(session);
+      await poll();
+      expect(screen.queryByTestId('active-safe-return')).toBeNull();
+      expect(mockActiveSession).toHaveBeenCalledTimes(4);
+      await view.unmount();
+    } finally { jest.useRealTimers(); }
   });
 
   it('mounts every collaboration surface for the owner, with the owner flag set', async () => {

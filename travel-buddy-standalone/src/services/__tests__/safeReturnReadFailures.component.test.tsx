@@ -177,14 +177,14 @@ describe('consumers keep what they last knew when a read fails', () => {
 });
 
 describe('the trip screens poll through a failed read without clearing the card', () => {
-  // Source-level: neither screen mounts cheaply here; the hook above pins the behaviour, this pins the wiring.
+  // TripDetail.wp10Surfaces also exercises this against a mounted screen. Keep both wiring checks.
   it('app/trip/[id].tsx and TripPlanSection skip an `unavailable` answer instead of storing `session: null`', () => {
     const { readFileSync } = require('node:fs') as typeof import('node:fs');
     const { join } = require('node:path') as typeof import('node:path');
     const root = join(__dirname, '../../..');
     const trip = readFileSync(join(root, 'app/trip/[id].tsx'), 'utf8');
     const plan = readFileSync(join(root, 'src/features/trips/planning/TripPlanSection.tsx'), 'utf8');
-    expect(trip).toMatch(/const r = await getActiveSession\(\);\s*\n\s*if \(cancelled \|\| r\.unavailable\) return;/);
+    expect(trip).toMatch(/try \{ r = await getActiveSession\(\); \} catch \{ return; \}\s*if \(cancelled \|\| r\.unavailable\) return;/);
     expect(plan).toMatch(/const r = await getActiveSession\(\);\s*\n\s*if \(cancelled \|\| r\.unavailable\) return;/);
     expect(plan).toMatch(/\.then\(\(r\) => \{ if \(!r\.unavailable\) setActiveSafeReturnSession\(r\.session\); \}\)/);
   });
