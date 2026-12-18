@@ -193,9 +193,10 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   const files: Set<string> = requiredDatabaseTestFiles(scripts, workflow, db, race);
   // The 14 paid-change and settlement suites joined the original 10 database
   // suites. Three mixed and retired replacement suites also require PostgreSQL.
+  // Eight additional recovery suites must survive renames and merges.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 27);
+  assert.equal(databaseFiles.length, 35);
   assert.equal(raceFiles.length, 3);
   for (const file of databaseFiles) {
     assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replaceAll(file, ""), race), file);
@@ -292,4 +293,33 @@ describe("the existing required SQL job registers its actual file discovery with
     const f=await fixture();assert.throws(()=>f.requiredLocalDatabaseTestFiles({...f.scripts,"test:db-local":"true"},f.workflow,f.runner,f.files),/Required SQL command/);
     assert.throws(()=>f.requiredLocalDatabaseTestFiles(f.scripts,f.workflow,f.runner,["src/test/unrelated.test.ts"]),/inventory/);
   });
+});
+
+it("rejects skipped PostgreSQL suites even when Node reports zero skipped tests", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const runner = await readFile(new URL("artifacts/api-server/scripts/local-db/run-tests.sh", root), "utf8");
+  const start = runner.indexOf("tally() {");
+  assert.ok(start >= 0);
+  const dir = await mkdtemp(join(tmpdir(), "db-tap-"));
+  const good = "ok 1 - real check\n# pass 1\n# fail 0\n# skipped 0\n";
+  try {
+    const check = async (first: string, rest: string) => {
+      await writeFile(join(dir, "first.tap"), first);
+      await writeFile(join(dir, "rest.tap"), rest);
+      return spawnSync("bash", ["-c", "set -eu\nOUT_FIRST=first.tap OUT=rest.tap rc_first=0 rc=0\n" + runner.slice(start)], { cwd: dir, encoding: "utf8" });
+    };
+    assert.equal((await check(good, good)).status, 0);
+    for (const result of [
+      await check(good + "ok 2 - missing # SKIP\n", good),
+      await check(good, good + "    ok 2 - missing # SKIP no database\n"),
+    ]) {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /skipped TAP result/);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
