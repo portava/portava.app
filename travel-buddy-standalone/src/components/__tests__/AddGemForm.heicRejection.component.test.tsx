@@ -478,6 +478,94 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     expect(payload(0)).toMatchObject({ name: 'Lantern Steps', description: 'Quiet at dawn', canonicalPlaceId: LANTERN.canonicalId, imageUrl: 'https://cdn.example.com/gem.jpg' });
   });
 
+  // ── Retry after a failure, without redoing anything ──────────────────────────
+  it.each([
+    ['Retry', () => button('Retry'), () => Promise.resolve({ ok: false, message: 'Upload timed out' }), 'Upload timed out'],
+    ['Publish Gem', () => screen.getByText('Publish Gem'), () => Promise.resolve({ ok: false, message: 'Upload timed out' }), 'Upload timed out'],
+    ['Retry after the upload threw', () => button('Retry'), () => Promise.reject(new Error('Connection lost')), 'Connection lost'],
+  ])('a failed upload is tried again and published from where it stopped, by %s', async (_label, control, failure, message) => {
+    mockUploadMedia.mockImplementationOnce(failure);
+    await openDetails();
+    await choose(LANTERN);
+    await type('e.g. Early morning on weekdays', 'Before eight');
+    await fillRest();
+    await publish();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(mockSubmitGem).not.toHaveBeenCalled();
+    expectSeparateAction(button('Retry'));
+
+    await press(control());
+    expect(mockUploadMedia.mock.calls.map(([a]) => a.uri)).toEqual(['file:///test/one.jpg', 'file:///test/one.jpg']);
+    expect(mockPickMedia).toHaveBeenCalledTimes(1);
+    expect(mockSubmitGem).toHaveBeenCalledTimes(1);
+    expect(payload(0)).toMatchObject({
+      name: 'Lantern Steps', city: 'Hoi An', description: 'Quiet at dawn', bestTimeToGo: 'Before eight',
+      canonicalPlaceId: LANTERN.canonicalId, imageUrl: 'https://cdn.example.com/gem.jpg',
+    });
+    expect(screen.getByText('Your gem is being prepared')).toBeTruthy();
+  });
+
+  it('Retry can fail again and still be used, and is gone while it is working', async () => {
+    mockUploadMedia.mockResolvedValueOnce({ ok: false, message: 'Upload timed out' }).mockResolvedValueOnce({ ok: false, message: 'Still offline' });
+    await openDetails();
+    await choose(LANTERN);
+    await fillRest();
+    await publish();
+    await press(button('Retry'));
+    expect(screen.getByText('Still offline')).toBeTruthy();
+    expect(screen.queryByText('Upload timed out')).toBeNull();
+
+    let finish!: (v: unknown) => void;
+    mockUploadMedia.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    void fireEvent.press(button('Retry')); // not awaited: the upload it starts stays open
+    await waitFor(() => expect(mockUploadMedia).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull());
+    expect(screen.queryByText('Still offline')).toBeNull();
+    await act(async () => { finish(uploaded('https://cdn.example.com/gem.jpg')); });
+    await waitFor(() => expect(mockSubmitGem).toHaveBeenCalledTimes(1));
+  });
+
+  it('Retry after a failed publish sends the gem again without uploading again', async () => {
+    mockSubmitGem.mockRejectedValueOnce(new Error('HTTP 503'));
+    await openDetails();
+    await choose(LANTERN);
+    await fillRest();
+    await publish();
+    await press(button('Retry'));
+    expect(mockUploadMedia).toHaveBeenCalledTimes(1);
+    expect(mockSubmitGem).toHaveBeenCalledTimes(2);
+    expect(payload(1)).toEqual(payload(0));
+  });
+
+  it('a format the server cannot read offers no Retry, and is not sent again', async () => {
+    mockPickMedia.mockResolvedValueOnce([makeHeicAsset()]);
+    mockUploadMedia.mockResolvedValueOnce({ ok: true, url: STORED_URL, processed: false, width: null, height: null, mediaType: 'image/heic' });
+    await openDetails();
+    await choose(LANTERN);
+    await fillRest();
+    await publish();
+    expect(screen.getByText(/This photo format isn't supported/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await publish();
+    expect(screen.getByText(/This photo format isn't supported/)).toBeTruthy();
+    expect(mockUploadMedia).toHaveBeenCalledTimes(1);
+    expect(mockSubmitGem).not.toHaveBeenCalled();
+  });
+
+  it('replacing the media clears the old upload error', async () => {
+    mockUploadMedia.mockResolvedValueOnce({ ok: false, message: 'Upload timed out' });
+    await openDetails();
+    await choose(LANTERN);
+    await fillRest();
+    await publish();
+    await press(screen.getByText('← Back'));
+    await press(button('Remove photo'));
+    await press(screen.getByText(PICK));
+    await press(screen.getByText(NEXT));
+    expect(screen.queryByText(/Upload timed out|Media upload failed/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('Close is its own action on both steps, and Back is not a close', async () => {
     const onClose = jest.fn();
     await openDetails(onClose);

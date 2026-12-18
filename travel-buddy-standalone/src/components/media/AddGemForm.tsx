@@ -297,16 +297,16 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
 
     try {
       // 1. Upload media
-      const uploadResults = await composer.uploadAll();
-      const firstResult = uploadResults.values().next().value;
-      // uploadAll() skips finished items, so a retry after a failed publish reuses the stored upload.
-      const imageUrl = composer.primaryItem?.uploadedUrl ?? (firstResult?.ok ? firstResult.url : null);
+      // uploadAll() only takes untouched items. On another attempt a finished upload
+      // is reused and a failed one is sent again, so publishing goes on from where it stopped.
+      const media = composer.primaryItem;
+      const firstResult = media && media.uploadState !== 'idle' && !media.uploadedUrl
+        ? await composer.retryUpload(media.id) : (await composer.uploadAll()).values().next().value;
+      const imageUrl = media?.uploadedUrl ?? (firstResult?.ok ? firstResult.url : null);
       if (!imageUrl) {
-        // useMediaComposer.uploadItem already sets item.uploadError for all
-        // failure modes (including HEIC processed=false). Both that setItems
-        // call and this setGlobalError are batched into the same re-render, so
-        // the JSX can prefer the item-level error (specific) over globalError
-        // (generic fallback). See the `displayedError` derivation below.
+        // useMediaComposer.uploadItem already sets item.uploadError when an upload
+        // is refused (including HEIC processed=false), in the same render batch as
+        // this fallback. The JSX prefers it: see `displayedError` below.
         setGlobalError(firstResult?.message ?? 'Media upload failed. Please try again.');
         return;
       }
@@ -413,7 +413,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
               )}
               <Pressable
                 style={styles.mediaRemoveBtn}
-                onPress={() => composer.removeItem(primaryItem.id)}
+                onPress={() => { composer.removeItem(primaryItem.id); setGlobalError(null); }}
                 hitSlop={8} accessibilityRole="button" accessibilityLabel={primaryItem.type === 'video' ? 'Remove video' : 'Remove photo'}
               >
                 <X size={14} color="#fff" />
@@ -804,17 +804,17 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           </Text>
         </View>
 
-        {/* Global error — prefer per-item upload errors (e.g. HEIC format
-            rejection) that useMediaComposer commits in the same render batch
-            as the generic globalError fallback set by handleSubmit. */}
+        {/* Global error — prefer the item's own upload error over the fallback set by handleSubmit. */}
         {(() => {
-          const composerUploadError =
-            composer.items.find((it) => it.uploadState === 'error' && it.uploadError)
-              ?.uploadError ?? null;
-          const displayedError = composerUploadError ?? globalError;
+          const failedItem = composer.items.find((it) => it.uploadState === 'error' && it.uploadError);
+          const displayedError = failedItem?.uploadError ?? globalError;
           return displayedError ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{displayedError}</Text>
+              {failedItem?.uploadErrorKind !== 'format_unsupported' && ( // that file would only be refused again
+                <Pressable onPress={handleSubmit} disabled={submitting} hitSlop={12} style={{ alignSelf: 'flex-start', paddingTop: space.sm }} accessibilityRole="button" accessibilityLabel="Retry">
+                  <Text style={[styles.errorText, { textDecorationLine: 'underline' }]}>Retry</Text></Pressable>
+              )}
             </View>
           ) : null;
         })()}
