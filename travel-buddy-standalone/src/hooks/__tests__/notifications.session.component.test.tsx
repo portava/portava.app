@@ -61,6 +61,9 @@ class Stream {
   send = jest.fn();
   status = 200;
   responseText = '';
+  readyState = 1;
+  onreadystatechange?: () => void;
+  state(value: number) { this.readyState = value; this.onreadystatechange?.(); }
   onprogress?: () => void;
   part(text: string) { this.responseText += text; this.onprogress?.(); }
   event(name: string, payload: unknown) { this.part('event: ' + name + '\ndata: ' + JSON.stringify(payload) + '\n\n'); }
@@ -163,6 +166,49 @@ it.each([undefined,'same_cursor',''])('retains the previous page for retry when 
   expect(result.current.notifications.map(n=>n.id)).toEqual(['initial','retried']);
   expect(result.current.error).toBeNull();
 });
+it('keeps the cursor and the other pages when two remote dismissals overlap a continuation', async () => {
+  reply=()=>wire({notifications:[row('a')],total:4,nextCursor:'first'});
+  const {result}=await renderHook(()=>{useNotificationStream();return useNotifications({limit:1});});
+  reply=()=>wire({notifications:[row('b')],total:4,nextCursor:'second'});
+  await act(async()=>{await result.current.loadMore();});
+  const held=deferred<unknown>();
+  reply=()=>held.promise;
+  await act(async()=>{void result.current.loadMore();});
+  const s=streams[0]!;
+  const prior=requests.length;
+  reply=()=>wire({notifications:[row('d')],total:2,nextCursor:null});
+  await act(async()=>{s.event('notification.dismissed',{id:'a'});s.event('notification.dismissed',{id:'c'});});
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['b']);
+  await act(async()=>{held.resolve(wire({notifications:[row('c')],total:4,nextCursor:'third'}));});
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['b','d']);
+  expect(result.current.total).toBe(2);
+  expect(requests.slice(prior)).toHaveLength(1);
+  expect(requests.at(-1)).toContain('cursor=second');
+  await act(async()=>{await result.current.loadMore();});
+  expect(requests).toHaveLength(prior+1);
+});
+
+it('bounds overlapping dismissal retries and resumes at the same cursor on explicit retry',async()=>{
+  reply=()=>wire({notifications:[row('kept')],total:4,nextCursor:'cut'});
+  const {result}=await renderHook(()=>{useNotificationStream();return useNotifications({limit:1});});
+  const s=streams[0]!;
+  const prior=requests.length;
+  reply=()=>{
+    const id='removed'+requests.length;
+    s.event('notification.dismissed',{id});
+    return wire({notifications:[row(id)],total:2,nextCursor:null});
+  };
+  await act(async()=>{await result.current.loadMore();});
+  expect(requests.length-prior).toBe(2);
+  expect(result.current.moreFailed).toBe(true);
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['kept']);
+  reply=()=>wire({notifications:[row('last')],total:2,nextCursor:null});
+  await act(async()=>{await result.current.loadMore();});
+  expect(requests.at(-1)).toContain('cursor=cut');
+  expect(result.current.notifications.map(n=>n.id)).toEqual(['kept','last']);
+  expect(result.current.error).toBeNull();
+});
+
 it('a refresh supersedes a held continuation and discards the old cursor', async () => {
   reply = () => wire({notifications:[row('stale')],total:2,nextCursor:'old_cursor'});
   const {result} = await renderHook(() => useNotifications({limit:1}));
@@ -253,6 +299,71 @@ function Live() {
   const { Text } = require('react-native');
   return <NotificationToastProvider><Text>{notifications.map(n => n.id).join(',') + '/' + count}</Text></NotificationToastProvider>;
 }
+it('rereads the current inbox, recent rows and badge on a cross-worker refresh without creating a toast', async () => {
+  const seen = jest.fn();
+  const stop = subscribeNotificationEvents(seen);
+  try {
+    const {result} = await renderHook(() => {
+      useNotificationStream();
+      return {inbox:useNotifications(), recent:useRecentNotifications(), bell:useUnreadNotificationCount()};
+    });
+    await act(async () => { await result.current.recent.reload(); });
+    const count = requests.length;
+    const s = streams[0]!;
+    reply = url => url.includes('unread') ? wire({unreadCount:2}) : page('current');
+    await act(async () => { s.event('inbox.invalidated', {userId:second}); });
+    expect(requests).toHaveLength(count);
+    await act(async () => { s.event('inbox.invalidated', {}); });
+    expect(result.current.inbox.notifications.map(r=>r.id)).toEqual(['current']);
+    expect(result.current.recent.notifications.map(r=>r.id)).toEqual(['current']);
+    expect(result.current.bell.count).toBe(2);
+    expect(requests).toHaveLength(count+3);
+    expect(seen).not.toHaveBeenCalled();
+    await change('switch');
+    const next = requests.length;
+    await act(async () => { s.event('inbox.invalidated', {}); });
+    expect(requests).toHaveLength(next);
+  } finally { stop(); }
+});
+
+it('does not replay an earlier creation over a remote dismissal or retained callback',async () => {
+  const seen=jest.fn();
+  const stop=subscribeNotificationEvents(seen);
+  try {
+    const {result}=await renderHook(() => {
+      useNotificationStream();
+      return {inbox:useNotifications(),recent:useRecentNotifications()};
+    });
+    await act(async () => { await result.current.recent.reload(); });
+    const old=result.current.inbox.notifications[0]!;
+    const gate=deferred<unknown>();
+    reply=()=>gate.promise;
+    const s=streams[0]!;
+    await act(async () => { s.event('notification.dismissed',{id:old.id}); });
+    expect(result.current.inbox.isCurrent(old)).toBe(false);
+    expect(result.current.recent.notifications).toEqual([]);
+    await act(async () => { s.event('notification.created',row(old.id)); });
+    expect(seen).not.toHaveBeenCalled();
+    await act(async () => { gate.resolve(wire({notifications:[],total:0})); });
+    expect(result.current.inbox.notifications).toEqual([]);
+    expect(result.current.recent.notifications).toEqual([]);
+  } finally { stop(); }
+});
+
+it('recovers a missed worker update once when the notification stream reconnects',async () => {
+  jest.useFakeTimers();
+  const {result}=await renderHook(() => { useNotificationStream(); return useNotifications(); });
+  const originalCount=requests.length;
+  await act(async () => { streams[0]!.state(2); streams[0]!.state(3); streams[0]!.state(4); });
+  expect(requests).toHaveLength(originalCount);
+  reply=()=>page('after-gap');
+  await act(async () => { jest.advanceTimersByTime(5000); });
+  expect(streams).toHaveLength(2);
+  await act(async () => { streams[1]!.state(2); streams[1]!.state(3); streams[1]!.part(': ping\n\n'); });
+  expect(result.current.notifications.map(r=>r.id)).toEqual(['after-gap']);
+  expect(requests).toHaveLength(originalCount+1);
+});
+
 it('parses split stream frames once, reconciles dismissals and stops on access.revoked', async () => {
   const seen = jest.fn();
   const stop = subscribeNotificationEvents(seen);
