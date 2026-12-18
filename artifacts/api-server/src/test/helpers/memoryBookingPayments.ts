@@ -200,6 +200,7 @@ export function createMemoryStore(): MemoryStore {
       if (!x) return { ok: false, conflict: false, detail: "no payout" };
       if (!from.includes(x.state)) return { ok: false, conflict: true, detail: `state is ${x.state}` };
       if (expect && x.failureCode !== expect.failureCode) return { ok: false, conflict: true, detail: `marker is ${x.failureCode}` };
+      if (expect?.updatedAt !== undefined && x.updatedAt !== expect.updatedAt) return { ok: false, conflict: true, detail: `updated at ${x.updatedAt}` };
       payouts.set(id, { ...x, ...clone(patch) });
       return ok;
     }),

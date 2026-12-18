@@ -165,7 +165,9 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
       contradicted: await shows(`UPDATE public.rent_buddy_booking_payments SET disputes=jsonb_set(disputes, ${entry}||ARRAY['reconcile'], '{"state":"won","amountMinor":4400,"currency":"USD","updatedAt":"2026-12-16T09:00:00Z","reason":"outcome_changed"}') WHERE ${payment}`),
       anotherOpen: await shows(`UPDATE public.rent_buddy_booking_payments SET disputes=disputes||'{"dp_other":{"accepted":{"state":"needs_response","amountMinor":1,"currency":"USD","updatedAt":"2026-12-16T09:00:00Z"},"reconcile":null}}' WHERE ${payment}`),
       noEvidence: await shows(`ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_dispute_state; UPDATE public.rent_buddy_booking_payments SET disputes='{}' WHERE ${payment}`),
-    }, { notBooked: [4400, "issuer_dispute"], otherAmount: [0, "issuer_dispute"], contradicted: [0, "issuer_dispute"], anotherOpen: [0, "issuer_dispute"], noEvidence: [0, "issuer_dispute"] });
+      reversed: await shows(`INSERT INTO public.payment_transactions SELECT (jsonb_populate_record(t, jsonb_build_object('id', gen_random_uuid(), 'kind', 'reversal', 'idempotency_key', 'fixture', 'reverses_transaction_id', t.id))).*
+        FROM public.payment_transactions t WHERE t.kind='chargeback' AND t.cause_id='${maya.booking}'`),
+    }, { reversed: [4400, "issuer_dispute"], notBooked: [4400, "issuer_dispute"], otherAmount: [0, "issuer_dispute"], contradicted: [0, "issuer_dispute"], anotherOpen: [0, "issuer_dispute"], noEvidence: [0, "issuer_dispute"] });
     assert.deepEqual(await says(), [0, "returned_by_issuer", "decision_required"]);
 
     await apply("rab_lost_dispute_receipt.rollback.sql");
