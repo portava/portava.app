@@ -300,13 +300,16 @@ export async function readSessionOwners(db: SupabaseClient, sessionIds: readonly
   const ids = [...new Set(sessionIds)].sort();
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
-    let r: { data: unknown; error?: unknown };
-    try { r = await db.from("layover_sessions").select("id,user_id").in("id", chunk); } catch (err) {
+    let rows: unknown[];
+    try {
+      const { data, error } = await db.from("layover_sessions").select("id,user_id").in("id", chunk);
+      if (error) return { ok: false, reason: isMissingSchemaError(error) ? "storage_unavailable" : "read_failed", detail: String(error.message ?? error) };
+      if (!Array.isArray(data)) return { ok: false, reason: "read_failed", detail: "no row list" };
+      rows = data;
+    } catch (err) {
       return { ok: false, reason: "read_failed", detail: String(err) };
     }
-    if (r.error) return { ok: false, reason: isMissingSchemaError(r.error) ? "storage_unavailable" : "read_failed", detail: String((r.error as { message?: unknown }).message ?? r.error) };
-    if (!Array.isArray(r.data)) return { ok: false, reason: "read_failed", detail: "no row list" };
-    for (const s of r.data as Array<{ id: unknown; user_id: unknown }>) {
+    for (const s of rows as Array<{ id: unknown; user_id: unknown }>) {
       if (typeof s.id === "string" && typeof s.user_id === "string") owners.set(s.id, s.user_id);
     }
   }

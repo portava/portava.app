@@ -474,14 +474,16 @@ describe("offline stored replay evidence", () => {
         assert.ok(!text.includes(id), "reports must omit raw identifiers and free-text labels");
       }
       if (process.platform !== "win32") for (const p of files) assert.equal(statSync(p).mode & 0o077, 0);
-      return text;
+      return { status: result.status, text };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }
 
   it("writes only shareable reports, labels synthetic evidence and removes temporary facts", () => {
-    assert.match(run(stableJson(valid), 0), /SYNTHETIC COHORT/);
+    const replay = run(stableJson(valid), 0);
+    assert.equal(replay.status, 0);
+    assert.match(replay.text, /SYNTHETIC COHORT/);
   });
 
   it("refuses malformed JSON and null without printing input fragments", () => {

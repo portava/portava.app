@@ -377,6 +377,11 @@ router.get<HashtagParams>(['/hashtags/:slug', '/hashtags/:slug/by-id/:hashtagId'
       .limit(200),
   ]);
 
+  if (followRes.error) {
+    sendError(res, 'degraded_unavailable', 'Could not check whether you follow this hashtag.');
+    return;
+  }
+
   // Tally city counts and pick the winner
   let topCity: string | null = null;
   if (cityRes.data && cityRes.data.length > 0) {
@@ -411,12 +416,13 @@ router.post<HashtagParams>(['/hashtags/:slug/follow', '/hashtags/:slug/by-id/:ha
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: ht } = await sc
+  const { data: ht, error: lookupError } = await sc
     .from('hashtags')
     .select('id, is_blocked')
     .eq('slug', slug)
     .maybeSingle();
 
+  if (lookupError) { sendError(res, 'degraded_unavailable', 'Could not check this hashtag.'); return; }
   if (!ht || ht.is_blocked || !matchesSavedTag(ht, req.params.hashtagId)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
 
   const { error } = await sc
@@ -444,12 +450,13 @@ router.delete<HashtagParams>(['/hashtags/:slug/follow', '/hashtags/:slug/by-id/:
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: ht } = await sc
+  const { data: ht, error: lookupError } = await sc
     .from('hashtags')
     .select('id, is_blocked')
     .eq('slug', slug)
     .maybeSingle();
 
+  if (lookupError) { sendError(res, 'degraded_unavailable', 'Could not check this hashtag.'); return; }
   if (!ht || !matchesSavedTag(ht, req.params.hashtagId)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
 
   const { error } = await sc
@@ -504,12 +511,13 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: ht } = await sc
+  const { data: ht, error: lookupError } = await sc
     .from('hashtags')
     .select('id, is_blocked')
     .eq('slug', slug)
     .maybeSingle();
 
+  if (lookupError) { sendError(res, 'degraded_unavailable', 'Could not check this hashtag.'); return; }
   if (!ht || ht.is_blocked || !matchesSavedTag(ht, req.params.hashtagId)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
 
   const htId = (ht as any).id;
@@ -781,7 +789,8 @@ router.post<HashtagParams>(['/hashtags/:slug/report', '/hashtags/:slug/by-id/:ha
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: ht } = await sc.from('hashtags').select('id, is_blocked').eq('slug', slug).maybeSingle();
+  const { data: ht, error: lookupError } = await sc.from('hashtags').select('id, is_blocked').eq('slug', slug).maybeSingle();
+  if (lookupError) { sendError(res, 'degraded_unavailable', 'Could not check this hashtag.'); return; }
   if (!ht || !matchesSavedTag(ht, req.params.hashtagId)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
 
   const { error } = await sc.from('hashtag_reports').insert({
