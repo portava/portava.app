@@ -4509,7 +4509,7 @@
         "artifacts/api-server/src/test/db/buddyReviewedRefund.db.test.ts": "f4f8b7adf803ea3559593648a9c3a3eda0beb776",
         "artifacts/api-server/src/test/db/moneyPathBoundaries.db.test.ts": "5efac5f22d0f52b82f44674c6720373e67704c4e",
         "artifacts/api-server/src/test/db/paidChangeWorker.ts": "3fb49228a2ec6e37188630a5d84adfc1e393dc0f",
-        "artifacts/api-server/src/test/db/paidChangeWorld.ts": "3fed71cb3f5e26132bb150e6413a1173f37c6303",
+        "artifacts/api-server/src/test/db/paidChangeWorld.ts": "4bcc617f260a5bc5b29b4ec9729273aa661d0712",
         "artifacts/api-server/src/test/db/paidDayRecovery.db.test.ts": "12efb065f3fc282ca1f488521200132e8440da72",
         "artifacts/api-server/src/test/db/paidDayViews.db.test.ts": "8a41b8220c94eef7158c475c6faa9c06245bebde",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.rollback.sql": "9b53065648523837ce0e56759fbb85441432b83c",
@@ -4530,8 +4530,8 @@
         "artifacts/api-server/src/test/db/trailPaidReconciliation.db.test.ts": "30968cf4c3b6e3fc52178d3805b648d066490bea",
         "artifacts/api-server/src/test/db/trailPaidReplacement.db.test.ts": "b5d2d4c32cfd3eb9b22b664d0637c88123f74ccf",
         "artifacts/api-server/src/test/db/trailPartyFundingMix.db.test.ts": "c3dbcff0f35760974384fa09082696cbf43f0027",
-        "artifacts/api-server/src/test/db/trailWithdrawalFence.db.test.ts": "09297e6561ccbab20ee5e00c7a2b6be228d9c9a3",
-        "travel-buddy-standalone/src/features/trips/planning/__tests__/TrailFarePayments.component.test.tsx": "a8b82b918e94ea699f6931638689392764b090c3",
+        "artifacts/api-server/src/test/db/trailWithdrawalFence.db.test.ts": "9f96145bc04086ad1bc6138743d1bb0de2fc7140",
+        "travel-buddy-standalone/src/features/trips/planning/__tests__/TrailFarePayments.component.test.tsx": "21719bbaace0b1ab91dc21051284fcd3bdd1295f",
         "artifacts/api-server/src/test/db/roamRefusedReview.db.test.ts": "f8a0a22a92d05f072fd224278084f9aec4d51118",
         "travel-buddy-standalone/src/features/trips/planning/TripPlanSettingsSheet.tsx": "72964f64fab53f1f64100a6922d298a64f988f18",
         "travel-buddy-standalone/src/components/trip/NeighborhoodMatchSheet.tsx": "6f7420ec421b8651f371d99fbcc69b37cfaabac1",
@@ -4578,7 +4578,7 @@
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
         "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "93c9381b1ddd13ea1cd5988ee9d3d30c578f9839",
         "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "b22913efcf13d30658b5fee91a8a92825cc2aef1",
-        "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "16b9aab696aaf69983521c7e9e21296faa6ce4bb",
+        "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "b69a697db0e64c41409f3a200e8f7f17667e7989",
         "artifacts/api-server/src/test/db/proposals/4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",
         "artifacts/api-server/src/test/db/proposals/4075_discovery_shadow_event_retention.sql": "4b428285553e0bc4901f3eb956b98bf0ea3cecd8",
         "artifacts/api-server/src/test/db/proposals/discoveryReportSources.test.ts": "0ca774a22bd5663dda5b92e4ea8d947985bb128e",
@@ -4689,7 +4689,8 @@
       "review20261218ReportSources": "The six proposal files exercise the Roam rollback and Discovery readers on disposable database copies. The proposed withdrawal hold and the PR 827 event clocks remain outside the release migration directory. The tests do not change a live trip or enable a flag.",
       "review20261218MixedGrants": "151fe9a52 changes test inputs and assertions only. Mixed replay jobs use the checked-out PR 827 SQL to test later grants, client media descriptions, private sequences and Trail policies. Historical media DDL runs inside rolled-back test transactions. A telemetry test distinguishes an expired write from the next valid serve. No live grants, writer or trip behavior changed.",
       "review20261218TrailAssignments": "59b39c6f3 uses the authenticated administrator and the database assignment for Trail audit and trend diagnostics. The legacy path requires a matching 3486 receipt, absent retention receipts and two missing procedures. The PR 827 SQL under test/db/proposals is a pinned schema reference. The mounted tests exercise two policies on isolated copies. No Trip operation, production grant or retention policy changed.",
-      "review20261218RoamRefusals": "3b56d2bbf extends the Trips group review database test to all four admission refusals, new consent, preserved receipts and host approval. No change to Trips production behavior or census grades."
+      "review20261218RoamRefusals": "3b56d2bbf extends the Trips group review database test to all four admission refusals, new consent, preserved receipts and host approval. No change to Trips production behavior or census grades.",
+      "review20261218TrailHold": "5459702da and 343b89e3f exercise changed splits, interrupted capture and cancellation, and hide unavailable hold and capture actions. The reviewed test changes cover synthetic processor behavior and mounted controls. No deployment or census regrade."
     },
     {
       "census": "census-map.md",
