@@ -48,13 +48,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+      # Both APKs are a function of the app's sources. The host-side drivers are
+      # excluded, so changing only how a device is driven does not rebuild them.
+      - uses: actions/cache@v4
+        id: apks
+        with:
+          path: ${{ runner.temp }}/apks
+          key: android-upload-apks-${{ hashFiles('travel-buddy-standalone/**', '!travel-buddy-standalone/modules/portava-background-upload/tests/device/run-device.mjs', '!travel-buddy-standalone/modules/portava-background-upload/tests/device/smoke-app.sh', '!travel-buddy-standalone/modules/portava-background-upload/tests/run-android-fixtures.py') }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - name: Free runner disk space
+        if: steps.apks.outputs.cache-hit != 'true'
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/cache@v4
+        if: steps.apks.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches
@@ -64,6 +73,7 @@ jobs:
           key: android-full-${{ hashFiles('travel-buddy-standalone/pnpm-lock.yaml', 'travel-buddy-standalone/vendor/expo-openmls/Cargo.lock') }}
           restore-keys: android-full-
       - name: Install app dependencies and Rust targets
+        if: steps.apks.outputs.cache-hit != 'true'
         working-directory: ${{ env.APP }}
         run: |
           set -euo pipefail
@@ -72,12 +82,14 @@ jobs:
           bash scripts/eas-install-rust.sh
           node scripts/check-native-package-config.mjs
       - name: Generate the Android project
+        if: steps.apks.outputs.cache-hit != 'true'
         working-directory: ${{ env.APP }}
         run: |
           set -euo pipefail
           npx expo prebuild --platform android --no-install
           git status --short
       - name: Build the app (production entry)
+        if: steps.apks.outputs.cache-hit != 'true'
         working-directory: ${{ env.APP }}/android
         run: |
           set -euo pipefail
@@ -97,6 +109,7 @@ jobs:
             unzip -l "$apk" | grep "lib/$abi/$so"; done; done
           sha256sum "$apk"
       - name: Build the device harness (same native app, test entry)
+        if: steps.apks.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           bash "$DEVICE_TESTS/device/prepare-harness-build.sh" "$RUNNER_TEMP/apks"
@@ -138,16 +151,17 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image='system-images;android-36;google_apis;x86_64'
-          (yes || true) | "$tools/sdkmanager" --install emulator platform-tools 'platforms;android-36' "$image" > /dev/null
+          printf 'y\n%.0s' {1..50} | "$tools/sdkmanager" --install emulator platform-tools 'platforms;android-36' "$image" > /dev/null
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo no | "$tools/avdmanager" create avd -n upload36 -k "$image" -d pixel_5
           mkdir -p evidence
           nohup "$ANDROID_HOME/emulator/emulator" -avd upload36 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 4096 -cores 4 > evidence/emulator.log 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
-          timeout 420 "$adb" -s emulator-5554 wait-for-device
+          timeout 120 "$adb" -s emulator-5554 wait-for-device
           timeout 420 bash -c "until [ \"\$('$adb' -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 3; done"
           "$adb" -s emulator-5554 shell input keyevent 82
       - name: Six instrumentation tests
