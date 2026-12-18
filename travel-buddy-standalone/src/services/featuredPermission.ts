@@ -114,7 +114,7 @@ export async function answerFeaturedPermission(
     if (action === 'decline') return 'confirmed';
     const f = body.featured;
     const post = f?.post_id ?? f?.postId;
-    return f?.id === request.featuredId && post === request.postId && f?.status !== 'pending_permission'
+    return f?.id === request.featuredId && post === request.postId && f?.status === 'live'
       ? 'confirmed' : 'unconfirmed';
   } catch {
     return live() ? 'unconfirmed' : 'stale';

@@ -228,11 +228,13 @@ describe('place screen', () => {
     const view = await open({ city: 'Paris' });
     expect(await screen.findByText('Memory 1')).toBeTruthy();
     feed = () => new Promise(() => {});
-    mockUser = you;
-    setDiscoveryViewerFromSession(you);
-    seedObservedOwnerSession(you, 'two');
-    mockToken = observedOwnerAccessToken(you, 'two');
-    await act(async () => { view.rerender(<PlaceFeedScreen />); });
+    await act(async () => {
+      mockUser = you;
+      setDiscoveryViewerFromSession(you);
+      seedObservedOwnerSession(you, 'two');
+      mockToken = observedOwnerAccessToken(you, 'two');
+      await view.rerender(<PlaceFeedScreen />);
+    });
     expect(screen.queryByText('Memory 1')).toBeNull();
   });
 

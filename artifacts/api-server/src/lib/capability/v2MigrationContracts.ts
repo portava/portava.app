@@ -154,4 +154,6 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4373_rab_quote_write_deadline.sql", "051710ad2686fb41157d129ede33f610a74bcd9106bfe32cc6634b3b3c6e2b65", ["rab_owner_action()", "rab_plan_accept()", "rab_plan_confirm()", "rab_plan_confirm_selection()", "rab_quote_action()"]],
   ["4374_rab_outer_write_deadline.sql", "a963a42e32d5ffb8dfa358e05b3b1a1d5fa0a762d214a862a6909ad7679299b9", ["rab_accept_team_role()", "rab_answer_open_request()", "rab_owner_action()", "rab_plan_accept()", "rab_plan_confirm()", "rab_plan_confirm_selection()"]],
   ["4375_post_entity_mentions.sql", "80f08608f71f9243a451c8c6ad6d9c20685aa8d32d79623801a779e8c97fe554", ["post_entity_mentions"]],
+  ["4376_account_media_progress.sql", "1704323872d5c24034a758c961b644d3d4d225a598214dbc5ff2ae7d0a72e5c0", ["account_deletion_terminal_ready()", "remove_account_media_asset()"]],
+  ["4377_memory_public_feed_scoped.sql", "d07ba936f14f899fb25d8f76d4afc3c62821d28cc83331e0e473f17f2298a282", ["memory_public_feed_scoped()"]],
 ];

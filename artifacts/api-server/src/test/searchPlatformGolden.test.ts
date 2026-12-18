@@ -29,6 +29,10 @@
  * end-date and timezone reads, the lower calendar-date bound, and the ordering
  * of concurrent reads. All 41 stored response bodies and statuses are identical.
  *
+ * 2026-12-18, Gem bookmark state (95f817eed). Six visible Gem pages
+ * now make one scoped read each. Only those reads and the 13 returned
+ * Gem action states changed. The other 35 cases retain their entire record.
+ *
  * Date is frozen (node:test mock timers, Date only) so recency and "upcoming"
  * terms cannot drift the golden between runs.
  *
@@ -115,6 +119,10 @@ function world(): Partial<KitState> {
         // before the rule. The rule itself is pinned in inputPlanItemPrivacy.test.ts.
         location_is_private: false, privacy_scope: "crew",
       })),
+      hidden_gem_saves: [
+        { user_id: VIEWER, gem_id: "gem-alice" },
+        { user_id: ALICE, gem_id: "gem-gus" }, // another viewer's save never counts for this one
+      ],
       hidden_gems: CAST.map((c) => ({
         id: own("gem", c.key), name: `zork gem ${c.key}`, city: "Lisbon", country: "PT", submitted_by: c.id,
         category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "approximate",

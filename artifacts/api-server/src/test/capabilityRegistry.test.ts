@@ -168,6 +168,8 @@ describe("v2 migration checks on the service client", () => {
     ['4362', ['notification_dispatch_pending?select=notification_id,notice:notifications!inner(*)','rpc/notification_dispatch_start']],
     ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],
     ['4367', ['rpc/compass_commit_memory']],
+    ['4376', ['rpc/account_deletion_terminal_ready','rpc/remove_account_media_asset']],
+    ['4377', ['rpc/memory_public_feed_scoped']],
   ];
   for (const [prefix, paths] of reviewedRequests) {
     it(`checks the ${prefix} dependency before sending integrated requests`, async () => {

@@ -181,7 +181,7 @@
  * Agenda items                   | events.ts GET+POST /events/:id/agenda-items | event_agenda_items                       | complete      | Host/cohost or RSVP'd attendee; GET lists ordered items
  */
 
-import { readCountryScope, countryColumnOr } from "../lib/destinationScope.js";
+import { readCountryScope, countryPatterns } from "../lib/destinationScope.js";
 import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
 import { legacyPage, recordCardAction, evidenceResponse, menuWriteContext } from "../lib/masterRanking/legacyEvidence.js";
 import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
@@ -1266,7 +1266,7 @@ router.get("/events", async (req, res) => {
     .limit(RANK_POOL_SIZE);
 
   if (city)     query = query.ilike("city", `%${city}%`);
-  if (countryScope.code) query = query.or(countryColumnOr("country", countryScope.code));
+  if (countryScope.code) query = query.or(`country.ilike.${countryPatterns(countryScope.code).join(",country.ilike.")}`);
   if (category) query = query.eq("category", category);
   if (dateFrom) query = query.gte("starts_at", dateFrom);
   if (dateTo)   query = query.lte("starts_at", dateTo);

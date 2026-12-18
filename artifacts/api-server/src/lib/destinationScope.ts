@@ -24,8 +24,8 @@ export function readCountryScope(raw: unknown): CountryScope {
   return code ? { ok: true, code } : { ok: false };
 }
 
-/** PostgREST `.or()` expression matching a free-text country column to `code`. */
-export function countryColumnOr(column: string, code: string): string {
+/** Quoted PostgREST values. Callers keep the country column visible to the schema checker. */
+export function countryPatterns(code: string): string[] {
   const quote = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  return countryLabelsForCode(code).map((l) => `${column}.ilike.${quote(l)}`).join(",");
+  return countryLabelsForCode(code).map(quote);
 }

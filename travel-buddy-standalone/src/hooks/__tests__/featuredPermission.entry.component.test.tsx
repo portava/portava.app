@@ -226,6 +226,9 @@ describe('explicit Accept and Decline', () => {
     ['another record', { ok: true, featured: { id: F2, post_id: 'post1', status: 'live' } }],
     ['another post', { ok: true, featured: { id: F1, post_id: 'other', status: 'live' } }],
     ['still pending', { ok: true, featured: { id: F1, post_id: 'post1', status: 'pending_permission' } }],
+    ['missing status', { ok: true, featured: { id: F1, post_id: 'post1' } }],
+    ['declined', { ok: true, featured: { id: F1, post_id: 'post1', status: 'declined' } }],
+    ['revoked', { ok: true, featured: { id: F1, post_id: 'post1', status: 'revoked' } }],
     ['no record', { ok: true }],
     ['not ok', { ok: false }],
   ])('does not report success when the acknowledgement names %s', async (_name, ack) => {

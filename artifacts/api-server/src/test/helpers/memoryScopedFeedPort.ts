@@ -1,4 +1,3 @@
-/** In-process port of public.memory_public_feed_scoped (migration 4377). The real-database test holds the SQL to it. */
 /** In-process port of public.memory_public_feed_scoped (4377). Not evidence for the SQL. */
 export function scopedFeedPort(rows: Array<Record<string, any>>, a: any, blocks: Array<Record<string, any>>): Array<Record<string, any>> {
   if (!a.p_canonical && !a.p_city && !a.p_country) return [];
@@ -17,4 +16,3 @@ export function scopedFeedPort(rows: Array<Record<string, any>>, a: any, blocks:
     .sort((x, y) => (x.created_at === y.created_at ? (x.id < y.id ? 1 : -1) : (x.created_at < y.created_at ? 1 : -1)))
     .slice(0, a.p_limit);
 }
-
