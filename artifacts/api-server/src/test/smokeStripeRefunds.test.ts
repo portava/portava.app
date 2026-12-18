@@ -72,7 +72,7 @@ describe("the Stripe test-mode check", () => {
   it("runs every step to its end and prints no key", async () => {
     const r = await smoke();
     assert.deepEqual([r.failed, r.failures], [0, []]);
-    assert.equal(r.lines.filter((l) => l.startsWith("ok")).length, 17);
+    assert.equal(r.lines.filter((l) => l.startsWith("ok")).length, 20);
     assert.ok(!r.lines.join("\n").includes(KEY));
   });
 
@@ -84,6 +84,11 @@ describe("the Stripe test-mode check", () => {
     const account = await connected(env, sim);
     assert.ok(await runStripeSmoke({ env: { ...env, STRIPE_TEST_ACCOUNT: account }, transport: forgetful, say: (l) => { lines.push(l); }, pause: async () => {} }));
     assert.ok(lines.some((l) => l.startsWith("FAIL two presses at once")), lines.join("\n"));
+  });
+
+  it("fails when a payout does not say which of ours it is", async () => {
+    const bare = await smoke((req, res) => req.method === "GET" && req.path === "/v1/payouts" ? { ...res, body: { ...(res.body as Json), data: (res.body as Json)["data"].map((p: Json) => ({ ...p, metadata: {} })) } } : res);
+    assert.deepEqual(bare.failures.map((l) => l.slice(5, 33)), ["two presses at once and a th", "it is found by our reference"], bare.lines.join("\n"));
   });
 
   it("fails when Stripe does not say a dispute is lost", async () => {

@@ -79,7 +79,7 @@ beforeEach(() => {
     debt: async (partyId, currency) => { asked.debt.push({ partyId, currency }); return says.debt ? says.debt(partyId, currency) : ok({ debtMinor: 3600, journalDebtMinor: 3600, writtenOffMinor: 0, unusedWriteOffMinor: 0 }); },
     decision: async (paymentId, disputeRef) => {
       if (says.decision) return says.decision(paymentId, disputeRef);
-      const made = asked.settle.findLast((d) => d["payment"].id === paymentId && d["disputeRef"] === disputeRef);
+      const made = [...asked.settle].reverse().find((d) => d["payment"].id === paymentId && d["disputeRef"] === disputeRef);
       return ok(made ? { id: "decision-1", feeGivenUpMinor: made["feeGivenUpMinor"] } : null);
     },
     writeOffDebt: async (d) => { asked.writeOff.push(d); return says.writeOffDebt ? says.writeOffDebt(d) : ok({ decisionId: "decision-2", writtenOffNowMinor: d.amountMinor }); },

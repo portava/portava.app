@@ -1015,9 +1015,12 @@ it(
     DO $$ DECLARE pay rent_buddy_booking_payments; payout uuid:=gen_random_uuid(); v jsonb; BEGIN
       BEGIN
         SELECT * INTO STRICT pay FROM rent_buddy_booking_payments WHERE booking_id='${handOld}';
+        -- History, written by the database owner: the server may only plan a payout (4394).
+        PERFORM set_config('role','none',true);
         INSERT INTO rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,
           idempotency_key,recipient_ref,booking_payment_ids) VALUES(payout,pay.recipient_party_id,'stripe','2040-01','USD',7200,
           'paid','fixture-prior-payout','fixture-recipient',ARRAY[pay.id]);
+        PERFORM set_config('role','service_role',true);
         UPDATE rent_buddy_booking_payments SET payout_id=payout WHERE id=pay.id;
         v:=rab_decide_segment('${other}','${handOld}',2000,'fixture paid-out partial');
         IF v->>'state' IS DISTINCT FROM 'refund_due' OR (v->>'refundDueMinor')::int<>6000 OR
@@ -1205,8 +1208,10 @@ it(
           THEN RAISE EXCEPTION 'restart lost the Finance decision'; END IF;
         IF rab_review_segment_correction('${other}','${marketBooking}',pay,ARRAY['arrival'],212,'credit-1','partial',1107) IS DISTINCT FROM report THEN RAISE EXCEPTION 'correction replay changed'; END IF;
         DECLARE prior uuid:=gen_random_uuid(); BEGIN
+          PERFORM set_config('role','none',true);
           INSERT INTO rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,booking_payment_ids)
             VALUES(prior,old_party,'stripe','2040-08','USD',3555,'paid','fixed-prior-payout','fixture',ARRAY[pay]);
+          PERFORM set_config('role','service_role',true);
           UPDATE rent_buddy_booking_payments SET payout_id=prior WHERE id=pay;
           IF rab_segment_statement('${marketBooking}')->>'state' IS DISTINCT FROM 'refund_due' THEN RAISE EXCEPTION 'prior payout blocked traveler refund'; END IF;
           UPDATE rent_buddy_booking_payments SET amount_refunded_minor=2805,platform_fee_refunded_minor=472,state='partially_refunded' WHERE id=pay;

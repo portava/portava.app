@@ -402,7 +402,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     for (const d of [event!, ...sim.control.deliveries()]) assert.equal((await hear(d)).httpStatus, 200);
     assert.deepEqual([(await row(b.payout))["state"], await books(b)], ["paid", PAID]);
   });
-  const bodyOf = async (recipient: string) => (await import("../../services/payments/bookingPayments/payoutReconciliation.ts")).comparePayouts(deps, finance, { recipientRef: recipient, operatorUserId: fin }).then((r) => r.body as Json);
+  const bodyOf = async (recipient: string) => (await import("../../services/payments/bookingPayments/payoutReconciliation.ts")).comparePayouts(deps, finance, { recipientRef: recipient }).then((r) => r.body as Json);
 
   it("two at Stripe, another amount, a payout nobody can explain, a list that was cut off: nothing is settled", async () => {
     const twice = await unheard("twice");

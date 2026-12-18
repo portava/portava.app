@@ -115,6 +115,19 @@ export async function runStripeSmoke({ env, transport = fetchStripeTransport, sa
       const won = await until(async () => ok(await stripe.findDispute!({ intent: intentHandle(p), disputeRef: ref }), "findDispute"), (d) => d.dispute.state === "won", 120);
       check("it is read as won", won.dispute.state === "won", won.dispute.state);
     }],
+    ["a payout asked for twice, and the proof of it", async () => {
+      await paid("funds", "pm_card_bypassPending"); // its money can be paid out at once
+      const reference = { kind: "rab_monthly_payout", id: randomUUID() } as const, since = new Date(Date.now() - 3_600_000).toISOString();
+      const ask = () => stripe.requestPayout({ idempotencyKey: `smoke-${run}-paid-out`, kind: "payout", recipientRef: account, amount: { amountMinor: 1000, currency: "USD" }, reference });
+      const both = await Promise.all([ask(), ask()]), again = ok(await ask(), "payout");
+      const look = async (id: string) => ok(await stripe.findPayout!({ recipientRef: account, reference: { kind: "rab_monthly_payout", id }, since }), "findPayout");
+      const found = await look(reference.id), [match] = found.matches;
+      check("two presses at once and a third later make one payout", found.matches.length === 1 && both.every((r) => r.status !== "ok" || r.value.payoutRef === again.payoutRef), { matches: found.matches.length, answers: both.map((r) => r.status === "ok" ? "ok" : r.reason) });
+      check("it is found by our reference, with its amount, account and Stripe's request ids", match?.payoutRef === again.payoutRef && match.amount.amountMinor === 1000 && match.amount.currency === "USD" && found.recipientRef === account && found.complete && found.requestIds.length >= 2, { state: match?.state, requestIds: found.requestIds.length });
+      const none = await look(randomUUID());
+      check("a payout never asked for is not found", none.matches.length === 0 && none.complete, none.seen.length);
+      fact("the state of a payout just made", match?.state);
+    }],
     ["a payout larger than the balance", async () => {
       const r = await stripe.requestPayout({ idempotencyKey: `smoke-${run}-payout`, kind: "payout", recipientRef: account, amount: { amountMinor: 99_999_900, currency: "USD" }, reference: { kind: "rab_payout", id: `smoke-${run}` } });
       check("Stripe refuses it and the adapter says why", r.status === "declined" && r.reason === "insufficient_balance", r.status === "ok" ? "ok" : r.reason);
