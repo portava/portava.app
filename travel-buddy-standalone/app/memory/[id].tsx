@@ -421,26 +421,31 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
           )}
 
           {/* Location — §9 (census H71): the place's name as it was when this happened, when the server serves it */}
-          {(memory.locationCity || memory.locationCountry || memory.placeDisplayNameAtOccurrence) && (
-            <Pressable
-              style={s.locationRow}
-              onPress={() => router.push({
-                pathname: '/memory/location' as any,
-                params: {
-                  label: [memory.locationCity, memory.locationCountry].filter(Boolean).join(', '),
-                  ...(memory.canonicalLocationId ? { canonicalLocationId: memory.canonicalLocationId } : {}),
-                  ...(memory.locationCity    ? { city: memory.locationCity }       : {}),
-                  ...(memory.locationCountry ? { country: memory.locationCountry } : {}),
-                },
-              })}
-              hitSlop={6}
-            >
-              <MapPin size={13} color={color.signal} />
-              <Text style={[s.locationText, s.locationTextTappable]} testID="memory-detail-place-line">
-                {memoryPlaceLine(memory)}
-              </Text>
-            </Pressable>
-          )}
+          {(memory.locationCity || memory.locationCountry || memory.placeDisplayNameAtOccurrence) && (() => {
+            // Only a canonical id, a city or a country identifies a place. The
+            // name it had when this happened does not, so with none of those
+            // the label stays readable and does nothing when pressed.
+            const placeTarget = memoryPlaceTarget(memory);
+            return placeTarget ? (
+              <Pressable
+                style={s.locationRow}
+                onPress={() => router.push({ pathname: '/memory/location' as any, params: placeRouteParams(placeTarget) })}
+                hitSlop={6}
+                accessibilityRole="link"
+                accessibilityLabel={`Memories from ${placeTarget.label}`}
+              >
+                <MapPin size={13} color={color.signal} />
+                <Text style={[s.locationText, s.locationTextTappable]} testID="memory-detail-place-line">
+                  {memoryPlaceLine(memory)}
+                </Text>
+              </Pressable>
+            ) : (
+              <View style={s.locationRow}>
+                <MapPin size={13} color={color.mute} />
+                <Text style={s.locationText} testID="memory-detail-place-line">{memoryPlaceLine(memory)}</Text>
+              </View>
+            );
+          })()}
 
           {/* Metadata row */}
           <View style={s.metaRow}>
@@ -572,6 +577,7 @@ const s = StyleSheet.create({
   likeCount: { ...(t.small as object), color: color.mute },
 });
 
+import { memoryPlaceTarget, placeRouteParams } from '../../src/features/memories/memoryPlaceTarget.ts'; // on the tail so no cited line moves
 // Testing mode WP-06. Imported at the TAIL so no line above moves; ESM hoists them.
 import { MemoryParticipantsSection, MemoryTagConsentFallback } from '../../src/features/memories/social/MemoryParticipantsSection.tsx';
 import { MemoryBrowseLinks } from '../../src/features/memories/social/MemoryBrowseLinks.tsx';
