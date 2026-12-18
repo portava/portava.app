@@ -110,7 +110,20 @@ function dataSnapshot() {
   return out;
 }
 
+// The server refuses features when its *_ready() probes say no, and several probes
+// pin the md5 of a function body, so a mixed history can fail them silently.
+function probes() {
+  const out = {};
+  for (const { fn, args } of json(`SELECT p.oid::regproc::text AS fn, pg_get_function_identity_arguments(p.oid) AS args FROM pg_proc p
+      WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '_ready$' AND p.prorettype = 'boolean'::regtype AND p.pronargs <= 1 ORDER BY 1, 2`)) {
+    const calls = args === '' ? [''] : /integer$/.test(args) ? ['1', '2', '3', '4', '5', '6'] : [];
+    for (const a of calls) { try { out[`${fn}(${a})`] = psql(`SELECT ${fn}(${a});`).trim(); } catch (e) { out[`${fn}(${a})`] = `error: ${e.message}`; } }
+  }
+  return out;
+}
+
 function snapshot(label) {
+  writeFileSync(join(OUT, `probes-${label}.json`), JSON.stringify(probes(), null, 1));
   const text = catalogText(true);
   writeFileSync(join(OUT, `catalog-${label}.tsv`), text);
   writeFileSync(join(OUT, `data-${label}.json`), JSON.stringify(dataSnapshot(), null, 1));
