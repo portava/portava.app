@@ -55,7 +55,7 @@ INSERT INTO public.rent_buddy_reviews(id,booking_id,reviewer_id,reviewee_id,role
  ('00000000-0000-4000-ba00-000000000001','00000000-0000-4000-b800-000000000001','00000000-0000-4000-a000-00000000000b','00000000-0000-4000-a000-00000000000a','traveler',5,true,'2099-01-01','approved'),
  ('00000000-0000-4000-ba00-000000000002','00000000-0000-4000-b800-000000000002','00000000-0000-4000-a000-00000000000b','00000000-0000-4000-a000-00000000000a','traveler',4,true,'2026-11-10','approved');
 -- row: payment parties, payouts and one captured payment (4074, 4079, 4082)
-INSERT INTO public.payment_parties(id,kind,profile_id) VALUES ('00000000-0000-4000-bb00-000000000001','profile','00000000-0000-4000-a000-00000000000a');
+INSERT INTO public.payment_parties(id,kind,profile_id) VALUES ('00000000-0000-4000-bb00-000000000001','user','00000000-0000-4000-a000-00000000000a');
 INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,hold_reason,held_by,held_at) VALUES
  ('00000000-0000-4000-bc00-000000000001','00000000-0000-4000-bb00-000000000001','fixture','2026-11','USD',1000,'planned','cw-payout-1','cw',NULL,NULL,NULL),
  ('00000000-0000-4000-bc00-000000000002','00000000-0000-4000-bb00-000000000001','fixture','2026-10','USD',1000,'held','cw-payout-2','cw','fixture hold','00000000-0000-4000-a000-00000000000d','2026-11-02'),
