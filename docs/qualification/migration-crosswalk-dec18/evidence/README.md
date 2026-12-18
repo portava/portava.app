@@ -74,3 +74,9 @@ The USD fixture now stops two cross-version dispatch probes on a changed balance
 On the PostgreSQL 16.15 shared CI replay through 4386, [65 of 67 steps](rollback.csv) ran and none refused. The two missing scripts are 4075 and 4076. The remaining differences fell from 259 to 230 catalog facts and from 45 to 43 receipts. The backup still restored all 25,505 facts, 35 populated tables and 1,072 receipts. A full recovery still requires that backup.
 
 4320 restored the preceding 4285 function and removed the empty dispute table and the 4320 receipt. Seven refusal tests cover an unconfirmed drain, a changed receipt, missing grant, altered function, later owner, linked intent and stored dispute. 4383 preserved prior permissions when all, some or none of the four grants already existed. It refused a missing snapshot, an unconfirmed pause, a missing grant and unrelated permission drift. These probes run in rolled-back transactions on the disposable database.
+
+### Distribution and contributor stamps
+
+The PostgreSQL 16.15 shared CI rehearsal on the release migration set through 4386 applied 238 files across three stages. [All 67 rollback scripts](rollback.csv) ran. The two new steps left zero catalog differences attributed to them and removed their own receipts. The remaining 227 catalog differences and 41 receipts belong to other steps. Restoring the pre-apply backup matched all 25,505 catalog facts, 35 populated tables and 1,072 migration receipts.
+
+4075 refused an unconfirmed writer pause, missing snapshot, populated distribution table, changed writer permission and changed enum metadata. 4076 refused an unconfirmed pause, missing snapshot, edited tier, earned stamp, award event and stamp progress. A separate transaction retained an earlier bronze tier while removing the new silver and gold tiers. The positive run used empty statistics and no awards on the seeded tiers. Do not delete existing data to satisfy those conditions.

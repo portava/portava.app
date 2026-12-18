@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkDistributionStampRollback } from './check-distribution-stamp-rollback.mjs';
 import { checkGrantRollback } from './check-grant-rollback.mjs';
 import { checkFareRollback } from './check-fare-rollback.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
@@ -30,11 +31,22 @@ psql(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('shared_moments_en
 const PAUSED = [
   'discovery_writers', 'event_writers', 'memory_callers', 'postcard_writers', 'group_call_writers', 'fare_writers',
 ].map(group => `SET rumazi.${group}_paused = 'on';\n`).join('');
+// PR 827 also uses 4075 and 4076. Never select a release rollback for
+// those different migrations just because a numeric prefix matches.
+const sharedPrefixes = new Set(['4075_distribution_stats_classify_enum.sql', '4076_place_contributor_stamp_tiers.sql']);
 for (const file of [...pending].reverse()) {
+  if (/^407[56]_/.test(file) && !sharedPrefixes.has(file)) throw new Error(`unrecognized rollback owner: ${file}`);
   const rollback = scripts.find((s) => s.includes(`-${file.slice(0, 4)}-`)) ?? null;
   if (file === '4320_trail_fare_disputes.sql') checkFareRollback(psql, readFileSync(join(dir, rollback), 'utf8'));
   let outcome = null;
   let setup = PAUSED;
+  if (sharedPrefixes.has(file)) {
+    const number = file.slice(0, 4);
+    const snapshot = JSON.parse(readFileSync(join(OUT, `before-${number}.json`), 'utf8'));
+    const quoted = JSON.stringify(snapshot).replace(/'/g, "''");
+    setup += `SET rumazi.stamp_writers_paused='on';\nSET rumazi.before_${number}='${quoted}';\n`;
+    checkDistributionStampRollback(psql, number, setup, readFileSync(join(dir, rollback), 'utf8'));
+  }
   if (file === '4383_restore_service_grants.sql') {
     checkGrantRollback(psql,
       readFileSync(join(dir, '2026-12-18-4383-service-grants-before.sql'), 'utf8'),

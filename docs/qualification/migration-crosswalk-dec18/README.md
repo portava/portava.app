@@ -11,7 +11,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 - **The planner refuses three situations, and all are right.** It refuses shared CI's 67 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
 - **PR 827's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail in `pr827-first` and `shared-ci`, and pass on PR 827 alone. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
-- **There is no SQL rollback for the whole set.** Four of the 67 pending files have no rollback file, and others refuse until their writers are paused. Running the rest does not bring back the earlier state. A restore is the only complete way back. [The ordered plan is below](#rollback).
+- **There is no SQL rollback for the whole set.** All 67 pending files have rollback scripts through 4386. Running all 67 on the paused disposable database left 227 catalog differences and 41 receipts. A restore is the only complete way back. [The ordered plan is below](#rollback).
 - **The ledger check stays red on shared CI until PR 827's files are in the tree.** Applying the 67 files does not fix it. [Details below](#what-keeps-the-ledger-check-red).
 - **Do not apply the 67 pending files to shared CI yet.** Decisions D1 to D3 below come first. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
 
@@ -256,7 +256,12 @@ It accepts proposal G: 4383 recorded as `backfill` counts as left out, not as ap
 
 ## Rollback
 
-**There is no working SQL rollback for this set.** With writers paused, 65 of the 67 rollback steps ran locally. Two have no file (4075 and 4076). Afterwards 230 catalog facts still differed from the earlier state and 43 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+**There is no working SQL rollback for this set.** With writers paused, all 67 rollback steps ran locally. Afterwards 227 catalog facts still differed from the earlier state and 41 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+
+For release 4075 and 4076, save the individual JSON results of the [distribution](../../../db/rollback/2026-12-18-4075-distribution-before.sql) and [stamp](../../../db/rollback/2026-12-18-4076-stamps-before.sql) queries immediately before their respective files. Check the full migration names because PR 827 uses the same numbers. Keep the snapshots with the backup.
+
+- [4075](../../../db/rollback/2026-12-18-4075-distribution-rollback.sql) requires an empty statistics table and the reviewed four-label baseline. It recreates the enum, default and partial index. Recycle connections after the type changes. The old classifier fails at the threshold, so leave writers stopped until the repair is reapplied.
+- [4076](../../../db/rollback/2026-12-18-4076-stamps-rollback.sql) preserves prior definitions. It removes only unchanged tiers created in the same transaction as the receipt. If references, award history or uncertain ownership prevent removal, keep the migration and the history.
 
 [4320](../../../db/rollback/2026-12-18-4320-trail-fare-disputes-rollback.sql) can be undone only on an empty fare installation. Drain workers, retain queued webhooks and remove 4385 and 4347 first. A linked intent or a dispute stops the rollback. Never discard either to make it pass.
 

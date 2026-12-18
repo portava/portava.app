@@ -220,6 +220,13 @@ for (const [i, stage] of ARMS[arm].entries()) {
   // As the planner does before it applies anything: a left-out file gets a 'backfill' receipt.
   for (const o of inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
   for (const filename of plan.pending) {
+    if (arm === 'shared-ci' && ['4075_distribution_stats_classify_enum.sql', '4076_place_contributor_stamp_tiers.sql'].includes(filename)) {
+      const number = filename.slice(0, 4);
+      const owner = number === '4075' ? 'distribution' : 'stamps';
+      const before = psql(readFileSync(resolve(HERE, `../../../db/rollback/2026-12-18-${number}-${owner}-before.sql`), 'utf8'));
+      if (!before.trim()) die(`${number} pre-apply snapshot missing`);
+      writeFileSync(join(OUT, `before-${number}.json`), before);
+    }
     if (arm === 'shared-ci' && filename === '4383_restore_service_grants.sql') {
       const before = psql(readFileSync(resolve(HERE, '../../../db/rollback/2026-12-18-4383-service-grants-before.sql'), 'utf8'));
       if (!before.trim()) die('4383 pre-apply ACL snapshot missing');
