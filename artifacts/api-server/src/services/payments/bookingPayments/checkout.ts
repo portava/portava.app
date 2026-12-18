@@ -185,6 +185,10 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
   if (isOutcome(loaded)) return loaded;
   const { booking, payments } = loaded;
   if (payments.some((p) => PAID_STATES.includes(p.state))) return refusal(409, "already_paid", "This booking has already been paid for.");
+  // A retryable label cannot undo a recorded capture. Wait for reconciliation
+  // before creating another intent or handing an existing intent to the payer.
+  const captured = payments.find((p) => p.amountCapturedMinor > 0);
+  if (captured) return awaitingReconciliation(captured.id);
   if (!payableNow(booking)) return refusal(409, "booking_not_payable", "This booking can't be paid for in its current state."); if (booking.paymentMode !== "full_in_app") return NOT_IN_APP(); const owed = await settleOwedCancels(deps, payments); if (owed) return owed; // Step 5(b): an earlier declined intent is closed first
 
   const parties = await deps.bookingParties(booking);
@@ -377,6 +381,9 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
   if (!payableNow(loaded.booking)) return refusal(409, "booking_not_payable", "This booking can no longer accept a payment confirmation.");
   const open = loaded.payments.find((p) => p.state === "awaiting_payment" && p.intentRef);
   if (!open || !open.intentRef) return refusal(409, "no_open_payment", "There is no payment waiting to be confirmed for this booking.");
+  // A late capture can arrive between opening this attempt and confirming it.
+  const captured = loaded.payments.find((p) => p.amountCapturedMinor > 0 || PAID_STATES.includes(p.state));
+  if (captured) return awaitingReconciliation(captured.id);
   const r = await deps.provider.confirmPaymentIntent({
     idempotencyKey: `${open.idempotencyKey}:confirm:${req.requestKey ?? req.paymentMethodRef}`,
     intent: intentHandle({ intentRef: open.intentRef, chargeModel: open.chargeModel, recipientRef: open.recipientRef }),
