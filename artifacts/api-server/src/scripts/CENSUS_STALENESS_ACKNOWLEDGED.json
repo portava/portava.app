@@ -1030,6 +1030,7 @@
     },
     {
       "census": "census-telegraph.md",
+      "review20261218NotificationReadiness": "9099147d0 NotificationService only documents the residual offset paging gap when retired rows age out. Cursor and dispatch behavior are unchanged.",
       "review20261218Tray": "93b4049cb rechecks visible cards by GET after a minute, invalidates the outstanding picker and clears the scoped card IDs if the set is no longer authorized. No new generation or write path.",
       "review20261218CardActions": "98591bbb5 CompassTelegraphTray separates preview and share. The mounted tray test selects the card, shares once and checks the disabled receipt.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -1913,7 +1914,7 @@
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "27d537f64b5e144c590dc97961437309941c7ced",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
         "artifacts/api-server/src/routes/notifications.ts": "3649a380f86e69571843790cfe45388baec6df25",
-        "artifacts/api-server/src/services/notifications/NotificationService.ts": "7b8b1abec7b90f6ed46ab3c0547c507fa02909f8",
+        "artifacts/api-server/src/services/notifications/NotificationService.ts": "2b1f66d3894ccfec558c973f8d8b217047ed92a0",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
         "artifacts/api-server/src/routes/events.ts": "91c791324827529ee9ca261b23e0778d6fb70af6",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f42dd44cd4954872fcc98303a298ab28e89c43be",
@@ -3612,6 +3613,7 @@
       "review20261218ReplacementTests": "Three replacement suites and the notification cutover suite now run exclusively in mandatory PostgreSQL CI. Only test registration changed in package.json. Discovery behavior is unchanged.",
       "review20261218ErasureTests": "Two new isolated deletion suites cover worker interruption, simulated provider responses and read-only target checks. Neither changes Trips runtime behavior or establishes which operator can release an abandoned claim.",
       "census": "census-trips.md",
+      "review20261218NotificationReadiness": "9099147d0 The cutover worker exercises receipt readiness, pending retries, safety alerts and rollback on disposable notification fixtures. This change adds no Trips delivery path.",
       "review20261218Foreground": "61bd6dd4f rechecks focused trip reads after one minute and scopes co-host controls to the returned trip, account and read revision. No change to Layover links, Trip permissions or service writes.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
       "review20261218ChatActions": "724e9f43 adds names and button roles to existing chat controls. Mounted cases open the sheets and invoke removal and navigation. Message input, meetup eligibility and trip membership are unchanged.",
@@ -4516,8 +4518,8 @@
         "artifacts/api-server/src/routes/pulse.ts": "1832b8f4c99c2d35b7ec65b2003be281a6a6723e",
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "144405b85bb7422f08fe28d48cae8de08023533e",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "168d5cd188724af069f0a5a0b36cf2d2de244e56",
-        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "ab0ec48b7db8f0a278af30ae8ac169b2c195aa40"
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "9f704451b49ac555a55dde249f21103794a0d099",
+        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "2f51dfe0d413a60aca6747dc5ee36b4c7d0195a5"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
