@@ -37,6 +37,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useMediaComposer } from '../../hooks/useMediaComposer.ts';
 import { useMediaPicker } from '../../hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
@@ -169,6 +170,16 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
   // ── Processed gem ID (for status polling) ───────────────────────────────────
   const [gemId, setGemId] = useState<string | null>(null);
 
+  const mounted = useRef(true);
+  const completion = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (completion.current !== null) clearTimeout(completion.current);
+    };
+  }, []);
+
   // ── Load active trips when entering details step ─────────────────────────────
   useEffect(() => {
     if (step !== 'details') return;
@@ -296,18 +307,18 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
     setGlobalError(null);
 
     try {
-      // 1. Upload media
-      const uploadResults = await composer.uploadAll();
-      const firstResult = uploadResults.values().next().value;
-      // uploadAll() skips finished items, so a retry after a failed publish reuses the stored upload.
-      const imageUrl = composer.primaryItem?.uploadedUrl ?? (firstResult?.ok ? firstResult.url : null);
+      const media = composer.primaryItem;
+      if (!media || media.uploadErrorKind === 'format_unsupported') return;
+      const scope = currentDiscoveryScope();
+      // uploadAll handles idle items. Retry only the selected failed item and
+      // reuse the completed upload when only publication needs another attempt.
+      const result = media.uploadState === 'error'
+        ? await composer.retryUpload(media.id)
+        : (await composer.uploadAll()).get(media.id);
+      if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
+      const imageUrl = media.uploadState === 'done' ? media.uploadedUrl : result?.ok ? result.url : null;
       if (!imageUrl) {
-        // useMediaComposer.uploadItem already sets item.uploadError for all
-        // failure modes (including HEIC processed=false). Both that setItems
-        // call and this setGlobalError are batched into the same re-render, so
-        // the JSX can prefer the item-level error (specific) over globalError
-        // (generic fallback). See the `displayedError` derivation below.
-        setGlobalError(firstResult?.message ?? 'Media upload failed. Please try again.');
+        setGlobalError(result?.message ?? 'Media upload failed. Please try again.');
         return;
       }
 
@@ -337,11 +348,13 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         tripId: selectedTripId ?? undefined,
       });
 
+      if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
       setGemId(gem.id);
       setStep('processing');
 
       // Auto-transition to done after a short wait
-      setTimeout(() => {
+      completion.current = setTimeout(() => {
+        if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
         setStep('done');
         onSuccess?.(gem.id);
       }, 3000);
@@ -413,7 +426,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
               )}
               <Pressable
                 style={styles.mediaRemoveBtn}
-                onPress={() => composer.removeItem(primaryItem.id)}
+                onPress={() => { setGlobalError(null); composer.removeItem(primaryItem.id); }}
                 hitSlop={8} accessibilityRole="button" accessibilityLabel={primaryItem.type === 'video' ? 'Remove video' : 'Remove photo'}
               >
                 <X size={14} color="#fff" />
@@ -500,7 +513,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         title="Add a Gem"
         subtitle="Step 2 of 2 — Place details"
         onClose={onClose}
-        onBack={() => setStep('media')}
+        onBack={submitting ? undefined : () => setStep('media')}
       />
 
       <ScrollView
