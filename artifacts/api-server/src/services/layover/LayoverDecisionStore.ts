@@ -702,7 +702,7 @@ export async function decisionsInWindow(
   db: SupabaseClient,
   fromIso: string,
   toIso: string,
-): Promise<DecisionRead<{ records: DecisionRecord[]; truncated: boolean }> | { ok: false; reason: "other_version" }> {
+): Promise<DecisionRead<{ records: DecisionRecord[]; truncated: boolean }> | { ok: false; reason: "other_version"; truncated: boolean }> {
   const response = await db
     .from("layover_certified_computations")
     .select(DECISION_COLUMNS, { count: "exact" })
@@ -716,7 +716,10 @@ export async function decisionsInWindow(
     return FAILED;
   }
   const records = window.rows.map((row) => toDecisionRecord(row));
-  if (records.some((r) => r === null)) { if (certifiedElsewhere(window.rows, records)) return { ok: false, reason: "other_version" };
+  if (records.some((r) => r === null)) {
+    if (certifiedElsewhere(window.rows, records)) {
+      return { ok: false, reason: "other_version", truncated: window.truncated };
+    }
     logger.warn({ fromIso, toIso }, "decision window contains a row that will not replay — refusing the whole window");
     return FAILED;
   }

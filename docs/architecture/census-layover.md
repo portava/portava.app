@@ -9827,7 +9827,7 @@ between those rows and storage in production is the 2700 → 2992 press, which i
   (`artifacts/api-server/src/migrations/3623_layover_snapshot_version_and_recommendation_snapshot.sql:106#BEFORE INSERT ON public.layover_certified_computations`),
   unique per session; rows written before 3623 stay NULL rather than being numbered after the fact. Determinism is pinned:
   `artifacts/api-server/src/test/layoverSnapshotPersistence.test.ts:94#the same inputs give the same input_hash and the same snapshot id`.
-- **L64 — every recommendation cites its snapshot.** `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:770#export async function recommendationSnapshotStamp(`
+- **L64 — every recommendation cites its snapshot.** `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:773#export async function recommendationSnapshotStamp(`
   stores the one record the request rated the cards against (through `persistDecision`, so it is the same §20 write `/overview`
   makes) and returns `{ snapshot_id }` only when the parent row exists; any refusal returns `{}`. It is spread into every row at
   `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:713#...stamp.column`. 3623 adds the column with an FK
@@ -10829,7 +10829,7 @@ That event lives in `layover_events`, which is 0127's table and exists on every 
   - `estimates`, `input_facts` and `source_refs` are provenance detail, not the decision.
 - The version check runs first, as in `replayDecision`. A row from other arithmetic or another record shape is REFUSED:
   it leaves the denominator and is never counted as a mismatch.
-- The reader `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:806#export async function storedComputationsInWindow(`
+- The reader `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:809#export async function storedComputationsInWindow(`
   returns the columns as written, unreplayed, and refuses on a failed read.
 - The route replays the window's stored rows only while `layover_decision_persistence_enabled` is ON
   (`artifacts/api-server/src/services/airport/LayoverMetricsReport.ts:91#replay = replayStoredComputations(stored.value.rows);`).
@@ -11024,7 +11024,7 @@ Merged `main` `95935612d` (#715) first. The acknowledgement file was merged with
      only the check and the card key (`artifacts/api-server/src/test/layoverRecommendationContract.test.ts:340#logs ONE line per violating generation`). The monitor's child logger is
      exported for this test only, on its own line.
    - **Truncation (V9).** One row over each read's bound makes that read report `truncated`; exactly at the bound,
-     neither does (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:377#one generation event and one stored row over each bound`, `artifacts/api-server/src/test/adminLayoverMetrics.test.ts:393#CONTROL: exactly at each bound is not truncated`).
+     neither does (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:377#one generation event and one stored row over each bound`, `artifacts/api-server/src/test/adminLayoverMetrics.test.ts:406#CONTROL: exactly at each bound is not truncated`).
    - **The guard proof (V10).**
      - `storedComputationsInWindow` now bounds with its own `STORED_COMPUTATION_READ_LIMIT`.
      - Its `check:scheduler-relative-windows` entry requires `.limit(STORED_COMPUTATION_READ_LIMIT)`.
@@ -12093,7 +12093,7 @@ The event and stored-computation windows now request exact counts, validate
 the returned list/count/selected-field shape and disclose truncation even when
 a server cap returns fewer rows than the requested local limit. An unreadable
 window is refused, not reported as empty or complete
-(`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:826#export function countedLayoverWindow(`).
+(`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:829#export function countedLayoverWindow(`).
 The subsequent review correction also refuses null, primitive and array
 generation metadata rather than treating them as clean legacy generations
 (`artifacts/api-server/src/services/airport/LayoverMetricsReport.ts:59#if (!generationWindow || generationWindow.rows.some((row) => row.metadata === null`).
@@ -13060,7 +13060,7 @@ reason given in the row.
 | --- | --- | --- | --- |
 | L22 | N | **W** | The table is applied with every member (`artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:384#CREATE TABLE IF NOT EXISTS layover_constraints (`), and its writer is open (L193). Member rule: the writer stores baggage mode, recheck, airport change, entry state and critical unknowns (`artifacts/api-server/src/services/layover/LayoverConstraintStore.ts:312#export async function insertConstraintVersion(`). It never writes terminals, immigration/customs, mobility profile, buffer profile or minimum boarding buffer: the route declares three fields (`artifacts/api-server/src/routes/layoverConstraints.ts:59#baggageMode: z.enum(BAGGAGE_MODES).optional(),`) and refuses the rest. `C` on producers for those members. The two profiles first need an owner ruling on what they change in the arithmetic. |
 | L27 | N | **W** | The table is applied with all six members, and its writer is the traveller's PUT /presence/intents, which is closed again since `layover_presence_intents_enabled` went back OFF at 21:55:57Z (the owner's decision on k, §52.1). Member rule: `precise_location_enabled` is pinned FALSE by CHECK (`artifacts/api-server/src/migrations/3900_layover_presence.sql:80#CHECK (precise_location_enabled = FALSE)`). The precise control lives on 3996's crew layer instead (L166). `C` needs the owner's decision on k with the flag back ON, and an owner ruling that the crew-layer control satisfies §4's presence member (or a producer here). |
-| L64 | N | **W** | Every generated card is stamped with the stored snapshot it was certified under (`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:770#export async function recommendationSnapshotStamp(`), behind `layover_recommendation_snapshot_enabled` (ON since 2026-10-22). Production's 4 cards since then all cite a stored snapshot. The 30 older cards predate the stamp. The generation path changed on 10-23 (status flag and supersession). `C` on the owner's signed-in retest. |
+| L64 | N | **W** | Every generated card is stamped with the stored snapshot it was certified under (`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:773#export async function recommendationSnapshotStamp(`), behind `layover_recommendation_snapshot_enabled` (ON since 2026-10-22). Production's 4 cards since then all cite a stored snapshot. The 30 older cards predate the stamp. The generation path changed on 10-23 (status flag and supersession). `C` on the owner's signed-in retest. |
 | L95 | N | **W** | The replanner stores the replan's record as a new immutable snapshot (`artifacts/api-server/src/services/airport/LayoverReplanService.ts:505#await settleReplanSnapshot(db, userId, publication, decision);`). 2992/3896's immutability triggers are on production, and persistence is ON. `C` on the owner's signed-in retest (a traveller's edit). |
 | L124 | N | **W** | The map draws a crew member only from a live explicit share. The dashboard now passes them (`travel-buddy-standalone/app/layover/[id].tsx:996#crewLocations={crewLoc && crewLoc.ok && crewLoc.available && crewLoc.inCrew ? crewLoc.crewmates : null}`), and 3996 is applied with its flag ON. `C` on the owner's signed-in retest with a crew. |
 | L129 | N | **W** | "5 open to food": intent counts are disclosed only at five or more (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:251#export const PRESENCE_INTENT_MIN_K = 5;`, lead ruling D-PRESENCE-K), over 3900's table. The flag went back OFF at 21:55:57Z because k is the owner's decision (§52.1). `C` on that decision, the flag back ON, and the owner's signed-in retest with five travellers present. |

@@ -4481,7 +4481,7 @@
         "artifacts/api-server/src/test/db/trailRetiredReplacement.db.test.ts": "84ccd23310e38efa2a861bec6fbace107fe4c8cd",
         "artifacts/api-server/src/test/db/trailServiceEvidence.db.test.ts": "4aa9c4efe82dca78072ec1ea5cb5459a524ec62d",
         "travel-buddy-standalone/src/components/__tests__/TripReadinessCard.component.test.tsx": "1313b764dac31d31bf5177847f3cb2cedfc677ef",
-        "artifacts/api-server/src/routes/pulse.ts": "f43c24e3c68f402077d92c86e744e9de6a1bcb68",
+        "artifacts/api-server/src/routes/pulse.ts": "1832b8f4c99c2d35b7ec65b2003be281a6a6723e",
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "144405b85bb7422f08fe28d48cae8de08023533e"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -4570,7 +4570,8 @@
       "review20261217LivePulse": "Readiness refreshes drop the previous summary and wait for the latest request. The rail adds visibility receipts and a local database case. It still shows a trip and its request as one canonical plan for attribution and does not change membership, routing, booking or payment state. The combined Layover cohort harness limits its reusable fixture reader to the parent lease and adds refusal cases. No application writer changed. The readiness cases cover late failure, a changed trip and the latest header callback.",
       "review20261218Combined": "The Pulse destination guide now filters on the visible geographic tag before the page limit and rejects conflicting labels. The trip permission and commitment readers are unchanged.",
       "review20261218Brief": "Reviewed the Trip Detail scroll test in 09d94b692. It mounts the current Daily Brief and confirms loss of access withdraws the unplanned-day nudge while the trip remains visible. No Trips row or permissions changed.",
-      "review20261215pr833": "2026-12-15 PR #833 (RAB auto-release parity): three new database-only tests. They check that a released review produces the same trust and Passport effects as manual moderation, that release side effects happen once across concurrent workers and retries, and that a stamp cannot be awarded twice. They add assertions and change no production code path any row cites. NO ROW MOVES."
+      "review20261215pr833": "2026-12-15 PR #833 (RAB auto-release parity): three new database-only tests. They check that a released review produces the same trust and Passport effects as manual moderation, that release side effects happen once across concurrent workers and retries, and that a stamp cannot be awarded twice. They add assertions and change no production code path any row cites. NO ROW MOVES.",
+      "review20261218ServeClock": "Pulse serve receipts reuse the ISO timestamp captured for the live request. This moves the time from batch preparation to request evaluation. Card selection, audience checks, ranking eligibility, Trip state and trust decisions are unchanged. No delivery or viewport evidence is inferred."
     },
     {
       "census": "census-map.md",
@@ -5555,7 +5556,7 @@
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "200a08a406d965d7c878651b970e127aaa863e91",
-        "artifacts/api-server/src/routes/pulse.ts": "f43c24e3c68f402077d92c86e744e9de6a1bcb68",
+        "artifacts/api-server/src/routes/pulse.ts": "1832b8f4c99c2d35b7ec65b2003be281a6a6723e",
         "artifacts/api-server/src/services/hiddenGems/gemSubmissionReplay.ts": "386777ab3b0d278251bbe8cbe71c16b64b84b11e",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemDiscoveryService.ts": "28cd7be08ed023aa47807db584373f01382db0ba"
       },
@@ -5588,7 +5589,8 @@
       "review20261217StampViewport": "The profile page now supplies the viewport for its nested stamp grid. The profile reader, block and trust checks, access gates and actions are unchanged.",
       "review20261217LivePulse": "Live Pulse now adds an opaque receipt to eligible cards after the audience decisions. The Trust projection, audience rules and review disclosure remain unchanged.",
       "review20261218Combined": "A country guide narrows event and Pulse candidates. The local cases check public eligibility and conflicting tags. These filters do not add moderation decisions or change trust effects. The Gem query narrows the candidate pool by country before ranking and retains the submission and visibility filters.",
-      "review20261215pr833": "2026-12-15 PR #833 (RAB auto-release parity): TrustEventService.ts: recordTrustEvent still refuses to write when the trust_engine_enabled switch or a cap-window count cannot be read. It now reports those refusals as skipReason 'flag_unreadable' / 'cap_unreadable' instead of folding them into 'flag_off' / 'daily_cap'. isTrustEnabled still returns false for an unreadable switch. countInWindow returns null instead of Infinity on a failed read, and the caller still treats that as at cap. No event is written in any case where one was not written before, and dedup, caps, severity routing and the ledger shape are unchanged. trustMutualRings.test.ts: the source-shape assertion follows the reviewer-earning call, which now reads the reviewee from the release claim (claim.revieweeId); it still requires counterpartyUserId to name the reviewee. NO ROW MOVES."
+      "review20261215pr833": "2026-12-15 PR #833 (RAB auto-release parity): TrustEventService.ts: recordTrustEvent still refuses to write when the trust_engine_enabled switch or a cap-window count cannot be read. It now reports those refusals as skipReason 'flag_unreadable' / 'cap_unreadable' instead of folding them into 'flag_off' / 'daily_cap'. isTrustEnabled still returns false for an unreadable switch. countInWindow returns null instead of Infinity on a failed read, and the caller still treats that as at cap. No event is written in any case where one was not written before, and dedup, caps, severity routing and the ledger shape are unchanged. trustMutualRings.test.ts: the source-shape assertion follows the reviewer-earning call, which now reads the reviewee from the release claim (claim.revieweeId); it still requires counterpartyUserId to name the reviewee. NO ROW MOVES.",
+      "review20261218ServeClock": "Pulse serve receipts reuse the ISO timestamp captured for the live request. This moves the time from batch preparation to request evaluation. Card selection, audience checks, ranking eligibility, Trip state and trust decisions are unchanged. No delivery or viewport evidence is inferred."
     },
     {
       "census": "census-wall.md",
@@ -6796,7 +6798,7 @@
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
         "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "c0869d940dcd8c118737b901f3fa36636ffd2949",
-        "artifacts/api-server/src/services/layover/LayoverDecisionStore.ts": "a8e8da83faed3da3db10ec94e28939918943c350",
+        "artifacts/api-server/src/services/layover/LayoverDecisionStore.ts": "f235097e0288b17f5907058815a4af9b0cb0e46a",
         "artifacts/api-server/src/services/airport/layoverReplay.ts": "28c39916b99100b1825ba011228015ee95bb5366",
         "artifacts/api-server/src/services/airport/layoverCertification.ts": "067101ec87bdc131fd7e152ed0790455bc9c803d"
       },
@@ -6816,7 +6818,8 @@
       "review20261217StampPaging": "Changing viewers closes the prior Passport and its stamp sheet. The completed Layover route parameter and postcard composer remain on the current screen.",
       "review20261217DeviceRemoval": "On device removal, the notification route clears the matching Buddy profile address for the same owner before the conditional delete. The new tests cover a failed clear, retry, no Buddy profile and other owners. Message delivery, Layover timing, device identity and retry queue selection are unchanged. This does not establish physical push delivery.",
       "review20261217StampViewport": "Only the Passport scrolling container changed. The layover postcard entry, request and return handling are unchanged.",
-      "review20261217LivePulse": "The notification stream rechecks the active session before delivery and bounds outstanding content. Trip readiness clears stale summaries and sequences refreshes. Neither changes the Layover cohort, connection deadline, departure calculation or write path."
+      "review20261217LivePulse": "The notification stream rechecks the active session before delivery and bounds outstanding content. Trip readiness clears stale summaries and sequences refreshes. Neither changes the Layover cohort, connection deadline, departure calculation or write path.",
+      "review20261218DecisionWindow": "L217 still compares stored computation rows and counts incompatible versions as refusals. The separate decision window now distinguishes engine mismatch from read failure and preserves truncation. All five decision metrics are withheld for an incompatible window. This changes report availability without changing replay arithmetic or providing the historical production rows still needed for qualification."
     }
   ],
   "retired": [

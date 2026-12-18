@@ -390,6 +390,19 @@ describe("L216 / L217 — a window over the read bound says it is TRUNCATED", ()
     assert.equal(byName(r.body, "decision_replay_mismatch").sampleSize, DECISION_WINDOW_LIMIT);
   });
 
+  it("a version mismatch cannot erase truncation of the decision window", async () => {
+    const t = tables({ persistence: true });
+    const row = certifiedComputationRowFor("user-1", "s1", record("s1", PERMITTED, 600));
+    for (let i = 0; i <= DECISION_WINDOW_LIMIT; i++) {
+      t.layover_certified_computations.push({ ...row, session_id: `s${i}`, engine_version: "1999.01.01-0" });
+    }
+    _setTestClient(makeLayoverDb(t, { users: { [ADMIN]: "admin-1" } }), true);
+    const r = await get(P, ADMIN);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.sources.decisions, { state: "other_engine_version", rows: 0, truncated: true });
+    assert.equal(byName(r.body, "layover_sessions_evaluated").value, null);
+  });
+
   it("CONTROL: exactly at each bound is not truncated", async () => {
     const t = tables({ persistence: true });
     for (let i = 0; i < CONTRACT_EVENT_LIMIT; i++) t.layover_events.push(generation(tally(1, 0)));
