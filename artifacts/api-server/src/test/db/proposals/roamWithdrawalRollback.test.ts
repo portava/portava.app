@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { psql, HAVE_DB, jsonLiteral } from "../localDb.ts";
 
+// Not in any CI run: the proposal has no migration number, and its install
+// refuses the release chain from 4388 on, which replaced roam_consume_review.
+// Register this suite with the migration when the proposal is numbered.
 // Run only on a disposable release database. Keep both DDL scripts and all rows
 // inside the same outer transaction, including when a rollback guard fires.
 function body(file: string) {

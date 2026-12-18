@@ -2867,7 +2867,7 @@ router.patch("/events/:id", async (req, res) => {
                   entityId:   id,
                   entityName: eventTitle,
                 },
-              }),
+              }).then(({ error }) => { if (error) req.log?.warn({ err: error, eventId: id }, "review prompt: in-app notice not stored"); }),
             ),
           );
         }

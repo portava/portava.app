@@ -30,6 +30,7 @@
   "src/test/compassSurfaces.test.ts",
   "src/test/compassTelegraph.test.ts",
   "src/test/crossSystemPrivacy.test.ts",
+  "src/test/db/proposals/roamWithdrawalRollback.test.ts",
   "src/test/deleteMemberSideEffects.test.ts",
   "src/test/discoveryCommunityPopularSort.test.ts",
   "src/test/discoveryCommunityRatingBounds.test.ts",

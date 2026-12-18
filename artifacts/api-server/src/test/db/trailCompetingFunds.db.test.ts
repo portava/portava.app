@@ -104,8 +104,9 @@ describe("two selections, one limit", { skip: !HAVE_DB }, () => {
 
   it("C4 a withdrawn approval claims nothing, even when it is withdrawn between measuring and claiming", async () => {
     const { replacement, optional } = await selections(1200);
-    const late = await w.race([await reserve(one, replacement)], () => replacement.unpay("ben"));
-    assert.deepEqual(late, [null]);
+    // A withdrawal waits for the trip's claim lock too (4385). Queued first, it lands after the claim has measured.
+    const [, late] = await w.race([() => replacement.unpay("ben"), await reserve(one, replacement)]);
+    assert.equal(late, null);
     assert.deepEqual(await w.reservations(), []);
     // With it gone the other may use the limit. Taking that approval back frees the limit again.
     assert.equal((await (await reserve(two, optional))())?.reserved, true);
@@ -115,6 +116,13 @@ describe("two selections, one limit", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await w.reservations(), []);
     assert.equal((await (await reserve(one, replacement))())?.reserved, true);
     assert.deepEqual(await w.reservations(), [uses(replacement)]);
+    // The other order: the claim lands first, and the withdrawal then releases it.
+    await replacement.unpay("ben");
+    assert.ok(!(await replacement.pay("ben", 1200)).error);
+    assert.deepEqual(await w.reservations(), []);
+    const [early] = await w.race([await reserve(one, replacement), () => replacement.unpay("ben")]);
+    assert.equal(early?.reserved, true);
+    assert.deepEqual(await w.reservations(), []);
     assert.deepEqual(w.operations, []);
   });
 

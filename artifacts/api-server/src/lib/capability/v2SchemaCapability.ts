@@ -287,7 +287,7 @@ const dependencies: Record<string, readonly string[]> = {
   media_neighborhood_only_mode_enabled: entityMentions,
   media_perspective_vantage_enabled: entityMentions,
   memory_public_feed_projection_enabled: ["memory_public_feed_scoped()"],
-  safe_return_enabled: [...buddyQuoteColumns, "start_reviewed_safe_return()"],
+  safe_return_enabled: [...buddyQuoteColumns, "start_reviewed_safe_return()"], push_notifications_enabled: ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce"],
   airport_mode_enabled: [
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",

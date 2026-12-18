@@ -43,7 +43,7 @@ const golden = JSON.parse(readFileSync(join(here, "routerDecisionGolden.main.jso
 const INTENDED = new Set(["airport|layover.return.start_heading_back", "airport|layover.return.leave_now", "airport|layover.return.get_help", /* 2026-10-17, census-telegraph T254 (W5S.1): circle.need_help_host_alert is §19 P0 SAFETY (urgent) but its name matched "circle", so the Compass gate held it in quiet hours (quiet_hours_active) even with the recipient's safety_override ON. NotificationRouter now maps every attentionLadder P0_SAFETY event to emergency_safety; the other five P0 types (safe_return.* x4, telegraph.sos) already matched by name, so this is the ONLY type that re-routes, and only its quiet+override push changes (src/test/p0SafetyCompassRouting.test.ts). */ "safe_return|circle.need_help_host_alert"]);
 
 let decisions: Decision[] = [];
-before(async () => { decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, TEMPLATES); });
+before(async () => { decisions = withoutTicketEvidence(await runRouterMatrix(NotificationRouter as any, _setTestFetch, TEMPLATES)); });
 
 describe("LAY-4a regression review: the shared router routes every unrelated type exactly as on main", () => {
   it("the matrix covers every template and every category the router maps", () => {
@@ -92,3 +92,17 @@ describe("LAY-4a regression review: the shared router routes every unrelated typ
     }
   });
 });
+
+// 20a200819 (4387) also stores the provider's ticket on a sent push. That is evidence, not
+// routing, and main's router had none. Require it to be exact, then compare the routing without it.
+function withoutTicketEvidence(all: Decision[]): Decision[] {
+  let checked = 0;
+  for (const d of all) for (const a of d.attempts as Array<{ channel: string; status: string; metadata: Record<string, unknown> | null }>) {
+    const { pushTicketAccepted, pushTicketIds, ...rest } = a.metadata ?? {};
+    const sent = a.channel === "push" && a.status === "sent";
+    assert.deepEqual([pushTicketAccepted, pushTicketIds], sent ? [true, d.sent.map(() => "r")] : [undefined, undefined], d.key);
+    if (sent) { a.metadata = rest; checked++; }
+  }
+  assert.ok(checked > 2000, `checked ${checked}`);
+  return all;
+}

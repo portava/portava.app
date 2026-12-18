@@ -25,7 +25,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
   let w: World, r: BuddyWorld;
   before(async () => { w = await bookingOwnerWorld("buddy"); r = await buddyWorld(w); });
   afterEach(async () => { await w?.sweep(); });
-  after(async () => { await r?.stopApi(); await w?.close(); });
+  after(async () => { try { await r?.stopApi(); } finally { await w?.close(); } });
 
   const buddyKey = "SELECT pg_advisory_xact_lock(hashtextextended($1::text,4023))";
   /** An appointment with an attested reservation the coordinator holds. */
@@ -423,8 +423,9 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.equal(done.state, "confirmed", JSON.stringify(done));
     assert.deepEqual(await a.charge(`more-${op}`, r.service, 500), { raised: "fresh_payer_approval_required" }, "an amount the payer did not attest");
     assert.equal(await a.charge(`exact-${op}`), "charged");
-    assert.match(String(((await a.charge(`exact-${op}`)) as Json).raised), /rbbp_key_once/, "the same key again");
-    assert.match(String(((await a.charge(`other-${op}`)) as Json).raised), /rbbp_attempt_once/, "the same attempt again");
+    // Each names one broken rule only: which of two broken indexes PostgreSQL reports depends on the order they were built in.
+    assert.match(String(((await a.charge(`exact-${op}`, r.service, 0, 2)) as Json).raised), /rbbp_key_once/, "the same key again, as another attempt");
+    assert.match(String(((await a.charge(`other-${op}`)) as Json).raised), /rbbp_attempt_once/, "the same attempt again, with another key");
     let d = await a.durable();
     assert.deepEqual([d.charges, d.confirmations], [1, [done.receipt]]);
     const read = await a.reconcile(op);
@@ -557,8 +558,8 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
       // Execute: the route reads the operation, recomputes the proof from current inventory and asks the owner.
       const done = await api.post(a.coordinator, path, { action: "execute", operation: op });
       // Exactly one push was attempted, for the buddy's confirmation notice. The process refused it at its boundary;
-      // production records that as a transient failure and queues one retry.
-      const PUSH = "https://exp.host/--/api/v2/push/send", queued = [{ status: "pending", error_message: "transient failure — queued for retry" }];
+      // production records that as a transient failure, requests a retry and queues one.
+      const PUSH = "https://exp.host/--/api/v2/push/send", queued = [{ status: "pending", error_message: "transient failure — retry requested" }];
       assert.deepEqual([(await api.report()).outside, await pushes()], [[PUSH], queued]);
       assert.equal(await w.root.one("SELECT count(*)::int FROM public.push_retry_queue WHERE user_id=$1", [a.providers[0]]), 1);
       d = await a.durable();

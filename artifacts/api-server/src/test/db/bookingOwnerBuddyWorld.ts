@@ -232,23 +232,46 @@ export async function buddyWorld(w: World) {
    * The production API in a process of its own (bookingOwnerBuddyApiProcess.ts): the mounted
    * Rent-a-Buddy router and the request sweeper, on this world's database. Started on first use.
    */
-  let child: ChildProcess | undefined, asked = 0;
-  const waiting = new Map<number, { done: (v: any) => void; fail: (e: Error) => void }>();
+  let started: ReturnType<typeof startApi> | undefined;
+  function startApi() {
+    const child: ChildProcess = fork(fileURLToPath(new URL("./bookingOwnerBuddyApiProcess.ts", import.meta.url)), [], { execArgv: ["--import", "tsx/esm"],
+      stdio: ["ignore", "ignore", "pipe", "ipc"], env: { ...process.env, BOOKING_OWNER_DB: w.url, RAB_REQUEST_SWEEP_STARTUP_DELAY_MS: "1", LOG_LEVEL: "silent" } });
+    const waiting = new Map<number, { done: (v: any) => void; fail: (e: Error) => void }>();
+    let asked = 0, stderr = "", ended: Error | undefined, isReady = false;
+    child.stderr!.on("data", (d) => { stderr = (stderr + String(d)).slice(-8000); });
+    let open!: () => void, refuse!: (e: Error) => void;
+    const ready = new Promise<void>((done, fail) => { open = done; refuse = fail; });
+    ready.catch(() => {});
+    // Listening from the start, so `stop` never waits for an exit that has already happened. "close" comes after
+    // the last of stderr, which is where a failed start says why. Whoever is still waiting for an answer hears it too.
+    const gone = new Promise<void>((done) => {
+      const end = (how: string) => {
+        ended ??= new Error(`the API process ended ${isReady ? "while it was in use" : "before it was ready"}: ${how}\n${stderr.trim() || "(nothing on stderr)"}`);
+        refuse(ended);
+        for (const p of waiting.values()) p.fail(ended);
+        waiting.clear();
+        done();
+      };
+      child.once("error", (e) => end(String(e)));
+      child.once("close", (code, signal) => end(`${code} ${signal}`));
+    });
+    child.on("message", (m: { ready?: true; answer: number; value?: unknown; error?: string }) => {
+      if (m.ready) { isReady = true; return open(); }
+      const p = waiting.get(m.answer); waiting.delete(m.answer);
+      if (m.error) p?.fail(new Error(m.error)); else p?.done(m.value);
+    });
+    return { ready,
+      ask: <T = any>(command: string, ...args: unknown[]) => new Promise<T>((done, fail) => {
+        if (ended) return fail(ended);
+        waiting.set(++asked, { done, fail });
+        // A send that fails means the process is going. `gone` rejects this with the reason.
+        child.send({ ask: asked, command, args }, () => {});
+      }),
+      async stop() { child.kill("SIGKILL"); await gone; } };
+  }
   async function api() {
-    if (!child) {
-      child = fork(fileURLToPath(new URL("./bookingOwnerBuddyApiProcess.ts", import.meta.url)), [], { execArgv: ["--import", "tsx/esm"],
-        env: { ...process.env, BOOKING_OWNER_DB: w.url, RAB_REQUEST_SWEEP_STARTUP_DELAY_MS: "1", LOG_LEVEL: "silent" } });
-      const ready = new Promise<void>((done, fail) => {
-        child!.once("message", () => done());
-        child!.once("exit", (code, signal) => fail(new Error(`the API process ended before it was ready: ${code} ${signal}`)));
-      });
-      await ready;
-      child.on("message", (m: { answer: number; value?: unknown; error?: string }) => {
-        const p = waiting.get(m.answer); waiting.delete(m.answer);
-        if (m.error) p?.fail(new Error(m.error)); else p?.done(m.value);
-      });
-    }
-    const ask = <T = any>(command: string, ...args: unknown[]) => new Promise<T>((done, fail) => { waiting.set(++asked, { done, fail }); child!.send({ ask: asked, command, args }); });
+    const { ready, ask } = started ??= startApi();
+    await ready;
     const base = await ask<string>("serve");
     return {
       /** One request to the mounted router as this person. The status and body the caller receives. */
@@ -263,11 +286,9 @@ export async function buddyWorld(w: World) {
     };
   }
   async function stopApi() {
-    if (!child) return;
-    const gone = new Promise((done) => child!.once("exit", done));
-    child.kill("SIGKILL");
-    await gone;
-    child = undefined;
+    const running = started;
+    started = undefined;
+    await running?.stop();
   }
 
   return { service, appointment, call, person, api, stopApi };

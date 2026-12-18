@@ -60,7 +60,7 @@
  * Exit 0 → every writerless read is on the ratchet with a stated reason.
  * Exit 1 → a new one appeared, or a ratcheted one was fixed and not struck off.
  */
-import { resolve, dirname, relative } from "node:path";
+import { resolve, dirname, relative } from "node:path"; import { createHash } from "node:crypto"; import { readFileSync } from "node:fs"; // one line so cited lines hold
 import { fileURLToPath } from "node:url";
 import {
   extractTableAccess,
@@ -352,6 +352,30 @@ export function partition(
   return { fresh, known, stale, miscounted };
 }
 
+/**
+ * Views that exist only where PR 827 is installed (shared CI), so no migration
+ * in this tree declares them. Read from the exact copy of its file, pinned by
+ * digest, so nobody can excuse a real table by adding a CREATE VIEW there.
+ * discovery_shadow_serves_visible selects from discovery_shadow_serves, which
+ * lib/discoveryShadow.ts writes. discovery_shadow_retention_policy computes one
+ * row from the retention flag. The reader falls back to the base table when
+ * both are missing and the retention receipt is absent.
+ */
+export const REHEARSAL_VIEW_FILES: Readonly<Record<string, string>> = {
+  "src/test/db/proposals/pr827_discovery_shadow_event_retention.sql":
+    "07b668988e727b9e26f1c9cffd08e3f8e2add0e1907735af002ec6739e2e67f3",
+};
+
+export function rehearsalViews(files = REHEARSAL_VIEW_FILES, root = API_ROOT): Set<string> {
+  return extractViewNames(Object.entries(files).map(([file, digest]) => {
+    const path = resolve(root, file);
+    if (createHash("sha256").update(readFileSync(path)).digest("hex") !== digest) {
+      throw new Error(`${file} differs from the pinned PR 827 copy`);
+    }
+    return path;
+  }));
+}
+
 async function main(): Promise<void> {
   const verbose = process.argv.includes("--verbose");
 
@@ -360,7 +384,7 @@ async function main(): Promise<void> {
   const sqlFiles = listSqlFiles(SQL_DIRS);
   const sqlWritten = extractSqlWrittenTables(sqlFiles);
   // A VIEW is never written directly; reading one with no writer is not a defect.
-  const views = extractViewNames(sqlFiles);
+  const views = new Set([...extractViewNames(sqlFiles), ...rehearsalViews()]);
 
   const writtenAnywhere = new Set<string>([
     ...server.writes.keys(),
