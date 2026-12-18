@@ -171,6 +171,15 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
     featureFlag: 'MEDIA_TAB_ENABLED',
   },
   {
+    key: 'roam-calendar',
+    path: 'roam/calendar',
+    title: 'Roam calendar',
+    parent: 'tab-media',
+    icon: null,
+    requiresAuth: true,
+    featureFlag: 'MEDIA_TAB_ENABLED',
+  },
+  {
     key: 'roam-communities',
     path: 'roam/communities',
     title: 'Communities',
