@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MIGRATIONS_DIR, parseOrderOverrides, readOrderOverrides } from '../../../scripts/src/apply-migrations.ts';
 import { localDatabase } from './local-database.mjs';
@@ -10,6 +10,7 @@ import { judge, knownFailures, LIST } from './suite-results.mjs';
 import { overrides, overridesWithG } from './trees.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '../../..');
 
 test('only a plain local address is accepted, and nothing in the environment can redirect it', () => {
   const good = 'postgresql://postgres@127.0.0.1:54331/crosswalk';
@@ -65,6 +66,28 @@ test('a job with a listed failure is not a pass, and a partial job is never expl
   assert.ok(verdict.problems.includes('no test passed'));
 });
 
+test('a test whose name spans lines is matched with its entry in the list', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'crosswalk-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'expected-files.txt'), 'a.db.test.ts\n');
+  writeFileSync(join(dir, 'list.csv'), 'suites,order,file,test,finding,error\nrelease,shared-ci,a.db.test.ts,rejects one two,N16,3 !== 0\n');
+  writeFileSync(join(dir, 'shard-0.jsonl'), [{ name: 'rejects one\n  two', status: 'fail', error: '3 !== 0' }, { name: 'ok', status: 'pass' }].map((r) => `${JSON.stringify({ file: 'a.db.test.ts', kind: 'test', ...r })}\n`).join(''));
+  writeFileSync(join(dir, 'shard-0.exit'), '1\n');
+  const { problems, known } = judge(dir, 'release', 'shared-ci', join(dir, 'list.csv'));
+  assert.deepEqual([problems, known.length], [[], 1]);
+});
+
+test('a result line cut in half is reported, and the runner that was cut short with it', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'crosswalk-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'expected-files.txt'), 'a.db.test.ts\n');
+  writeFileSync(join(dir, 'shard-0.jsonl'), `${JSON.stringify({ file: 'a.db.test.ts', name: 'one', kind: 'test', status: 'pass' })}\n{"file":"a.db.test.ts","na`);
+  writeFileSync(join(dir, 'shard-0.exit'), '137\n');
+  const { problems } = judge(dir, 'release', 'release');
+  assert.ok(problems.some((p) => p.includes('unreadable result line')));
+  assert.ok(problems.includes('the runner for shard-0.jsonl was cut short: exit 137'));
+});
+
 const unfinished = (text, dir) => [
   ...(text.match(/@@(?:\w+@@)?|\bTODO\b|\bTBD\b/g) ?? []).map((m) => `placeholder ${m}`),
   ...[...text.matchAll(/\]\((?!https?:|#)([^)#\s]+)[^)]*\)/g)].filter(([, link]) => !existsSync(join(dir, link))).map(([, link]) => `broken link ${link}`),
@@ -77,8 +100,18 @@ test('the report has no unfilled placeholder and every local link works', () => 
     ['placeholder @@SIZE@@', 'placeholder @@', 'placeholder TBD', 'broken link no-such-file.csv']);
 });
 
-// A change to anything these scripts read must start the replay, or the next unrelated push gets the blame.
-test('the replay workflow starts for every file its scripts read outside this directory', () => {
+// The replay job checks out only part of the repository, so a link that works here can be broken there.
+test('the replay job checks out every file the report links to', () => {
+  const [, list] = readFileSync(join(HERE, '../../../.github/workflows/migration-crosswalk.yml'), 'utf8').match(/sparse-checkout: \|\n((?: {12}\S.*\n)+)/);
+  const out = list.trim().split(/\s+/);
+  const missing = (text, dir) => [...text.matchAll(/\]\((?!https?:|#)([^)#\s]+)[^)]*\)/g)].map(([, link]) => relative(ROOT, join(dir, link))).filter((f) => !out.some((p) => f === p || f.startsWith(`${p}/`)));
+  for (const f of ['README.md', 'evidence/README.md']) assert.deepEqual(missing(readFileSync(join(HERE, f), 'utf8'), join(HERE, dirname(f))), [], f);
+  assert.deepEqual(missing('[a](README.md) [b](../../../artifacts/api-server/package.json)', HERE), ['artifacts/api-server/package.json']);
+});
+
+// A change to what the replay itself reads must start it, or the next unrelated push gets the blame.
+// The server code that compare.mjs reads for indirect-tables.csv is left out on purpose.
+test('the replay workflow starts for every file the replay reads outside this directory', () => {
   const workflow = readFileSync(join(HERE, '../../../.github/workflows/migration-crosswalk.yml'), 'utf8');
   const paths = [...workflow.split('permissions:')[0].matchAll(/^ {6}- '([^']+)'$/gm)].map(([, p]) => p);
   const covered = (f) => paths.some((p) => (p.endsWith('/**') ? f.startsWith(p.slice(0, -2)) : f === p));

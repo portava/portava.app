@@ -11,7 +11,7 @@ pr827,1-pr827,"STOP | service_role SELECT on public.discovery_shadow_serves | no
 pr827,1-pr827,"STOP | service_role INSERT on public.creator_rule_versions | not granted; 4076 is proven, 4383 is pending. Applying 4383 reverses PR 827's revoke: decision D1 first"
 pr827,1-pr827,REVIEW | rows: public reviews that 4213 hides | 1
 pr827,1-pr827,REVIEW | rows: debug samples that still name a viewer | 1
-pr827,1-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
+pr827,1-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
 pr827,1-pr827,"RESULT | STOP | 5 stop, 3 review"
 pr827-first,2-release,"REVIEW | service_role SELECT on public.discovery_admin_audit_events | granted; 4053 is proven, 4383 is proven"
 pr827-first,2-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is proven"
@@ -19,7 +19,7 @@ pr827-first,2-release,"REVIEW | service_role SELECT on public.recommendations | 
 pr827-first,2-release,"REVIEW | service_role SELECT on public.discovery_shadow_serves | granted; 4075 is proven, 4383 is proven"
 pr827-first,2-release,"REVIEW | service_role INSERT on public.creator_rule_versions | granted; 4076 is proven, 4383 is proven"
 pr827-first,2-release,REVIEW | rows: debug samples that still name a viewer | 1
-pr827-first,2-release,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
+pr827-first,2-release,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
 pr827-first,2-release,"RESULT | STOP | 1 stop, 6 review"
 shared-ci,base,REVIEW | rows: public reviews that 4213 hides | 1
 shared-ci,base,REVIEW | rows: trail_open events that 4055 deletes | 2
@@ -27,8 +27,8 @@ shared-ci,base,REVIEW | rows: Trail audit rows whose detail 4053 reduces for goo
 shared-ci,base,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
 shared-ci,base,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci,base,"RESULT | REVIEW | 0 stop, 5 review"
-shared-ci,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
 shared-ci,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
+shared-ci,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
 shared-ci,1-release,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
 shared-ci,1-release,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci,1-release,"RESULT | REVIEW | 0 stop, 4 review"
@@ -38,7 +38,7 @@ shared-ci,2-pr827,"STOP | service_role SELECT on public.recommendations | not gr
 shared-ci,2-pr827,"STOP | service_role SELECT on public.discovery_shadow_serves | not granted; 4075 is proven, 4383 is pending. Applying 4383 reverses PR 827's revoke: decision D1 first"
 shared-ci,2-pr827,"STOP | service_role INSERT on public.creator_rule_versions | not granted; 4076 is proven, 4383 is pending. Applying 4383 reverses PR 827's revoke: decision D1 first"
 shared-ci,2-pr827,REVIEW | rows: debug samples that still name a viewer | 1
-shared-ci,2-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
+shared-ci,2-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
 shared-ci,2-pr827,"RESULT | STOP | 5 stop, 2 review"
 shared-ci,3-release,"REVIEW | service_role SELECT on public.discovery_admin_audit_events | granted; 4053 is proven, 4383 is proven"
 shared-ci,3-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is proven"
@@ -46,7 +46,7 @@ shared-ci,3-release,"REVIEW | service_role SELECT on public.recommendations | gr
 shared-ci,3-release,"REVIEW | service_role SELECT on public.discovery_shadow_serves | granted; 4075 is proven, 4383 is proven"
 shared-ci,3-release,"REVIEW | service_role INSERT on public.creator_rule_versions | granted; 4076 is proven, 4383 is proven"
 shared-ci,3-release,REVIEW | rows: debug samples that still name a viewer | 1
-shared-ci,3-release,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
+shared-ci,3-release,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
 shared-ci,3-release,"RESULT | STOP | 1 stop, 6 review"
 release-first,2-pr827,"REVIEW | service_role SELECT on public.discovery_admin_audit_events | not granted; 4053 is proven, 4383 is proven"
 release-first,2-pr827,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is proven"
@@ -54,7 +54,7 @@ release-first,2-pr827,"REVIEW | service_role SELECT on public.recommendations | 
 release-first,2-pr827,"REVIEW | service_role SELECT on public.discovery_shadow_serves | not granted; 4075 is proven, 4383 is proven"
 release-first,2-pr827,"REVIEW | service_role INSERT on public.creator_rule_versions | not granted; 4076 is proven, 4383 is proven"
 release-first,2-pr827,REVIEW | rows: debug samples that still name a viewer | 1
-release-first,2-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
+release-first,2-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
 release-first,2-pr827,"RESULT | STOP | 1 stop, 6 review"
 merged,6-release,"REVIEW | service_role SELECT on public.discovery_admin_audit_events | granted; 4053 is proven, 4383 is proven"
 merged,6-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is proven"
@@ -62,7 +62,7 @@ merged,6-release,"REVIEW | service_role SELECT on public.recommendations | grant
 merged,6-release,"REVIEW | service_role SELECT on public.discovery_shadow_serves | granted; 4075 is proven, 4383 is proven"
 merged,6-release,"REVIEW | service_role INSERT on public.creator_rule_versions | granted; 4076 is proven, 4383 is proven"
 merged,6-release,REVIEW | rows: debug samples that still name a viewer | 1
-merged,6-release,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
+merged,6-release,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
 merged,6-release,"RESULT | STOP | 1 stop, 6 review"
 shared-ci-g,base,REVIEW | rows: public reviews that 4213 hides | 1
 shared-ci-g,base,REVIEW | rows: trail_open events that 4055 deletes | 2
@@ -70,8 +70,8 @@ shared-ci-g,base,REVIEW | rows: Trail audit rows whose detail 4053 reduces for g
 shared-ci-g,base,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
 shared-ci-g,base,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci-g,base,"RESULT | REVIEW | 0 stop, 5 review"
-shared-ci-g,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
 shared-ci-g,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
+shared-ci-g,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
 shared-ci-g,1-release,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
 shared-ci-g,1-release,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci-g,1-release,"RESULT | REVIEW | 0 stop, 4 review"
@@ -81,11 +81,11 @@ shared-ci-g,2-pr827,"STOP | service_role SELECT on public.recommendations | not 
 shared-ci-g,2-pr827,"STOP | service_role SELECT on public.discovery_shadow_serves | not granted; 4075 is proven, 4383 is pending. Applying 4383 reverses PR 827's revoke: decision D1 first"
 shared-ci-g,2-pr827,"STOP | service_role INSERT on public.creator_rule_versions | not granted; 4076 is proven, 4383 is pending. Applying 4383 reverses PR 827's revoke: decision D1 first"
 shared-ci-g,2-pr827,REVIEW | rows: debug samples that still name a viewer | 1
-shared-ci-g,2-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
+shared-ci-g,2-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
 shared-ci-g,2-pr827,"RESULT | STOP | 5 stop, 2 review"
 shared-ci-g,3-merged,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
 shared-ci-g,3-merged,REVIEW | rows: debug samples that still name a viewer | 1
-shared-ci-g,3-merged,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
+shared-ci-g,3-merged,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
 shared-ci-g,3-merged,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: untouched,"RESULT | STOP | 1 stop, 6 review"
 shared-ci,control: a receipt whose checksum differs,"STOP | receipts: PR 827 | 52 of 53 proven, 0 pending"

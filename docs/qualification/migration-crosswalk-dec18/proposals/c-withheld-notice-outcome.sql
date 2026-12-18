@@ -1,4 +1,5 @@
--- PROPOSAL C, not a migration: no number is claimed and nothing applies it.
+-- PROPOSAL C, ADOPTED: release migration 4387 contains this block. Kept as the record of what
+-- was proposed and tested. It needs no number, and applying it after 4387 changes nothing.
 -- 4067 and 4071 drop a tag notice the recipient did not consent to by returning
 -- NULL from a BEFORE INSERT trigger. 4362 does not check that a row came back: it
 -- answers "created" with an empty row, and its dispatching overload then fails
@@ -6,7 +7,7 @@
 -- This answers "duplicate" with reason "consent_withheld", the final refusal the
 -- service at e124fac18 already understands. A separate outcome name would be
 -- clearer but needs a service change first (NotificationService.ts:427).
--- Rollback: re-run 4362's definition of the two-argument function.
+-- Rollback: only together with 4362 and 4387, see ../../rc-notification-cutover/README.md.
 DO $patch$
 DECLARE
   fn CONSTANT regprocedure := 'public.notification_insert_unless_duplicate(jsonb,jsonb)';

@@ -11,7 +11,9 @@ on:
     branches: ['claude/rc-migration-crosswalk', 'rumazi/master-v2-upgrade']
     paths:
       - '.github/workflows/migration-crosswalk.yml'
-      # The planner, the shared history and the list of replaced checks: everything the replay reads.
+      # The planner, the shared history and the list of replaced checks: everything the replay itself
+      # reads. The comparison also reads the server code for indirect-tables.csv. That is left out on
+      # purpose, or every server push would start a replay.
       - 'scripts/src/apply-migrations.ts'
       - 'artifacts/api-server/baseline/**'
       - 'artifacts/api-server/scripts/local-db/**'
@@ -61,6 +63,9 @@ jobs:
             docs/qualification/migration-crosswalk-dec18
             docs/qualification/ci-ledger-dec18.md
             docs/qualification/rc-capture-withdrawal
+            docs/qualification/rc-notification-cutover
+            artifacts/api-server/src/scripts/resolve-payout.md
+            artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
         with:
@@ -135,7 +140,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: node "$CROSSWALK/plan-merged-tree.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" --out "$OUT/comparison/merged-tree-plan.json"
-      # Two copies and a backup start below. Runs 50277011546 and 50278635491 could not start all of
+      # Four copies and a backup start below. Runs 50277011546 and 50278635491 could not start all of
       # them beside seven servers on PostgreSQL 17, so stop the three that nothing reads again.
       - name: Stop the databases that no later step reads
         if: ${{ !cancelled() }}
