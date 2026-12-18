@@ -242,6 +242,8 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
   const [meta, setMeta] = useState<HashtagMeta | null>(null);
   const [metaLoading, setMetaLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
+  const [temporaryFailure, setTemporaryFailure] = useState(false);
+  const metaPending = useRef(false);
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
@@ -257,23 +259,34 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  usePrivateFocusEffect(useCallback(() => {
+  const loadMetadata = useCallback(() => {
+    if (metaPending.current) return;
+    metaPending.current = !!target;
     const current = ++visit.current;
     setMetaLoading(!!target);
     setUnavailable(!target);
+    setTemporaryFailure(false);
     if (target) void getHashtag(target).then((res) => {
       if (current !== visit.current) return;
+      metaPending.current = false;
       setMetaLoading(false);
       if (res.ok && res.data && (typeof target === 'string' ||
           (res.data.id === target.id && res.data.slug === target.slug))) {
         setMeta(res.data);
         setFollowing(res.data.isFollowing);
+      } else if (!res.ok && res.status && (res.status === 429 || res.status >= 500)) {
+        setTemporaryFailure(true);
       } else {
         setUnavailable(true);
       }
     });
+  }, [target]);
+
+  usePrivateFocusEffect(useCallback(() => {
+    loadMetadata();
     return () => {
       ++visit.current;
+      metaPending.current = false;
       ++feedGeneration.current;
       followPending.current = reportPending.current = false;
       setFollowBusy(false);
@@ -282,7 +295,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
       setItems([]);
       setMetaLoading(true);
     };
-  }, [target]));
+  }, [loadMetadata]));
 
   const loadFeed = useCallback(
     async (tab: FeedTab, sc: FeedScope, before?: string | null) => {
@@ -415,10 +428,16 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
         <View style={s.center}>
           <View style={s.unavailWrap}>
             <Hash size={32} color={color.haze} />
-            <Text style={s.unavailTitle}>This hashtag is unavailable</Text>
-            <Text style={s.unavailSub}>
-              It may have been removed or blocked.
+            <Text style={s.unavailTitle}>
+              {temporaryFailure ? 'Could not load this hashtag' : 'This hashtag is unavailable'}
             </Text>
+            {temporaryFailure ? (
+              <Pressable style={s.retryBtn} accessibilityRole="button" onPress={loadMetadata}>
+                <Text style={s.retryText}>Try again</Text>
+              </Pressable>
+            ) : (
+              <Text style={s.unavailSub}>It may have been removed or blocked.</Text>
+            )}
           </View>
         </View>
       </View>
@@ -513,7 +532,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
       ) : feedError ? (
         <View style={s.center}>
           <Text style={s.errorText}>{feedError}</Text>
-          <Pressable style={s.retryBtn} onPress={() => loadFeed(activeTab, scope)}>
+          <Pressable style={s.retryBtn} accessibilityRole="button" onPress={() => loadFeed(activeTab, scope)}>
             <Text style={s.retryText}>Try again</Text>
           </Pressable>
         </View>
