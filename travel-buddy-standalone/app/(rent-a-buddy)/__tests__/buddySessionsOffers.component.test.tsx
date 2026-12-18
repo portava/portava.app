@@ -9,7 +9,7 @@
  *   B4  a failed read is an error with retry — never the empty state;
  *   B5  no buddy profile is its own state, not an empty list;
  *   O1  a pending offer can be withdrawn (withdrawOffer);
- *   O2  an offer the traveller already answered (409) says so;
+ *   O2  an offer already answered or expired (409) says so;
  *   O3  a failed offers read is an error, never "No offers yet".
  *
  * Run: pnpm --dir travel-buddy-standalone test:component
@@ -21,6 +21,7 @@ import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 // NOTE: intentional stub — navigation is not under test.
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
 }));
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -141,7 +142,7 @@ describe('My offers', () => {
     const { findByTestId } = await render(<MyOffers />);
     await fireEvent.press(await findByTestId('offer-withdraw-o1', {}, { timeout: 5000 }));
     await act(async () => { pressAlertButton('Withdraw'); });
-    await waitFor(() => expect((Alert.alert as jest.Mock).mock.calls.map((c) => c[0])).toContain('Already answered'));
+    await waitFor(() => expect((Alert.alert as jest.Mock).mock.calls.map((c) => c[0])).toContain('Offer already settled'));
   });
 
   it('O3 a failed read is an error, never "No offers yet"', async () => {

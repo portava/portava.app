@@ -1,6 +1,6 @@
 import {ProductTerms} from '../../src/components/rentabuddy/ProductTerms';
 import {appointmentCivilTime} from '../../src/lib/rentBuddyAppointmentTime';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet,
   RefreshControl, Alert, ActivityIndicator,
@@ -15,15 +15,18 @@ import {
   isBookingUnavailable, bookingErrorCopy,
   type BuddyOffer, getRequest, type BuddyRequest,
 } from '../../src/services/rentABuddy';
+import { deadlinePassed, useDeadlineClock } from '../../src/hooks/useDeadlineClock';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 
-function OfferCard({ offer, onAccept, onDecline, accepting }: {
+function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }: {
   offer: BuddyOffer;
+  requestOpen: boolean;
+  busy: boolean;
   onAccept: () => void;
   onDecline: () => void;
   accepting: boolean;
 }) {
-  const isActive = offer.status === 'pending';
-  const isExpired = offer.expiresAt ? new Date(offer.expiresAt) < new Date() : false;
+  const isActive = offer.status === 'pending' && requestOpen;
 
   const statusColors: Record<string, string> = {
     pending: color.warn,
@@ -77,20 +80,20 @@ function OfferCard({ offer, onAccept, onDecline, accepting }: {
         <Text style={card.services}>Includes: {offer.includedServices.join(', ')}</Text>
       )}
 
-      {offer.expiresAt && isActive && !isExpired ? (
+      {offer.expiresAt && isActive ? (
         <View style={card.expiryRow}>
           <Clock size={12} color={color.warn} />
           <Text style={card.expiryText}>Expires {new Date(offer.expiresAt).toLocaleString()}</Text>
         </View>
       ) : null}
 
-      {isActive && !isExpired ? (
+      {isActive ? (
         <View style={card.actions}>
-          <Pressable style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={accepting}>
+          <Pressable style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
             <X size={16} color={color.signal} />
             <Text style={[card.btnLabel, { color: color.signal }]}>Decline</Text>
           </Pressable>
-          <Pressable style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={accepting}>
+          <Pressable style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
             {accepting
               ? <ActivityIndicator size="small" color="#fff" />
               : (
@@ -107,43 +110,68 @@ function OfferCard({ offer, onAccept, onDecline, accepting }: {
 }
 
 export default function Offers() {
-  const insets = useSafeAreaInsets();
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
+  return <RequestOffers key={`${usePrivateSurfaceKey()}/${requestId}`} requestId={requestId} />;
+}
+
+function RequestOffers({ requestId }: { requestId?: string }) {
+  const insets = useSafeAreaInsets();
   const [request, setRequest] = useState<BuddyRequest | null>(null);
   const [offers, setOffers] = useState<BuddyOffer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [declining, setDeclining] = useState(false);
+  const answering = useRef(false); // one answer at a time, across every card
+  const reads = useRef(0); // the newest read wins
+  const visits = useRef(0); // a reply that arrives after leaving must not navigate
+  const loaded = useRef(false);
+  const now = useDeadlineClock([request?.expiresAt, ...offers.map((offer) => offer.expiresAt)]);
 
   const load = useCallback(async (silent = false) => {
     if (!requestId) { setError('No request ID'); setLoading(false); return; }
+    const read = ++reads.current;
     if (!silent) setLoading(true);
-    setError(null);
 
     const [reqRes, offersRes] = await Promise.all([
       getRequest(requestId),
       getRequestOffers(requestId),
     ]);
 
-    if (!silent) setLoading(false);
+    if (read !== reads.current) return;
+    setLoading(false);
     setRefreshing(false);
+    setError(null);
 
     if (!reqRes.ok) { setError(reqRes.error); return; }
     if (!offersRes.ok) { setError(offersRes.error); return; }
+    if (offersRes.data.unavailable) { setError('Offers could not be checked. Please try again.'); return; }
 
+    loaded.current = true;
     setRequest(reqRes.data.request);
     setOffers(offersRes.data.offers);
   }, [requestId]);
 
-  useEffect(() => { load(); }, [load]);
+  // An offer can be withdrawn, answered or expire while this screen is covered
+  // or in the background, so it re-reads each time it comes back.
+  usePrivateFocusEffect(useCallback(() => {
+    void load(loaded.current);
+    return () => { reads.current++; visits.current++; };
+  }, [load]));
 
   const handleAccept = useCallback(async (offer: BuddyOffer) => {
+    if (answering.current) return;
+    answering.current = true;
+    const visit = visits.current;
     setAcceptingId(offer.id);
     const result=await acceptOffer(offer.id);
+    answering.current = false;
     setAcceptingId(null);
+    if (visit !== visits.current) return;
     if(!result.ok){
       Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
+      void load(true);
       return;
     }
     const {terms,version,zone,previousOuting}=result.data;
@@ -159,20 +187,30 @@ export default function Offers() {
       exactDate:civil?.date??terms.desiredDate??'',exactTime:civil?.time??terms.desiredTime?.slice(0,5)??'',
       ...(zone?{timezone:zone}:{}),...(civil?.fold!=null?{exactFold:String(civil.fold)}:{}),...(seconds?{exactDuration:String(seconds)}:{}),
     }});
-  }, []);
+  }, [load]);
 
   const handleDecline = useCallback(async (offer: BuddyOffer) => {
+    if (answering.current) return;
+    answering.current = true;
+    const visit = visits.current;
+    setDeclining(true);
     const res = await declineOffer(offer.id);
+    answering.current = false;
+    setDeclining(false);
+    if (visit !== visits.current) return;
     // Declining is not KYC-gated, but a raw code must not reach a user here
     // either.
-    if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
-    load(true);
+    if (!res.ok && res.error === 'invalid_transition') Alert.alert('Offer already settled', 'This offer was accepted, withdrawn or expired before your answer arrived. Its current status is shown here.');
+    else if (!res.ok) Alert.alert('Error', bookingErrorCopy(res.error));
+    void load(true); // also after a failure: the answer may have been recorded and only its reply lost
   }, [load]);
 
   if (loading) return <TravelLoadingState label="Loading offers…" />;
   if (error) return <TravelErrorState title="Failed to load offers" sub={error} onRetry={() => load()} />;
 
-  const pendingCount = offers.filter((o) => o.status === 'pending').length;
+  const requestOpen = request?.status === 'open' && !deadlinePassed(request.expiresAt, now);
+  const shown = offers.map((o) => (o.status === 'pending' && deadlinePassed(o.expiresAt, now) ? { ...o, status: 'expired' as const } : o));
+  const pendingCount = requestOpen ? shown.filter((o) => o.status === 'pending').length : 0;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -198,18 +236,22 @@ export default function Offers() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} />}
       >
-        {offers.length === 0 ? (
+        {request && !requestOpen ? (
+          <Text style={s.sub}>This request is no longer open, so its offers can't be reviewed.</Text>
+        ) : offers.length === 0 ? (
           <TravelEmptyState
             title="No offers yet"
             sub="Eligible Buddies will see your request and can send you offers soon."
           />
         ) : null}
-        {offers.map((offer) => (
+        {shown.map((offer) => (
           <OfferCard
             key={offer.id}
             offer={offer}
-            onAccept={() => handleAccept(offer)}
-            onDecline={() => handleDecline(offer)}
+            requestOpen={requestOpen}
+            busy={acceptingId !== null || declining}
+            onAccept={() => { void handleAccept(offer); }}
+            onDecline={() => { void handleDecline(offer); }}
             accepting={acceptingId === offer.id}
           />
         ))}
