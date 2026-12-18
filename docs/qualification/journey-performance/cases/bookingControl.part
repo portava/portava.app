@@ -1,0 +1,48 @@
+const __CASE = 'bookingControl';
+//@@COMMON@@
+describe('journeyperf booking control', () => {
+  it('journeyperf booking control: pending before a delayed acknowledgement, nothing claims success early', async () => {
+    for (let run = 0; run < __SAMPLES; run++) {
+      let ack!: (value: unknown) => void;
+      (createBooking as jest.Mock).mockReset();
+      (createBooking as jest.Mock).mockImplementation(() => new Promise(resolve => { ack = resolve; }));
+      (router.replace as jest.Mock).mockClear();
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const __dbg = (m: string) => { if (process.env.JOURNEY_DEBUG) jest.requireActual('node:fs').appendFileSync(process.env.JOURNEY_DEBUG, run + ' ' + m + ' ' + Math.round(__perf.now()) + '\n'); };
+      __dbg('fill');
+      await fillForm();
+      __dbg('filled');
+      __jp().begin({ ...__META, case: __CASE, journey: 'Booking control', sample: run, fixtureDelayMs: __DELAY }, {
+        pending: () => __q().queryByText('Sending request…') !== null,
+        successClaimed: () => (router.replace as jest.Mock).mock.calls.length > 0,
+      });
+      __jp().watch('rentABuddy#createBooking', createBooking as jest.Mock);
+      // Tap outside act(): while checkout is pending it keeps scheduling React work, so an act() scope
+      // around the tap never settles. React's scheduler commits normally here, as on a device.
+      let fiber = (screen.getByTestId('checkout-confirm-btn') as any).unstable_fiber;
+      while (fiber && !(fiber.memoizedProps && typeof fiber.memoizedProps.onPress === 'function')) fiber = fiber.return;
+      const onPress = fiber.memoizedProps.onPress;
+      void onPress({ nativeEvent: {}, persist() {} });
+      __jp().mark('tap');
+      __dbg('tapped');
+      await __sleep(__DELAY);
+      __dbg('slept calls=' + (createBooking as jest.Mock).mock.calls.length);
+      const beforeAck = {
+        pendingVisible: screen.queryByText('Sending request…') !== null,
+        confirmDisabled: !!screen.getByTestId('checkout-confirm-btn').props.accessibilityState?.disabled,
+        successNavigations: (router.replace as jest.Mock).mock.calls.length,
+        alerts: alert.mock.calls.length,
+        createCalls: (createBooking as jest.Mock).mock.calls.length,
+      };
+      __jp().mark('ack');
+      __dbg('acking ' + typeof ack);
+      ack({ ok: true, data: { booking: { id: 'bk-fixture-' + run } } });
+      await __sleep(50);
+      const afterAck = { successNavigations: (router.replace as jest.Mock).mock.calls.length, createCalls: (createBooking as jest.Mock).mock.calls.length };
+      __dbg('acked');
+      __jp().end({ beforeAck, afterAck });
+      alert.mockRestore();
+      await cleanup();
+    }
+  });
+});

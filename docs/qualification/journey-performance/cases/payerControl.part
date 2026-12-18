@@ -1,0 +1,33 @@
+const __CASE = 'payerControl';
+//@@COMMON@@
+it('journeyperf payer control: pending before a delayed acknowledgement, nothing claims approval early', async () => {
+  for (let run = 0; run < __SAMPLES; run++) {
+    call.mockReset();
+    let ack!: (value: unknown) => void;
+    const personal = { ...head, attending: false, allocation_editor: null };
+    call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(personal))
+      .mockImplementationOnce(() => new Promise(resolve => { ack = resolve; }))
+      .mockResolvedValueOnce(ok({ ...personal, revision: 2, payment_approved: true, payment_decision: 'approve_payment' }));
+    const view = await render(<WholeTrailReviews tripId={trip}/>);
+    await tap('Review Food walk');
+    await screen.findByRole('button', { name: 'Approve my proposed share' });
+    __jp().begin({ ...__META, case: __CASE, journey: 'Payer control', sample: run, fixtureDelayMs: __DELAY }, {
+      decisionHidden: () => __q().queryByRole('button', { name: 'Approve my proposed share' }) === null,
+      approvalClaimed: () => __q().queryByText('Proposed share approved') !== null,
+    });
+    __jp().watch('ownedApi#fetchOwnedApi', call);
+    await tap('Approve my proposed share');
+    await act(async () => { await __sleep(__DELAY); });
+    const beforeAck = {
+      decisionButton: screen.queryByRole('button', { name: 'Approve my proposed share' }) !== null,
+      approvalShown: screen.queryByText('Proposed share approved') !== null,
+      writes: write().length,
+      visibleText: __texts(),
+    };
+    __jp().mark('ack');
+    await act(async () => { ack(ok({})); });
+    await waitFor(() => expect(screen.getByText('Proposed share approved')).toBeTruthy());
+    __jp().end({ beforeAck, afterAck: { approvalShown: true, writes: write().length, calls: call.mock.calls.length } });
+    await view.unmount();
+  }
+});

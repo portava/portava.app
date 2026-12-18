@@ -1,0 +1,22 @@
+// Generous per-test timeout: the fixtures loop many samples and the laptop may be loaded. Timings are unaffected.
+jest.setTimeout(180000);
+// ── journeyperf common (bench/cases/common.part) ──────────────────────────────
+const __perf = jest.requireActual('node:perf_hooks').performance;
+const __META = JSON.parse(process.env.JOURNEY_META || '{}');
+const __SAMPLES = Number(process.env.JOURNEY_SAMPLES || 41);
+const __DELAY = Number(process.env.JOURNEY_FIXTURE_DELAY_MS || 250);
+const __out = (r: object) => jest.requireActual('node:fs').appendFileSync(process.env.JOURNEY_PERF_OUT as string,
+  JSON.stringify({ ...__META, case: __CASE, ...r }) + '\n');
+const __jp = () => (globalThis as any).__journeyPerf;
+const __q = () => require('@testing-library/react-native').within(__jp().lastRoot.container);
+function __texts(limit = 60): string[] {
+  const out: string[] = [];
+  const walk = (n: any) => {
+    if (out.length >= limit || n == null) return;
+    if (typeof n === 'string') { if (n.trim()) out.push(n.trim()); return; }
+    for (const c of (n.children || [])) walk(c);
+  };
+  try { walk(__jp().lastRoot.container); } catch { /* unmounted */ }
+  return out;
+}
+const __sleep = (ms: number) => new Promise(r => setTimeout(r, ms));

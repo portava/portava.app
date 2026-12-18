@@ -1,0 +1,48 @@
+const __CASE = 'tripsOwned';
+//@@COMMON@@
+// Owned reads issued while Trip Detail mounts, with a live owner. Every owned read is held pending,
+// so the count is what the screen asks for on mount, never a retry of a fixture response.
+const __caller = (stack: string | undefined) => {
+  const lines = String(stack || '').split('\n').slice(1);
+  const hit = lines.find(l => /\/(src|app)\//.test(l) && !/messagingOwnerRequest|ownedApiRequest|zz-journeyperf|node_modules/.test(l));
+  return hit ? hit.trim().replace(/\(.*\/travel-buddy-standalone\//, '(') : 'unknown';
+};
+it('journeyperf trips owned reads on mount', async () => {
+  const owner = jest.requireMock('../../../src/services/messagingOwnerRequest.ts');
+  const owned = jest.requireMock('../../../src/services/ownedApiRequest.ts');
+  const realFetch = (globalThis as any).fetch;
+  const network: string[] = [];
+  (globalThis as any).fetch = jest.fn(async (url: unknown) => { network.push(String(url)); throw new Error('network disabled in the lab'); });
+  try {
+    for (let run = 0; run < __SAMPLES; run++) {
+      const captures: string[] = [];
+      owner.captureMessagingOwnerRequest.mockReset();
+      owner.captureMessagingOwnerRequest.mockImplementation(() => {
+        captures.push(__caller(new Error().stack));
+        let active = true;
+        return { ownerId: 'u1', sessionId: 'session-1', isCurrent: () => active, invalidate: () => { active = false; } };
+      });
+      owned.fetchOwnedApi.mockReset();
+      const requests: { path: string; method: string; caller: string; t: number }[] = [];
+      const t0 = __perf.now();
+      owned.fetchOwnedApi.mockImplementation((path: string, opts: any) => {
+        requests.push({ path: String(path), method: opts?.method ?? 'GET', caller: __caller(new Error().stack), t: __perf.now() - t0 });
+        return new Promise(() => {});
+      });
+      mockFetchTripReadiness.mockClear();
+      const view = await render(<TripDetail />);
+      await waitFor(() => expect(mockFetchTripReadiness).toHaveBeenCalledWith('trip-abc', false));
+      await act(async () => { await __sleep(30); });
+      const byPath: Record<string, number> = {};
+      for (const r of requests) byPath[r.method + ' ' + r.path] = (byPath[r.method + ' ' + r.path] || 0) + 1;
+      const byCaller: Record<string, number> = {};
+      for (const c of captures) byCaller[c] = (byCaller[c] || 0) + 1;
+      __out({ sample: run, state: run === 0 ? 'cold' : 'warm', ownedRequests: requests.length,
+        duplicateRequests: Object.values(byPath).reduce((s, n) => s + n - 1, 0), byPath, requests,
+        ownerCaptures: captures.length, capturesByCaller: byCaller, networkAttempts: network.length, network: [...network] });
+      await view.unmount();
+    }
+  } finally {
+    (globalThis as any).fetch = realFetch;
+  }
+});

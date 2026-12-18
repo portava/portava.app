@@ -1,0 +1,31 @@
+const __CASE = 'badges';
+//@@COMMON@@
+import { getSavedListIds, _setTestStorage } from '../discoveryBookmarks.ts';
+
+it('journeyperf badges: 24 simultaneous lookups over 512 bookmark entries', async () => {
+  const places = Array.from({ length: 512 }, (_, i) => ({ id: 'place-' + (i % 128), listId: 'list-' + Math.floor(i / 128), name: 'fixture' }));
+  let bytes = JSON.stringify(places);
+  let reads = 0; let decoded = 0;
+  _setTestStorage({ async getItem() { reads++; decoded += Buffer.byteLength(bytes); return bytes; }, async setItem() {}, async removeItem() {} } as any);
+  for (let i = 0; i < __SAMPLES; i++) {
+    reads = 0; decoded = 0;
+    const start = __perf.now();
+    const results = await Promise.all(Array.from({ length: 24 }, (_, j) => getSavedListIds('place-' + j)));
+    const ms = __perf.now() - start;
+    expect(results.every(r => r.size === 4)).toBe(true);
+    __out({ sample: i, state: i === 0 ? 'cold' : 'warm', ms, reads, decodedBytes: decoded, lookups: 24, entries: 512 });
+  }
+  // Freshness: an edit between refreshes must be visible on the next refresh, which reads storage again.
+  bytes = JSON.stringify([...places, { id: 'place-0', listId: 'list-new', name: 'fixture' }]);
+  reads = 0;
+  const edited = await getSavedListIds('place-0');
+  const readsAfterEdit = reads;
+  // Every caller receives its own result set.
+  const [a, b] = await Promise.all([getSavedListIds('place-1'), getSavedListIds('place-1')]);
+  a.add('mutated');
+  // Boundary: lookups for places absent from storage share the read and return empty sets.
+  const readsBefore = reads;
+  const mixed = await Promise.all(Array.from({ length: 24 }, (_, j) => getSavedListIds('place-' + j * 11)));
+  __out({ sample: -1, state: 'checks', editVisible: edited.size === 5 && edited.has('list-new'), readsAfterEdit,
+    separateSets: !b.has('mutated'), absentMixReads: reads - readsBefore, absentMixSizes: mixed.map(s => s.size) });
+});

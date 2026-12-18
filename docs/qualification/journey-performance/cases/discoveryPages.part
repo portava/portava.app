@@ -1,0 +1,65 @@
+const __CASE = 'discoveryPages';
+//@@COMMON@@
+// Observe the real virtualized list inputs (same technique as the Buddy search suite).
+let mockDiscoveryList: any;
+jest.mock('react-native/Libraries/Lists/FlatList', () => {
+  const React = require('react');
+  const List = jest.requireActual('react-native/Libraries/Lists/FlatList').default;
+  return { __esModule: true, default: React.forwardRef((props: any, ref: unknown) => {
+    if (props.testID === 'main-scroll') mockDiscoveryList = props;
+    return React.createElement(List, { ...props, ref });
+  }) };
+});
+const __place = (id: string) => ({ id, name: 'Place ' + id, category: 'food', type: null, description: null, distanceKm: null, lat: null, lng: null,
+  address: null, openingHours: null, rating: null, photoUrl: null, visitCount: null, savedCount: null });
+const __tab = () => (
+  <DiscoveryCategoryTab category="places" destination="Lisbon" filters={{ radiusKm: 10, openNow: false, minRating: null }}
+    onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} onFiltersChange={jest.fn()} onRefresh={jest.fn()} />
+);
+
+describe('journeyperf discovery', () => {
+  beforeEach(() => { jest.clearAllMocks(); mockDiscoveryList = undefined; });
+  afterEach(async () => { await act(async () => {}); });
+
+  it.each(['cold', 'warm'])('journeyperf discovery %s first list', async (state) => {
+    const page = Array.from({ length: 20 }, (_, i) => __place('p' + i));
+    for (let run = 0; run < __SAMPLES; run++) {
+      mockGetCachedDiscoveryPlaces.mockReset();
+      mockGetDiscoveryPlaces.mockReset();
+      mockGetCachedDiscoveryPlaces.mockReturnValue(state === 'warm' ? { places: page, total: 20 } : null);
+      mockGetDiscoveryPlaces.mockResolvedValue({ ok: true, data: { places: page, total: 20, pageWalk: null } });
+      __jp().begin({ ...__META, case: __CASE, journey: 'Discovery ' + state, sample: run },
+        { firstList: () => __q().queryByTestId('main-scroll') !== null && (mockDiscoveryList?.data?.length ?? 0) > 0 });
+      __jp().watch('discovery#getDiscoveryPlaces', mockGetDiscoveryPlaces);
+      __jp().watch('discovery#getCachedDiscoveryPlaces', mockGetCachedDiscoveryPlaces);
+      const view = await render(__tab());
+      await waitFor(() => expect(mockDiscoveryList?.data?.length).toBe(20));
+      __jp().end({ state, rows: mockDiscoveryList?.data?.length ?? null });
+      await view.unmount();
+    }
+  });
+
+  it('journeyperf discovery page boundary requests each page once and stops at the end', async () => {
+    const pages = [Array.from({ length: 20 }, (_, i) => __place('a' + i)), Array.from({ length: 20 }, (_, i) => __place('b' + i)),
+      Array.from({ length: 5 }, (_, i) => __place('c' + i))];
+    mockGetCachedDiscoveryPlaces.mockReturnValue(null);
+    mockGetDiscoveryPlaces
+      .mockResolvedValueOnce({ ok: true, data: { places: pages[0], total: 45, pageWalk: 'walk-2' } })
+      .mockResolvedValueOnce({ ok: true, data: { places: pages[1], total: 45, pageWalk: 'walk-3' } })
+      .mockResolvedValueOnce({ ok: true, data: { places: pages[2], total: 45, pageWalk: null } });
+    await render(__tab());
+    await waitFor(() => expect(mockDiscoveryList?.data?.length).toBe(20));
+    const end = () => mockDiscoveryList.onEndReached?.({ distanceFromEnd: 0 });
+    await act(async () => { end(); end(); });
+    await act(async () => {});
+    await act(async () => { end(); end(); });
+    await act(async () => {});
+    await act(async () => { end(); });
+    await act(async () => {});
+    const calls = mockGetDiscoveryPlaces.mock.calls;
+    __out({ sample: -1, state: 'page-boundary', requests: calls.length, pages: calls.map((c: any[]) => c[3]),
+      walkArgs: calls.map((c: any[]) => (c.length > 13 ? c[13] : '(not passed)')), argCounts: calls.map((c: any[]) => c.length),
+      rows: mockDiscoveryList?.data?.length ?? null, uniqueRows: new Set((mockDiscoveryList?.data ?? []).map((r: any) => r.id)).size,
+      endText: screen.queryByText(/places found/)?.props?.children ?? null });
+  });
+});

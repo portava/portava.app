@@ -1,0 +1,41 @@
+const __CASE = 'search10';
+//@@COMMON@@
+const __sep = { highlight() {}, unhighlight() {}, updateProps() {} };
+it('journeyperf search10: ten Buddy results on the local renderer', async () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ ...RESULT_BUDDY, id: 't' + i, coverPhotoUrl: 'profile-media/test/' + i + '.jpg' }));
+  for (let run = 0; run < __SAMPLES; run++) {
+    jest.mocked(searchBuddies).mockClear();
+    jest.mocked(searchBuddies).mockResolvedValueOnce({ ok: true, data: { buddies: rows, total: 10 } } as any);
+    mockResultList = undefined;
+    const start = __perf.now();
+    const view = await render(<RentABuddySearch />);
+    const list = mockResultList!;
+    expect(list.data).toBe(rows);
+    const elapsed = __perf.now() - start;
+    const initial = list.initialNumToRender ?? 10;
+    const offered = rows.slice(0, initial).map((item, index) => (list.renderItem!({ item, index, separators: __sep } as any) as any)?.props)
+      .filter((p: any) => p?.avatarUrl);
+    __out({ sample: run, state: run === 0 ? 'cold' : 'warm', elapsedMs: elapsed, initialRows: initial, avatarSources: offered.length,
+      highPriority: offered.filter((p: any) => p.avatarPriority === 'high').length, searchCalls: jest.mocked(searchBuddies).mock.calls.length });
+    await view.unmount();
+  }
+});
+it('journeyperf search10: page boundary requests each page once', async () => {
+  const page = (p: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...RESULT_BUDDY, id: `p${p}-${i}` }));
+  jest.mocked(searchBuddies).mockClear();
+  jest.mocked(searchBuddies)
+    .mockResolvedValueOnce({ ok: true, data: { buddies: page(1, 10), total: 25 } } as any)
+    .mockResolvedValueOnce({ ok: true, data: { buddies: page(2, 10), total: 25 } } as any)
+    .mockResolvedValueOnce({ ok: true, data: { buddies: page(3, 5), total: 25 } } as any);
+  mockResultList = undefined;
+  await render(<RentABuddySearch />);
+  const end = () => mockResultList!.onEndReached!({ distanceFromEnd: 0 });
+  await act(async () => { end(); end(); });
+  await act(async () => {});
+  await act(async () => { end(); end(); });
+  await act(async () => {});
+  await act(async () => { end(); });
+  await act(async () => {});
+  __out({ sample: -1, state: 'page-boundary', pages: jest.mocked(searchBuddies).mock.calls.map(c => (c[0] as any).page),
+    rows: (mockResultList!.data as any[]).length, ids: new Set((mockResultList!.data as any[]).map(r => r.id)).size });
+});
