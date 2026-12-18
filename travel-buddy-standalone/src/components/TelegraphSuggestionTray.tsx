@@ -116,7 +116,7 @@ function CurrentTray({
   const [activeFilters, setActiveFilters] = useState<string[]>([]);
   const prevMessage = useRef<string | undefined>(undefined);
   const opacity = useRef(new Animated.Value(0)).current;
-  const [visit, setVisit] = useState<PortavaTripIntent | null>(null);
+  const [visit, setVisit] = useState<(PortavaTripIntent & { withdraw: () => void }) | null>(null);
   const [issue, setIssue] = useState('');
   const generation = useRef(0);
   const retired = useRef(new Map<string, number>());
@@ -145,7 +145,15 @@ function CurrentTray({
     const current = ++generation.current;
     if (!owner) return () => {};
     const isCurrent = () => !signal.aborted && generation.current === current && owner.isCurrent();
-    const active = {owner, threadId, generation:current, signal, isCurrent};
+    const active = {owner, threadId, generation:current, signal, isCurrent, withdraw: () => {
+      if (!isCurrent()) return;
+      controller.abort();
+      setVisit(null);
+      setSuggestions([]);
+      setIssue('');
+      setStale(false);
+      void AsyncStorage.removeItem(scopedTelegraphCacheKey(threadId, owner.ownerId)).catch(() => {});
+    }};
     setVisit(active);
     const generate = messageId && messageId !== prevMessage.current ? messageId : undefined;
     prevMessage.current = messageId;
@@ -175,6 +183,29 @@ function CurrentTray({
     }, Math.min(2_147_483_647, Math.max(0, until)));
     return () => clearTimeout(timer);
   }, [suggestions]);
+
+  // A second device can withdraw permission without a focus change. The
+  // picker shares this visit, so retire the visit if its cards are no longer
+  // authorized. Never regenerate, restore a dismissed card or replay a write.
+  useEffect(() => {
+    if (!visit || !suggestions.length) return;
+    let stopped = false;
+    const check = async () => {
+      if (stopped || !visit.isCurrent()) return;
+      const allowed = await getTelegraphSuggestions(threadId, undefined, visit);
+      if (stopped || !visit.isCurrent()) return;
+      const unchanged = suggestions.every(card => allowed.some(next =>
+        next.id === card.id && next.trip_id === card.trip_id &&
+        next.action_type === card.action_type && next.expires_at === card.expires_at &&
+        next.title === card.title && next.reason === card.reason && next.category === card.category &&
+        next.intent_type === card.intent_type && next.location_context === card.location_context &&
+        next.time_context === card.time_context));
+      if (!unchanged) { visit.withdraw(); return; }
+      timer = setTimeout(check, 60_000);
+    };
+    let timer = setTimeout(check, 60_000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [suggestions, threadId, visit]);
 
   // Distinct categories present in the current suggestions, in first-seen order.
   const categories = useMemo(() => {

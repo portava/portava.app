@@ -43,6 +43,9 @@ before(async () => {
   [ids.d, ids.e] = await h.servePde(ALICE, SP.CACHE_A_L2_FRESH, ["db/d", "db/e"], ["db/d", "db/e"]);
   [ids.g] = await h.serveLegacy(BOB, SP.SEARCH, ["db/g"]);
   await h.serveLegacy("", SP.COLD_FETCH_LEGACY_RANK, ["node/1", "node/2", "node/3", "node/4"]);
+  // A save or trip add earns credit only for a card that was on screen.
+  assert.equal(await h.seen("alice-token", "db/b", ids.b!), 204);
+  assert.equal(await h.seen("alice-token", "db/d", ids.d!), 204);
   assert.equal(await h.outcome("alice-token", "db/a", "tap", ids.a), 200);
   assert.equal(await h.outcome("alice-token", "db/b", "tap", ids.b), 200);
   assert.equal(await h.outcome("alice-token", "db/b", "save", ids.b), 200);        // tap then save: the row reads save

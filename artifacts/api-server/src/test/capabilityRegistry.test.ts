@@ -57,7 +57,12 @@ describe("capability registry — every entry is consumed, seeded and declared",
 
   it("has a subject (vacuity)", () => {
     assert.ok(entries.length >= 1);
-    assert.equal(capabilityFor("media_canonical_enabled"), MEDIA_CANONICAL);
+    // The registry entry is the writers' probe plus the one column only postcard completion reads.
+    assert.deepEqual(capabilityFor("media_canonical_enabled"), {
+      ...MEDIA_CANONICAL,
+      requires: { ...MEDIA_CANONICAL.requires, tables: { ...MEDIA_CANONICAL.requires.tables, post_media: { columns: ["deleted_at"] } } },
+    });
+    assert.deepEqual(Object.keys(MEDIA_CANONICAL.requires.tables), ["media_assets"], "the writers' own probe stays narrow");
     assert.equal(capabilityFor("no_such_flag"), null);
   });
 

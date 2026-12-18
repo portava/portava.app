@@ -115,3 +115,67 @@ it('submits exactly the value on screen, locks the stars in flight, and keeps th
   expect(await screen.findByText('Still offline.')).toBeTruthy();
   expect(mockSubmit.mock.calls[1][0]).toEqual(expect.objectContaining({ rating: null }));
 });
+
+it('announces independent type, category and location state and supports escape', async () => {
+  const close = jest.fn();
+  await render(<SubmitPlaceSheet visible city="Paris" onClose={close} />);
+  expect(screen.getByRole('radio', { name: 'Hidden Gem', checked: true })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Traveler Pick' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'Category, food' }));
+  expect(screen.getByRole('radio', { name: 'Traveler Pick', checked: true })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Category, food', checked: true })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Set exact location (optional)', expanded: false }));
+  expect(screen.getByRole('button', { name: 'Hide exact location', expanded: true })).toBeTruthy();
+  await fireEvent(screen.getByText('Share a Place'), 'accessibilityEscape');
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it.each(['pending', 'completed'])('never closes a new draft after a %s submission was dismissed', async (phase) => {
+  jest.useFakeTimers();
+  try {
+    let finish!: (v: unknown) => void;
+    mockSubmit.mockReturnValue(new Promise((r) => { finish = r; }));
+    const close = jest.fn();
+    const sheet = (visible: boolean) => <SubmitPlaceSheet visible={visible} city="Paris" onClose={close} />;
+    const view = await render(sheet(true));
+    const field = () => screen.getByPlaceholderText('e.g. Secret rooftop bar');
+    await fireEvent.changeText(field(), 'Old place');
+    await start(screen.getByRole('button', { name: 'Submit Place' }));
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Submit Place', busy: true })).toBeDisabled();
+    if (phase === 'completed') {
+      await act(async () => { finish({ ok: true }); });
+      expect(screen.getByRole('alert', { name: 'Thanks for sharing!' })).toBeTruthy();
+    }
+    await fireEvent.press(screen.getByRole('button', { name: 'Close place submission' }));
+    await view.rerender(sheet(false));
+    await view.rerender(sheet(true));
+    await fireEvent.changeText(field(), 'New place');
+    if (phase === 'pending') await act(async () => { finish({ ok: true }); });
+    await act(async () => { jest.advanceTimersByTime(2500); });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('New place')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Submit Place' })).toBeEnabled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('discards published content when Discovery immediately hides the sheet on success', async () => {
+  const close = jest.fn();
+  const submitted = jest.fn();
+  mockSubmit.mockResolvedValue({ ok: true });
+  const sheet = (visible: boolean) => (
+    <SubmitPlaceSheet visible={visible} city="Paris" onClose={close} onSubmitted={submitted} />
+  );
+  const view = await render(sheet(true));
+  await fireEvent.changeText(screen.getByPlaceholderText('e.g. Secret rooftop bar'), 'Published');
+  await fireEvent.press(star(4));
+  await fireEvent.press(screen.getByRole('button', { name: 'Submit Place' }));
+  expect(submitted).toHaveBeenCalledTimes(1);
+  await view.rerender(sheet(false));
+  await view.rerender(sheet(true));
+  expect(screen.getByPlaceholderText('e.g. Secret rooftop bar')).toHaveDisplayValue('');
+  expect(checkedValues()).toEqual([]);
+  expect(close).not.toHaveBeenCalled();
+});

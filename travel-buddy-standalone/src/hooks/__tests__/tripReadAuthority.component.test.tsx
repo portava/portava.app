@@ -186,3 +186,75 @@ it('hides a trip across background, rechecks on resume and never restores an old
   await view.unmount();
   expect(remove).toHaveBeenCalledTimes(1);
 });
+
+describe('continuous foreground membership', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const minute = () => act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+
+  it('retires a removed trip in detail and list without navigation and stops polling empty views', async () => {
+    const view = await renderHook(() => ({ detail: useTrip('one'), list: useMyTrips() }));
+    expect(view.result.current.detail.data?.id).toBe('one');
+    expect(view.result.current.list.data).toHaveLength(1);
+    mockRead.mockResolvedValueOnce(reply(null));
+    mockApi.mockResolvedValueOnce(ok({ trips: [] }));
+    await minute();
+    expect(view.result.current.detail.data).toBeNull();
+    expect(view.result.current.list.data).toEqual([]);
+    await minute();
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    expect(mockApi).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides stale detail after a failed recheck and stops reads on blur', async () => {
+    const view = await renderHook(() => useTrip('one'));
+    const revision = view.result.current.accessRevision;
+    await minute();
+    expect(view.result.current.accessRevision).not.toBe(revision);
+    mockRead.mockResolvedValueOnce({ data: null, error: { message: 'offline' } });
+    await minute();
+    expect(view.result.current.data).toBeNull();
+    expect(view.result.current.error).toBeTruthy();
+    await act(async () => { await view.result.current.reload(); });
+    mockFocused = false;
+    await view.rerender({});
+    await minute();
+    expect(mockRead).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not poll disabled views, and discards a timed-out recheck even if it finishes later', async () => {
+    const view = await renderHook(({ enabled }: { enabled: boolean }) => ({
+      detail: useTrip(enabled ? 'one' : undefined), list: useMyTrips({ enabled }),
+    }), { initialProps: { enabled: false } });
+    await minute();
+    expect(mockRead).not.toHaveBeenCalled();
+    expect(mockApi).not.toHaveBeenCalled();
+    await view.rerender({ enabled: true });
+    const old = deferred();
+    mockRead.mockReturnValueOnce(old.promise);
+    await act(async () => { await jest.advanceTimersByTimeAsync(59_999); });
+    expect(mockRead).toHaveBeenCalledTimes(1);
+    expect(mockApi).toHaveBeenCalledTimes(1);
+    await act(async () => { await jest.advanceTimersByTimeAsync(15_001); });
+    expect(view.result.current.detail.error).toBeTruthy();
+    expect(view.result.current.detail.data).toBeNull();
+    await act(async () => { old.finish(reply(row('one', 'Expired'))); });
+    expect(view.result.current.detail.data).toBeNull();
+    await minute();
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    expect(mockApi).toHaveBeenCalledTimes(3);
+  });
+
+  it('ignores a delayed poll after a manual read reports removal', async () => {
+    const view = await renderHook(() => useTrip('one'));
+    const old = deferred();
+    mockRead.mockReturnValueOnce(old.promise);
+    await minute();
+    expect(view.result.current.data?.id).toBe('one');
+    mockRead.mockResolvedValueOnce(reply(null));
+    await act(async () => { await view.result.current.reload(); });
+    await act(async () => { old.finish(reply(row('one', 'Expired'))); });
+    expect(view.result.current.data).toBeNull();
+    expect(mockRead).toHaveBeenCalledTimes(3);
+  });
+});

@@ -423,7 +423,7 @@ describe("E — structure: the probe precedes every read, and the ratchet sees i
     const productionHasIt = snap.tables.get("trails")?.has("review_state") === true;
     const finding = evaluateFlags(scan, snap, CAPABILITIES).find((f) => f.flag === "COMPASS_ENABLED")!;
     if (productionHasIt) {
-      assert.equal(KNOWN.COMPASS_ENABLED, undefined, "3977 reached production: the KNOWN entry must be struck");
+      assert.ok(!KNOWN.COMPASS_ENABLED?.objects.includes("trails.review_state"), "3977 reached production: its object must be struck from KNOWN");
       return;
     }
     assert.equal(finding.classification, "guarded");

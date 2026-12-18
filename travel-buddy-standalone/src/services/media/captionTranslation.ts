@@ -1,4 +1,5 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
+import { errorAbortController } from '../../lib/errorAbortController.ts';
 import type { CaptionSource } from './captions.ts';
 import type { CaptionTranslationStatus, CaptionTranslationEnqueueResponse, CaptionTranslationDraftDto, CaptionTranslationPublishResponse, CaptionTranslationRevokeResponse } from '../../../../artifacts/api-server/src/lib/media/captions/subtitleTranslationContract.ts';
 
@@ -37,18 +38,18 @@ async function call(source: CaptionSource, suffix = '', method = 'GET', body?: u
     endpoint = `${origin.origin}/api/media/caption-translations/${encodeURIComponent(source.assetId)}${suffix}`;
   } catch { throw new Error('A secure subtitle translation API origin is required.'); }
   const owner = captureMessagingOwnerRequest();
-  const controller = new AbortController();
+  const controller = errorAbortController();
   const abort = () => controller.abort(new Error('Subtitle translation request cancelled.'));
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(() => controller.abort(new Error('Subtitle translation request timed out.')), 10000);
   const requireActive = () => {
-    if (controller.signal.aborted) throw controller.signal.reason;
+    if (controller.signal.aborted) throw controller.error();
     if (!owner?.isCurrent()) throw new Error('Your signed-in session changed. Reopen subtitle translation.');
   };
   let refuse = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
-    refuse = () => reject(controller.signal.reason);
+    refuse = () => reject(controller.error());
     if (controller.signal.aborted) refuse();
     else controller.signal.addEventListener('abort', refuse, { once: true });
   });

@@ -1,0 +1,72 @@
+# Claude integration on December 18
+
+At `daf40c02e` all 20 local Claude branch tips ending in 20261218 are ancestors of the integrated candidate. The table compares each reviewed tip with [the previous GitHub candidate](https://github.com/portava/portava.app/commit/e124fac18). Ancestry establishes integration history. Conflict resolution, CI, devices and deployment require separate evidence.
+
+| Claude branch | Reviewed tip | Already in e124fac18 |
+| --- | --- | --- |
+| `claude/android-upload-native-20261218` | [`aaf522e5e`](https://github.com/portava/portava.app/commit/aaf522e5e98931bb632b445421900c9caf074b26) | Yes |
+| `claude/country-guides-from-search-20261218` | [`d9748d91d`](https://github.com/portava/portava.app/commit/d9748d91d014cbb2abb2c5bf9b17fe0d0b9e5161) | Yes |
+| `claude/daily-brief-retire-stale-20261218` | [`09d94b692`](https://github.com/portava/portava.app/commit/09d94b692eef01a27531117970231c46d2865655) | Yes |
+| `claude/featured-permission-entry-20261218` | [`706038a1f`](https://github.com/portava/portava.app/commit/706038a1f235165463d0edcd30cf15ec67713a14) | Yes |
+| `claude/header-visual-binding-20261218` | [`06484dc82`](https://github.com/portava/portava.app/commit/06484dc8290f1c79b5fc43de92b94078dbdb714c) | Yes |
+| `claude/map-saved-place-slash-20261218` | [`5609bd41e`](https://github.com/portava/portava.app/commit/5609bd41e8c4c39ef86769adb93929d72fc3f07b) | Yes |
+| `claude/media-ask-compass-handoff-20261218` | [`a4f33afe5`](https://github.com/portava/portava.app/commit/a4f33afe54bf1f2ccf91723179ed4fda79f751ec) | Yes |
+| `claude/memory-place-scope-20261218` | [`274c56b4c`](https://github.com/portava/portava.app/commit/274c56b4c75267031140e26bc20f90ed37dfc223) | Yes |
+| `claude/q-account-deletion-recovery-20261218` | [`9e0d416b5`](https://github.com/portava/portava.app/commit/9e0d416b55eb67b6b7c42df4f5ae295c939d13a8) | Yes |
+| `claude/q-buddy-offers-20261218` | [`9e962fd7c`](https://github.com/portava/portava.app/commit/9e962fd7c91fa9549db9161e4b447585d02631b7) | Yes |
+| `claude/q-roam-qualification-20261218` | [`ec9135458`](https://github.com/portava/portava.app/commit/ec913545800495f71ff13b25f2695a8452b1c204) | Yes |
+| `claude/q-safe-return-access-20261218` | [`c28e167c5`](https://github.com/portava/portava.app/commit/c28e167c52e850e66875932e6c9c60d4f7df28e2) | Yes |
+| `claude/q-venue-schedules-20261218` | [`8a7e59441`](https://github.com/portava/portava.app/commit/8a7e59441b92ab8ebec53ec4563cfa9e59f610f4) | No |
+| `claude/recommendation-clients-20261218` | [`871973e8c`](https://github.com/portava/portava.app/commit/871973e8c5034f4b87f5f5e2cab229e090e8d68e) | Yes |
+| `claude/stamp-artwork-refresh-20261218` | [`8a6f0e06a`](https://github.com/portava/portava.app/commit/8a6f0e06a2979b1be9549945d86870184829ec02) | Yes |
+| `claude/telegraph-forward-destination-20261218` | [`e34421fc3`](https://github.com/portava/portava.app/commit/e34421fc3af55b44e694b0bc54a9249ced778674) | Yes |
+| `claude/telegraph-missed-withdrawal-20261218` | [`d4b2a2802`](https://github.com/portava/portava.app/commit/d4b2a2802058e55450f95fd725050fde9d950017) | Yes |
+| `claude/telegraph-recommendation-card-20261218` | [`928be93ee`](https://github.com/portava/portava.app/commit/928be93ee7788ef58c3cc3c9350a098ea32a6b1e) | Yes |
+| `claude/trip-dates-picker-controls-20261218` | [`d0771b07d`](https://github.com/portava/portava.app/commit/d0771b07d66cb92d4b168dce31794fcddab03e6a) | Yes |
+| `claude/trips-booking-tail-20261218` | [`641adafb1`](https://github.com/portava/portava.app/commit/641adafb1feefa43e688f5b1b8db3ff572b3c41a) | Yes |
+
+The final venue branch commit changed Safe Return logging. The merge retains the existing alert decision and records only a fixed reason for a failed, missing or throwing status lookup. It omits raw database errors and session IDs from these new warnings. All 197 local Safe Return tests passed, including six status fixtures covering safe, cancelled, missed, missing and both error paths. Device delivery is unverified.
+
+The separate local `claude/fix-ci-failures-dec18` tip at this check was `e124fac18` itself. No separate December 18 Discovery cache or waitlist branch was present in the fetched Claude references.
+
+## Telegraph observer
+
+The [PR workflow](https://github.com/portava/portava.app/actions/runs/50255174999/job/155000502362) saw the committed cancellation and HTTP 200 but zero journal events. The route sends the response before calling the synchronous broadcast hook. The other workflow and the isolated local case passed on the previous code. To remove the timing ambiguity, the observer now waits for the successful writer to acknowledge a zero-time clock adjustment before reading the journal. The killed-writer path has no acknowledgement. The test still requires exactly one original event, delivers that event five times and checks one status refresh.
+
+The command below passed all ten cases in 78.8 seconds with two API workers and disposable PostgreSQL 16. The local journal substitutes for hosted delivery. The Jest runner uses forced exit and this run does not prove clean handle shutdown.
+
+```sh
+PG_BIN=/opt/homebrew/opt/postgresql@16/bin python3 docs/qualification/telegraph/pair/replay.py --observer
+```
+
+### Android compile and cancellation evidence
+
+At aaf522e5e the [production build](https://github.com/portava/portava.app/actions/runs/50252275845/job/154990284573) ran assembleRelease and verified the service manifest entry, bridge in DEX and native libraries for both architectures. The [emulator job](https://github.com/portava/portava.app/actions/runs/50252275845/job/155002572020) recorded six passing instrumentation tests before the separate JS-to-Storage failure. The isolated tests exclude the Expo bridge. The stale notification test sends both an untagged Cancel and the previous notification's action after rebinding, requires HTTP 200 for the new upload and checks that only the previous owner is cancelled.
+
+Module tree bf0f030b09d6d775dd789caf52ebee0ed68b9258 matches bd31946c0. All four fixture source hashes match the release checkout. Physical devices and end-to-end transport remain unverified. Keep background transport off.
+
+### Remote refresh at 5b4427cef
+
+GitHub advertised 617 Claude heads. Every SHA matched the fetched refs. All ten remote heads ending in 20261218 and the 20 local dated heads are ancestors, including the later Android fixture change 473b16274 to keep local auth available. Current main 9cb623a50 is also an ancestor.
+
+Of the 617 remote tips, 242 are ancestors. Of the other 375, 356 date to August through November. The 19 December tips outside ancestry comprise 16 exact SHAs with [individual review decisions](claude-github-review-dec17.md) and the December 9 carryovers 9320f06b4, d1691fe44 and 9333bb784. Keep the [4075 and 4076 numbering conflicts](ci-ledger-dec18.md) separate from source integration. Ancestry alone cannot identify patches transferred through squash merges. The outstanding local tips also include the separate launch site and PR 827.
+
+### CI split and Layover reporting
+
+Integrated Claude aa89ed790 in 1b3a8b4a5. The four database runners select 62, 62, 62 and 61 ordinary files. The sorted union matched all 247 exactly once. Each fresh database runs the same mandatory postcondition amendment suite first. Existing zero-skip checks remain in place. The split is verified locally for selection, not yet for hosted outcomes.
+
+At 2d02b0312 the mixed-engine Layover report withholds all five decision metrics and preserves the truncation flag. The 449 focused API tests passed with the package's dummy local environment. The first run without that environment returned three configuration errors on route tests. API and mobile type checks, all eight canonical ledger tests, census integrity and freshness passed. This does not supply historical decision evidence for R-2.
+
+### Android Storage follow-up
+
+In [the 473b16274 emulator run](https://github.com/portava/portava.app/actions/runs/50258289985/job/155010816496), 3 of 6 Storage cases passed. The three parts matched all 10,542,000 bytes. Origin rejection and session replacement passed. JavaScript cancellation was not persisted, the notification tap produced an undefined abort reason, and the final case timed out despite Storage answering 200 after Home.
+
+The upload lifetime now records its first cause before dispatching abort, independent of AbortSignal.reason. The device driver checks launcher focus and additional bytes received while the app is behind Home, waits for Storage, then restores the activity for JavaScript verification. All 91 local transport and lifetime checks passed, including an abort signal without a reason. Mobile type checks passed with no change to the test diagnostic baseline. Require a new emulator run and physical device results before rollout.
+
+### Release verification after 7701a6c36
+
+Claude ac16bfdc2 and the parallel Android repair were reconciled at 141f23d6f. The bridge uses one first-cause method. Both cancellation regressions are retained. After Home, the driver requires positive launcher focus, additional bytes and HTTP 200 before returning to the app. The 92 local tests passed. Claude 91dab2f81 extends error retention to caption translation, captions, dubbing and media actions. Two controller checks and 67 component checks passed. Mobile type checking and the existing test baseline passed.
+
+The [e124fac18 API run](https://github.com/portava/portava.app/actions/runs/50255163481/job/155000161804) named 14 failing files. All 272 checks in those files passed locally at fa23ec130 after classifying unreadable Safe Return status without provider text. The separate Safe Return and error-binding run passed 72 checks. These are focused reruns.
+
+The [push database job](https://github.com/portava/portava.app/actions/runs/50255163481/job/155000161584) passed 44 initial checks. The first four Buddy refund cases failed during setup before reaching refund assertions. An open session blocked CREATE DATABASE TEMPLATE for over eight minutes per case. The [PR job](https://github.com/portava/portava.app/actions/runs/50255174999/job/155000502312) reported the same four cases before timeout. The CI fixture now moves the disabled scheduler to postgres after replay, checks cluster identity and probes a clone before starting the suite. The original migration registration, zero-skip requirement and four-way file selection remain. The SQL job pin changed only for the disposable container ID. All 121 registration tests passed. Mocked container and native-cluster paths passed and eight invalid cases were refused. Verify actual clone behavior on GitHub.

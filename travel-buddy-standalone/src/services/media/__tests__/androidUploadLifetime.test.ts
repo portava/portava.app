@@ -80,6 +80,25 @@ it('notification cancellation aborts this job and removes its native listener', 
     assert.equal(lifetime.signal.aborted, true); assert.equal(n.listeners.size, 0);
   } finally { lifetime.dispose(); }
 });
+it('on React Native, whose AbortController drops the reason, only a user cancel is stored natively', async () => {
+  const Native = globalThis.AbortController;
+  // Same shape as the abort-controller package React Native installs.
+  globalThis.AbortController = class extends Native { override abort() { super.abort(); } };
+  try {
+    for (const by of ['user', 'session', 'disposed'] as const) {
+      const { lifetime, change } = ownerFixture(); const n = nativeFixture(); const calls: string[] = [];
+      n.native.cancelOwnerAsync = async (key) => { calls.push(`cancel ${key}`); };
+      n.native.clearAsync = async (key) => { calls.push(`clear ${key}`); };
+      await androidUploadTasks(n.native, lifetime, 'https://storage.example');
+      if (by === 'user') lifetime.cancel(); else if (by === 'session') change(); else lifetime.dispose();
+      assert.notEqual(lifetime.signal.reason, by, 'the fixture must drop the reason');
+      assert.equal(lifetime.endedBy(), by);
+      assert.deepEqual(calls, [`${by === 'user' ? 'cancel' : 'clear'} ${lifetime.key}`]);
+      lifetime.dispose();
+      assert.equal(lifetime.endedBy(), by, 'the first end wins');
+    }
+  } finally { globalThis.AbortController = Native; }
+});
 function deps(overrides: Partial<PipelineDeps> = {}): PipelineDeps {
   return {
     createShell: async () => ({ ok: true, data: { id: 'post' } }), reserveSlot: async () => ({ ok: true, data: { mediaId: 'media', uploadUrl: 'signed' } }),
@@ -298,4 +317,23 @@ it('exhausted retries still deliver a structured failure outcome', async () => {
  const queue=new PostcardUploadQueue({storage:{getItem:async k=>storage.get(k)??null,setItem:async(k,v)=>{storage.set(k,v);}},accountId:async()=> 'a',newId:()=> 'unused',now:()=>1,deps:async()=>deps({recordOutcome:async event=>{events.push(event.outcome);assert.equal(event.failure_code,'unknown');return true;}})});
  await queue.resumePending();await queue.resumePending();
  assert.deepEqual(events,['upload_failed']);assert.equal((await queue.list())[0]!.stage,'failed');
+});
+
+it('retains the first cancellation cause when native AbortSignal lacks reason', async () => {
+  for (const cause of ['user', 'session', 'disposed'] as const) {
+    const { lifetime, change } = ownerFixture();
+    Object.defineProperty(lifetime.signal, 'reason', { value: undefined });
+    const { native } = nativeFixture();
+    const calls: string[] = [];
+    native.cancelOwnerAsync = async key => { calls.push('cancel:' + key); };
+    native.clearAsync = async key => { calls.push('clear:' + key); };
+    await androidUploadTasks(native, lifetime, 'https://storage.example');
+    if (cause === 'user') lifetime.cancel();
+    if (cause === 'session') change();
+    lifetime.dispose();
+    lifetime.cancel();
+    assert.equal(lifetime.signal.aborted, true);
+    assert.equal(lifetime.endedBy(), cause);
+    assert.deepEqual(calls, [(cause === 'user' ? 'cancel:' : 'clear:') + lifetime.key]);
+  }
 });

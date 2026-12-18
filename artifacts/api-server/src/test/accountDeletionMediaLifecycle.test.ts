@@ -1,9 +1,12 @@
 import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
 import { eraseAccountMedia } from '../services/accountDeletion/accountMediaDeletion.js';
 import { accountMediaFixture, accountId, otherId, assetId, source, translation, dubbing, type Operation } from './helpers/accountMediaDeletionFixture.js';
+import { awaitLoggerTransportReady } from './helpers/loggerTransportReady.js';
+
+before(async () => { await awaitLoggerTransportReady(); }); // one test below mocks setTimeout (testTimerLoggerReady)
 
 const fetchBefore = globalThis.fetch;
 globalThis.fetch = async () => { throw new Error('Synthetic test forbids network'); };

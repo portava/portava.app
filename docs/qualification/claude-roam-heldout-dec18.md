@@ -94,3 +94,7 @@ LOCAL_DB_URL=$HELDOUT_PG/DISPOSABLE_COPY node --import tsx/esm --test src/test/d
 - Trip, membership, block and stop changes are written as fixtures in SQL, not through their own routes.
 - A direct request to a published outing needs a reviewed card. The harness does not issue one and no frozen step tries it. Discovery cards, early backup and last call are not covered.
 - The app was not run on a simulator or device. The panel gap in section 4 was found by reading the code.
+
+### Hosted regression verification
+
+The Roam Linux regression workflow runs the 70 previously consumed scenarios twice on separate Ubuntu runners with disposable PostgreSQL clusters. It compares the results against the recorded 65 matches and five known oracle discrepancies and retains the raw failures. The local self-test accepted both recorded batches and rejected 18 mutations. Hosted results are pending. These runs measure repeatability only and cannot count as a fresh independent evaluation.
