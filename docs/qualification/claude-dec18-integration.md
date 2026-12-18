@@ -163,7 +163,7 @@ Keep the receipt proposal out of deployed migrations. Actual provider reconcilia
 
 ### Resolve-payout and booking recovery
 
-The release now includes migration 4386 and the [operator command](../../artifacts/api-server/src/scripts/resolve-payout.md). Deploy the migration and verify its receipt before switching workers. Keep earlier payout workers drained. The command records an administrator's verified outcome. It does not contact the payment provider or send funds.
+The release now includes migration 4386. Deploy the migration and verify its receipt before switching workers. Keep earlier payout workers drained. Migration 4394 replaces its operator command with [reconcile-payout](../../artifacts/api-server/src/scripts/reconcile-payout.md), which reads the outcome from the payment provider and is for Finance only. It sends no funds.
 
 The isolated PostgreSQL 16.15 run through 4386 passed all 110 cases across ten payment files. The migration rolled back to the original catalog and reapplication restored the upgraded catalog. A second pass on the updated fixture and booking recovery merge passed 69 cases, including the nine repeated dispute checks. The first 60 booking recovery cases also passed independently through 4385. These counts overlap.
 

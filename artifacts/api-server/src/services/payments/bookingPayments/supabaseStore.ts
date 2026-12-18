@@ -272,7 +272,7 @@ export function refundRow(p: Partial<RefundRecord>, updatedAt = p.updatedAt): Re
   return refundColumnsWritten;
 }
 
-function toPayout(r: Record<string, unknown>): MonthlyPayoutRecord {
+export function toPayout(r: Record<string, unknown>): MonthlyPayoutRecord {
   return {
     id: String(r["id"]),
     recipientPartyId: String(r["recipient_party_id"]),
@@ -355,7 +355,8 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       const { data, error } = await q;
       if (error) {
         const dbError = error as {code?: string; message?: string};
-        if (dbError.code === "P0001" && dbError.message === "fresh_payer_approval_required") return writeFail(dbError.message);
+        // Two refusals of the database that the caller answers by name. The second is 4394's.
+        if (dbError.code === "P0001" && (dbError.message === "fresh_payer_approval_required" || dbError.message === "payouts_not_enabled")) return writeFail(dbError.message);
         return writeFail("write failed", isUnique(dbError));
       }
       if (!Array.isArray(data) || data.length === 0) return writeFail("write matched no row", zeroIsConflict);

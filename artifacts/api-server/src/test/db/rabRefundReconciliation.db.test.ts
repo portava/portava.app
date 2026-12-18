@@ -46,6 +46,8 @@ type Json = Record<string, any>;
 const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "whsec_platform_stub", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_connect_stub",
   [STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV]: "express_platform_liable" } as unknown as NodeJS.ProcessEnv;
 const ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4392-rab-refund-reconciliation-rollback.sql", import.meta.url));
+// Built on this one, so it goes back first. Its own rollback is proved in rabSinglePayoutPath.db.test.ts.
+const PAYOUT_ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4394-rab-single-payout-path-rollback.sql", import.meta.url));
 const MIGRATION = fileURLToPath(new URL("../../migrations/4392_rab_refund_reconciliation.sql", import.meta.url));
 const SCRIPT = fileURLToPath(new URL("../../scripts/reconcile-refund", import.meta.url));
 const WHY = "Stripe dashboard checked, case 4392";
@@ -525,6 +527,8 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     try {
       await assert.rejects(c.query(readFileSync(ROLLBACK, "utf8")), /decision/i);
       await c.query("ROLLBACK");
+      await c.query("ALTER TABLE public.rab_payout_switch DISABLE TRIGGER rps_append_only; DELETE FROM public.rab_payout_switch; ALTER TABLE public.rab_payout_switch ENABLE TRIGGER rps_append_only");
+      await c.query(readFileSync(PAYOUT_ROLLBACK, "utf8"));
       const used = await shape(c);
       // The history is set aside on a copy of nobody else's: this suite's own database, its last case.
       await c.query("ALTER TABLE public.rab_refund_reconciliations DISABLE TRIGGER rrr_append_only; DELETE FROM public.rab_refund_reconciliations; ALTER TABLE public.rab_refund_reconciliations ENABLE TRIGGER rrr_append_only");

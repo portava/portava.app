@@ -16,7 +16,8 @@
 --   trail_dispute   a lost fare dispute that is not booked: `owed` (the recovery books it), `owed_by_erased_account`
 --                   (it cannot: the payer's account is gone), `loss_booked_then_reversed`, or held, by 4347's reasons
 --   payout_outcome_unknown      asked for, and no answer was recorded. It may have left. The provider's event settles it,
---                               or an admin can use resolve-payout with verified evidence after 23 hours. Never resend.
+--                               or Finance settles it from the provider's records with reconcile-payout after 23 hours.
+--                               A held payout is listed too when an older worker may have sent it (4394). Never resend.
 --   payout_no_final_report      asked for, and nothing heard for over 7 days. Look it up at the provider.
 --   payout_paid_not_booked      the provider paid it and the journal has no payout. Run settlement again.
 --   payout_ended_not_reversed   booked as paid, later reported failed, returned or canceled, and not booked back
@@ -77,7 +78,7 @@ SELECT 'trail_dispute', l.finding, l.instruction::text, l.dispute, l.currency, l
 UNION ALL
 SELECT 'payout', x.finding, o.id::text, o.payout_ref, o.currency, o.amount_minor, o.updated_at
   FROM payouts o CROSS JOIN LATERAL (VALUES
-    ('payout_outcome_unknown', o.state = 'planned' AND o.payout_ref IS NULL AND o.failure_code = 'no_answer_recorded'),
+    ('payout_outcome_unknown', o.state IN ('planned','held') AND o.payout_ref IS NULL AND o.failure_code = 'no_answer_recorded'),
     ('payout_no_final_report', o.state IN ('requested', 'pending', 'in_transit') AND o.updated_at < now() - interval '7 days'),
     ('payout_paid_not_booked', o.state = 'paid' AND NOT o.paid_booked),
     ('payout_ended_not_reversed', o.state IN ('failed', 'returned', 'canceled') AND o.paid_booked AND NOT o.return_booked),

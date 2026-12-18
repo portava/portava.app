@@ -23,6 +23,7 @@ import { guardPaymentProvider, type WebhookDelivery } from "../services/payments
 import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
+import type { PayoutFinance } from "../services/payments/bookingPayments/payoutReconciliation.js";
 import { createMemoryLedger, createMemoryStore, partyIdFor, type MemoryLedger, type MemoryStore } from "./helpers/memoryBookingPayments.js";
 
 const LOCAL = { NODE_TEST_CONTEXT: "child-v8" } as unknown as NodeJS.ProcessEnv; // the test runner: a dev host no longer counts (N-2)
@@ -34,6 +35,12 @@ let fake: FakePaymentProvider;
 let store: MemoryStore;
 let ledger: MemoryLedger;
 let deps: PaymentSliceDeps;
+/** admin-2 is the only Finance operator. What settling does is proved on the database (rabSinglePayoutPath.db.test.ts). */
+const payoutFinance: PayoutFinance = {
+  isOperator: async (id) => ({ ok: true, value: id === "admin-2" }),
+  settle: async () => { throw new Error("nothing is settled in this suite"); },
+  recorded: async () => ({ ok: true, value: [] }),
+};
 let server: http.Server;
 let base = "";
 
@@ -88,7 +95,7 @@ before(async () => {
   // As app.ts: the webhook BEFORE the JSON parser, so the raw bytes reach the signature check.
   app.post("/api/payments/webhooks/:endpoint", paymentWebhookRawParser, createPaymentWebhookHandler(() => deps));
   app.use(express.json());
-  app.use("/api", createRentABuddyPaymentsRouter(() => deps));
+  app.use("/api", createRentABuddyPaymentsRouter(() => deps, undefined, () => payoutFinance));
   await new Promise<void>((resolve) => {
     server = app.listen(0, "127.0.0.1", () => resolve());
   });
@@ -186,9 +193,16 @@ describe("HTTP refusals", () => {
     assert.equal(r.status, 403);
     const p = await call("POST", "/api/admin/rent-a-buddy/payouts/plan", "t-traveler", { period: "2026-07" });
     assert.equal(p.status, 403);
-    const path = "/api/admin/rent-a-buddy/payouts/0ea7f5d4-62bc-4a51-948a-52237592fbd6/resolve-payout";
+    const path = "/api/admin/rent-a-buddy/payouts/0ea7f5d4-62bc-4a51-948a-52237592fbd6/reconcile";
+    const compare = "/api/admin/rent-a-buddy/payout-accounts/acct-1/compare";
     assert.equal((await call("POST", path, "t-traveler", { actor: "admin-1" })).status, 403);
-    assert.equal((await call("POST", path, "t-admin", { outcome: "unknown" })).status, 400);
+    assert.equal((await call("GET", compare, "t-traveler")).status, 403);
+    for (const [method, p2] of [["POST", path], ["GET", compare]] as const) {
+      const r = await call(method, p2, "t-admin", method === "POST" ? { reason: "An administrator, and no Finance operator" } : undefined);
+      assert.deepEqual([r.status, r.body.error], [403, "not_a_finance_operator"], p2);
+    }
+    assert.equal((await call("POST", path, "t-second", { outcome: "paid", reference: "po_typed" })).status, 400, "an outcome is not a reason");
+    assert.equal((await call("POST", path.replace("/reconcile", "/resolve-payout"), "t-second", { outcome: "paid", reference: "po_typed", reason: "Provider report 123" })).status, 404, "nobody states an outcome any more");
     const ok = await call("POST", "/api/admin/rent-a-buddy/payouts/plan", "t-admin", { period: "2026-07" });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
   });
@@ -201,136 +215,79 @@ describe("HTTP refusals", () => {
   });
 });
 
-describe("resolve-payout executable through the mounted API", () => {
+describe("the reconcile-payout command against an API that does not behave", () => {
   const id = "0ea7f5d4-62bc-4a51-948a-52237592fbd6";
   const reason = "Verified on provider report 123";
-  const command = fileURLToPath(new URL("../scripts/resolve-payout", import.meta.url));
-  const invoke = (args: string[], token = "t-admin", api = base + "/api") => new Promise<{
+  const command = fileURLToPath(new URL("../scripts/reconcile-payout", import.meta.url));
+  const invoke = (args: string[], token = "t-second", api = base + "/api") => new Promise<{
     exit: number | string; stdout: string; stderr: string;
   }>(resolve => {
     execFile(process.execPath, [command, ...args], {
       env: { RAB_API_URL: api, RAB_ADMIN_TOKEN: token }, timeout: 10_000,
     }, (err, stdout, stderr) => resolve({ exit: err ? err.code ?? "signal" : 0, stdout, stderr }));
   });
-  const args = (state: string) => [id, "--reason", reason, "--reference", "po_verified", "--outcome", state];
-  function seed(age: number) {
-    const at = new Date(deps.now().getTime() - age).toISOString();
-    store.payouts.set(id, {
-      id, recipientPartyId: "party-1", provider: "fake", period: "2026-07", currency: "USD",
-      amountMinor: 3600, state: "planned", idempotencyKey: id, payoutRef: null, recipientRef: "acct-1",
-      bookingPaymentIds: [], holdReason: null, heldBy: null, heldAt: null, releasedBy: null, releasedAt: null,
-      releaseReason: null, carryReason: null, failureCode: "no_answer_recorded", lastSnapshot: null,
-      createdAt: at, updatedAt: at,
-    });
-  }
-  const windowMs = 23 * 3_600_000;
-  for (const state of ["paid", "failed"]) {
-    it(state + " at the exact deadline works twice, settles once and refuses the opposite answer", async () => {
-      seed(windowMs);
-      for (let n = 0; n < 2; n++) {
-        const result = await invoke(args(state));
-        assert.equal(result.exit, 0, result.stderr + result.stdout);
-        assert.deepEqual(JSON.parse(result.stdout), { payoutId: id, state });
-      }
-      assert.equal((await invoke(args(state === "paid" ? "failed" : "paid"))).exit, 1);
-      assert.deepEqual(store.payouts.get(id)?.resolution, {
-        actor: "admin-1", at: deps.now().toISOString(), outcome: state, reason, reference: "po_verified",
-      });
-      assert.equal([...ledger.postings.values()].filter(x => x.kind === "payout").length, state === "paid" ? 1 : 0);
-    });
-  }
-  it("holds a marker one millisecond before the deadline and refuses a non-admin after it", async () => {
-    seed(windowMs - 1);
-    assert.equal((await invoke(args("paid"))).exit, 1);
-    assert.equal(store.payouts.get(id)?.state, "planned");
-    seed(windowMs);
-    assert.equal((await invoke(args("paid"), "t-traveler")).exit, 1);
-    assert.equal(store.payouts.get(id)?.state, "planned");
-    assert.equal(ledger.postings.size, 0);
-  });
-  it("two administrators reporting opposite outcomes leave one decision and its matching posting", async () => {
-    seed(windowMs);
-    const results = await Promise.all([invoke(args("paid")), invoke(args("failed"), "t-second")]);
-    assert.deepEqual(results.map(r => r.exit).sort(), [0, 1]);
-    const winner = results[0]!.exit === 0 ? "paid" : "failed";
-    const payout = store.payouts.get(id)!;
-    assert.equal(payout.state, winner);
-    assert.equal(payout.resolution?.outcome, winner);
-    assert.equal(payout.resolution?.actor, winner === "paid" ? "admin-1" : "admin-2");
-    assert.equal([...ledger.postings.values()].filter(p => p.kind === "payout").length, winner === "paid" ? 1 : 0);
-  });
-  it("a retry finishes an interrupted release without overwriting the decision", async () => {
-    seed(windowMs);
-    store.failNext("releasePayoutPayments");
-    assert.equal((await invoke(args("failed"))).exit, 1);
-    const recorded = structuredClone(store.payouts.get(id)?.resolution);
-    assert.equal(recorded?.outcome, "failed");
-    assert.equal((await invoke(args("failed"))).exit, 0);
-    assert.deepEqual(store.payouts.get(id)?.resolution, recorded);
-    assert.equal(ledger.postings.size, 0);
-  });
-  it("rejects missing or mismatched confirmations without resending", async () => {
-    const replies = ["not JSON", "{}", JSON.stringify({ payoutId: id, state: "failed" }),
-      JSON.stringify({ payoutId: "another", state: "paid" })];
-    let calls = 0;
-    const mock = http.createServer((req, res) => {
-      req.resume();
-      res.end(replies[calls++]);
-    });
+  const settle = [id, "--reason", reason], compare = ["--compare", "acct_1"];
+  async function answeringApi(handle: http.RequestListener, body: (api: string) => Promise<void>) {
+    const mock = http.createServer(handle);
     await new Promise<void>(resolve => mock.listen(0, "127.0.0.1", resolve));
-    try {
-      const addr = mock.address();
-      assert.ok(addr && typeof addr !== "string");
+    const addr = mock.address();
+    assert.ok(addr && typeof addr !== "string");
+    try { await body(`http://127.0.0.1:${addr.port}/api`); } finally { mock.close(); }
+  }
+  it("rejects missing or mismatched confirmations without asking again", async () => {
+    const replies: Array<[string[], string]> = [[settle, "not JSON"], [settle, "{}"], [settle, JSON.stringify({ payoutId: id, outcome: "unknown" })],
+      [settle, JSON.stringify({ payoutId: "another", outcome: "paid" })], [compare, "{}"], [compare, JSON.stringify({ recipientRef: "acct_2", complete: true, findings: [] })]];
+    let calls = 0;
+    await answeringApi((req, res) => { req.resume(); res.end(replies[calls++]![1]); }, async (api) => {
       for (let i = 0; i < replies.length; i++) {
-        const result = await invoke(args("paid"), "dummy", `http://127.0.0.1:${addr.port}/api/`);
-        assert.equal(result.exit, 1);
-        assert.equal(result.stdout, "");
-        assert.equal(calls, i + 1);
+        const result = await invoke(replies[i]![0], "dummy", api + "/");
+        assert.deepEqual([result.exit, result.stdout, calls], [1, "", i + 1], replies[i]![1]);
       }
-    } finally { mock.close(); }
+    });
   });
-  it("does not follow redirects or resend after losing the response", async () => {
+  it("does not follow redirects or ask again after losing the response", async () => {
     const paths: string[] = [];
-    const mock = http.createServer((req, res) => {
+    await answeringApi((req, res) => {
       paths.push(req.url ?? "");
       req.resume();
       req.on("end", () => {
         if (paths.length === 1) res.writeHead(307, { Location: "/redirected" }).end();
         else res.destroy();
       });
-    });
-    await new Promise<void>(resolve => mock.listen(0, "127.0.0.1", resolve));
-    try {
-      const addr = mock.address();
-      assert.ok(addr && typeof addr !== "string");
-      const path = "/api/admin/rent-a-buddy/payouts/" + id + "/resolve-payout";
+    }, async (api) => {
       for (let count = 1; count <= 2; count++) {
-        const result = await invoke(args("paid"), "dummy", `http://127.0.0.1:${addr.port}/api`);
-        assert.equal(result.exit, 1);
-        assert.equal(result.stdout, "");
-        assert.match(result.stderr, /Verify payout status before retrying/);
-        assert.deepEqual(paths, Array(count).fill(path));
+        const result = await invoke(settle, "dummy", api);
+        assert.deepEqual([result.exit, result.stdout], [1, ""]);
+        assert.match(result.stderr, /No confirmation\. Nothing was sent to the provider/);
+        assert.deepEqual(paths, Array(count).fill(`/api/admin/rent-a-buddy/payouts/${id}/reconcile`));
       }
-    } finally { mock.close(); }
+    });
   });
-  it("a second reference cannot replace a confirmed payment", async () => {
-    seed(windowMs);
-    assert.equal((await invoke(args("paid"))).exit, 0);
-    const changed = args("paid").map(v => v === "po_verified" ? "po_other" : v);
-    const result = await invoke(changed, "t-second");
-    assert.equal(result.exit, 1);
-    assert.match(result.stderr, /HTTP 409/);
-    assert.equal(store.payouts.get(id)?.resolution?.reference, "po_verified");
-    assert.equal([...ledger.postings.values()].filter(p => p.kind === "payout").length, 1);
+  it("a comparison that was cut off, or that found something, is not a clean answer", async () => {
+    const of = (over: object) => JSON.stringify({ recipientRef: "acct_1", complete: true, findings: [], ...over });
+    const replies: Array<[string, number]> = [[of({}), 0], [of({ findings: [{ finding: "not_ours" }] }), 0], [of({ complete: false }), 1], [of({ findings: [{ finding: "paid_twice" }] }), 1]];
+    let calls = 0;
+    await answeringApi((req, res) => { req.resume(); res.end(replies[calls++]![0]); }, async (api) => {
+      for (const [reply, exit] of replies) assert.equal((await invoke(compare, "dummy", api)).exit, exit, reply);
+    });
+  });
+  it("an administrator who is not a Finance operator is told so, and the token is never printed", async () => {
+    for (const argv of [settle, compare]) {
+      const result = await invoke(argv, "t-admin");
+      assert.deepEqual([result.exit, result.stdout], [1, ""]);
+      assert.match(result.stderr, /HTTP 403, not_a_finance_operator/);
+      assert.doesNotMatch(result.stderr, /t-admin/);
+    }
   });
   it("rejects invalid arguments and missing configuration before sending", async () => {
-    for (const argv of [args("unknown"), ["-".repeat(36), ...args("paid").slice(1)],
-      [id, "--outcome", "paid", "--reason", reason, "--reason", reason],
-      [id, "--outcome", "paid", "--reference", "po_verified", "--reason", "  "]]) {
-      assert.equal((await invoke(argv)).exit, 2);
+    for (const argv of [[], [id], [id, "--reason"], [id, "--reason", "  "], [id, "--reason", "why"], ["-".repeat(36), "--reason", reason],
+      [id, "--reason", reason, "--reason", reason], [id, "--reason", reason, "--outcome", "paid"], [id, "--outcome", "paid"], [id, "--reference", "po_typed"],
+      ["--compare"], ["--compare", "acct 1"], ["--compare", "acct_1", "--reason"]]) {
+      assert.equal((await invoke(argv)).exit, 2, JSON.stringify(argv));
     }
-    assert.equal((await invoke(args("paid"), "")).exit, 2);
-    assert.equal((await invoke(args("paid"), "t-admin", "not a URL")).exit, 2);
+    assert.equal((await invoke(settle, "")).exit, 2);
+    assert.equal((await invoke(settle, "t-second", "not a URL")).exit, 2);
+    assert.equal((await invoke(settle, "t-second", "http://api.example.com/api")).exit, 2);
   });
 });
 

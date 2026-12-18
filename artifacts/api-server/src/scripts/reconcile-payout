@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+// Ask the API to settle an unconfirmed payout from the provider's own records, or to compare one account's payouts with
+// ours. Neither sends a payout.
+const [what, ...args] = process.argv.slice(2);
+const { RAB_API_URL, RAB_ADMIN_TOKEN } = process.env;
+function usage() {
+  console.error("Set RAB_API_URL and RAB_ADMIN_TOKEN. Usage: reconcile-payout <payout-uuid> --reason <why>\n       reconcile-payout --compare <provider account id>");
+  process.exit(2);
+}
+const comparing = what === "--compare", id = comparing ? args[0] : what;
+const reason = args[0] === "--reason" ? args[1]?.trim() : undefined;
+if (!RAB_ADMIN_TOKEN?.trim() || args.length !== (comparing ? 1 : 2)) usage();
+if (comparing ? !/^[\w.:-]{1,255}$/.test(id) : !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id ?? "") || !reason || reason.length < 5 || reason.length > 2000) usage();
+
+let url;
+try { url = new URL(RAB_API_URL); } catch { usage(); }
+if (url.username || url.password || url.search || url.hash ||
+    !(url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))) usage();
+url.pathname = url.pathname.replace(/\/+$/, "") + "/admin/rent-a-buddy/" + (comparing ? "payout-accounts/" + id + "/compare" : "payouts/" + id + "/reconcile");
+fetch(url, {
+  method: comparing ? "GET" : "POST", redirect: "error", signal: AbortSignal.timeout(120_000),
+  headers: { Authorization: "Bearer " + RAB_ADMIN_TOKEN, ...(comparing ? {} : { "Content-Type": "application/json" }) },
+  ...(comparing ? {} : { body: JSON.stringify({ reason }) }),
+}).then(async response => {
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const named = [result?.error, result?.why].filter(Boolean).join(", ");
+    console.error((comparing ? "Not compared" : "Not settled") + " (HTTP " + response.status + (named ? ", " + named : "") + "). " + (result?.message ?? "Run it again to find out."));
+    process.exitCode = 1;
+    return;
+  }
+  if (comparing) {
+    if (result?.recipientRef !== id || !Array.isArray(result?.findings)) throw Error("Unconfirmed result");
+    console.log(JSON.stringify(result, null, 2));
+    // The payouts the platform never asked for are listed, and are no disagreement.
+    if (result.complete !== true || result.findings.some(f => f.finding !== "not_ours")) { console.error("The provider and the records do not agree, or not everything was read."); process.exitCode = 1; }
+    return;
+  }
+  if (result?.payoutId !== id.toLowerCase() || !["pending", "in_transit", "paid", "failed", "canceled", "not_sent"].includes(result?.outcome)) throw Error("Unconfirmed result");
+  const { payoutId, outcome, state, payoutRef, reconciliationId, replayed } = result;
+  console.log(JSON.stringify({ payoutId, outcome, state, payoutRef, reconciliationId, replayed }));
+  // Settled means a final answer. One that is still on its way is recorded, and its own event or a later run finishes it.
+  if (outcome === "pending" || outcome === "in_transit") { console.error("The payout exists and is still on its way. Its event settles it, or run this again later."); process.exitCode = 1; }
+}).catch(() => {
+  console.error("No confirmation. Nothing was sent to the provider. Run this again to find out.");
+  process.exitCode = 1;
+});

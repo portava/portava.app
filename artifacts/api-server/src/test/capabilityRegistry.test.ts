@@ -176,6 +176,7 @@ describe("v2 migration checks on the service client", () => {
     ['4388', ['rpc/roam_upcoming_panel']],
     ['4387', ['rpc/notification_insert_unless_duplicate','push_retry_queue?select=claim_nonce']],
     ['4392', ['rpc/rab_finance_operator','rpc/rab_reconcile_refund']],
+    ['4394', ['rpc/rab_reconcile_payout']],
     ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],
     ['4367', ['rpc/compass_commit_memory']],
     ['4376', ['rpc/account_deletion_terminal_ready','rpc/remove_account_media_asset']],

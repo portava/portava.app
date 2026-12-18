@@ -67,7 +67,7 @@ jobs:
             docs/qualification/ci-ledger-dec18.md
             docs/qualification/rc-capture-withdrawal
             docs/qualification/rc-notification-cutover
-            artifacts/api-server/src/scripts/resolve-payout.md
+            artifacts/api-server/src/scripts/reconcile-payout.md
             artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4

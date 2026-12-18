@@ -22,9 +22,10 @@ import { enforcePaymentPolicy } from "../../services/payments/providerRegistry.t
 import { createFakeTaxProvider } from "../../services/payments/TaxProvider.ts";
 import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
 import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
+import { reconcilePayout, supabasePayoutFinance, type PayoutReconciliationRequest } from "../../services/payments/bookingPayments/payoutReconciliation.ts";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
-import { resolvePayout, executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
+import { executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
 import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
@@ -112,7 +113,8 @@ const buddyDeps: PaymentSliceDeps = {
 };
 const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unknown>> = {
   onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: startBookingCheckout, confirm: confirmBookingPayment,
-  refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts, resolve: resolvePayout, hold: holdOrReleasePayout,
+  refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts, hold: holdOrReleasePayout,
+  reconcile: (d, req: PayoutReconciliationRequest) => reconcilePayout(d, supabasePayoutFinance(bridge.client), req),
 };
 
 /** The real routers on a loopback port, opened by the first request. */

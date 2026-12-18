@@ -106,7 +106,7 @@ class Worker {
   async stop(): Promise<void> { this.child.kill("SIGKILL"); await this.exited; }
 }
 
-export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } = {}) {
+export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; payoutsOff?: boolean } = {}) {
   const name = `paid_change_${process.pid}_${randomUUID().slice(0, 8)}`;
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
   const template = new URL(LOCAL_DB_URL).pathname.slice(1);
@@ -119,6 +119,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
   const db = new pg.Client({ connectionString: urlFor(name) });
   await db.connect();
   await db.query("SET TIME ZONE 'UTC'");
+  // As the database owner does once, before any worker may send a payout (4394).
+  if (!opts.payoutsOff) await db.query("SELECT public.rab_enable_payouts('paidChangeWorld', 'A synthetic world of its own')");
   const all = async <T = Json>(sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows as T[];
   const one = async <T = any>(sql: string, args: unknown[] = []) => Object.values((await all(sql, args))[0] as object)[0] as T;
   /** A production command, as the service role, answering anything but an error. */

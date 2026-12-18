@@ -13,7 +13,8 @@
  *   GET  /rent-a-buddy/me/payouts/account                     buddy: onboarding state (codes only)
  *   POST /admin/rent-a-buddy/payouts/plan                     admin: plan a month's payouts
  *   POST /admin/rent-a-buddy/payouts/execute                  admin: request planned payouts
- *   POST /admin/rent-a-buddy/payouts/:payoutId/resolve-payout  admin: record a verified outcome
+ *   POST /admin/rent-a-buddy/payouts/:payoutId/reconcile      Finance operator: settle an unconfirmed payout from the provider's records
+ *   GET  /admin/rent-a-buddy/payout-accounts/:accountRef/compare  Finance operator: the provider's payouts of one account against ours
  *   POST /admin/rent-a-buddy/payouts/:payoutId/hold|release   admin: hold / release a planned payout
  *   POST /admin/rent-a-buddy/refunds/:refundId/reconcile      Finance operator: settle an unconfirmed refund from the provider's records
  *   POST /api/payments/webhooks/:endpoint                     provider → us; RAW body, mounted in app.ts
@@ -41,7 +42,8 @@ import { supabaseBookingPaymentStore } from "../services/payments/bookingPayment
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
 import { REFUND_TRIGGERS, requestBookingRefund, type RefundTrigger } from "../services/payments/bookingPayments/refunds.js";
 import { refreshRecipient, startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
-import { resolvePayout, executePlannedPayouts, holdOrReleasePayout, payoutPolicyFromEnv, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
+import { executePlannedPayouts, holdOrReleasePayout, payoutPolicyFromEnv, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
+import { comparePayouts, reconcilePayout, supabasePayoutFinance, type PayoutFinance } from "../services/payments/bookingPayments/payoutReconciliation.js";
 import { reconcileRefund, supabaseRefundFinance, type RefundFinance } from "../services/payments/bookingPayments/refundReconciliation.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { requireRentBuddyEnabled } from "./rentABuddy.js";
@@ -127,7 +129,8 @@ async function requireBookingParty(
 const BOOKING_NOT_FOUND = Object.freeze({ error: "not_found", message: "Booking not found." });
 
 /** The router, over injectable dependencies (tests pass an in-memory store and the fake provider). */
-export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps, makeFinance: (sc: any) => RefundFinance = supabaseRefundFinance): Router {
+export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps, makeFinance: (sc: any) => RefundFinance = supabaseRefundFinance,
+  makePayoutFinance: (sc: any) => PayoutFinance = supabasePayoutFinance): Router {
   const router = Router();
 
   const userCtx = async (req: Request, res: Response): Promise<{ userId: string; deps: PaymentSliceDeps } | null> => {
@@ -225,15 +228,23 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     send(res, await executePlannedPayouts(makeDeps(admin.sc), ids));
   }));
 
-  router.post("/admin/rent-a-buddy/payouts/:payoutId/resolve-payout", asyncHandler(async (req, res) => {
+  // These three need an administrator who is also a Finance operator (4392). They read the provider and send it nothing.
+  router.post("/admin/rent-a-buddy/payouts/:payoutId/reconcile", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    const id = String(req.params.payoutId);
-    if (!UUIDISH.test(id)) return sendError(res, "invalid_payload", "Invalid payout id");
-    send(res, await resolvePayout(makeDeps(admin.sc), id, admin.userId, req.body ?? {}));
+    const payoutId = String(req.params.payoutId);
+    if (!UUID.test(payoutId)) return sendError(res, "invalid_payload", "Invalid payout id");
+    send(res, await reconcilePayout(makeDeps(admin.sc), makePayoutFinance(admin.sc), { payoutId, operatorUserId: admin.userId, reason: req.body?.reason }));
   }));
 
-  // An administrator who is also a Finance operator (4392). It reads the provider and sends it nothing.
+  router.get("/admin/rent-a-buddy/payout-accounts/:accountRef/compare", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const recipientRef = String(req.params.accountRef);
+    if (!/^[\w.:-]{1,255}$/.test(recipientRef)) return sendError(res, "invalid_payload", "Invalid provider account");
+    send(res, await comparePayouts(makeDeps(admin.sc), makePayoutFinance(admin.sc), { recipientRef, operatorUserId: admin.userId }));
+  }));
+
   router.post("/admin/rent-a-buddy/refunds/:refundId/reconcile", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;

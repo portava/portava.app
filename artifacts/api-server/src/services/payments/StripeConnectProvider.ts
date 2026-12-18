@@ -107,6 +107,7 @@ import {
   type PaymentWebhookBody,
   type PaymentWebhookEvent,
   type PayoutHandle,
+  type PayoutSearch,
   type PayoutSnapshot,
   type PayoutState,
   type PlatformFee,
@@ -116,10 +117,12 @@ import {
   type RecipientSnapshot,
   type RefundPaymentRequest,
   type RefundSearch,
+  type FindPayoutRequest,
   type FindRefundRequest,
   type RefundReason,
   type RefundSnapshot,
   type RefundState,
+  type SeenPayout,
   type RequestPayoutRequest,
   type ReturnPlatformFeeRequest,
   type ReverseOrHoldPayoutRequest,
@@ -279,6 +282,8 @@ const metaInt = (m: Obj, k: string): number | null => {
 
 /** The most pages of refunds read for one charge. Past them the search says it is not complete. */
 const REFUND_PAGES = 10;
+/** And of payouts read for one account: a thousand payouts. */
+const PAYOUT_PAGES = 10;
 
 const STRIPE_INTENT_STATES: readonly PaymentIntentState[] = [
   "requires_payment_method", "requires_confirmation", "requires_action", "processing", "requires_capture", "succeeded", "canceled",
@@ -481,20 +486,24 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
   const PAYOUT_STATE: Record<string, PayoutState> = { pending: "pending", in_transit: "in_transit", paid: "paid", failed: "failed", canceled: "canceled" };
 
+  /** A payout Stripe made on the account's own schedule carries no reference of the platform's. */
+  const payoutReference = (p: Obj): PaymentReference | null => {
+    const meta = isObj(p["metadata"]) ? p["metadata"] : {};
+    const kind = str(meta[META.refKind]), refId = str(meta[META.refId]);
+    return p["automatic"] === true || !kind || !refId ? null : { kind, id: refId };
+  };
+
   const payoutSnapshot = (p: Obj, recipientRef: string, updatedAt: string): PayoutSnapshot | null => {
     const payoutRef = str(p["id"]);
     const amount = int(p["amount"]);
     const currency = str(p["currency"]);
     const state = PAYOUT_STATE[String(p["status"])];
     if (!payoutRef || amount === null || !currency || !state) return null;
-    const meta = isObj(p["metadata"]) ? p["metadata"] : {};
-    const kind = str(meta[META.refKind]), refId = str(meta[META.refId]);
     return {
       payoutRef,
       kind: "payout",
       recipientRef,
-      // A payout Stripe made on the account's own schedule carries no reference of the platform's.
-      reference: p["automatic"] === true || !kind || !refId ? null : { kind, id: refId },
+      reference: payoutReference(p),
       state,
       amount: { amountMinor: amount, currency: currency.toUpperCase() },
       amountReversedMinor: 0,
@@ -850,6 +859,42 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       if (!r.ok) return r.refusal;
       const snap = payoutSnapshot(r.body, h.recipientRef, nowIso());
       return snap ? paymentOk(id, snap) : malformed("payout");
+    },
+
+    async findPayout(req: FindPayoutRequest): Promise<PaymentResult<PayoutSearch>> {
+      // In whole seconds, like Stripe's events: one made after this reading is then never older than it.
+      const at = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso();
+      const requestIds: string[] = [], listed: Obj[] = [];
+      // The account first: an empty list proves something only about an account Stripe knows by this id.
+      const held = await send("GET", `/v1/accounts/${encodeURIComponent(req.recipientRef)}`, { requestIds });
+      if (!held.ok) return held.refusal;
+      if (held.body["id"] !== req.recipientRef) return malformed("account");
+      const from: Array<[string, string]> = req.since === null ? [] : [["created[gte]", String(Math.floor(Date.parse(req.since) / 1000))]];
+      let complete = false;
+      // Every state: Stripe cannot filter by metadata, and the states it documents for `status` leave out `in_transit`.
+      for (let page = 0, after: string | null = null; page < PAYOUT_PAGES && !complete; page++) {
+        const list: Call = await send("GET", "/v1/payouts", { query: [...from, ["limit", "100"], ...(after ? [["starting_after", after] as [string, string]] : [])], account: req.recipientRef, requestIds });
+        if (!list.ok) return list.refusal;
+        const data = Array.isArray(list.body["data"]) && (list.body["data"] as unknown[]).every(isObj) ? (list.body["data"] as Obj[]) : null;
+        // Stated, not assumed: a list that does not say whether it ended has not been read to its end.
+        if (!data || typeof list.body["has_more"] !== "boolean") return malformed("list of payouts");
+        listed.push(...data);
+        complete = list.body["has_more"] === false;
+        after = str(data.at(-1)?.["id"]);
+        if (!complete && !after) return malformed("list of payouts");
+      }
+      const seen = listed.map((p): SeenPayout | null => {
+        const payoutRef = str(p["id"]), state = PAYOUT_STATE[String(p["status"])], amount = p["amount"], currency = str(p["currency"]);
+        // Below zero, Stripe took money from the recipient's bank to cover a debt. It is never a payout of the platform's.
+        if (!payoutRef || !state || !currency || typeof amount !== "number" || !Number.isSafeInteger(amount)) return null;
+        return { payoutRef, state, amountMinor: amount, currency: currency.toUpperCase(), reference: payoutReference(p) };
+      });
+      const { reference } = req;
+      const matches = listed.filter((_, i) => reference !== null && seen[i]?.reference?.kind === reference.kind && seen[i]?.reference?.id === reference.id)
+        .map((p) => payoutSnapshot(p, req.recipientRef, at));
+      if (!seen.every((p): p is SeenPayout => p !== null) || !matches.every((p): p is PayoutSnapshot => p !== null)) return malformed("payout");
+      // Only a test key gets this far (secretKey), so what it read is test data.
+      return paymentOk(id, { recipientRef: req.recipientRef, matches, seen, complete, livemode: false, requestIds, checkedAt: at });
     },
 
     async reverseOrHoldPayout(req: ReverseOrHoldPayoutRequest): Promise<PaymentResult<PayoutSnapshot>> {

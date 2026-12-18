@@ -438,6 +438,8 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       const pending = await stillOpen();
       results.push({ payoutId: id, result: "unresolved" in pending ? "outcome_unknown" : `retry_later:${why}`, ...pending });
     };
+    // The database owner has not enabled payouts (4394). Nothing was marked and nothing is sent.
+    if (!leaving.ok && leaving.detail === "payouts_not_enabled") { results.push({ payoutId: id, result: leaving.detail }); continue; }
     if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed", ...(await stillOpen()) }); continue; }
     const since = await checkedPayout(deps, payout);
     if (typeof since === "string" || since.amountMinor !== payout.amountMinor) {
@@ -504,7 +506,8 @@ export async function holdOrReleasePayout(
   if (!r.ok) return refusal(503, "degraded_unavailable", "The payout could not be read.");
   if (!r.value) return refusal(404, "not_found", "Payout not found.");
   const from: readonly MonthlyPayoutState[] = input.action === "hold" ? ["planned"] : ["held"];
-  if (input.action === "hold" && dispatchUncertain(r.value)) return UNCERTAIN(r.value);
+  // A held payout can carry the marker too: 4394 put it on every payout held before it. Released, it would still never be sent.
+  if (r.value.state === from[0] && r.value.payoutRef === null && r.value.failureCode === NO_ANSWER) return UNCERTAIN(r.value);
   const now = deps.now().toISOString();
   const reason = input.reason.trim();
   const w = await deps.store.transitionPayout(
@@ -532,38 +535,4 @@ export function dispatchUncertain(payout: Pick<MonthlyPayoutRecord, "state" | "p
 }
 
 const UNCERTAIN = (payout: Pick<MonthlyPayoutRecord, "state" | "failureCode">): SliceOutcome =>
-  refusal(409, "payout_outcome_unknown", "This payout may already be with the payment provider: it was sent and no answer was recorded. Nothing was held. Wait for the provider event or use resolve-payout with verified evidence after 23 hours.", { state: payout.state, failureCode: payout.failureCode });
-
-// The authenticated administrator attests to the provider's final answer.
-// Wait out the dispatch worker's maximum send window before releasing funds.
-export async function resolvePayout(deps: PaymentSliceDeps, id: string, actor: string, input: {
-  outcome?: unknown; reference?: unknown; reason?: unknown;
-}): Promise<SliceOutcome> {
-  const reference = typeof input.reference === "string" ? input.reference.trim() : "";
-  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-  const state = input.outcome;
-  if (!actor.trim() || !/^[\w.:-]{1,255}$/.test(reference) || reason.length < 5 || reason.length > 2000 ||
-      (state !== "paid" && state !== "failed")) {
-    return refusal(400, "invalid_payload", "Supply paid or failed, a provider reference and a verification reason.");
-  }
-  const read = await deps.store.getPayout(id);
-  if (!read.ok) return refusal(503, "degraded_unavailable", "Cannot read payout.");
-  const p = read.value;
-  if (!p) return refusal(404, "not_found", "Unknown payout.");
-  if (p.resolution) {
-    if (p.resolution.reference !== reference || p.resolution.outcome !== state || p.state !== state)
-      return refusal(409, "resolution_conflict", "Recorded payout differs.");
-  } else {
-    const now = deps.now();
-    if (!dispatchUncertain(p) || !(now.getTime() - Date.parse(p.updatedAt) >= KEY_KEPT_MS))
-      return refusal(409, "payout_not_resolvable", "Only an unanswered dispatch past the send window can be resolved.");
-    const at = now.toISOString();
-    const write = await deps.store.transitionPayout(id, ["planned"], {
-      state, payoutRef: reference, updatedAt: at, failureCode: null,
-      resolution: { outcome: state, reference, actor, at, reason },
-    }, { failureCode: NO_ANSWER, updatedAt: p.updatedAt });
-    if (!write.ok) return refusal(write.conflict ? 409 : 503, "resolution_failed", "Recheck payout and provider reference.");
-  }
-  const unsettled = await settlePayout(deps, id);
-  return unsettled ? refusal(503, unsettled.unresolved, unsettled.detail) : outcome(200, { payoutId: id, state });
-}
+  refusal(409, "payout_outcome_unknown", "This payout may already be with the payment provider: it was sent and no answer was recorded. Nothing was changed. Wait for the provider event, or 23 hours after it was sent let Finance settle it from the provider's records with reconcile-payout.", { state: payout.state, failureCode: payout.failureCode });

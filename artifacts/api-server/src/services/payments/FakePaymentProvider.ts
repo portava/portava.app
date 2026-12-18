@@ -116,8 +116,10 @@ import {
   type RecipientOnboardingLinkRequest,
   type RecipientOnboardingState,
   type RecipientSnapshot,
+  type FindPayoutRequest,
   type FindRefundRequest,
   type RefundPaymentRequest,
+  type PayoutSearch,
   type RefundSearch,
   type RefundSnapshot,
   type RequestPayoutRequest,
@@ -867,6 +869,19 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
         intent: { ...intentSnapshot(r), updatedAt: at }, refund: refund && { ...refund, updatedAt: at },
         seen: of.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null })),
         complete: true, requestIds: [nextRef("req")], checkedAt: at,
+      });
+    },
+    /** Reads every payout of the account, whatever `since` says: that is never less than was asked for. */
+    async findPayout(req: FindPayoutRequest): Promise<PaymentResult<PayoutSearch>> {
+      const refused = gate("getPayoutStatus");
+      if (refused) return refused;
+      if (!recipients.has(req.recipientRef)) return paymentFailed(id, "not_found", "no such recipient");
+      const at = tick(), of = [...payouts.values()].filter((x) => x.kind === "payout" && x.recipientRef === req.recipientRef).reverse();
+      return paymentOk(id, {
+        recipientRef: req.recipientRef,
+        matches: of.filter((x) => req.reference !== null && x.reference?.kind === req.reference.kind && x.reference.id === req.reference.id).map((x) => ({ ...payoutSnapshot(x), updatedAt: at })),
+        seen: of.map(({ payoutRef, state, amount, reference }) => ({ payoutRef, state, amountMinor: amount.amountMinor, currency: amount.currency, reference })),
+        complete: true, livemode: false, requestIds: [nextRef("req")], checkedAt: at,
       });
     },
     async readRefundParent(snapshot: RefundSnapshot) {
