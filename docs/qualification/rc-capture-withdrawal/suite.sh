@@ -26,14 +26,14 @@ case "$ARM" in
   after|mixed|schedules)
     case "$ARM" in
       after) run "$FENCE" "$STOPS" ;;
-      mixed) : "${PAID_CHANGE_OLDER_WORKER:?worker of the earlier revision}"; [ -f "$PAID_CHANGE_OLDER_WORKER" ] || fail "no such worker"; run --test-name-pattern='I5|F2[12]|S1' "$FENCE" "$STOPS" ;;
+      mixed) : "${PAID_CHANGE_OLDER_WORKER:?worker of the earlier revision}"; [ -f "$PAID_CHANGE_OLDER_WORKER" ] || fail "no such worker"; run --test-name-pattern='I5|F19|F2[12]|S1' "$FENCE" "$STOPS" ;;
       schedules) run --test-name-pattern='S1' "$FENCE" ;;
     esac
     [ "$rc" = 0 ] || fail "exit $rc"
     [ "$(count fail)" = 0 ] && [ "$(count skipped)" = 0 ] && [ "$(count todo)" = 0 ] && [ "$(count pass)" -gt 0 ] || fail "something did not run or did not pass"
     ! grep -qE '^ *(not )?ok .* # (SKIP|TODO)' "$TAP" || fail "a case was skipped"
     if [ "$ARM" = after ]; then
-      for need in I7 F8 N1 N2 S1 S2; do grep -qE "^ *ok .* - $need " "$TAP" || fail "$need did not run"; done
+      for need in I7 F8 F15 F16 F19 F21 F24 F25 F26 F27 F28 F29 N1 N2 S1 S2; do grep -qE "^ *ok .* - $need " "$TAP" || fail "$need did not run"; done
     fi
     echo "$ARM: $(count pass) passed, 0 failed, 0 skipped" ;;
   *) echo "suite: unknown arm $ARM" >&2; exit 2 ;;

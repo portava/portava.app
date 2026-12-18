@@ -10,8 +10,11 @@
  * Roam replacement has its own suites and is not repeated here.
  */
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { fork, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
+import { appointmentTerms, requestDigest } from "../../services/rentBuddy/AppointmentMatcher.ts";
 import type { Session, World } from "./bookingOwnerWorld.ts";
 
 type Json = Record<string, any>;
@@ -26,6 +29,8 @@ export type Appointment = Awaited<ReturnType<BuddyWorld["appointment"]>>;
  */
 export const AFTER_CONFIRM_WRITES = "SELECT pg_advisory_xact_lock(4999,167)";
 export const AFTER_OPERATION_CONFIRMED = "SELECT pg_advisory_xact_lock(4999,168)";
+/** Reached once a buddy's answer to an unquoted request has scheduled it, before that answer commits. Test database only. */
+export const AFTER_ANSWER_SCHEDULES = "SELECT pg_advisory_xact_lock(4999,170)";
 
 export async function buddyWorld(w: World) {
   const service = await w.session("service_role", true);
@@ -41,7 +46,11 @@ export async function buddyWorld(w: World) {
     CREATE FUNCTION public.test_after_operation_confirmed() RETURNS trigger LANGUAGE plpgsql AS $seam$
     BEGIN PERFORM pg_advisory_xact_lock_shared(4999,168); RETURN NEW; END $seam$;
     CREATE TRIGGER test_after_operation_confirmed AFTER UPDATE OF state ON public.rab_owner_operations
-      FOR EACH ROW WHEN (NEW.state='confirmed') EXECUTE FUNCTION public.test_after_operation_confirmed();`);
+      FOR EACH ROW WHEN (NEW.state='confirmed') EXECUTE FUNCTION public.test_after_operation_confirmed();
+    CREATE FUNCTION public.test_after_answer_schedules() RETURNS trigger LANGUAGE plpgsql AS $seam$
+    BEGIN PERFORM pg_advisory_xact_lock_shared(4999,170); RETURN NEW; END $seam$;
+    CREATE TRIGGER test_after_answer_schedules AFTER UPDATE OF status ON public.rent_buddy_bookings
+      FOR EACH ROW WHEN (NEW.status='scheduled' AND NEW.rab_quote_version IS NULL) EXECUTE FUNCTION public.test_after_answer_schedules();`);
 
   const start = Date.parse("2041-05-01T10:00:00Z") / 1000;
   const facts = { market: "fixture-market", services: ["fixture-service"], account_ok: true, market_open: true, verified: true, transport: { clearances: [], seats: {} } };
@@ -65,7 +74,11 @@ export async function buddyWorld(w: World) {
     const traveler = await person("traveler"), coordinator = await person("coordinator"), treasury = await person("treasury");
     const providers = [await person("provider", true), await person("provider", true)];
     const buddies = [randomUUID(), randomUUID()];
-    const trip = randomUUID(), booking = randomUUID(), digest = randomBytes(32).toString("hex");
+    // Inventory the production reader accepts: its digest is the digest of its own terms, and each candidate
+    // carries every fact the matcher asks for. The route's proof and the fixture's proof then name the same evidence.
+    const sought = appointmentTerms.parse({ market: "fixture-market", service: "fixture-service", place_id: "fixture-place", start, end: start + 3600,
+      party: 1, radius_m: 5000, currency: "USD", required: {}, preferred: {} });
+    const trip = randomUUID(), booking = randomUUID(), digest = requestDigest(sought);
     const created = await service.one<Json>("SELECT public.trip_kernel_execute($1) v", [JSON.stringify({ command_id: randomUUID(), actor_role: "user", idempotency_key: randomUUID(),
       correlation_id: randomUUID(), client_observed_at: new Date().toISOString(), trip_id: trip, actor_user_id: traveler, type: "CREATE_TRIP",
       payload: { title: "Appointment", destination_city: "fixture-market", destination_country: "Portugal", visibility: "private" } })]);
@@ -76,9 +89,10 @@ export async function buddyWorld(w: World) {
       await service.all("SELECT public.rab_publish_provider($1,1,1,$2,$3)", [buddy, start, JSON.stringify(facts)]);
       await w.root.all("INSERT INTO public.payment_parties(kind,profile_id) VALUES ('user',$1)", [providers[i]]);
     }
-    await service.all("SELECT public.rab_ingest_inventory($1,$2,1,1,$3,$4,$5)", [traveler, digest, start,
-      JSON.stringify({ market: "fixture-market", service: "fixture-service", start, end: start + 3600, required: {}, preferred: {} }),
-      JSON.stringify(buddies.map((id) => ({ id, time_zone: "UTC" })))]);
+    await service.all("SELECT public.rab_ingest_inventory($1,$2,1,1,$3,$4,$5)", [traveler, digest, start, JSON.stringify(sought),
+      JSON.stringify(buddies.map((id) => ({ id, time_zone: "UTC", place_label: "Station", market: "fixture-market", services: ["fixture-service"], place_id: "fixture-place",
+        market_open: true, account_ok: true, pair_ok: true, verified: true, covers_place: true, capacity: 1, distance_m: 100,
+        availability_layers: [[[start - 3600, start + 7200]]], busy: [], quote_minor: 4000, currency: "USD" })))]);
     await w.root.all(`INSERT INTO public.rab_source_contracts(kind,subject,principal,market,services,authority_reference) VALUES
       ('coordinator',$1,$2,'fixture-market',ARRAY['fixture-service'],'fixture only'),
       ('central_payer',$1,$3,'fixture-market',ARRAY['fixture-service'],'fixture only')`, [traveler, coordinator, treasury]);
@@ -158,6 +172,37 @@ export async function buddyWorld(w: World) {
         WHERE id=$1 AND status::text IN ('pending','requested','confirmed','scheduled') RETURNING id) SELECT count(*)::int FROM x`, [booking]),
     };
 
+    /**
+     * What the route checks before it asks the owner, and the owner does not check itself: the product and the
+     * market are open, both people are verified adults, each buddy can be paid, and the appointment lies in a
+     * free window of the trip. Set in the throwaway copy; `close` puts the two switches back.
+     */
+    async function open() {
+      await w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('rent_buddy_enabled',true),('trip_operational_projections_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
+      await w.root.all("INSERT INTO public.rent_buddy_city_rollouts(city,status) SELECT 'fixture-market','public_mvp' WHERE NOT EXISTS (SELECT FROM public.rent_buddy_city_rollouts WHERE city='fixture-market')");
+      await w.root.all("UPDATE public.profiles SET verification_level='id_verified' WHERE id=$1", [traveler]);
+      await w.root.all("INSERT INTO public.identity_verifications(user_id,provider,provider_mode,status,is_over_18) VALUES ($1,'stripe','live','verified',true)", [traveler]);
+      for (const p of providers) await w.root.all(`INSERT INTO public.rent_buddy_payment_recipients(party_id,provider,recipient_ref,country,settlement_currency,onboarding,charges_enabled)
+        SELECT id,'fake','fixture-'||id,'PT','USD','verified',true FROM public.payment_parties WHERE profile_id=$1`, [p]);
+      await w.root.all("UPDATE public.trips SET start_date=to_timestamp($2)::date-1, end_date=to_timestamp($2)::date+1 WHERE id=$1", [trip, start]);
+      await w.root.all("INSERT INTO public.trip_commitments(trip_id,type,starts_at) VALUES ($1,'event',to_timestamp($2)+interval '10 hours')", [trip, start]);
+    }
+    const close = () => w.root.all("UPDATE public.feature_flags SET enabled=false WHERE flag IN ('rent_buddy_enabled','trip_operational_projections_enabled')");
+
+    /** A request the traveler sent to the second buddy with no quote: the buddy's own answer schedules it (rab_answer_open_request). */
+    async function unquoted() {
+      const id = randomUUID();
+      await w.root.all(`INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,group_size,total_usd,deposit_usd,cash_balance_usd,status,expires_at)
+        VALUES ($1,$2,$3,'fixture-market','fixture-service',(now()+interval '2 days')::date,'12:00',1,1,40,0,40,'requested',clock_timestamp()+interval '1 hour')`, [id, buddies[1], traveler]);
+      return { id,
+        answer: (s: Session = service) => call<Json>(s, "SELECT public.rab_answer_open_request($1,$2,$3,$4,'accept') v", [providers[1], id, buddies[1], traveler]) as Promise<Json>,
+        /** The traveler's cancel route: the same conditional update. The number of rows it changed. */
+        cancel: (s: Session = service) => call<number>(s, `WITH x AS (UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler',cancelled_at=now(),updated_at=now()
+          WHERE id=$1 AND status::text IN ('pending','requested','confirmed','scheduled') RETURNING id) SELECT count(*)::int FROM x`, [id]),
+        status: () => w.root.one<string>("SELECT status::text FROM public.rent_buddy_bookings WHERE id=$1", [id]),
+        row: async () => (await w.root.all<Json>("SELECT status::text status, confirmed_at IS NOT NULL confirmed, cancelled_at IS NOT NULL cancelled FROM public.rent_buddy_bookings WHERE id=$1", [id]))[0]! };
+    }
+
     /** Everything durable about this appointment: what a caller who lost a reply would find. */
     async function durable(id: string = booking) {
       const row = (await w.root.all<Json>(`SELECT b.status::text status, b.rab_generation generation, b.payment_status::text payment,
@@ -178,9 +223,52 @@ export async function buddyWorld(w: World) {
         confirmations: Json[]; notices: number; events: number; charges: number; projections: number; entries: Json[]; calendar: number };
     }
 
-    return { traveler, coordinator, treasury, providers, buddies, trip, booking, digest, terms, reviewed, start, review, quote, offer, durable, proof, statement, ...calls,
+    return { traveler, coordinator, treasury, providers, buddies, trip, booking, digest, terms, reviewed, start, review, quote, offer, unquoted, open, close, durable, proof, statement, ...calls,
+      validUntil: () => validUntil,
       shorten(seconds: number) { validUntil = until(seconds); return validUntil; } };
   }
 
-  return { service, appointment, call, person };
+  /**
+   * The production API in a process of its own (bookingOwnerBuddyApiProcess.ts): the mounted
+   * Rent-a-Buddy router and the request sweeper, on this world's database. Started on first use.
+   */
+  let child: ChildProcess | undefined, asked = 0;
+  const waiting = new Map<number, { done: (v: any) => void; fail: (e: Error) => void }>();
+  async function api() {
+    if (!child) {
+      child = fork(fileURLToPath(new URL("./bookingOwnerBuddyApiProcess.ts", import.meta.url)), [], { execArgv: ["--import", "tsx/esm"],
+        env: { ...process.env, BOOKING_OWNER_DB: w.url, RAB_REQUEST_SWEEP_STARTUP_DELAY_MS: "1", LOG_LEVEL: "silent" } });
+      const ready = new Promise<void>((done, fail) => {
+        child!.once("message", () => done());
+        child!.once("exit", (code, signal) => fail(new Error(`the API process ended before it was ready: ${code} ${signal}`)));
+      });
+      await ready;
+      child.on("message", (m: { answer: number; value?: unknown; error?: string }) => {
+        const p = waiting.get(m.answer); waiting.delete(m.answer);
+        if (m.error) p?.fail(new Error(m.error)); else p?.done(m.value);
+      });
+    }
+    const ask = <T = any>(command: string, ...args: unknown[]) => new Promise<T>((done, fail) => { waiting.set(++asked, { done, fail }); child!.send({ ask: asked, command, args }); });
+    const base = await ask<string>("serve");
+    return {
+      /** One request to the mounted router as this person. The status and body the caller receives. */
+      async post(person: string, path: string, body: Json) {
+        await ask("signIn", person);
+        const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${person}` }, body: JSON.stringify(body) });
+        return { status: res.status, body: (await res.json().catch(() => null)) as Json | null };
+      },
+      /** One pass of the production sweeper. */
+      tick: () => ask<{ ran: boolean; status: Json; timedOut?: boolean }>("tick"),
+      report: () => ask<{ outside: string[]; unmodelled: string[]; failed: string[] }>("report"),
+    };
+  }
+  async function stopApi() {
+    if (!child) return;
+    const gone = new Promise((done) => child!.once("exit", done));
+    child.kill("SIGKILL");
+    await gone;
+    child = undefined;
+  }
+
+  return { service, appointment, call, person, api, stopApi };
 }

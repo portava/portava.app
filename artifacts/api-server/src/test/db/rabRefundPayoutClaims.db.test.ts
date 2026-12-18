@@ -13,7 +13,7 @@
  *   A2 the other order: a payout waits at its claim while a refund is recorded and goes; the payout looks again and stays.
  *   A3 a refund worker dies once its refund is claimed and before the processor hears of it: the payout waits, and the
  *      next worker sends the refund once.
- *   A4 a payout worker dies once its payout is claimed: refunds and holds wait, and the next worker pays the month once.
+ *   A4 a payout worker dies once its payout is claimed: refunds and holds wait, and the next worker keeps the funds reserved.
  *   A5 the processor rejects the payout: its charge is released and the refund goes.
  *   B1 the processor took the payout and the answer was lost: a hold is refused and the row unchanged; the next worker
  *      records the processor's own payout, and the month is paid once.
@@ -166,9 +166,9 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     assert.equal(answer.httpStatus, 202, JSON.stringify(answer.body));
     await lock.resume();
     assert.equal(await sending, "refund_pending");
-    // It said it was leaving, looked again and stopped. The marker stays, so the row reads as possibly sent: Finance's.
+    // The worker knows it stopped before dispatch, so it clears its own marker.
     const stopped = await records();
-    assert.deepEqual([stopped.payouts, stopped.processor.refundsAsked], [[{ state: "planned", amount: 3600, with_processor: false, failure_code: "no_answer_recorded", held: false }], 1]);
+    assert.deepEqual([stopped.payouts, stopped.processor.refundsAsked], [[{ state: "planned", amount: 3600, with_processor: false, failure_code: null, held: false }], 1]);
     await w.deliver(refunder);
     assert.equal(await send(await w.worker(), id), "payments_changed");
     const after = await records();
@@ -193,7 +193,7 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     w.evidence("A3-refund-worker-died", { afterDeath: dead, refundAnswer: answer, after });
   });
 
-  it("A4 a payout worker dies after claiming its payout: refunds and holds wait, the next worker pays the month once", async () => {
+  it("A4 a payout worker dies after claiming its payout: refunds and holds wait, the next worker keeps the month reserved", async () => {
     const id = await planned();
     w.loseReply("requestPayout", "before");
     await assert.rejects(send(worker, id), WorkerGone);
@@ -203,10 +203,9 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     const refund = await back(next, 1100), held = await hold(next, id);
     assert.deepEqual([refund.httpStatus, refund.body.error, held.httpStatus, held.body.error], [409, "prior_payout_review", 409, "payout_outcome_unknown"]);
     assert.deepEqual(await records(), dead, "nothing changed");
-    assert.equal(await send(next, id), "requested");
-    assert.equal(await paidOut(next, id), "paid");
+    assert.equal(await send(next, id), "outcome_unknown");
     const after = await records();
-    assert.deepEqual([after.processor.balances.paidOut, after.refunds, after.processor.refundsAsked], [{ USD: 3600 }, [], 0]);
+    assert.deepEqual(after, dead);
     w.evidence("A4-payout-worker-died", { afterDeath: dead, refundAnswer: refund, holdAnswer: held, after });
   });
 
@@ -269,9 +268,9 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     const held = await hold(next, id);
     assert.deepEqual([held.httpStatus, held.body.error, held.body.state, held.body.failureCode], [409, "payout_outcome_unknown", "planned", "no_answer_recorded"]);
     assert.deepEqual(await payoutRow(id), lost, "the row is unchanged");
-    assert.equal(await send(next, id), "requested");
-    assert.equal((await payoutRow(id)).payout_ref, refs[0], "the processor's own payout is kept");
+    assert.equal(await send(next, id), "outcome_unknown");
     await deliver(next);
+    assert.equal((await payoutRow(id)).payout_ref, refs[0], "the processor's own payout is kept");
     const late = await hold(next, id);
     assert.deepEqual([late.httpStatus, late.body.error], [409, "payout_not_in_state"]);
     assert.equal(await paidOut(next, id), "paid");

@@ -211,6 +211,10 @@ export type MonthlyPayoutState =
   | "carried_forward";
 
 export interface MonthlyPayoutRecord {
+  readonly grossMinor?: number | null;
+  readonly adjustmentMinor?: number;
+  readonly minimumMinor?: number | null;
+  readonly resolution?: { outcome: "paid" | "failed"; reference: string; reason: string; actor: string; at: string } | null;
   readonly id: string;
   /** The buddy's payment party (3821). Never a profile id. */
   readonly recipientPartyId: string;
@@ -285,9 +289,8 @@ export interface BookingPaymentStore {
    */
   releasePayoutPayments(payoutId: string, updatedAt: string): Promise<Write>;
   /**
-   * The dispute evidence held on one payment (4344). Read by the dispute path
-   * alone, so a worker running ahead of 4344 fails disputes closed and nothing
-   * else. A payment with no disputes holds `{}`; a missing row is a failed read.
+   * The dispute evidence held on one payment (4344). Read separately for dispute processing
+   * and for payout planning on disputed or reversed charges. A payment with no disputes holds `{}`; a missing row is a failed read.
    */
   readDisputeEvidence(paymentId: string): Promise<Read<DisputeEvidence>>;
   /**
@@ -307,6 +310,8 @@ export interface BookingPaymentStore {
   updateRefund(id: string, patch: Partial<RefundRecord>, from?: RefundRecord["state"]): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
 
+  releasedPayoutCredits(): Promise<Read<readonly Pick<MonthlyPayoutRecord, "recipientPartyId" | "recipientRef" | "provider" | "currency">[]>>;
+  payoutBalance(party: string, currency: string, exclude: string | null): Promise<Read<number>>;
   insertPayout(rec: MonthlyPayoutRecord): Promise<Write>;
   getPayout(id: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByRef(provider: string, payoutRef: string): Promise<Read<MonthlyPayoutRecord | null>>;

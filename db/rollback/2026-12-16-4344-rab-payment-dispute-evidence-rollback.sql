@@ -42,8 +42,7 @@ BEGIN;
 --                     would. Let that dispute's delivery finish, or have it sent again, and run this again.
 --                     A loss that was booked and then reversed by hand does not stop it: the journal holds both
 --                     movements. It is counted as loss_booked_then_reversed, and ends when a person settles the evidence.
--- It does not refuse over a held contradiction or any other finding: those are kept in `disputes` and listed again
--- after the recovery. It names how many there are, so that leaving them is a decision somebody saw.
+-- Unresolved contradictions must be reconciled before rollback.
 SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.payment_transactions IN SHARE ROW EXCLUSIVE MODE;
 LOCK TABLE public.rent_buddy_booking_payments IN ACCESS EXCLUSIVE MODE;
@@ -59,6 +58,10 @@ BEGIN
   IF unbooked > 0 THEN
     RAISE EXCEPTION 'ROLLBACK REFUSED (4344): % accepted loss(es) not booked in the journal', unbooked
       USING HINT = 'SELECT * FROM public.rab_dispute_findings() as the owner names each one.';
+  END IF;
+  IF EXISTS (SELECT FROM public.rent_buddy_booking_payments p, LATERAL jsonb_each(p.disputes) x
+             WHERE x.value->'reconcile'->>'reason' IS NOT NULL) THEN
+    RAISE EXCEPTION 'ROLLBACK REFUSED (4344): contradictory dispute reports';
   END IF;
   SELECT string_agg(f.finding || '=' || f.n, ', ' ORDER BY f.finding) INTO others FROM (SELECT x AS finding, count(*) AS n FROM unnest(found) x GROUP BY x) f;
   IF others IS NOT NULL THEN RAISE WARNING '4344 rollback: left for a person, and not listed again until 4344 is back: %', others; END IF;

@@ -177,6 +177,9 @@ describe("v2 migration checks on the service client", () => {
     ['4377', ['rpc/memory_public_feed_scoped']],
     ['4378', ['rpc/account_deletion_terminal_ready','rpc/erase_account_post','rpc/erase_account_post_comments','rpc/prepare_account_auth_deletion']],
     ['4379', ['rpc/accept_generated_visual']],
+    ['4386', ['rpc/rab_payout_balance','rpc/rab_payout_credits',
+      'rent_buddy_monthly_payouts?select=gross_minor', 'rent_buddy_monthly_payouts?select=adjustment_minor',
+      'rent_buddy_monthly_payouts?select=minimum_minor', 'rent_buddy_monthly_payouts?select=resolution']],
   ];
   for (const [prefix, paths] of reviewedRequests) {
     it(`checks the ${prefix} dependency before sending integrated requests`, async () => {
@@ -575,7 +578,6 @@ describe("v2 migration checks on the service client", () => {
   for (const [prefix, paths] of [
     ["4354_", ["trail_claim_fare_capture", "trail_claim_funded_fare", "trail_service_evidence"]],
     ["4369_", ["trail_enqueue_mixed", "trail_mixed_claim", "trail_mixed_register", "trail_mixed_status"]],
-    ["4385_", ["trail_claim_fare_capture"]],
   ] as const) {
     it("requires the " + prefix.slice(0, 4) + " replacement contract while keeping withdrawal available", async () => {
       for (const mismatch of [false, true]) {
@@ -597,6 +599,34 @@ describe("v2 migration checks on the service client", () => {
       }
     });
   }
+  it("refuses to open, hold or capture a Trail payment without 4385, before anything is sent, and keeps every way out", async () => {
+    for (const mismatch of [false, true]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4385_")
+            ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+        sent.push(input instanceof Request ? input.url : String(input));
+        return Response.json({});
+      });
+      const rpc = async (name: string, payload: unknown, whole = false) => {
+        const init = { method: "POST", body: typeof payload === "string" ? payload : JSON.stringify(payload) };
+        return (await (whole ? guarded(new Request(url + "rpc/" + name, init)) : guarded(url + "rpc/" + name, init))).status;
+      };
+      for (const whole of [false, true]) {
+        for (const p of [{ instruction: "i", purpose: "hold" }, { instruction: "i" }, { instruction: null }, [], null]) {
+          assert.equal(await rpc("trail_claim_funded_fare", { p }, whole), 503, JSON.stringify(p));
+          assert.equal(await rpc("trail_claim_fare_capture", { p }, whole), 503, JSON.stringify(p));
+        }
+        for (const malformed of ["", "{", "null", "{}"]) assert.equal(await rpc("trail_claim_funded_fare", malformed, whole), 503, malformed);
+      }
+      assert.deepEqual(sent, []);
+      for (const whole of [false, true]) assert.equal(await rpc("trail_claim_funded_fare", { p: { version: "v", quote: "q" } }, whole), 200, "a reservation of limits names no payment");
+      for (const op of ["history", "page", "budget", "authorize", "withdraw", "request_void"]) assert.equal(await rpc("trail_fare_instruction", { op }), 200, op);
+      for (const op of ["read", "withdraw", "withdraw_payment", "decline_payment"]) assert.equal(await rpc("trail_review_action", { op }), 200, op);
+      for (const name of ["trail_link_fare_intent", "trail_record_fare_release", "trail_fare_credit"]) assert.equal(await rpc(name, {}), 200, name);
+    }
+  });
   for (const prefix of ["4331_", "4332_", "4353_", "4368_"]) {
     it("requires the " + prefix.slice(0, 4) + " admission proof contract for the corresponding recovery paths", async () => {
       for (const mismatch of [false,true]) {

@@ -58,7 +58,7 @@ export const PAYMENT_COLUMNS =
 export const REFUND_COLUMNS =
   "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, created_at";
 export const PAYOUT_COLUMNS =
-  "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
+  "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, gross_minor, adjustment_minor, minimum_minor, resolution, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
 
 const num = (v: unknown): number => (typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : NaN);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
@@ -277,6 +277,10 @@ function toPayout(r: Record<string, unknown>): MonthlyPayoutRecord {
     recipientPartyId: String(r["recipient_party_id"]),
     provider: String(r["provider"]),
     period: String(r["period"]),
+    grossMinor: r["gross_minor"] == null ? null : num(r["gross_minor"]),
+    adjustmentMinor: num(r["adjustment_minor"]),
+    minimumMinor: r["minimum_minor"] == null ? null : num(r["minimum_minor"]),
+    resolution: r["resolution"] as MonthlyPayoutRecord["resolution"],
     currency: String(r["currency"]),
     amountMinor: num(r["amount_minor"]),
     state: r["state"] as MonthlyPayoutState,
@@ -302,6 +306,7 @@ export function payoutRow(p: Partial<MonthlyPayoutRecord>): Record<string, unkno
   const payoutColumnsWritten: Record<string, unknown> = {
     id: p.id, recipient_party_id: p.recipientPartyId, provider: p.provider, period: p.period, currency: p.currency, amount_minor: p.amountMinor,
     state: p.state, idempotency_key: p.idempotencyKey, payout_ref: p.payoutRef, recipient_ref: p.recipientRef,
+    gross_minor: p.grossMinor, adjustment_minor: p.adjustmentMinor, minimum_minor: p.minimumMinor, resolution: p.resolution,
     booking_payment_ids: p.bookingPaymentIds ? [...p.bookingPaymentIds] : undefined,
     hold_reason: p.holdReason, held_by: p.heldBy, held_at: p.heldAt, released_by: p.releasedBy, released_at: p.releasedAt,
     release_reason: p.releaseReason, carry_reason: p.carryReason, failure_code: p.failureCode,
@@ -445,15 +450,17 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
     findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)").eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
-    updatePayment: (id, patch) => touched(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id).select("id")),
+    updatePayment: (id, patch) => {
+      const q = sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id);
+      return touched((patch.payoutId ? q.is("payout_id", null) : q).select("id"));
+    },
     updatePaymentIfUnchanged: (id, held, patch) =>
       touched(unchanged(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id), held).select("id"), true), // zero rows = another write landed first (F1)
     releasePayoutPayments: async (payoutId, updatedAt) => {
       const r = await touched(sc.from("rent_buddy_booking_payments").update({ payout_id: null, updated_at: updatedAt }).eq("payout_id", payoutId).select("id"), true);
       return r.ok || !r.conflict ? r : writeOk; // zero rows = every payment was already let go
     },
-    // 4344: the evidence is read by the dispute path alone (not in PAYMENT_COLUMNS),
-    // so a worker running ahead of 4344 fails disputes closed and nothing else.
+    // Keep evidence out of routine payment reads. Disputes and payouts request it separately.
     readDisputeEvidence: async (paymentId) => {
       const r = await one(sc.from("rent_buddy_booking_payments").select("disputes").eq("id", paymentId).maybeSingle(), (row) => parseDisputeEvidence(row["disputes"]));
       if (!r.ok) return r;
@@ -466,7 +473,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       return touched(unchanged(sc.from("rent_buddy_booking_payments").update(disputeEvidenceWritten).eq("id", id), held).select("id"), true);
     },
     listUnpaidSucceededPayments: (partyId) => {
-      let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed"]);
+      let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed", "reversed"]);
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);
       return many(q, toPayment);
     },
@@ -480,6 +487,16 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
 
+    releasedPayoutCredits: () => many(sc.rpc("rab_payout_credits", {}), row => ({
+      recipientPartyId: String(row["recipient_party_id"]), recipientRef: String(row["recipient_ref"]),
+      currency: String(row["currency"]), provider: String(row["provider"]),
+    })),
+    payoutBalance: async (party, currency, exclude) => {
+      try {
+        const { data, error } = await sc.rpc("rab_payout_balance", { p_party: party, p_currency: currency, p_exclude: exclude });
+        return error || !Number.isSafeInteger(num(data)) ? readFail("balance unavailable") : readOk(num(data));
+      } catch { return readFail("balance unavailable"); }
+    },
     insertPayout: (rec) => touched(sc.from("rent_buddy_monthly_payouts").insert(payoutRow(rec)).select("id")),
     getPayout: (id) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("id", id).maybeSingle(), toPayout),
     findPayoutByRef: (_provider, ref) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("payout_ref", ref).maybeSingle(), toPayout),

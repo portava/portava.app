@@ -8,72 +8,87 @@ check this themselves and refuse if it is not so. This page is how to get there.
 Nothing here has been run against a hosted database. No real processor is
 configured today, and captures come only from a payer's own request (below).
 
-## What has to stop
+## Why the API has to stop, and why not at once
 
 | Process | Why |
 | --- | --- |
 | Every API process, on every instance | It is the only dispatcher. `POST /trips/:trip/plan/whole-trails/:request/fare-payments` claims and captures inside the request; there is no separate payment worker. It also serves the review, which is the other half of the race. |
 | Scripts or consoles that call `trail_*` functions | Same reason. |
 
-Stopping only the payments half is not enough. A review request that entered the old
-`trail_review_action_4097` before the installation finishes with the old text, without
-the new check. Payments does not have this gap: its claim and its withdrawal both pass
-through an inner function that is looked up again at the moment it is called.
+The same API is also the only way to settle an open payment: the capture, the release,
+the payment history and the webhooks all go through it. So first stop what opens new
+payments, settle what is open, and only then stop everything.
+
+At the installation itself everything must be stopped, the review included. A review
+withdrawal that entered the old `trail_review_action_4097` before the installation
+finishes with the old text, without the new check, and the migration cannot see it.
+Payments does not have this gap: its claim and its withdrawal both pass through an inner
+function that is looked up again at the moment it is called.
 
 The API has no shutdown handler that waits for payment requests. Killing a process can
 therefore leave a capture claimed, with or without the processor having received it.
 That is what step 3 finds.
 
-Webhook intake may stay up. It records outcomes, which is what the drain is waiting for,
-and the migration takes its lock without queueing in front of it.
-
 ## Steps
 
-1. Stop new work. Take the old API processes out of rotation, or refuse
-   `POST …/fare-payments` and `POST …/responses` in front of them. Leave
-   `GET …/fare-instructions` and the payment webhooks reachable if you can.
-2. Let requests in progress finish, then stop the processes. A capture waits on the
-   processor, so allow for its timeout.
-3. Look:
+1. **Open nothing new.** Refuse `authorize` and `place_hold` in `POST …/fare-payments`.
+   Leave `capture`, `request_void`, `withdraw`, the payment history and the webhooks
+   working. The API has no switch for this: it takes something in front of it that can
+   read the `action` in the body. If nothing can, replace every old process with a new
+   one here instead. A new process refuses holds **and** captures while 4385 is missing,
+   so payments then settle only by release or by the hold ending.
+2. **Settle what is open**, one payment at a time. List them with
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f docs/qualification/rc-capture-withdrawal/preflight.sql
    ```
 
    It only reads. It exits 3 and lists every payment without an outcome on record.
-4. Settle each one listed, one at a time, at the processor first:
+   Ask the processor about each one first:
 
    | What the processor says | What to do |
    | --- | --- |
-   | Captured | Deliver its webhook again, or open that payer's payment history in the app. Either records it. |
-   | Canceled or expired | The same. |
-   | Still held, and it should be taken | The payer captures it. The key is the same, so a capture that did arrive is not repeated. |
-   | Still held, and it should not be taken | The carrier releases the booking and the payer asks for the release. That cancels it at the processor. |
+   | Captured, canceled or expired | Deliver its webhook again, or open that payer's payment history. Either records it. |
+   | Held, and everything the payer approved still stands | The payer captures it. The key is the same, so a capture that did arrive is not repeated. Or the next row. |
+   | Held, and the payer withdrew, anybody shared their limits again, the fares were quoted again, the review was replaced, or the deadline passed | It can no longer be captured. Either the carrier releases the booking and the payer asks for the release, which cancels it at the processor, or wait until the processor ends the hold and read that back. |
+   | Opened, never held | No capture of it was ever claimed, but the check counts it. The carrier releases it as above. Or, if the approval still stands, the payer places the hold, and it is one of the rows above. |
    | No such payment | It never reached the processor and is not listed. |
 
    **A hold that nobody has tried to capture is listed too**, because the old version
-   cannot tell the two apart. Payers with open holds have to finish or release them first.
-   Do not write an observation by hand to get past the check.
-5. Look again until it says `ready`.
-6. Install, with the same processes stopped. It takes its lock at once or fails at once
-   (`could not obtain lock`); then something is still running, so go back to step 2.
-7. Start the new processes. They refuse to claim until they have seen the ledger row for
-   4385, which they read at most every 30 seconds. Withdrawals, history, releases,
+   cannot tell the two apart. Nothing here ends a hold without the payer, the carrier or
+   the processor. Whether an operator should be able to is an open decision (README). Do
+   not write an observation by hand to get past the check.
+3. **Stop everything.** Let requests in progress finish, then stop every API process. A
+   capture waits on the processor, so allow for its timeout. Run the preflight again. If
+   it does not say `ready`, start new processes, never old ones, and go back to step 2.
+4. **Install** with everything stopped. It takes its lock at once or fails at once
+   (`could not obtain lock`); then something is still running, so go back to step 3.
+5. **Start new processes only.** They refuse to claim until they have seen the ledger row
+   for 4385, which they read at most every 30 seconds. Withdrawals, history, releases,
    refunds and webhooks are not held back by that.
 
-An old process that is started after the installation is safe: the database applies the
-rule to it. It does not say what it claims for, so a hold it places a second time counts
-as a capture until it is captured or released.
+## No old API process after the installation
+
+The database holds an old process to the rule for every withdrawal and every capture.
+Two things it still gets wrong, so do not leave one running and do not start one again:
+
+- **Its payment history can say "withdrawn" while a capture can still land.** Asking for a
+  release also ends the permission, and an old process shows that as a withdrawal even if
+  the cancel never reached the processor.
+- **It does not say what it claims for.** A hold it claims a second time counts as a
+  capture. The payer can then only capture it, or wait for the carrier or the processor.
 
 ## Rolling back
 
-The same drain, then
+The same steps, with every API process stopped at the end, then
 `db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql`.
 
 - It refuses while a marked capture has no outcome on record, and while the installed
   definitions are not the ones 4385 left.
 - It restores both earlier definitions and their grants exactly. The column, every mark
   and every payment row stay, and the ledger row goes.
+- **Restart every process.** One that was running keeps what it read about the ledger for
+  up to 30 seconds. It would still claim on the old definitions, and leave no mark.
 - It brings the defect back. Keep captures stopped until something replaces it: new
-  processes then refuse to claim, because 4385 is missing; **old ones do not**.
+  processes started afterwards refuse to claim, because 4385 is missing; **old ones do not**.
 - To install again, run the migration again. It reads the kept marks.

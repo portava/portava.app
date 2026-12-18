@@ -220,6 +220,11 @@ for (const [i, stage] of ARMS[arm].entries()) {
   // As the planner does before it applies anything: a left-out file gets a 'backfill' receipt.
   for (const o of inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
   for (const filename of plan.pending) {
+    if (arm === 'shared-ci' && filename === '4383_restore_service_grants.sql') {
+      const before = psql(readFileSync(resolve(HERE, '../../../db/rollback/2026-12-18-4383-service-grants-before.sql'), 'utf8'));
+      if (!before.trim()) die('4383 pre-apply ACL snapshot missing');
+      writeFileSync(join(OUT, 'before-4383.json'), before);
+    }
     const t0 = Date.now();
     const counters = dmlCounters();
     const [outcome] = await runPlan([filename], (f) => byName.get(f), async (f, sql) => { psql(`SET crosswalk.file = ${quote(f)};\n${sql}`); }, { appliedBy: 'ci', notes: `disposable crosswalk replay ${arm} ${label}` });
@@ -252,6 +257,16 @@ const helpers = readFileSync(join(HERE, 'scenarios.sql'), 'utf8').split(/^-- che
 const checksWith = (before) => Object.fromEntries(blocks('scenarios.sql', 'check').map(([name, sql]) => [name, attempt(`${before}\n${helpers}\n${sql}`)]));
 if (withFixture) {
   const plain = checksWith('');
+  if (arm !== 'release' && arm !== 'pr827') {
+    const clock = attempt(readFileSync(join(HERE, 'payout-unreserved.sql'), 'utf8'));
+    if (clock !== 'first / t|t / marked, so it is sent again')
+      die(`${arm}: review the cross-version dispatch result without a prior balance: ${clock}`);
+    const pause = readFileSync(join(HERE, 'payout-pause.sql'), 'utf8');
+    const pauseCheck = readFileSync(join(HERE, 'payout-pause-check.sql'), 'utf8');
+    const paused = attempt([pause, pause, pauseCheck].join('\n'));
+    if (paused !== 'payout pause checks passed') die(`${arm}: ${paused}`);
+    console.log(`${arm}: ${paused}`);
+  }
   writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(plain, null, 1));
   // Each proposal is applied inside the same rolled-back transaction as the check.
   const proposals = {};

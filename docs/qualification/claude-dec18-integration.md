@@ -160,3 +160,15 @@ The merge at 33b3b78be included Claude's payout settlement and dispute changes t
 All 106 database cases passed on a clean PostgreSQL 16 release replay through 4385. On a populated PostgreSQL 16 replay, 105 of 106 database tests passed on the first attempt. E4 read an unrelated payout from an earlier plan. At 1f0ff93d5 it follows the payout it created and checks that all unrelated payouts stay unchanged. All 11 paid-day cases then passed on the populated replay. The shared CI rehearsal with the revised 4344 and 4347 rollback scripts reproduced the committed rollback CSV exactly. All 58 available scripts ran. Eight were absent and 268 catalog differences remained. Only the backup restore matched all 25,505 facts, 35 populated tables and 1,072 receipts.
 
 Keep the receipt proposal out of deployed migrations. Actual provider reconciliation, dispatcher drain, target recovery and the choice of payout clock across release lines remain open.
+
+### Resolve-payout and booking recovery
+
+The release now includes migration 4386 and the [operator command](../../artifacts/api-server/src/scripts/resolve-payout.md). Deploy the migration and verify its receipt before switching workers. Keep earlier payout workers drained. The command records an administrator's verified outcome. It does not contact the payment provider or send funds.
+
+The isolated PostgreSQL 16.15 run through 4386 passed all 110 cases across ten payment files. The migration rolled back to the original catalog and reapplication restored the upgraded catalog. A second pass on the updated fixture and booking recovery merge passed 69 cases, including the nine repeated dispute checks. The first 60 booking recovery cases also passed independently through 4385. These counts overlap.
+
+At 29d37d3ed all 423 focused API, capability, and documentation tests passed. Seven cases run the actual command as a child process against a local HTTP server. They cover paid and failed decisions, exact retries, opposite outcomes, simultaneous administrators, interrupted release, invalid arguments, missing configuration, mismatched confirmations, non-admin refusal and the boundary from one millisecond early to exactly 23 hours. The four payout fields and two new RPCs require a matching 4386 receipt. No real provider or remote ledger was used.
+
+At fd957e6ee the same focused suite passed 425 cases. Nine invoke the executable. The additional cases confirm that a redirect or a lost response leads to one request and an unconfirmed result, and that a second administrator cannot replace the original provider reference. The API production type check, census freshness, documentation citations, 10 fare component tests and 11 migration crosswalk tests passed locally.
+
+The [temporary payout pause](migration-crosswalk-dec18/payout-pause.sql) was rehearsed twice in one transaction on each of four disposable mixed databases through 4386. Both dispatch paths stopped, an existing receipt could settle, and the original first claim worked after removing the pause. Each transaction rolled back. No pause is installed on a shared database. D3 still requires a single sender and draining previous workers.

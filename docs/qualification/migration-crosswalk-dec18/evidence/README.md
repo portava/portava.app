@@ -62,6 +62,20 @@ Attempts without a pause, with an absent receipt or with an unexpected anonymous
 
 The shared CI simulation used the 5771e157c migration set plus these four rollback scripts. All 62 available scripts ran, with four absent. The two memory functions left zero residual facts. Postcards retained 19 and group calls retained eight by design. Across all migrations, 259 catalog facts differed and 45 applied receipts remained. Backup restoration matched every one of 25,505 catalog facts, 35 populated tables and 1,072 receipts. See [the ordered results](rollback.csv).
 
+## Payout balance at 4386
+
+All seven orders completed on disposable PostgreSQL 16.15 with the migration files in 29d37d3ed. Release alone applied 185 files. The mixed orders applied 238, except the proposed exclusion of 4383 which applied 237. The regenerated verifier includes the payout balance, credit, dispatch and posting function bodies. No shared ledger was changed.
+
+The shared CI simulation applied 67 remaining files. The rollback rehearsal ran 63 scripts and refused none. Four scripts are absent. The 4386 rollback removed its receipt and left zero residual catalog facts on this disposable data. It refuses when qualifying payout history exists. The aggregate still had 259 differences and 45 receipts. The backup restore matched 25,505 facts, 35 populated tables and 1,072 receipts.
+
+The USD fixture now stops two cross-version dispatch probes on a changed balance. A [separate control](../payout-unreserved.sql) ran inside rolled-back transactions on merged, release-first, PR 827-first and the proposed shared CI order without 4383. Both servers can still accept a first claim under the other server's marker. Keep older payout workers stopped. Resolve mixed ownership and reconcile provider evidence before switching.
+
+### Fare dispute and service grant rollbacks
+
+On the PostgreSQL 16.15 shared CI replay through 4386, [65 of 67 steps](rollback.csv) ran and none refused. The two missing scripts are 4075 and 4076. The remaining differences fell from 259 to 230 catalog facts and from 45 to 43 receipts. The backup still restored all 25,505 facts, 35 populated tables and 1,072 receipts. A full recovery still requires that backup.
+
+4320 restored the preceding 4285 function and removed the empty dispute table and the 4320 receipt. Seven refusal tests cover an unconfirmed drain, a changed receipt, missing grant, altered function, later owner, linked intent and stored dispute. 4383 preserved prior permissions when all, some or none of the four grants already existed. It refused a missing snapshot, an unconfirmed pause, a missing grant and unrelated permission drift. These probes run in rolled-back transactions on the disposable database.
+
 ## Final checks, money checks and release suites on mixed databases
 
 These were produced on a local PostgreSQL 17.11 server through 4385, with the release migrations at 5771e157c, which are unchanged at 14e2bbb4d, and PR 827 at 6417cb3cc. The local server has a stand-in for pg_cron. Nothing here has run in GitHub Actions yet. The replay workflow now repeats the first two and compares them with these files.
