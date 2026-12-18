@@ -53,6 +53,8 @@ jobs:
             artifacts/api-server/src/scripts/lib
             db/rollback
             docs/qualification/migration-crosswalk-dec18
+            docs/qualification/ci-ledger-dec18.md
+            docs/qualification/rc-capture-withdrawal
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
         with:
