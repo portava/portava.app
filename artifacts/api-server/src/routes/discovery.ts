@@ -104,7 +104,7 @@ import { reasonCodesByIdFromProvenance } from "../lib/discoveryReasonCodes.js";
 import { parseIntentMode, withDiscoveryLiveRank, withDiscoveryLiveSafety } from "../lib/discoveryLiveRankRead.js";
 import {
   blockFingerprint, authorizedContextKey, eligibleDbIdSet, withMutedAuthors, withCurrentRows,  // census-discovery §47 — the author policy (mutes, standing) and cache-B row revocation
-  cacheBEntryUsable, inactiveSubmitterIds, submitterInGoodStanding, inactiveSubmittersFromEmbed, isAdultOnlyVenue,
+  cacheBEntryUsable, inactiveSubmitterIds, submitterInGoodStanding, inactiveSubmittersFromEmbed, isAdultOnlyVenue, communityPlaceAccess,
   rankVersionKey,
   CACHE_B_TTL_MS,
 } from "../lib/discoveryCacheEligibility.js";
@@ -3404,7 +3404,7 @@ router.post("/discovery/community/:placeId/save", async (req, res) => {
       .eq("id", placeId)
       .maybeSingle();
     if (fetchErr) { res.json({ ok: false, reason: "unavailable" }); return; }
-    if (!place) { sendError(res, "not_found", "Place not found"); return; }
+    if (!place) { sendError(res, "not_found", "Place not found"); return; } const access = await communityPlaceAccess(sc, user.id, placeId); if (access === "unreadable") { res.json({ ok: false, reason: "unavailable" }); return; } if (access === "withdrawn") { sendError(res, "not_found", "Place not found"); return; }  // a card can outlive its access: a removed place, or an author who blocked or was muted by this viewer, takes no save
     // Only a first-time save by this user may bump saved_count. Repeated POSTs
     // upsert the same idempotent (user_id, place_id) row, so incrementing
     // unconditionally let one account inflate saved_count without limit and

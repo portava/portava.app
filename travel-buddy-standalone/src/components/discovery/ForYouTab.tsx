@@ -4,7 +4,7 @@
  * Primary source: Compass feed (when enabled). Falls back to OSM when
  * compassEnabled is false. Uses PlaceCard for full interaction parity.
  */
-import { VisibleRecommendation } from './VisibleRecommendation.tsx';
+import { VisibleRecommendation } from './VisibleRecommendation.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -239,7 +239,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
   // Monotonically-increasing counter so stale async callbacks from an old
   // load() call can detect they've been superseded and bail out safely.
-  const loadIdRef = React.useRef(0);
+  const loadIdRef = React.useRef(0); const [scopeRevision, setScopeRevision] = useState(0); useEffect(() => { let previous = currentDiscoveryScope(); return onDiscoveryScopeChange(() => { const wasUnknown = previous.viewer === undefined; previous = currentDiscoveryScope(); if (wasUnknown && previous.viewer !== undefined) return; loadIdRef.current++; setItems([]); setScopeRevision(previous.epoch); }); }, []);  // as DiscoveryCategoryTab: a block, mute, dismissal or account change retires every painted card (their bindings can no longer report, the server may no longer serve them) and reloads; the first token resolving an unknown viewer is the first load itself
   // GPS updates are relevant to the request only for Nearest sorting.
   const nearestUserLat = sortBy === 'nearest' ? userLat : null;
   const nearestUserLng = sortBy === 'nearest' ? userLng : null;
@@ -296,7 +296,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     setOsmPartial(cachedResult?.refusal?.coverage === 'partial');
     void load(cachedResult !== null);
     return () => { loadIdRef.current += 1; };
-  }, [load, forYouPde]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [load, forYouPde, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises

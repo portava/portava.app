@@ -166,6 +166,12 @@ function makeClient(rows: Array<Record<string, any>>, updateCaptures: UpdateCapt
       select: () => builder(table, src),
       eq: (col: string, val: any) => { filtered = filtered.filter((r) => r[col] === val); return b; },
       in: (col: string, vals: any[]) => { filtered = filtered.filter((r) => vals.includes(r[col])); return b; },
+      // PostgREST `not.is.null`, the only negated filter the route sends (credit needs a seen exposure).
+      not: (col: string, op: string, val: unknown) => {
+        if (op !== "is" || val !== null) throw new Error(`fake: unsupported not(${col}, ${op})`);
+        filtered = filtered.filter((r) => r[col] !== null && r[col] !== undefined);
+        return b;
+      },
       order: (col: string, o?: { ascending?: boolean }) => {
         const dir = (o?.ascending ?? true) ? 1 : -1;
         filtered = [...filtered].sort((x, y) => (x[col] < y[col] ? -dir : x[col] > y[col] ? dir : 0));
@@ -207,6 +213,7 @@ function row(id: string, outcome: string) {
     id, user_id: ALICE_ID, item_id: ITEM_ID, item_kind: "place",
     surface: "discovery", outcome, position: 0, features: {},
     served_at: "2026-09-01T00:00:00.000Z", session_id: SESSION_ID, outcome_at: null,
+    first_visible_at: "2026-09-01T00:00:00.000Z",  // the card was seen (discovery_note_visible, 4297): only a seen exposure earns credit
   };
 }
 

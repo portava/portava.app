@@ -24,7 +24,7 @@ import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { saveCommunityPlace, reportCommunityPlace, getPlaceLiveStatusCached } from '../services/discovery.ts';
 import { placeLiveAnchorOf } from '../features/discovery/placeLiveAnchor.ts';
-import { removeSaved } from '../services/discoveryBookmarks.ts';
+import { removeSaved } from '../services/discoveryBookmarks.ts'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
 import type { PlaceReportReason, PlaceLiveStatus } from '../services/discovery.ts';
 import { PlaceQuickActions } from './PlaceQuickActions.tsx';
 import { communityBylineText } from '../features/discovery/communityByline.ts';
@@ -88,7 +88,7 @@ const savedPlaceIds = new Set<string>();
 // Subscribers are notified after prefillSavedPlaceIds() mutates the set so
 // already-mounted cards can re-check their id and re-render if needed.
 type SavedListener = () => void;
-const savedListeners = new Set<SavedListener>();
+const savedListeners = new Set<SavedListener>(); let savedViewer = currentDiscoveryScope().viewer; onDiscoveryScopeChange(() => { const viewer = currentDiscoveryScope().viewer; if (savedViewer === undefined || viewer === savedViewer) { savedViewer = viewer; return; } savedViewer = viewer; savedPlaceIds.clear(); for (const fn of savedListeners) fn(); });  // the set holds ONE traveler's saves: another viewer on this device (sign-out, then a different sign-in) starts from nothing, never from theirs
 
 function subscribeToSavedIds(fn: SavedListener): () => void {
   savedListeners.add(fn);
@@ -339,7 +339,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
   });
   // Re-sync when prefillSavedPlaceIds() fires after this card has already mounted.
   useEffect(() => subscribeToSavedIds(() => {
-    if (!saved) setSaved(savedPlaceIds.has(gem.id));
+    setSaved(savedPlaceIds.has(gem.id));
   }), [gem.id, saved]);
   const sharePayload: DiscoverySharePayload = {
     sourceId: gem.id,
@@ -511,7 +511,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
   const liveOpenNow = useLiveOpenNow(pick.place, pick.lat, pick.lng);
   // Re-sync when prefillSavedPlaceIds() fires after this card has already mounted.
   useEffect(() => subscribeToSavedIds(() => {
-    if (!saved) setSaved(savedPlaceIds.has(pick.id));
+    setSaved(savedPlaceIds.has(pick.id));
   }), [pick.id, saved]);
   return (
     <View style={tpk.card}>

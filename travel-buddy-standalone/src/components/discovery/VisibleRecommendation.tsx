@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { View, type ViewProps } from 'react-native';
 import { useVisibleEvent } from '../../features/eventMenu/useVisibleEvent.ts';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { trackVisibleReport } from '../../services/discoveryVisibleReceipts.ts';
 
 type Props = ViewProps & {
   item: string;
@@ -34,10 +34,10 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
     const current = binding.current;
     if (!current || current.item !== id || current.token !== recommendation || current.surface !== surface
         || current.session !== session || !current.owner.isCurrent()) throw new Error('Recommendation is no longer current');
-    const result = await fetchOwnedApi('/api/rank-events/visible', {
+    const result = await trackVisibleReport(surface, recommendation, current.owner, fetchOwnedApi('/api/rank-events/visible', {
       owner: current.owner, method: 'POST',
       body: { item_id: id, recommendation_id: recommendation, session_id: session, surface },
-    });
+    }));  // an outcome for this stamp waits for this report (credit needs a seen exposure)
     if (!result.ok) throw new Error('Visible recommendation could not be matched');
     if (binding.current === current && current.owner.isCurrent()) confirmation.current?.();
   }, [session, surface, page]);

@@ -291,6 +291,8 @@ async function servedToAlice(): Promise<{ ids: string[]; items: string[] }> {
   _injectTestCacheEntry(KEY, FOUR());
   const r = await getDiscovery("alice-token");
   await until(() => db.impressions(), (x) => x.length >= 4);
+  // The four cards were on screen: what discovery_note_visible (4297) records. Only a seen exposure earns credit.
+  for (const row of db.impressions()) row.first_visible_at ??= new Date().toISOString();
   return { ids: idsOf(r.body), items: r.body.places.map((p: any) => p.id) };
 }
 

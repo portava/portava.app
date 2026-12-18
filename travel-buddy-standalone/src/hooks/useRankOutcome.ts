@@ -16,7 +16,7 @@ import { useCallback, useMemo } from 'react';
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../services/messagingOwnerRequest.ts';
 import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
 import { invalidateDiscoveryCaches } from '../services/discoveryViewerScope.ts';
-import { newClientEventId } from '../services/discoveryDwell.ts';  // census-discovery §63 (DV-37): the outcome's idempotency key
+import { newClientEventId } from '../services/discoveryDwell.ts'; import { visibleReportSettled } from '../services/discoveryVisibleReceipts.ts';  // census-discovery §63 (DV-37): the outcome's idempotency key
 /**
  * Feed surfaces that write rank_events rows we can report outcomes against.
  *
@@ -136,7 +136,7 @@ export function fireRankOutcome(
   (async () => {
     try {
       const owner = captureMessagingOwnerRequest();
-      if (!owner) return;
+      if (!owner) return; await visibleReportSettled(surface, recommendationId, owner);  // a fast tap waits for its card's in-flight visible report: the server credits only a seen exposure
       const token = await messagingOwnerToken(owner);
       if (!token || !owner.isCurrent()) return;
       const body = outcomeBody(itemId, surface, outcome, sessionId, recommendationId, newClientEventId());

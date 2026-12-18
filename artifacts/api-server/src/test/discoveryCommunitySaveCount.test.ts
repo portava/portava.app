@@ -55,7 +55,7 @@ function makeFakeClient(currentUserId: string, saves: Set<string>, place: { id: 
           return { data: null, error: null };
         }
         // select id, saved_count
-        return { data: { id: place.id, saved_count: place.saved_count }, error: null };
+        return { data: { id: place.id, saved_count: place.saved_count, status: "active", submitted_by: null }, error: null };  // the real row's columns: an active venue-fact place (the save route re-asks status and author)
       }
       if (table === "discovery_place_saves") {
         const key = `${eq.user_id ?? currentUserId}|${eq.place_id ?? place.id}`;

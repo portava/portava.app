@@ -91,6 +91,12 @@ function makeClient(o: {
     const b: any = {
       eq: (c: string, v: any) => { filtered = filtered.filter((r) => r[c] === v); return b; },
       in: (c: string, vs: any[]) => { filtered = filtered.filter((r) => vs.includes(r[c])); return b; },
+      // PostgREST `not.is.null`, the only negated filter the route sends (credit needs a seen exposure).
+      not: (c: string, op: string, v: unknown) => {
+        if (op !== "is" || v !== null) throw new Error(`fake: unsupported not(${c}, ${op})`);
+        filtered = filtered.filter((r) => r[c] !== null && r[c] !== undefined);
+        return b;
+      },
       order: (c: string, opt?: { ascending?: boolean }) => {
         const d = (opt?.ascending ?? true) ? 1 : -1;
         filtered = [...filtered].sort((x, y) => (x[c] < y[c] ? -d : x[c] > y[c] ? d : 0));
@@ -181,6 +187,7 @@ function impressionRow(extra: Record<string, any> = {}) {
     position:          3,
     features:          {},
     served_at:         SERVED_AT,
+    first_visible_at:  SERVED_AT,  // the card was seen (discovery_note_visible, 4297): only a seen exposure earns credit
     session_id:        SESSION_ID,
     outcome_at:        null,
     recommendation_id: null,

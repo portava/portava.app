@@ -66,6 +66,12 @@ function makeClient(opts: {
         filtered = filtered.filter((r) => vals.includes(r[col]));
         return b;
       },
+      // PostgREST `not.is.null`, the only negated filter the route sends (credit needs a seen exposure).
+      not: (col: string, op: string, val: unknown) => {
+        if (op !== "is" || val !== null) throw new Error(`fake: unsupported not(${col}, ${op})`);
+        filtered = filtered.filter((r) => r[col] !== null && r[col] !== undefined);
+        return b;
+      },
       // Real ordering + limit, so "most recent row wins" is proven rather than
       // an accident of fixture array order.
       order: (col: string, opts?: { ascending?: boolean }) => {
@@ -358,6 +364,7 @@ function impressionRow(id: string, outcome: string, servedAt: string) {
     position:   0,
     features:   {},
     served_at:  servedAt,
+    first_visible_at: servedAt,  // the card was seen (discovery_note_visible, 4297): only a seen exposure earns credit
     session_id: SESSION_ID,
     outcome_at: outcome === "impression" ? null : servedAt,
   };

@@ -38,7 +38,7 @@
  * unit-testable without standing up the route, and so the route's line numbers
  * move as little as possible — a census elsewhere in this repo cites them.
  */
-import { readMuteExclusions } from "./exclusionSet.js"; // census-telegraph T220c: withMutedAuthors reads the mute list through its definition of record (on this blank line, so no cited line moves)
+import { readMuteExclusions } from "./exclusionSet.js"; import { fetchBlockedSet } from "./blocks.js"; // census-telegraph T220c: withMutedAuthors reads the mute list through its definition of record (on this blank line, so no cited line moves)
 /**
  * Order-independent digest of a viewer's block set, used to decide whether a
  * cached ranked page is still authorized for the request in hand.
@@ -461,4 +461,35 @@ export function isAdultOnlyVenue(
   adultTypes: ReadonlySet<string>,
 ): boolean {
   return adultTypes.has(venueKey(place.type)) || adultTypes.has(venueKey(place.category));
+}
+
+/**
+ * May this viewer still be credited for a served community place? The serve
+ * path's own rule (queryDbPlaces / GET /discovery/community: status `active`,
+ * author neither blocked in either direction nor muted, author in good
+ * standing), asked again at the moment of the action, because a served card can
+ * outlive the access that served it. `not_community` when the id names no
+ * discovery_places row (an OSM place, an event): those keep their own rules.
+ * Fail closed: an unreadable answer is `unreadable`, never `servable`.
+ */
+export async function communityPlaceAccess(
+  sc: any, viewerId: string, itemId: string,
+): Promise<"servable" | "withdrawn" | "not_community" | "unreadable"> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)) return "not_community";
+  try {
+    const { data, error } = await sc.from("discovery_places").select("status, submitted_by").eq("id", itemId).maybeSingle();
+    if (error) return "unreadable";
+    if (!data) return "not_community";
+    if (data.status !== "active") return "withdrawn";
+    const author = typeof data.submitted_by === "string" && data.submitted_by !== "" ? data.submitted_by : null;
+    if (!author) return "servable";  // venue fact — no voice attached to it
+    const excluded = await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId));
+    if (excluded === null) return "unreadable";
+    if (excluded.has(author)) return "withdrawn";
+    const inactive = await inactiveSubmitterIds(sc, [author]);
+    if (inactive === null) return "unreadable";
+    return submitterInGoodStanding(author, inactive) ? "servable" : "withdrawn";
+  } catch {
+    return "unreadable";
+  }
 }

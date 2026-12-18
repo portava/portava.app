@@ -250,7 +250,7 @@ describe("DC-33 — a normal page, route → client", () => {
     _injectTestCacheEntry(KEY, FOUR());
     signedIn = ALICE;
     const page = ok(await loadMiami(), "Alice's page");
-    await until(() => db.impressions(), (x) => x.length >= 4);
+    await until(() => db.impressions(), (x) => x.length >= 4); for (const row of db.impressions()) row.first_visible_at ??= new Date().toISOString();  // Alice's page was on screen (4297): only a seen exposure earns credit
 
     const tapped = page.places[2]!;
     const o = await postOutcome(TOKEN.alice, {

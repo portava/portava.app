@@ -213,6 +213,12 @@ function makeClient(o: { rankEventsError?: unknown; rows?: any[] }) {
     const b: any = {
       eq: (c: string, v: any) => { filtered = filtered.filter((r) => r[c] === v); return b; },
       in: (c: string, vs: any[]) => { filtered = filtered.filter((r) => vs.includes(r[c])); return b; },
+      // PostgREST `not.is.null`, the only negated filter the route sends (credit needs a seen exposure).
+      not: (c: string, op: string, v: unknown) => {
+        if (op !== "is" || v !== null) throw new Error(`fake: unsupported not(${c}, ${op})`);
+        filtered = filtered.filter((r) => r[c] !== null && r[c] !== undefined);
+        return b;
+      },
       order: () => b,
       limit: (n: number) => { filtered = filtered.slice(0, n); return b; },
       maybeSingle: () => Promise.resolve({ data: filtered[0] ?? null, error: null }),
@@ -304,6 +310,7 @@ describe("routes/rankEvents.ts — a refused write leaves a countable trace", ()
         id: ROW_ID, user_id: ALICE_ID, item_id: ITEM_ID, surface: "discovery",
         outcome: "save", position: 0, features: {}, served_at: "2026-09-01T10:00:00.000Z",
         session_id: null, outcome_at: null, recommendation_id: null,
+        first_visible_at: "2026-09-01T10:00:00.000Z",  // the card was seen (4297): only a seen exposure earns credit
       }],
     }) as any, true);
 
