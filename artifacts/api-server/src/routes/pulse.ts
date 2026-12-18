@@ -3,7 +3,7 @@ import { AWAITING_BUDDY_STATUSES } from "../lib/rentBuddyBookingStatus.js";
 import { tripHasEnded, tripExpiryInstant } from "../domain/trips/invariants/tripStatus.js";
 import { randomUUID } from 'node:crypto';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
-import { enrichSpans } from '../lib/enrichSpans';
+import { enrichPostSpans } from './postEntityMentions.js';
 import { rankCandidates } from '../lib/portavaRank';
 import { logImpression, buildLivePulseServeRows, logLivePulseServe, selectServedImpressions } from '../lib/rankLog';
 import { isFlagEnabled } from '../lib/featureFlags';
@@ -293,9 +293,9 @@ router.get("/pulse", async (req, res) => {
   });
 
   // Enrich posts with positioned @mention + #hashtag spans
-  const spansMap = await enrichSpans(
-    sc, 'post',
-    rows.map((r: any) => ({ id: r.id as string, content: (r.content ?? '') as string })),
+  const spansMap = await enrichPostSpans(
+    sc, req,
+    rows,
     user.id,
   );
 

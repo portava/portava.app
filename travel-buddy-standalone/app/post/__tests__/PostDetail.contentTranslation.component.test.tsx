@@ -427,3 +427,18 @@ test('real preference provider does not adopt a pending result from a replaced s
   expect(screen.queryByText('Stale session translation')).toBeNull();
   expect(screen.getByText(original)).toBeTruthy();
 });
+
+test('detail links the selected place only in the original caption', async () => {
+  const id = 'd47c09d6-0000-4000-8000-00000000a001';
+  jest.mocked(getPostById).mockResolvedValue({ ok: true, data: source({ content: 'At @Community 2',
+    tags: [{ type: 'place', id, matchToken: 'Community 2', startChar: 3, endChar: 15 }] }) });
+  const pending = holdTranslation();
+  await render(<PostDetail />);
+  await screen.findByText('At @Community 2');
+  await waitForRequest(pending);
+  await complete(pending);
+  expect(screen.queryByText('@Community 2')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'See original' }));
+  await fireEvent.press(screen.getByText('@Community 2'));
+  expect(router.push).toHaveBeenCalledWith('/place/' + id + '?mention=1');
+});

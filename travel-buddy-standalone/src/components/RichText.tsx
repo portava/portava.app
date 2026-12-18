@@ -22,7 +22,7 @@
  * Navigation routes:
  *   user   → /u/:matchToken  (by handle)
  *   trip   → /trip/:id
- *   place  → /gems/:id
+ *   place  → /place/:id?mention=1
  *   event  → /event/:id  (the picker reads events, not meetups)
  *   circle → long-press preview only (circles are per-user singletons, no /circle/:id route)
  *
@@ -119,10 +119,10 @@ export function RichText({
 
   const segments = hasTags || hasHashtags ? buildSegments(content, tags ?? [], hashtagUsages ?? []) : [];
   // A refreshed post can withdraw access while the sheet is still open.
-  const event = selectedPreview?.kind === 'tag' && selectedPreview.tag.type === 'event' ? selectedPreview.tag : null;
-  const withdrawn = event && !segments.some(seg =>
-    seg.kind === 'mention' && seg.interactive && seg.tag.type === 'event' &&
-    seg.tag.id === event.id && seg.tag.matchToken === event.matchToken);
+  const target = selectedPreview?.kind === 'tag' && ['event', 'place'].includes(selectedPreview.tag.type) ? selectedPreview.tag : null;
+  const withdrawn = target && !segments.some(seg =>
+    seg.kind === 'mention' && seg.interactive && seg.tag.type === target.type &&
+    seg.tag.id === target.id && seg.tag.matchToken === target.matchToken);
   const preview = withdrawn ? null : selectedPreview;
   if (withdrawn) setPreview(null);
 
@@ -214,7 +214,7 @@ export function RichText({
 
   function handleSheetNavigate() {
     const p = preview;
-    if (p?.kind === 'tag' && p.tag.type === 'event') {
+    if (p?.kind === 'tag' && (p.tag.type === 'event' || p.tag.type === 'place')) {
       const route = mentionNavigationRoute(p.tag);
       if (route) closeThenNavigate(() => setPreview(null), route);
       else setPreview(null);

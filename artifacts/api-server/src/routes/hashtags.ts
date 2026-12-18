@@ -1,4 +1,4 @@
-import { enrichSpans } from '../lib/enrichSpans';
+import { enrichPostSpans } from './postEntityMentions.js';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
 
@@ -587,10 +587,10 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     // Posts: public-only + exclude blocked authors (RLS-equivalent visibility guard)
     let postsQ = sc
       .from('posts')
-      .select('id, author_id, content, media_urls, created_at, like_count, comment_count')
+      .select('id, author_id, content, media_urls, created_at, like_count, comment_count, location_privacy_mode, post_status, published_at')
       .in('id', sourceIds)
       .eq('visibility', 'public')
-      .neq('status', 'deleted');
+      .eq('status', 'active').eq('post_status', 'published');
     postsQ = tab === 'top'
       ? postsQ.order('like_count', { ascending: false })
       : postsQ.order('created_at', { ascending: false });
@@ -609,9 +609,9 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
       for (const p of (profiles ?? []) as any[]) profileMap[p.id] = p;
     }
 
-    const spansMap = await enrichSpans(
-      sc, 'post',
-      visiblePosts.map((p: any) => ({ id: p.id as string, content: (p.content ?? '') as string })),
+    const spansMap = await enrichPostSpans(
+      sc, req,
+      visiblePosts,
       user.id,
     );
 

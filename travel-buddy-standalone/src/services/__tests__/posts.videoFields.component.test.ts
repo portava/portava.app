@@ -133,3 +133,27 @@ it('does not accept permission decoded after withdrawal and does not check on a 
   expect(await check.check(false)).toBe(false);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+import { getMentionPlace } from '../tagging.ts';
+import { createPost } from '../posts.ts';
+test('sends selected mention positions and preserves partial link acknowledgement', async () => {
+  serve({ id: 'p9', content: '@Harbor 1', media_urls: [], entityMentionsSaved: false });
+  const entityMentions = [{ type: 'event' as const, id: '33333333-3333-4333-8333-000000000001', startChar: 0, endChar: 9 }];
+  const result = await createPost({ content: '@Harbor 1', entityMentions });
+  expect(result.ok).toBe(true);
+  const posted = jest.mocked(global.fetch).mock.calls.find(([url]) => String(url).endsWith('/api/posts'));
+  expect(JSON.parse(String(posted?.[1]?.body)).entityMentions).toEqual(entityMentions);
+  expect(result.data?.entityMentionsSaved).toBe(false);
+});
+
+test('only opens the requested place and ignores unreviewed response fields and expired reads', async () => {
+  const id = 'd47c09d6-0000-4000-8000-00000000a001';
+  const c = new AbortController();
+  serve({ id: id.slice(0, -1) + '2', name: 'Wrong' });
+  expect(await getMentionPlace(id, c.signal)).toBeNull();
+  serve({ id, name: 'Community 2', city: 'Lisbon', placeType: 'cafe', lat: 1, lng: 2 });
+  expect(await getMentionPlace(id, c.signal)).toMatchObject({ id, name: 'Community 2', address: 'Lisbon', lat: null, lng: null });
+  expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('/api/tags/places/' + id), expect.objectContaining({ signal: c.signal }));
+  c.abort();
+  expect(await getMentionPlace(id, c.signal)).toBeNull();
+});

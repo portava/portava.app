@@ -14,7 +14,7 @@
 
 import React from 'react';
 import { NavigationRouteContext } from '@react-navigation/native';
-import { act, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { loadSavedPlaces } from '../../../src/services/savedPlaces.ts';
 jest.mock('../../../src/services/savedPlaces.ts', () => ({
   ...jest.requireActual('../../../src/services/savedPlaces.ts'), loadSavedPlaces: jest.fn(),
@@ -415,4 +415,33 @@ describe('PlaceDetailScreen — discovery-place fallback (lead ruling D-67)', ()
     expect(await findByTestId('place-fallback-listed-hours')).toHaveTextContent(/^Listed hours: Mo-Su 07:00-17:00/);
     expect(queryByText('Mo-Su 07:00-17:00')).toBeNull();
   });
+});
+
+import * as tagging from '../../../src/services/tagging.ts';
+
+it('rechecks a community mention, retries on the same ID and never substitutes a canonical or saved place', async () => {
+  const id = '33333333-3333-4333-8333-000000000002';
+  mockParams = { id, mention: '1' };
+  const read = jest.spyOn(tagging, 'getMentionPlace').mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id, name: 'Pier gallery', type: 'museum', category: 'for_you', address: 'Lisbon',
+      lat: null, lng: null, tags: [], description: null, distanceKm: null, website: null,
+      phone: null, openingHours: null, rating: null, isOpenNow: null });
+  jest.mocked(loadSavedPlaces).mockClear();
+  try {
+    const view = await render(<PlaceDetailScreen />);
+    await fireEvent.press(await view.findByRole('button', { name: 'Try again' }));
+    expect(await view.findByText('Pier gallery')).toBeTruthy();
+    expect(read.mock.calls.map(([key]) => key)).toEqual([id, id]);
+    mockViewer = '';
+    await view.rerender(<PlaceDetailScreen />);
+    expect(view.queryByText('Pier gallery')).toBeNull();
+    expect(view.getByText('Place not available')).toBeTruthy();
+    mockViewer = 'other';
+    mockParams = { id, mention: '1', placeJson: JSON.stringify({ id, name: 'Fake preview' }) };
+    await view.rerender(<PlaceDetailScreen />);
+    expect(view.queryByText('Fake preview')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(loadSavedPlaces).not.toHaveBeenCalled();
+    expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); }
 });

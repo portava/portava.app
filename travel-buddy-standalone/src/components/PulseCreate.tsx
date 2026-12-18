@@ -20,6 +20,7 @@ import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 // (KeyboardSafeScrollView is the bare KAV wrapper — the composer page brings
 // its own single ScrollView so the submit footer can sit below it, inside the
 // KAV, and rise above the keyboard.)
+import { postEntityMentions } from './mentionPositions.ts';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion, TagSpan } from '../services/tagging.ts';
@@ -287,7 +288,22 @@ function PostDraft({
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionVisible, setMentionVisible] = useState(false);
-  const [postTags, setPostTags] = useState<TagSpan[]>([]);
+  const postTags = (draft.value.entityMentions ?? []).map(m => ({
+    ...m, displayText: text.slice(m.startChar, m.endChar),
+  }));
+  const setPostTags = (tags: TagSpan[]) => {
+    const refs = tags.flatMap(({ type, id, startChar, endChar }) =>
+      type === 'event' || type === 'place' ? [{ type: type as 'event' | 'place', id, startChar, endChar }] : []);
+    field('entityMentions', refs.length ? refs.sort((a, b) => a.startChar - b.startChar) : undefined);
+  };
+  const [captionRevision, setCaptionRevision] = useState(0);
+  const replaceCaption = (next: string) => {
+    if (text === next) return;
+    setPostTags([]);
+    setText(next);
+    setCaptionRevision(previous => previous + 1);
+    setMentionVisible(false);
+  };
 
 
 
@@ -527,6 +543,7 @@ function PostDraft({
 
       const placePrefix = needsPlace(selectedType) && placeName.trim() ? `📍 ${placeName.trim()}\n` : '';
       const content = `${placePrefix}${text.trim()}`.trim();
+      const entityMentions = postEntityMentions(postTags, text, placePrefix);
 
       let locationFields: Record<string, unknown> = { locationSource: 'none' };
       if (selectedPlace) {
@@ -549,6 +566,7 @@ function PostDraft({
         composerUploadOperationId: operation,
         composerPublicationOperationId: publicationOperation,
         content,
+        ...(entityMentions.length ? { entityMentions } : {}),
         visibility: vis,
         mediaUrls: mediaUrl ? [mediaUrl] : [], ...(mediaThumbnailUrl ? { mediaThumbnailUrl } : {}), ...(tripId ? { tripId } : {}), // the video's poster, so the post has a still to show; the trip it was posted to (members only — the server refuses anyone else)
         ...(mediaType ? { mediaType } : {}),
@@ -564,6 +582,9 @@ function PostDraft({
         record('published', undefined, publicationOperation);
         const cleared = await draft.clear(initial, { ...submitted, publicationOperation, ...(operation ? { uploadOperation: operation, uploadCompleted: true, uploadedMedia } : {}) });
         if (cleared && submitted.media) void discardDraftAsset((submitted.media as PickedMedia & { recoveryUri?: string }).recoveryUri ?? submitted.media.uri, owner.ownerId);
+      }
+      if (res.ok && entityMentions.length && res.data?.entityMentionsSaved !== true) {
+        Alert.alert('Post saved', 'Your caption was saved, but the event or place links could not be confirmed.');
       }
       if (res.ok && res.data?.id && stamp.selected) {
         if (!(await stamp.finish({ recording: stamp.selected, type: 'post', id: res.data.id }))) return;
@@ -821,6 +842,7 @@ function PostDraft({
                     onSelect={(s) => mentionRef.current?.insertTag(s)}
                   />
                   <MentionInput
+                    key={JSON.stringify([userId, draft.ready, captionRevision])}
                     ref={mentionRef}
                     style={[uc.input, uc.multiline]}
                     placeholder={
@@ -837,6 +859,7 @@ function PostDraft({
                     editable={!submitting}
                     textAlignVertical="top"
                     surface="post"
+                    initialTags={postTags}
                     onTagsChange={setPostTags}
                     onSuggestionsChange={(items, isLoading, trigger) => {
                       setMentionSuggestions(items);
@@ -846,7 +869,7 @@ function PostDraft({
                   />
                   {(selectedType === 'share_postcard' || selectedType === 'share_moment' || selectedType === 'post_update') && (
                     <WritingAssistControl context="caption" fieldId={AI_WRITING_FIELD_IDS.caption}
-                      text={text} onInsert={setText} disabled={submitting || inFlight} />
+                      text={text} onInsert={replaceCaption} disabled={submitting || inFlight} />
                   )}
                 </View>
 

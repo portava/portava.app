@@ -629,15 +629,23 @@ router.post("/posts", async (req, res) => {
     return;
   }
   const { content, mediaUrls, tripId, visibility, composerUploadOperationId, composerPublicationOperationId } = parsed.data;
+  const replayPublication = async (row: any) => {
+    const original = await withPostMediaOne(flagSc, row);
+    const refs = parsed.data.entityMentions;
+    if (!refs?.length) return original;
+    const entityMentionsSaved = row.content === content &&
+      await savedMentionReceipt(client, row.id, refs).catch(() => false);
+    return { ...original, entityMentionsSaved };
+  };
   if (composerPublicationOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_publication_operation_id', composerPublicationOperationId).maybeSingle();
     if (previous.error) { sendError(res, 'db_error', 'Could not verify this publication.'); return; }
-    if (previous.data) { res.status(201).json(await withPostMediaOne(flagSc, previous.data)); return; }
+    if (previous.data) { res.status(201).json(await replayPublication(previous.data)); return; }
   }
   if (composerUploadOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_upload_operation_id', composerUploadOperationId).maybeSingle();
     if (previous.error) { sendError(res, 'db_error', 'Could not verify this publication.'); return; }
-    if (previous.data) { res.status(201).json(await withPostMediaOne(flagSc, previous.data)); return; }
+    if (previous.data) { res.status(201).json(await replayPublication(previous.data)); return; }
     const intent = await flagSc!.from('composer_upload_intents').select('storage_paths,state').eq('id', composerUploadOperationId).eq('owner_id', user.id).maybeSingle();
     const row = intent.data as unknown as { storage_paths?: string[]; state?: string } | null;
     if (intent.error || !['ready','published'].includes(row?.state ?? '') || !mediaUrls?.length || mediaUrls.some(url => !row?.storage_paths?.some(path => url === `post-media/${path}`))) { sendError(res, 'conflict', 'Draft upload is not ready.'); return; }
@@ -686,6 +694,13 @@ router.post("/posts", async (req, res) => {
 
   // SERVER-OWNED location verification. Client verification flags are never
   // trusted (they aren't accepted by the schema). We compute the result here.
+  const linked = await checkPostMentions(client, req, user.id, parsed.data);
+  if (linked !== 'ok') {
+    if (linked === 'invalid') sendError(res, 'conflict', 'A selected event or place changed. Select it again or remove the mention.');
+    else if (linked === 'disabled') sendError(res, 'feature_disabled', 'Tagging is currently disabled.');
+    else sendError(res, 'degraded_unavailable', 'Could not check these mentions. Try again.');
+    return;
+  }
   const verdict = verifyLocation({
     locationLat: locationLat ?? null,
     locationLng: locationLng ?? null,
@@ -764,7 +779,7 @@ router.post("/posts", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  if (replayed) { res.status(201).json(await withPostMediaOne(flagSc, data)); return; }
+  if (replayed) { res.status(201).json(await replayPublication(data)); return; }
   if (!composerUploadOperationId) { const rowsWrite = await insertUploadRows(flagSc, String((data as any).id), user.id, uploadPlan.uploads, { durationSeconds: mediaDurationSeconds ?? null }); if (!rowsWrite.ok) { req.log.error({ err: rowsWrite.error, postId: (data as any).id }, "post create: post_media write failed; removing the post"); const { error: undoErr } = await flagSc!.from("posts").delete().eq("id", (data as any).id); if (undoErr) req.log.error({ err: undoErr, postId: (data as any).id, flag: "post_without_uploaded_media" }, "post create: compensation failed; a post exists without its uploaded media"); sendError(res, "db_error", "We couldn't attach your photos and videos. Please try again."); return; } } { const msc = getServiceClient(); if (msc) void recordPostMediaAttachments(msc, { postId: String((data as any).id), authorId: user.id, mediaUrls: mediaUrls ?? [] }); } // §6.1 post→asset link, gated inside (census-media §20)
   if (composerUploadOperationId) void import('./composerUploads.js').then(({ activatePublishedComposerMedia }) => activatePublishedComposerMedia(flagSc!, user.id, composerUploadOperationId));
   // Compass activity ingestion — fire-and-forget
@@ -959,6 +974,13 @@ router.post("/posts", async (req, res) => {
     }
   }
 
+  const refs = parsed.data.entityMentions;
+  let entityMentionsSaved: boolean | undefined;
+  if (refs?.length) {
+    entityMentionsSaved = await savePostMentions(client, (data as any).id, refs).catch(() => false);
+    if (!entityMentionsSaved) req.log.warn('Post published without selected links');
+  }
+
   // Write-time tagging: extract @mentions, enforce all permission/rate-limit rules,
   // write tag + hashtag_usage rows, then dispatch user_tagged notifications via
   // NotificationService (privacy guard + dedup) + NotificationRouter (push channels).
@@ -972,7 +994,7 @@ router.post("/posts", async (req, res) => {
           authorId: user.id,
           sourceType: 'post',
           sourceId: (data as any).id,
-          content: content ?? '',
+          content: userTagText(content, refs),
           city: locationCity ?? null,
           country: locationCountry ?? null,
           logger: req.log,
@@ -1045,7 +1067,7 @@ router.post("/posts", async (req, res) => {
     }
   }
 
-  res.status(201).json({ ...(await withPostMediaOne(getServiceClient() ?? client, data)), postcard }); // 2026-10-24: the created post carries its media (#3585's shape-B rule, now that uploads are rows)
+  res.status(201).json({ ...(await withPostMediaOne(getServiceClient() ?? client, data)), postcard, entityMentionsSaved }); // 2026-10-24: the created post carries its media (#3585's shape-B rule, now that uploads are rows)
 
   // Fire-and-forget: resolve the post's tagged location to a canonical venue-level
   // place record. Fail-soft — a resolution failure must never affect the post.
@@ -1392,7 +1414,7 @@ router.get("/posts", async (req, res) => {
 
     // Step 5: enrich with positioned @mention + #hashtag spans.
     const followingSpansMap = posts.length > 0
-      ? await enrichSpans(sc, 'post', posts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+      ? await enrichPostSpans(sc, req, posts, user.id)
       : {};
 
     // Step 5.5: batch-fetch structured media for posts that carry video/images.
@@ -1575,7 +1597,7 @@ router.get("/posts", async (req, res) => {
 
   // Enrich with positioned @mention + #hashtag spans
   const globalSpansMap = globalPosts.length > 0
-    ? await enrichSpans(svc, 'post', globalPosts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+    ? await enrichPostSpans(svc, req, globalPosts, user.id)
     : {};
 
   // Batch-fetch structured media for global feed posts (fail-open)
@@ -1768,7 +1790,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
 
   // Enrich with positioned @mention + #hashtag spans
   const tripSpansMap = (tripSvc && tripPosts.length > 0)
-    ? await enrichSpans(tripSvc, 'post', tripPosts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+    ? await enrichPostSpans(tripSvc, req, tripPosts, user.id)
     : {};
 
   // Batch-fetch structured media for trip posts (fail-open)
@@ -2104,6 +2126,7 @@ router.get("/posts/:postId", async (req, res) => {
 
   res.status(200).json({
     ...base,
+    ...(await enrichPostSpans(sc, req, [post], user.id))[post.id],
     author,
     // likeCount derives from content_stamps so it stays consistent with compat
     // like writes — posts.like_count is no longer updated in this write path.
@@ -3943,3 +3966,5 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
   }
   return false;
 }
+
+import { checkPostMentions, enrichPostSpans, savePostMentions, savedMentionReceipt, userTagText } from './postEntityMentions.js';

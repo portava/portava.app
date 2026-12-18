@@ -7,14 +7,13 @@
  *   trip    — minimal card (no fetch); shows Plane icon + label + View trip CTA
  *   circle  — minimal card (no fetch); shows Users icon + label + View circle CTA
  *   event   — minimal card (no fetch); shows Calendar icon + label + View event CTA
- *   place   — minimal card (no fetch); shows MapPin icon + label + Discover CTA
+ *   place   — minimal card (no fetch); shows MapPin icon + label + View place CTA
  */
 import React, { useEffect, useState } from 'react';
 import {
   Modal, View, Text, Pressable, StyleSheet, ActivityIndicator, Image, Alert,
 } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import {
   X, Hash, User, Plane, Users, Calendar, MapPin, Flag,
 } from 'lucide-react-native';
@@ -338,8 +337,8 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             iconColor={color.success}
             title={stripPrefix(label) || 'Place'}
             subtitle="Place"
-            ctaLabel="Discover"
-            onNavigate={() => { closeThenNavigate(onClose, '/(tabs)/discovery'); }}
+            ctaLabel="View place"
+            onNavigate={onNavigate}
             onClose={onClose}
           />
         );

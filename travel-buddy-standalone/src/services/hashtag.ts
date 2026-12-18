@@ -117,7 +117,7 @@ export interface FeedPostItem {
   createdAt: string; likeCount: number; commentCount: number;
   author: { id: string; handle: string; name: string; avatarUrl: string | null } | null;
   /** Saved @mention annotations — whitelist for RichText rendering. */
-  tags: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  tags: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** Saved #hashtag annotations — whitelist for RichText rendering. */
   hashtagUsages: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
 }

@@ -267,3 +267,20 @@ describe('stored event mentions', () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 });
+
+it('uses the Discovery place owner after a short press or a long press and drops a stale preview', async () => {
+  jest.mocked(router.push).mockClear();
+  const place = { type: 'place' as const, id: '33333333-3333-4333-8333-000000000002', matchToken: 'Community 2', startChar: 0, endChar: 12 };
+  const route = '/place/' + place.id + '?mention=1';
+  const view = await render(<RichText content="@Community 2" tags={[place]} />);
+  await fireEvent.press(screen.getByText('@Community 2'));
+  expect(router.push).toHaveBeenCalledWith(route);
+  await fireEvent(screen.getByText('@Community 2'), 'longPress');
+  await fireEvent.press(await screen.findByRole('button', { name: 'View place' }));
+  await waitFor(() => expect(jest.mocked(router.push).mock.calls).toEqual([[route], [route]]));
+  await fireEvent(screen.getByText('@Community 2'), 'longPress');
+  await view.rerender(<RichText content="@Community 2" tags={[]} />);
+  await view.rerender(<RichText content="@Community 2" tags={[place]} />);
+  expect(screen.queryByText('View place')).toBeNull();
+  expect(mentionNavigationRoute({ ...place, id: 'not/a/place' })).toBeNull();
+});

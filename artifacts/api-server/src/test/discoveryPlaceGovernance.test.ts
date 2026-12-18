@@ -363,3 +363,191 @@ for (const surface of [
     });
   });
 }
+
+import postsRouter from '../routes/posts.js';
+
+describe('selected post mentions across publication and a fresh read', () => {
+  let posts: RouterHarness, feed: RouterHarness, picker: RouterHarness, hashtags: RouterHarness;
+  before(async () => {
+    posts = await startRouter(postsRouter);
+    feed = await startRouter(pulseRouter);
+    picker = await startRouter(tagsRouter);
+    hashtags = await startRouter(hashtagsRouter);
+  });
+  after(async () => { _clearTestClient(); await Promise.all([posts.close(), feed.close(), picker.close(), hashtags.close()]); });
+  const content = '🌅 @Harbor 1 by @Community 2';
+  const mentions = [
+    { type: 'event', id: id(1), startChar: 3, endChar: 12 },
+    { type: 'place', id: id(2), startChar: 16, endChar: 28 },
+  ];
+  function fixture(unavailable?: string, insertOnly = false) {
+    const db = makeFakeClient({
+      profiles: [20, 21, 22, 23].map(n => ({ id: id(n), account_status: 'active',
+        handle: n === 22 ? 'harbor' : n === 23 ? 'community' : 'person' + n, tag_permission: 'anyone' })),
+      events: [{ id: id(1), host_id: id(24), title: 'Harbor 1', visibility: 'public', state: 'open' }],
+      discovery_places: [{ ...community(2), city: 'Lisbon', place_type: 'cafe', canonical_location_id: id(5) }],
+      places: [canonical(5)], blocks: [], posts: [], post_entity_mentions: [], tags: [], notifications: [],
+    }, { columnDefaults: { tags: { suppressed: false } }, // 0046_tag_suppression
+      errors: unavailable ? { [unavailable]: { code: '57014', message: 'timeout',
+        ...(insertOnly ? { ops: ['insert' as const] } : {}) } } : {} });
+    _setTestClient(db, true);
+    return db;
+  }
+  const publish = (links: unknown = mentions, text = content) =>
+    call(posts.base, 'POST', '/posts', id(20), { content: text, entityMentions: links, addToPassport: false });
+  async function refresh(post: string, viewer = id(21)) {
+    const response = await call(feed.base, 'GET', '/pulse?city=Lisbon', viewer);
+    assert.equal(response.status, 200);
+    const item = response.body.posts.find((p: any) => p.id === post);
+    assert.ok(item, 'the original post remains readable');
+    assert.equal(item.content, content);
+    return item.spanTags;
+  }
+  it('retains selected IDs and UTF-16 offsets and rechecks both audiences on refresh', async () => {
+    const db = fixture();
+    for (const [index, q] of ['harbor', 'community'].entries()) {
+      const r = await call(picker.base, 'GET', '/tags/suggestions?q=' + q, id(20));
+      const match = r.body.suggestions.find((s: any) => s.type === mentions[index]!.type);
+      assert.equal(match.id, mentions[index]!.id);
+      assert.equal('@' + match.name, content.slice(mentions[index]!.startChar, mentions[index]!.endChar));
+    }
+    const { status, body } = await publish();
+    assert.equal(status, 201, JSON.stringify(body));
+    assert.equal(db._store.post_entity_mentions!.length, 2);
+    assert.deepEqual(db._store.tags, []);
+    assert.equal(db._store.notifications!.some(n => n.user_id === id(22) || n.user_id === id(23)), false);
+    const expected = mentions.map(m => ({ ...m, matchToken: content.slice(m.startChar + 1, m.endChar) }));
+    assert.deepEqual(await refresh(body.id), expected);
+    db._store.blocks!.push({ blocker_id: id(24), blocked_id: id(21) });
+    assert.deepEqual(await refresh(body.id), expected.slice(1));
+    assert.deepEqual(await refresh(body.id, id(20)), expected);
+    db._store.places![0].moderation_status = 'withheld';
+    assert.deepEqual(await refresh(body.id), []);
+    db._store.blocks!.length = 0;
+    db._store.events![0].state = 'cancelled';
+    assert.deepEqual(await refresh(body.id), []);
+    db._store.events![0].state = 'open';
+    db._store.events![0].title = 'Different title';
+    assert.deepEqual(await refresh(body.id), []);
+    db._store.places![0].moderation_status = 'visible';
+    assert.deepEqual(await refresh(body.id), expected.slice(1));
+    const detail = await call(posts.base, 'GET', '/posts/' + body.id, id(21));
+    assert.equal(detail.status, 200);
+    assert.deepEqual(detail.body.tags, expected.slice(1));
+  });
+  it('refuses invented, shifted, repeated, overlapping and stale references before publishing', async () => {
+    const db = fixture();
+    for (const bad of [[{ ...mentions[0], id: id(7) }], [{ ...mentions[0], type: 'place' }],
+      [{ ...mentions[0], startChar: 2 }], [{ ...mentions[0], endChar: 10 }], [mentions[1], mentions[0]],
+      [mentions[0], mentions[0]], [...mentions, { ...mentions[1], startChar: 18 }]]) {
+      const r = await publish(bad);
+      assert.ok([400, 409, 422].includes(r.status), String(r.status));
+    }
+    db._store.events![0].state = 'draft';
+    assert.equal((await publish()).status, 409);
+    assert.equal(db._store.posts!.length, 0);
+  });
+  it('keeps unaffected viewer actions and withholds references on a private location', async () => {
+    const db = fixture();
+    const { body } = await publish();
+    db._store.posts![0].location_privacy_mode = 'hidden';
+    assert.deepEqual(await refresh(body.id), []);
+    assert.equal((await refresh(body.id, id(20))).length, 2);
+  });
+
+  it('does not create a post with unavailable storage and leaves ordinary posts working', async () => {
+    const db = fixture('post_entity_mentions');
+    const unavailable = await publish();
+    assert.equal(unavailable.status, 503);
+    assert.equal(db._store.posts!.length, 0);
+    assert.equal((await publish([], 'Plain caption')).status, 201);
+    assert.equal(db._store.posts!.length, 1);
+  });
+
+  it('reports a failed link write without reposting, notifying matching handles or inventing links', async () => {
+    const db = fixture('post_entity_mentions', true);
+    const response = await publish();
+    assert.equal(response.status, 201);
+    assert.equal(response.body.entityMentionsSaved, false);
+    assert.equal(db._store.posts!.length, 1);
+    assert.deepEqual(db._store.tags, []);
+    assert.deepEqual(await refresh(response.body.id), []);
+  });
+
+  it('loads several selected posts in one batch and keeps unrelated text tags intact', async () => {
+    const db = fixture();
+    const first = await publish();
+    assert.equal(first.body.entityMentionsSaved, true);
+    const second = await publish();
+    assert.equal(second.status, 201);
+    db._observed.selects.length = 0;
+    assert.equal((await refresh(first.body.id)).length, 2);
+    for (const table of ['post_entity_mentions','events','event_roles','event_rsvps']) {
+      assert.equal(db._observed.selects.filter(s => s.table === table).length, 1, table);
+    }
+    // The first occurrence belongs to the Event. Only the separate typed
+    // handle is a profile link, even when the Event is later withdrawn.
+    const text = content + ' @harbor';
+    const third = await publish(mentions, text);
+    assert.equal(third.status, 201);
+    const row = db._store.tags!.find(t => t.source_id === third.body.id && t.tagged_user_id === id(22));
+    assert.ok(row);
+    assert.equal(row.status, 'approved');
+    db._store.events![0].state = 'cancelled';
+    const r = await call(feed.base, 'GET', '/pulse?city=Lisbon', id(21));
+    const spans = r.body.posts.find((p: any) => p.id === third.body.id).spanTags;
+    assert.deepEqual(spans.map((s: any) => [s.type, s.startChar]), [['place',16],['user',29]]);
+  });
+
+  it('acknowledges only the original links on publication replay and never reinserts', async () => {
+    const db = fixture();
+    const resend = (refs = mentions) => call(posts.base, 'POST', '/posts', id(20), {
+      composerPublicationOperationId: id(29), content, entityMentions: refs, addToPassport: false,
+    });
+    const first = await resend();
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    assert.equal(first.body.entityMentionsSaved, true);
+    const retry = await resend();
+    assert.equal(retry.status, 201);
+    assert.equal(retry.body.id, first.body.id);
+    assert.equal(retry.body.entityMentionsSaved, true);
+    const changed = await resend([{ ...mentions[0]!, id: id(4) }, mentions[1]!]);
+    assert.equal(changed.body.entityMentionsSaved, false);
+    assert.equal(db._store.post_entity_mentions!.length, 2);
+    db._store.post_entity_mentions!.pop();
+    assert.equal((await resend()).body.entityMentionsSaved, false);
+    assert.equal(db._store.posts!.length, 1);
+    assert.equal(db._store.post_entity_mentions!.length, 1);
+  });
+
+  it('rechecks linked targets on the post and hashtag feeds and omits unpublished posts', async () => {
+    const db = fixture();
+    const { body } = await publish();
+    db._store.hashtags = [{ id: id(30), slug: 'travel', is_blocked: false }];
+    db._store.hashtag_usage = [{ hashtag_id: id(30), source_type: 'post', source_id: body.id, created_at: new Date().toISOString() }];
+    const read = async (tab: string) => {
+      const r = await call(hashtags.base, 'GET', '/hashtags/travel/feed?tab=' + tab, id(21));
+      assert.equal(r.status, 200);
+      return r.body.items;
+    };
+    const detail = await call(posts.base, 'GET', '/posts/' + body.id, id(21));
+    assert.equal(detail.status, 200);
+    const expected = mentions.map(m => ({ ...m, matchToken: content.slice(m.startChar + 1, m.endChar) }));
+    assert.deepEqual(detail.body.tags, expected);
+    assert.deepEqual((await read('recent'))[0]?.tags, expected);
+    db._store.places![0].moderation_status = 'withheld';
+    assert.deepEqual((await read('top'))[0]?.tags, expected.slice(0, 1));
+    db._store.posts![0].post_status = 'pending';
+    assert.deepEqual(await read('recent'), []);
+  });
+
+  it('resolves the current Discovery place by ID and retires it after a hold', async () => {
+    const db = fixture();
+    const open = () => call(picker.base, 'GET', '/tags/places/' + id(2), id(20));
+    const response = await open();
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { id: id(2), name: 'Community 2', city: 'Lisbon', placeType: 'cafe' });
+    db._store.places![0].moderation_status = 'withheld';
+    assert.equal((await open()).status, 404);
+  });
+});

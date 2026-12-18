@@ -92,8 +92,9 @@ export interface PostRow {
   mediaDurationSeconds?: number | null; /** The post's own declared MIME (`posts.media_type`) and has_video — what the detail screen falls back to when `media` is empty. */ mediaType?: string | null; hasVideo?: boolean;
   /** Editorial category (food, beach, nightlife, etc.) — null if untagged. */
   category?: string | null;
+  entityMentionsSaved?: boolean;
   /** @mention span annotations from the server whitelist. */
-  tags: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  tags: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** #hashtag span annotations from the server whitelist. */
   hashtagUsages: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
 }
@@ -150,6 +151,7 @@ function mapPost(r: any): PostRow {
     mediaDurationSeconds: r.media_duration_seconds ?? null, mediaType: r.media_type ?? null, hasVideo: r.has_video === true,
     category: r.category ?? null,
     tags: r.tags ?? [],
+    ...(typeof r.entityMentionsSaved === "boolean" ? { entityMentionsSaved: r.entityMentionsSaved } : {}),
     hashtagUsages: r.hashtagUsages ?? [],
     // Delayed geotag fields
     locationPrivacyMode: r.location_privacy_mode ?? null,
@@ -233,6 +235,7 @@ function isNetworkError(e: unknown): boolean {
 interface CreatePostInput {
   composerUploadOperationId?: string;
   composerPublicationOperationId?: string;
+  entityMentions?: import('../components/mentionPositions.ts').EntityMention[];
   content?: string;
   mediaUrls?: string[];
   tripId?: string | null;
@@ -284,6 +287,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         composerUploadOperationId: input.composerUploadOperationId,
         composerPublicationOperationId: input.composerPublicationOperationId,
         content: input.content ?? '',
+        ...(input.entityMentions?.length ? { entityMentions: input.entityMentions } : {}),
         mediaUrls: input.mediaUrls ?? [],
         tripId: input.tripId ?? null,
         visibility: input.visibility ?? 'public',
