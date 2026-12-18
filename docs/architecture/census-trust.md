@@ -2984,13 +2984,13 @@ failure — a 503 as much as a 404 — into *"unavailable or has expired"*.
 - **The sharer is told the truth.** The start response carries `recipientNotified`; when it is
   false the sharer sees
   `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:303#const notice = liveShareNoticeCopy(`,
-  whose copy (`travel-buddy-standalone/src/lib/liveShareRecipient.ts:60#export function liveShareNoticeCopy(`)
+  whose copy (`travel-buddy-standalone/src/lib/liveShareRecipient.ts:78#export function liveShareNoticeCopy(`)
   says a contact without an account is not on Portava and otherwise says only that the contact was
   not notified. **A block is never disclosed to the sharer.**
 - **Failure honesty on the recipient view.** The fetch stays at
   `travel-buddy-standalone/src/components/safeReturn/LiveShareRecipientView.tsx:31#live-share/${encodeURIComponent(shareId)}`
   and checks `travel-buddy-standalone/src/components/safeReturn/LiveShareRecipientView.tsx:33#const outcome = classifyRecipientResponse(res.status, data);`.
-  `travel-buddy-standalone/src/lib/liveShareRecipient.ts:37#export function classifyRecipientResponse(`
+  `travel-buddy-standalone/src/lib/liveShareRecipient.ts:40#export function classifyRecipientResponse(`
   keeps the server's three answers apart: 404 = ended (with the server's reason), 403 = not shared
   with you, 503 / network / a 200 without a share = Retry. While a share is active the area refreshes
   every minute (`travel-buddy-standalone/src/components/safeReturn/LiveShareRecipientView.tsx:57#const REFRESH_MS = 60_000;`);

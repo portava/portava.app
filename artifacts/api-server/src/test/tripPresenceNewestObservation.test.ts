@@ -26,7 +26,7 @@ import { TRIP_REASON_CODES } from "../domain/trips/contracts/tripReasonCodes.js"
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 type Row = Record<string, any>;
 
-function makeClient(initial: Row | null) {
+function makeClient(initial: Row | null, concurrentFix?: Row) {
   const state: { row: Row | null; writes: Row[] } = { row: initial, writes: [] };
   return {
     state,
@@ -36,7 +36,33 @@ function makeClient(initial: Row | null) {
         select: () => chain, eq: () => chain, order: () => chain, limit: () => chain,
         maybeSingle: async () => ({ data: table === "user_location_state" ? state.row : null, error: null }),
         single: async () => ({ data: table === "user_location_state" ? state.row : null, error: null }),
-        upsert: (patch: Row) => { if (table === "user_location_state") { state.writes.push(patch); state.row = { ...(state.row ?? {}), ...patch }; } return { then: (f: any) => Promise.resolve({ data: null, error: null }).then(f) }; },
+        update: (patch: Row) => ({
+          eq: (key: string, id: string) => ({
+            or: (filter: string) => ({
+              select: async () => {
+                assert.equal(table, "user_location_state");
+                assert.equal(key, "user_id");
+                assert.equal(id, USER_ID);
+                assert.equal(filter, `last_known_at.is.null,last_known_at.lte.${patch.last_known_at}`);
+                if (concurrentFix) { state.row = concurrentFix; concurrentFix = undefined; }
+                if (!state.row || Date.parse(state.row.last_known_at) > Date.parse(patch.last_known_at)) {
+                  return { data: [], error: null };
+                }
+                state.writes.push(patch);
+                state.row = { ...state.row, ...patch };
+                return { data: [{ user_id: id }], error: null };
+              },
+            }),
+          }),
+        }),
+        upsert: (patch: Row, options?: { ignoreDuplicates?: boolean }) => {
+          const applied = table === "user_location_state" && !(options?.ignoreDuplicates && state.row);
+          if (applied) { state.writes.push(patch); state.row = { ...(state.row ?? {}), ...patch }; }
+          return {
+            select: async () => ({ data: applied ? [{ user_id: USER_ID }] : [], error: null }),
+            then: (f: any) => Promise.resolve({ data: null, error: null }).then(f),
+          };
+        },
         insert: () => ({ then: (f: any) => Promise.resolve({ data: null, error: null }).then(f) }),
         then: (f: any, r: any) => Promise.resolve({ data: [], error: null }).then(f, r),
       };
@@ -65,6 +91,22 @@ describe("TR351 — newest valid observation, never last-write-wins", () => {
     const r = await put({ source: "gps", coords: { lat: 41.15, lng: -8.61, accuracyMeters: 10, observedAt: later } });
     assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.observation, "written");
     assert.equal(c.state.writes[0]!.last_known_at, later); assert.equal(c.state.writes[0]!.lat, 41.15);
+  });
+  it("keeps a newer fix and its city when the older write loses after the initial read", async () => {
+    const newer = { user_id: USER_ID, last_known_at: STORED, lat: 1, lng: 2, city: "Lisbon" };
+    const c = makeClient(null, newer);
+    _setTestClient(c as any, true);
+    const observedAt = "2026-09-11T11:45:00.000Z";
+    const r = await put({ source: "gps", coords: { lat: 41.15, lng: -8.61, observedAt },
+      place: { city: "Porto" }, permissionStatus: "granted" });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.observation, "stale_ignored");
+    assert.equal(r.body.storedLastKnownAt, STORED);
+    assert.equal(c.state.row?.city, newer.city);
+    assert.equal(c.state.row?.lat, newer.lat);
+    assert.equal(c.state.row?.last_known_at, STORED);
+    assert.equal(c.state.writes.length, 1);
+    assert.equal(c.state.writes[0]!.permission_status, "granted");
   });
   it("a fix observed BEFORE the stored one is not written over it: stale_ignored, TRIP_PRESENCE_STALE, both instants named", async () => {
     const c = makeClient({ user_id: USER_ID, lat: 1, lng: 1, last_known_at: STORED });
