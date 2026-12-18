@@ -30,7 +30,10 @@
 --                   `booked_against_erased_account` (booked before the account was erased, and never repaid: the same
 --                   command), `loss_booked_then_reversed`, or held, by 4347's reasons. One written off is not listed.
 --   payout_outcome_unknown      asked for, and no answer was recorded. It may have left. The provider's event settles it,
---                               or an admin can use resolve-payout with verified evidence after 23 hours. Never resend.
+--                               or an administrator settles it from the provider's records with reconcile-payout after 23 hours.
+--                               A held payout is listed too when an older worker may have sent it (4394). Never resend.
+--   payout_closed_without_proof closed by an older worker without the provider's reference, or on an administrator's word.
+--                               It may have been paid, so its Buddy gets no other payout until reconcile-payout settles it (4394).
 --   payout_no_final_report      asked for, and nothing heard for over 7 days. Look it up at the provider.
 --   payout_paid_not_booked      the provider paid it and the journal has no payout. Run settlement again.
 --   payout_ended_not_reversed   booked as paid, later reported failed, returned or canceled, and not booked back
@@ -46,7 +49,8 @@
 --   charge_not_listed           a charge is tied to a planned or held payout that does not list it. Run that payout, as above.
 --   unsent_payout_changed       a planned or held payout whose charges no longer add up to it (a dispute, or a refund since):
 --                               dispatch recalculates disputes and offsets, while changed refunds require review
---   payouts_exceed_payable      the payouts not yet booked add up to more than the payee is owed (by this much)
+--   payouts_exceed_payable      the payouts not yet booked add up to more than the payee is owed (by this much). The journal
+--                               does not cover them, and one that was not sent yet is refused until it does (4394).
 --   payee_owes_platform         the payee's balance is below zero (by this much). The Buddy owes it against future earnings,
 --                               unless Finance writes it off with write-off-debt.
 --   refund_not_sent             a refund recorded over an hour ago that no worker has sent
@@ -106,7 +110,8 @@ SELECT 'trail_dispute', l.finding, l.instruction::text, l.dispute, l.currency, l
 UNION ALL
 SELECT 'payout', x.finding, o.id::text, o.payout_ref, o.currency, o.amount_minor, o.updated_at
   FROM payouts o CROSS JOIN LATERAL (VALUES
-    ('payout_outcome_unknown', o.state = 'planned' AND o.payout_ref IS NULL AND o.failure_code = 'no_answer_recorded'),
+    ('payout_outcome_unknown', o.state IN ('planned','held') AND o.payout_ref IS NULL AND o.failure_code = 'no_answer_recorded'),
+    ('payout_closed_without_proof', to_jsonb(o)->>'proof_needed' IS NOT NULL), -- 4394's column, which may not be there yet
     ('payout_no_final_report', o.state IN ('requested', 'pending', 'in_transit') AND o.updated_at < now() - interval '7 days'),
     ('payout_paid_not_booked', o.state = 'paid' AND NOT o.paid_booked),
     ('payout_ended_not_reversed', o.state IN ('failed', 'returned', 'canceled') AND o.paid_booked AND NOT o.return_booked),

@@ -31,7 +31,8 @@ import { stampAfter, type PaymentSliceDeps } from "../services/payments/bookingP
 import { quoteBookingPayment, startBookingCheckout, confirmBookingPayment } from "../services/payments/bookingPayments/checkout.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { REFUND_LEASE_MS, requestBookingRefund, settleReviewedSegment } from "../services/payments/bookingPayments/refunds.js";
-import { resolvePayout, planMonthlyPayouts, executePlannedPayouts, holdOrReleasePayout } from "../services/payments/bookingPayments/payouts.js";
+import { planMonthlyPayouts, executePlannedPayouts, holdOrReleasePayout } from "../services/payments/bookingPayments/payouts.js";
+import { reconcilePayout, type PayoutEvidence, type PayoutFinance } from "../services/payments/bookingPayments/payoutReconciliation.js";
 import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { createMemoryStore, createMemoryLedger, partyIdFor, type MemoryStore, type MemoryLedger } from "./helpers/memoryBookingPayments.js";
 import type { BookingForPayment } from "../services/payments/bookingPayments/model.js";
@@ -1020,27 +1021,94 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     return String(rows(plan.body["report"])[0].payoutId);
   }
 
-  for (const outcome of ["paid", "failed"] as const) {
-    it(`resolve-payout ${outcome} requires evidence, records the operator and settles once`, async () => {
+  /**
+   * 4394's settlement, reduced to what the server has to get right around it: it writes what the reading says, once. The
+   * rules it refuses by are proved against the real function in rabSinglePayoutPath.db.test.ts.
+   */
+  function financeDesk() {
+    const seen: PayoutEvidence[] = [];
+    const finance: PayoutFinance = {
+      recorded: async () => ({ ok: true, value: [...w.store.payouts.values()] }),
+      settle: async ({ operatorUserId, payout, reason, evidence, snapshot }) => {
+        if (operatorUserId !== ADMIN) return { ok: true, value: { refused: "not_an_administrator" } };
+        seen.push(evidence);
+        const held = w.store.payouts.get(payout.id)!, now = w.deps.now();
+        const outcome = evidence.matches[0]?.state ?? "not_sent", reference = evidence.matches[0]?.ref ?? null, state = (outcome === "not_sent" ? "canceled" : outcome) as typeof held.state;
+        if (held.state === state) return { ok: true, value: { outcome, state, replayed: true } };
+        if (now.getTime() - Date.parse(held.updatedAt) < 23 * 3_600_000) return { ok: true, value: { refused: "too_early" } };
+        w.store.payouts.set(held.id, { ...held, state, payoutRef: reference, failureCode: outcome === "not_sent" ? "not_sent" : null, lastSnapshot: snapshot, updatedAt: now.toISOString(),
+          resolution: { outcome, reference, reason, actor: operatorUserId, at: now.toISOString(), reconciliation: "decision-1" } } as typeof held);
+        return { ok: true, value: { outcome, state, reconciliationId: "decision-1", replayed: false } };
+      },
+    };
+    return { finance, seen };
+  }
+
+  for (const outcome of ["paid", "failed", "not_sent"] as const) {
+    it(`reconcile-payout ${outcome} is read from the provider, records the operator and settles once`, async () => {
       const payoutId = await plannedPayout();
-      answering(async () => noAnswer("provider_unreachable"));
+      let made = "";
+      if (outcome === "failed") w.fake.control.script.failNextPayout("after_instruction");
+      answering(async (real) => {
+        if (outcome !== "not_sent") { const r = await real(); if (r.status === "ok") made = r.value.payoutRef; }
+        return noAnswer("provider_unreachable");
+      });
       await runOnce(payoutId);
-      const input = { outcome, reference: "po_verified", reason: "Provider settlement statement" };
-      const resolve = () => resolvePayout(w.deps, payoutId, ADMIN, input);
-      assert.equal((await resolve()).httpStatus, 409);
+      if (made) { w.fake.control.advancePayout(made); w.fake.control.advancePayout(made); }
+      const { finance, seen } = financeDesk();
+      const resolve = (over: object = {}) => reconcilePayout(w.deps, finance, { payoutId, operatorUserId: ADMIN, reason: "Provider settlement statement", ...over });
+      assert.equal((await resolve()).body["error"], "too_early");
       hoursPass(24);
-      assert.equal((await resolvePayout(w.deps, payoutId, ADMIN, { ...input, reason: "" })).httpStatus, 400);
-      assert.equal((await resolve()).httpStatus, 200);
+      assert.equal((await resolve({ reason: "" })).httpStatus, 400);
+      assert.equal((await resolve({ operatorUserId: TRAVELER })).httpStatus, 403);
+      const first = await resolve();
+      assert.deepEqual([first.httpStatus, first.body["outcome"], first.body["payoutRef"], first.body["replayed"]], [200, outcome, made || null, false], JSON.stringify(first));
       const p = w.store.payouts.get(payoutId)!;
-      assert.deepEqual(p.resolution, { ...input, actor: ADMIN, at: w.clock.now.toISOString() });
+      assert.deepEqual([p.resolution?.actor, p.resolution?.outcome, p.resolution?.reference], [ADMIN, outcome, made || null]);
+      assert.deepEqual([seen.at(-1)!.payoutId, seen.at(-1)!.account, seen.at(-1)!.matches.length, seen.at(-1)!.complete], [payoutId, p.recipientRef, made ? 1 : 0, true]);
       hoursPass(1);
-      assert.equal((await resolve()).httpStatus, 200);
-      assert.equal((await resolvePayout(w.deps, payoutId, ADMIN, { ...input, reference: "other" })).httpStatus, 409);
+      assert.equal((await resolve()).body["replayed"], true);
       assert.deepEqual(w.store.payouts.get(payoutId), p);
-      assert.equal([...w.store.payments.values()][0]!.payoutId, outcome === "paid" ? payoutId : null);
-      assert.equal([...w.ledger.postings.values()].filter(x => x.kind === "payout").length, outcome === "paid" ? 1 : 0);
+      const settled = () => [[...w.store.payments.values()][0]!.payoutId, [...w.ledger.postings.values()].filter((x) => x.kind === "payout").length];
+      const expected = outcome === "paid" ? [payoutId, 1] : [null, 0];
+      assert.deepEqual(settled(), expected);
+      await deliverAll(w); // the provider's own reports, after Finance: nothing is booked or released twice
+      assert.deepEqual([settled(), w.store.payouts.get(payoutId)!.state], [expected, p.state]);
     });
   }
+
+  it("reconcile-payout finishes a release that was interrupted, and changes no decision", async () => {
+    const payoutId = await plannedPayout();
+    answering(async () => noAnswer("provider_unreachable"));
+    await runOnce(payoutId);
+    hoursPass(24);
+    const { finance } = financeDesk();
+    const resolve = () => reconcilePayout(w.deps, finance, { payoutId, operatorUserId: ADMIN, reason: "Provider settlement statement" });
+    w.store.failNext("releasePayoutPayments");
+    const first = await resolve();
+    assert.deepEqual([first.httpStatus, first.body["error"], first.body["outcome"], charge().payoutId], [503, "recorded_not_booked", "not_sent", payoutId]);
+    const decided = structuredClone(w.store.payouts.get(payoutId));
+    assert.deepEqual([(await resolve()).httpStatus, charge().payoutId, w.store.payouts.get(payoutId)], [200, null, decided]);
+    assert.equal(w.ledger.postings.size, 1, "only the capture is booked");
+  });
+
+  it("while payouts are not enabled the worker says so, marks nothing and sends nothing", async () => {
+    const payoutId = await plannedPayout(), before = structuredClone(w.store.payouts.get(payoutId));
+    const { store, provider } = w.deps;
+    let requests = 0;
+    w.deps = { ...w.deps, provider: { ...provider, requestPayout: async (r) => { requests++; return provider.requestPayout(r); } },
+      store: { ...store, transitionPayout: async () => ({ ok: false, conflict: false, detail: "payouts_not_enabled" }) } };
+    assert.deepEqual([await runOnce(payoutId), requests, w.store.payouts.get(payoutId)], [{ payoutId, result: "payouts_not_enabled" }, 0, before]);
+  });
+
+  it("a held payout that may have been sent is not released: it waits for Finance", async () => {
+    const payoutId = await plannedPayout();
+    assert.equal((await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN })).httpStatus, 200);
+    const held = { ...w.store.payouts.get(payoutId)!, failureCode: "no_answer_recorded" }; // as 4394 marks every payout held before it
+    w.store.payouts.set(payoutId, held);
+    const release = await holdOrReleasePayout(w.deps, { payoutId, action: "release", reason: "review finished", actorUserId: ADMIN });
+    assert.deepEqual([release.httpStatus, release.body["error"], w.store.payouts.get(payoutId)], [409, "payout_outcome_unknown", held]);
+  });
 
   it("a dispute on one of two planned charges leaves the other payable", async () => {
     const first = await finalisedPayment();

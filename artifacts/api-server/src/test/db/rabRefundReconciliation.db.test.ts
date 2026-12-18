@@ -47,6 +47,8 @@ const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "w
   [STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV]: "express_platform_liable" } as unknown as NodeJS.ProcessEnv;
 const ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4392-rab-refund-reconciliation-rollback.sql", import.meta.url));
 const LATER = ["../../../../../db/rollback/2026-12-18-4393-rab-loss-share-rollback.sql", "../../migrations/4393_rab_loss_share.sql"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8"));
+// Built on this one, so it goes back first. Its own rollback is proved in rabSinglePayoutPath.db.test.ts.
+const PAYOUT_ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4394-rab-single-payout-path-rollback.sql", import.meta.url));
 const MIGRATION = fileURLToPath(new URL("../../migrations/4392_rab_refund_reconciliation.sql", import.meta.url));
 const BEFORE = fileURLToPath(new URL("../../migrations/4219_rab_finance_case_evidence.sql", import.meta.url));
 const SCRIPT = fileURLToPath(new URL("../../scripts/reconcile-refund", import.meta.url));
@@ -590,6 +592,8 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     try {
       await assert.rejects(c.query(readFileSync(ROLLBACK, "utf8")), /decision/i);
       await c.query("ROLLBACK");
+      await c.query("ALTER TABLE public.rab_payout_switch DISABLE TRIGGER rps_append_only; DELETE FROM public.rab_payout_switch; ALTER TABLE public.rab_payout_switch ENABLE TRIGGER rps_append_only");
+      await c.query(readFileSync(PAYOUT_ROLLBACK, "utf8"));
       const used = await shape(c);
       // The history is set aside on a copy of nobody else's: this suite's own database, its last case.
       await c.query("ALTER TABLE public.rab_refund_reconciliations DISABLE TRIGGER rrr_append_only; DELETE FROM public.rab_refund_reconciliations; ALTER TABLE public.rab_refund_reconciliations ENABLE TRIGGER rrr_append_only");

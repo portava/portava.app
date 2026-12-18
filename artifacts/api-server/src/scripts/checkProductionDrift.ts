@@ -1060,6 +1060,8 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   rab_finance_operators: { classification: "unapplied", note: "Created by 4392_rab_refund_reconciliation.sql: who may settle money by hand. Empty until the database owner adds a person. Absent from the production snapshot." },
   rab_finance_decisions: { classification: "unapplied", note: "Created by 4393_rab_loss_share.sql: the append-only record of disputes Finance settled, debts it wrote off and failed refunds it gave up. Absent from the production snapshot." },
   rab_refund_reconciliations: { classification: "unapplied", note: "Created by 4392_rab_refund_reconciliation.sql: the append-only record of refunds Finance settled from the provider's own records. Absent from the production snapshot." },
+  rab_payout_reconciliations: { classification: "unapplied", note: "Created by 4394_rab_single_payout_path.sql: the append-only record of payouts Finance settled from the provider's own records. Absent from the production snapshot." },
+  rab_payout_switch: { classification: "unapplied", note: "Created by 4394_rab_single_payout_path.sql: the append-only record of who enabled or disabled Buddy payouts. Written by the database owner only. Absent from the production snapshot." },
   rab_review_effects: { classification: "unapplied", note: "Created by 4380_rab_review_release_effects.sql (Master v2, PR #832 RAB review release); local disposable database only, awaiting the release owner's target press before the API that reads it." },
 };
 

@@ -230,7 +230,13 @@ export interface MonthlyPayoutRecord {
   readonly grossMinor?: number | null;
   readonly adjustmentMinor?: number;
   readonly minimumMinor?: number | null;
-  readonly resolution?: { outcome: "paid" | "failed"; reference: string; reason: string; actor: string; at: string } | null;
+  /**
+   * How a payout nobody had an answer to was settled. With `reconciliation`, Finance read it from the provider (4394).
+   * Without, an administrator stated it, as was possible before.
+   */
+  readonly resolution?: {
+    outcome: "pending" | "in_transit" | "paid" | "failed" | "canceled" | "not_sent"; reference: string | null; reason: string; actor: string; at: string; reconciliation?: string;
+  } | null;
   readonly id: string;
   /** The buddy's payment party (3821). Never a profile id. */
   readonly recipientPartyId: string;

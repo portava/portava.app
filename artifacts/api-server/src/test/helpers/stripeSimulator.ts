@@ -58,6 +58,13 @@ export interface StripeSimulator {
     changeDispute(disputeRef: string, fields: Record<string, unknown>): void;
     /** Every GET whose path starts with `path` is answered with what `change` makes of the answer, until it is called with null. A throw is an answer that never came. */
     changeReads(path: string, change: ((answer: StripeResponse) => StripeResponse) | null): void;
+    /** A payout's state changes later. Stripe documents that a paid payout can still become failed for a few days. */
+    settlePayout(payoutRef: string, status: "in_transit" | "failed" | "canceled"): void;
+    /**
+     * A payout the platform did not ask for: made on Stripe's own pages, or (`automatic`) by the account's own schedule.
+     * Below zero, Stripe takes money from the bank account to cover a debt. `metadata` puts a reference on it.
+     */
+    payoutByHand(account: string, amountMinor: number, opts?: { currency?: string; automatic?: boolean; metadata?: Record<string, string> }): string;
     /** Signed deliveries of every event not yet handed out, oldest first. */
     deliveries(opts?: { livemode?: boolean }): WebhookDelivery[];
     sign(rawBody: string, endpoint: WebhookEndpoint): WebhookDelivery;
@@ -313,11 +320,20 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       if (amount > balanceOf(account as string, f["currency"] ?? "")) return err(400, "invalid_request_error", "balance_insufficient");
       const metadata: Obj = {};
       for (const [k, v] of Object.entries(f)) { const mm = k.match(/^metadata\[(.+)\]$/); if (mm) metadata[mm[1]!] = v; }
-      const po = { _account: account as string, id: next("po"), object: "payout", amount, currency: f["currency"], status: "pending", automatic: false, failure_code: null, arrival_date: now() + 2 * 86400, metadata, livemode: false };
+      const po = { _account: account as string, id: next("po"), object: "payout", created: now(), amount, currency: f["currency"], status: "pending", automatic: false, failure_code: null, arrival_date: now() + 2 * 86400, metadata, livemode: false };
       payouts.set(po.id, po);
       const { _account: _x, ...pub } = po;
       emit("payout.created", account, pub);
       return ok(pub);
+    }
+    if (req.method === "GET" && p === "/v1/payouts") {
+      if (!accounts.has(account ?? "")) return err(404, "invalid_request_error", "resource_missing");
+      const q = new Map(req.query);
+      for (const k of q.keys()) if (!["created[gte]", "limit", "starting_after"].includes(k)) violations.push(`GET /v1/payouts asked for ${k}`);
+      // Newest first, a page at a time, as Stripe documents.
+      const all = [...payouts.values()].filter((x) => x._account === account && Number(x["created"]) >= Number(q.get("created[gte]") ?? 0)).reverse();
+      const from = q.has("starting_after") ? all.findIndex((x) => x["id"] === q.get("starting_after")) + 1 : 0, limit = Number(q.get("limit") ?? 10);
+      return ok({ object: "list", has_more: from + limit < all.length, data: all.slice(from, from + limit).map(({ _account: _a, ...x }) => x) });
     }
     if ((m = p.match(/^\/v1\/payouts\/([^/]+)(\/cancel)?$/))) {
       const po = payouts.get(decodeURIComponent(m[1]!));
@@ -336,7 +352,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   };
 
   const transport: StripeTransport = async (req) => {
-    const answered = { ...await answer(req), requestId: next("req") }; // Stripe's `Request-Id` header
+    const answered = { ...await answer(req), requestId: next("req"), date: new Date(now() * 1000).toUTCString() }; // Stripe's `Request-Id` and `Date` headers
     const change = req.method === "GET" ? [...changedReads].find(([path]) => req.path.startsWith(path))?.[1] : undefined;
     return change ? change(answered) : answered;
   };
@@ -424,6 +440,19 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
         po["status"] = "paid";
         const { _account: acct, ...pub } = po;
         emit("payout.paid", acct, pub);
+      },
+      settlePayout(ref, status) {
+        const po = payouts.get(ref) as Obj & { _account: string };
+        Object.assign(po, { status, failure_code: status === "failed" ? "account_closed" : null });
+        const { _account: acct, ...pub } = po;
+        emit(status === "in_transit" ? "payout.updated" : `payout.${status}`, acct, pub);
+      },
+      payoutByHand(account, amountMinor, o = {}) {
+        const po = { _account: account, id: next("po"), object: "payout", created: now(), amount: amountMinor, currency: o.currency ?? "usd", status: "pending", automatic: o.automatic === true, failure_code: null, arrival_date: now() + 2 * 86400, metadata: { ...o.metadata }, livemode: false };
+        payouts.set(po.id, po);
+        const { _account: _x, ...pub } = po;
+        emit("payout.created", account, pub);
+        return po.id;
       },
       openDispute(intentRef, o = {}) {
         const pi = intents.get(intentRef) as Obj & { _account: string };

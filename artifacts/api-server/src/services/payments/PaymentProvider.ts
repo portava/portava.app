@@ -1063,7 +1063,46 @@ export interface RefundSearch {
   readonly checkedAt: string;
 }
 
+/** The payouts of one recipient's account. With a `reference`, also which of them carry it. */
+export interface FindPayoutRequest {
+  readonly recipientRef: string;
+  readonly reference: PaymentReference | null;
+  /** ISO 8601. At least every payout made since then is read; null reads them all. */
+  readonly since: string | null;
+}
+
+/** One payout of the account, as the provider lists it. */
+export interface SeenPayout {
+  readonly payoutRef: string;
+  readonly state: PayoutState;
+  /** Below zero when the provider took money FROM the recipient's bank account. */
+  readonly amountMinor: number;
+  readonly currency: string;
+  /** Null for one the platform did not ask for, or that no longer says so. */
+  readonly reference: PaymentReference | null;
+}
+
+/** Everything the provider says about the payouts of one account, read now. It sends nothing. */
+export interface PayoutSearch {
+  /** The account the provider says it is, read before its payouts. */
+  readonly recipientRef: string;
+  /** The payouts that carry the reference asked for. More than one means it was paid more than once. */
+  readonly matches: readonly PayoutSnapshot[];
+  readonly seen: readonly SeenPayout[];
+  /** False when the provider had more payouts than were read: what is missing then proves nothing. */
+  readonly complete: boolean;
+  readonly livemode: boolean;
+  /** The provider's own ids for the requests this was read with. */
+  readonly requestIds: readonly string[];
+  readonly checkedAt: string;
+}
+
 export interface PaymentProvider {
+  /**
+   * Look for a payout whose answer never came, for Finance to settle (bookingPayments/payoutReconciliation.ts).
+   * Optional: without it nothing can be settled by hand.
+   */
+  findPayout?(req: FindPayoutRequest): Promise<PaymentResult<PayoutSearch>>;
   /**
    * Look for a refund whose answer never came, for Finance to settle (bookingPayments/refundReconciliation.ts).
    * Optional: without it nothing can be settled by hand.
@@ -1609,6 +1648,18 @@ export function isRefundSearch(v: unknown): v is RefundSearch {
   );
 }
 
+const isReference = (v: unknown): v is PaymentReference => isObject(v) && nonEmpty(v["kind"]) && nonEmpty(v["id"]);
+
+export function isPayoutSearch(v: unknown): v is PayoutSearch {
+  return (
+    isObject(v) && nonEmpty(v["recipientRef"]) && typeof v["complete"] === "boolean" && typeof v["livemode"] === "boolean" &&
+    Array.isArray(v["matches"]) && v["matches"].every(isPayoutSnapshot) &&
+    Array.isArray(v["seen"]) && v["seen"].every((s) => isObject(s) && nonEmpty(s["payoutRef"]) && PAYOUT_STATES.includes(s["state"] as PayoutState) &&
+      Number.isSafeInteger(s["amountMinor"]) && isCurrencyCode(s["currency"]) && (s["reference"] === null || isReference(s["reference"]))) &&
+    Array.isArray(v["requestIds"]) && v["requestIds"].every(nonEmpty) && isIsoInstant(v["checkedAt"])
+  );
+}
+
 function isOnboardingLink(v: unknown): v is RecipientOnboardingLink {
   return isObject(v) && nonEmpty(v["recipientRef"]) && nonEmpty(v["url"]) && isIsoInstant(v["expiresAt"]);
 }
@@ -1891,10 +1942,27 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     }
   };
 
+  const findPayout = async (req: FindPayoutRequest): Promise<PaymentResult<PayoutSearch>> => {
+    try {
+      const refusal = precheck();
+      if (refusal) return refusal;
+      if (!isObject(req) || !nonEmpty(req.recipientRef) || (req.reference !== null && !isReference(req.reference)) || (req.since !== null && !isIsoInstant(req.since))) {
+        return paymentFailed(id, "invalid_request", "a payout is looked for by its recipient and the platform's reference");
+      }
+      const answer: unknown = await (target["findPayout"] as (r: FindPayoutRequest) => unknown).call(inner, req);
+      const refused = isObject(answer) && (answer["status"] === "failed" || answer["status"] === "unavailable") && isPaymentResultFor("getPayoutStatus", answer);
+      if (refused || (isObject(answer) && answer["status"] === "ok" && isPayoutSearch(answer["value"]))) return answer as unknown as PaymentResult<PayoutSearch>;
+      return paymentFailed(id, "provider_error", "the provider adapter returned something that is not a payout search", true);
+    } catch (err) {
+      return paymentResultFromThrown(id, err);
+    }
+  };
+
   return Object.freeze({
     id,
     ...(typeof target["findRefund"] === "function" && { findRefund }),
     ...(typeof target["findDispute"] === "function" && { findDispute }),
+    ...(typeof target["findPayout"] === "function" && { findPayout }),
     capabilities: (): PaymentProviderCapabilities => {
       try {
         const method = target["capabilities"];

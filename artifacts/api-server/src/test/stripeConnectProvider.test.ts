@@ -28,6 +28,8 @@
  *        and no guess where a field is missing or an answer is cut short or late
  *   SC10 the fee given back for a lost dispute: what is sent, and one step for
  *        two workers or a lost reply
+ *   SC11 a Buddy payout looked up for Finance: the account first, then its payouts in
+ *        every state, matched by the reference release put on them
  *
  * Run: node --import tsx/esm --test src/test/stripeConnectProvider.test.ts
  */
@@ -824,5 +826,116 @@ describe("SC10 — the fee given back for a lost dispute", () => {
     sim.control.forgetKeys();
     assert.equal(okValue(await give(), "asked again").platformFeeRefundedMinor, 600);
     assert.equal(steps(sim).length, 1);
+  });
+});
+
+// ── SC11 ─────────────────────────────────────────────────────────────────────
+describe("SC11 — looking a payout up for Finance", () => {
+  const OURS = { kind: "rab_monthly_payout", id: "0ea7f5d4-62bc-4a51-948a-52237592fbd6" };
+  const label = (id: string, kind = OURS.kind) => ({ metadata: { portava_ref_kind: kind, portava_ref_id: id } });
+  async function buddy(key: string) {
+    const w = world();
+    const recipient = await onboard(w.provider, w.sim, `po-${key}`);
+    const find = async (over: object = {}) => okValue(await w.provider.findPayout!({ recipientRef: recipient, reference: OURS, since: null, ...over }), "find");
+    return { ...w, recipient, find };
+  }
+
+  it("finds the payout by the platform's reference, and lists every other one as it is", async () => {
+    const b = await buddy("p1"), byHand = (amount: number, o?: object) => b.sim.control.payoutByHand(b.recipient, amount, o);
+    const ours = byHand(3600, label(OURS.id)), own = byHand(3600), other = byHand(500, label("another-payout")), debit = byHand(-700, { automatic: true }), half = byHand(40, { metadata: { portava_ref_kind: OURS.kind } });
+    b.sim.control.payPayout(ours);
+    b.sim.control.settlePayout(other, "failed");
+    const from = b.sim.requests.length, found = await b.find();
+    assert.deepEqual([found.recipientRef, found.complete, found.livemode, found.matches.map((p) => [p.payoutRef, p.state, p.amount, p.recipientRef, p.reference])],
+      [b.recipient, true, false, [[ours, "paid", { amountMinor: 3600, currency: "USD" }, b.recipient, OURS]]]);
+    assert.deepEqual(found.seen.map((p) => [p.payoutRef, p.state, p.amountMinor, p.reference?.id ?? null]),
+      [[half, "pending", 40, null], [debit, "pending", -700, null], [other, "failed", 500, "another-payout"], [own, "pending", 3600, null], [ours, "paid", 3600, OURS.id]]);
+    const sent = b.sim.requests.slice(from);
+    assert.deepEqual(sent.map((r) => [r.method, r.path, r.headers["Stripe-Account"] ?? null]), [["GET", `/v1/accounts/${b.recipient}`, null], ["GET", "/v1/payouts", b.recipient]]);
+    assert.deepEqual([found.requestIds.length, found.requestIds.every((id) => id.startsWith("req_"))], [2, true], "Stripe's own request ids");
+    assert.deepEqual((await b.find({ reference: null })).matches, [], "a comparison names no payout");
+    assert.deepEqual((await b.find({ reference: { ...OURS, kind: "trail_fare" } })).matches, []);
+    assert.deepEqual(b.sim.violations, []);
+  });
+
+  it("asks from the time it was given, and for every state", async () => {
+    const b = await buddy("p2");
+    b.sim.control.payoutByHand(b.recipient, 100);
+    b.tick(60_000);
+    const late = b.sim.control.payoutByHand(b.recipient, 200, label(OURS.id));
+    const found = await b.find({ since: new Date(T0 + 30_000).toISOString() });
+    assert.deepEqual([found.seen.length, found.matches.map((p) => p.payoutRef)], [1, [late]]);
+    assert.deepEqual(b.sim.requests.at(-1)!.query, [["created[gte]", String(T0 / 1000 + 30)], ["limit", "100"]]);
+  });
+
+  it("reads every page, and says so when it could not read them all", async () => {
+    const b = await buddy("p3");
+    const first = b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id));
+    for (let i = 0; i < 230; i++) b.sim.control.payoutByHand(b.recipient, 1);
+    const all = await b.find();
+    assert.deepEqual([all.matches.map((p) => p.payoutRef), all.seen.length, all.complete], [[first], 231, true]);
+    for (let i = 0; i < 800; i++) b.sim.control.payoutByHand(b.recipient, 1);
+    const cut = await b.find();
+    assert.deepEqual([cut.matches, cut.complete], [[], false], "missing from an unfinished list proves nothing");
+  });
+
+  it("two payouts with one reference are both returned", async () => {
+    const b = await buddy("p4"), one = b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id)), two = b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id));
+    assert.deepEqual((await b.find()).matches.map((p) => p.payoutRef), [two, one]);
+  });
+
+  it("an account Stripe does not know, an answer that is not a list, or a Stripe that cannot be reached, settles nothing", async () => {
+    const b = await buddy("p5"), ask = (provider: PaymentProvider, recipientRef = b.recipient) => provider.findPayout!({ recipientRef, reference: OURS, since: null });
+    assert.notEqual((await ask(b.provider, "acct_nobody")).status, "ok");
+    b.sim.control.failNext(503);
+    assert.equal((await ask(b.provider)).status, "unavailable");
+    const one = { id: "po_1", object: "payout", amount: 100, currency: "usd", status: "paid", metadata: {} };
+    const through = (path: string, body: object) => createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0, transport: async (r) => (r.path.startsWith(path) ? { status: 200, body } : b.sim.transport(r)) });
+    assert.equal((await ask(through("/v1/payouts", { data: [one], has_more: false }))).status, "ok", "premise");
+    for (const body of [{ data: [] }, { has_more: false }, { data: [], has_more: true }, ...[{ status: "done" }, { amount: "100" }, { currency: null }, { id: null }].map((x) => ({ data: [{ ...one, ...x }], has_more: false }))]) {
+      assert.notEqual((await ask(through("/v1/payouts", body))).status, "ok", JSON.stringify(body));
+    }
+    assert.notEqual((await ask(through("/v1/accounts/", { id: "acct_other", object: "account" }))).status, "ok", "the answer is about another account");
+  });
+
+  it("is timed by Stripe's clock, so that this server's cannot make the next event look old. Without Stripe's time it is the server's, in whole seconds", async () => {
+    const b = await buddy("p7");
+    b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id));
+    const ahead = T0 + 3_600_400, asked = { recipientRef: b.recipient, reference: OURS, since: null };
+    for (const [date, at] of [[undefined, T0], [null, T0 + 3_600_000], ["not a date", T0 + 3_600_000]] as const) {
+      const provider = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => ahead, transport: async (r) => ({ ...await b.sim.transport(r), ...(date === undefined ? {} : { date }) }) });
+      const found = okValue(await provider.findPayout!(asked), "find"), iso = new Date(at).toISOString();
+      assert.deepEqual([found.checkedAt, found.matches[0]!.updatedAt], [iso, iso], String(date));
+    }
+  });
+
+  it("the production transport hands on Stripe's time and request id", async () => {
+    const server = http.createServer((_req, res) => { res.writeHead(200, { "content-type": "application/json", date: "Mon, 05 Oct 2026 12:00:00 GMT", "request-id": "req_1" }); res.end("{}"); });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const real = globalThis.fetch, origin = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+    globalThis.fetch = (url, init) => real(String(url).replace(STRIPE_API_ORIGIN, origin), init);
+    try {
+      assert.deepEqual(await fetchStripeTransport({ method: "GET", path: "/v1/payouts", query: [], form: [], headers: {} }), { status: 200, body: {}, requestId: "req_1", date: "Mon, 05 Oct 2026 12:00:00 GMT" });
+    } finally {
+      globalThis.fetch = real;
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  it("an account that Stripe does not let the key read is not found, and a key that Stripe refuses is not that", async () => {
+    const b = await buddy("p8");
+    for (const [status, reason] of [[403, "not_found"], [404, "not_found"], [401, "provider_error"]] as const) {
+      b.sim.control.failNext(status);
+      const r = await b.provider.findPayout!({ recipientRef: b.recipient, reference: OURS, since: null });
+      assert.deepEqual([r.status, r.status === "failed" && r.reason], ["failed", reason], String(status));
+    }
+  });
+
+  it("a live key looks nothing up", async () => {
+    const b = await buddy("p6");
+    let asked = 0;
+    const live = createStripeConnectProvider({ env: TEST_ENV({ STRIPE_SECRET_KEY: "sk_live_not_a_key" }), transport: async (r) => { asked++; return b.sim.transport(r); } });
+    assert.notEqual((await live.findPayout!({ recipientRef: b.recipient, reference: OURS, since: null })).status, "ok");
+    assert.equal(asked, 0);
   });
 });

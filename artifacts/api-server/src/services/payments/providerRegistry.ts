@@ -1,4 +1,4 @@
-import type { FindDisputeRequest, FindRefundRequest, IntentHandle as FareIntentHandle, RefundSnapshot as FareRefundSnapshot } from './PaymentProvider.js';
+import type { FindDisputeRequest, FindPayoutRequest, FindRefundRequest, IntentHandle as FareIntentHandle, RefundSnapshot as FareRefundSnapshot } from './PaymentProvider.js';
 /**
  * Payment provider registry — which PaymentProvider this process uses.
  *
@@ -415,6 +415,7 @@ export function enforcePaymentPolicy(provider: PaymentProvider, policy: PaymentP
     reverseOrHoldPayout: (r) => provider.reverseOrHoldPayout(r),
     ...(provider.findRefund && { findRefund: (r: FindRefundRequest) => provider.findRefund!(r) }),
     ...(provider.findDispute && { findDispute: (r: FindDisputeRequest) => provider.findDispute!(r) }),
+    ...(provider.findPayout && { findPayout: (r: FindPayoutRequest) => provider.findPayout!(r) }),
     ...(provider.readFareMovements && {readFareMovements: (h:FareIntentHandle) => provider.readFareMovements!(h)}),
     ...(provider.readRefundParent && {readRefundParent: (r:FareRefundSnapshot) => provider.readRefundParent!(r)}),
     getPaymentIntent: (h) => provider.getPaymentIntent(h),

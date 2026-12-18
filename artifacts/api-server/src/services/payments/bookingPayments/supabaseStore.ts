@@ -284,7 +284,7 @@ export function refundRow(p: Partial<RefundRecord>, updatedAt = p.updatedAt): Re
   return refundColumnsWritten;
 }
 
-function toPayout(r: Record<string, unknown>): MonthlyPayoutRecord {
+export function toPayout(r: Record<string, unknown>): MonthlyPayoutRecord {
   return {
     id: String(r["id"]),
     recipientPartyId: String(r["recipient_party_id"]),
@@ -357,6 +357,9 @@ export function buddyRecipientReader(sc: any): Pick<BookingPaymentStore, "partyF
   };
 }
 
+/** Refusals of the database that the caller answers by name. All but the first are 4394's, for a payout about to be sent. */
+const NAMED_REFUSALS: ReadonlySet<string | undefined> = new Set(["fresh_payer_approval_required", "payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
+
 /** Build the store over a service-role client. */
 export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
   const many = async <T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<readonly T[]>> => {
@@ -374,7 +377,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       const { data, error } = await q;
       if (error) {
         const dbError = error as {code?: string; message?: string};
-        if (dbError.code === "P0001" && dbError.message === "fresh_payer_approval_required") return writeFail(dbError.message);
+        if (dbError.code === "P0001" && NAMED_REFUSALS.has(dbError.message)) return writeFail(dbError.message!);
         return writeFail("write failed", isUnique(dbError));
       }
       if (!Array.isArray(data) || data.length === 0) return writeFail("write matched no row", zeroIsConflict);

@@ -178,22 +178,29 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     assert.equal(await plan(b, 3), null);
   });
 
-  for (const outcome of ["paid", "failed"] as const) {
-    it(`resolve-payout ${outcome} survives restart without dispatch or duplicate settlement`, async () => {
+  for (const outcome of ["paid", "failed", "not_sent"] as const) {
+    it(`reconcile-payout ${outcome} survives restart without dispatch or duplicate settlement`, async () => {
       const b = await earned("resolve" + outcome), id = (await plan(b))!;
       const doomed = await w.worker();
-      w.loseReply("requestPayout", outcome === "paid" ? "after" : "before");
+      if (outcome === "failed") w.processor.control.script.failNextPayout("after_instruction");
+      w.loseReply("requestPayout", outcome === "not_sent" ? "before" : "after");
       await assert.rejects(run(id, doomed), WorkerGone);
-      const created = take();
-      const reference = outcome === "paid" ? JSON.parse(created[0]!.rawBody).data.payout.payoutRef : "provider_failed";
-      const args = [id, w.id.admin, { outcome, reference, reason: "Checked provider statement" }];
+      const [created] = take();
+      const reference = created ? JSON.parse(created.rawBody).data.payout.payoutRef as string : null;
+      // The provider finished it, and nobody here heard.
+      if (reference) { w.processor.control.advancePayout(reference); w.processor.control.advancePayout(reference); take(); }
+      await w.db.query("UPDATE public.rent_buddy_monthly_payouts SET updated_at=now()-interval '25 hours' WHERE id=$1", [id]);
+      const request = { payoutId: id, operatorUserId: w.id.admin, reason: "Checked provider statement" };
+      const now = new Date().toISOString();
+      assert.equal((await worker.call("buddy", "reconcile", [{ ...request, operatorUserId: w.id.ana }], now)).httpStatus, 403, "a traveller is no administrator");
       for (const by of [worker, await w.worker()]) {
-        const r = await by.call("buddy", "resolve", args, month(2));
-        assert.equal(r.httpStatus, 200, JSON.stringify(r));
+        const r = await by.call("buddy", "reconcile", [request], now);
+        assert.deepEqual([r.httpStatus, r.body.outcome, r.body.payoutRef, r.body.replayed], [200, outcome, reference, by !== worker], JSON.stringify(r));
       }
       assert.equal(await w.one("SELECT resolution->>'actor' FROM rent_buddy_monthly_payouts WHERE id=$1", [id]), w.id.admin);
       assert.deepEqual(await payoutMoves(b), outcome === "paid" ? [PAID] : []);
       assert.equal((await charge(b)).payout_id, outcome === "paid" ? id : null);
+      assert.equal(atProcessor(b), outcome === "paid" ? 0 : NET, "the money is where the provider says it is");
     });
   }
 

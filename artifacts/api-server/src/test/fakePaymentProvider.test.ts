@@ -46,8 +46,11 @@ import {
   payoutHandle,
   selectChargeModel,
   type PaymentIntentSnapshot,
+  type PaymentProvider,
   type PaymentResult,
 } from "../services/payments/PaymentProvider.js";
+import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
+import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import { LOCAL_ENV, REFUSED_ENVS, buildCharge, okValue, tag, verifiedRecipient } from "./helpers/paymentFixtures.js";
 import { runDisputeContract, type DisputeHarness } from "./helpers/paymentProviderContractSuite.js";
 
@@ -877,6 +880,27 @@ describe("FP14 — partial transfer reversal, and a payout the provider started"
     const event = okValue(await fake.verifyAndParseWebhook(delivery!), "verify");
     assert.deepEqual(event.body.kind === "payout" && [event.body.payout.reference, event.body.payout.payoutRef], [null, auto.payoutRef]);
     assert.throws(() => fake.control.providerInitiatedPayout(recipientRef, 6501), /does not cover/);
+  });
+
+  it("looks a payout up by the platform's reference, also through the guard and the market policy, and the guard refuses an answer that is not one", async () => {
+    const fake = fresh();
+    const { recipientRef } = await capturedCharge(fake);
+    const auto = fake.control.providerInitiatedPayout(recipientRef, 400), reference = { kind: "rab_monthly_payout", id: "payout-1" };
+    const made = okValue(await fake.requestPayout({ idempotencyKey: "po-1", kind: "payout", recipientRef, amount: { amountMinor: 500, currency: "USD" }, reference }), "payout");
+    const wrapped = (inner: PaymentProvider) => enforcePaymentPolicy(guardPaymentProvider(inner, () => null), { enabledMarkets: () => ["US"], taxProvider: () => createFakeTaxProvider({ env: LOCAL_ENV }) });
+    const found = okValue(await wrapped(fake).findPayout!({ recipientRef, reference, since: null }), "find");
+    assert.deepEqual([found.matches.map((p) => p.payoutRef), found.seen.map((p) => [p.payoutRef, p.reference?.id ?? null]), found.complete], [[made.payoutRef], [[made.payoutRef, "payout-1"], [auto.payoutRef, null]], true]);
+    assert.deepEqual(okValue(await wrapped(fake).findPayout!({ recipientRef, reference: { ...reference, id: "payout-2" }, since: null }), "none").matches, []);
+    assert.deepEqual(tag(await wrapped(fake).findPayout!({ recipientRef: "acct_nobody", reference, since: null })), ["failed", "not_found"]);
+    for (const bad of [{ recipientRef: "" }, { reference: { kind: "", id: "" } }, { since: "yesterday" }]) {
+      assert.deepEqual(tag(await wrapped(fake).findPayout!({ recipientRef, reference, since: null, ...bad })), ["failed", "invalid_request"], JSON.stringify(bad));
+    }
+    for (const value of [null, {}, { ...found, complete: "yes" }, { ...found, matches: [{}] }, { ...found, seen: [{ ...found.seen[0], state: "done" }] }, { ...found, requestIds: [""] }]) {
+      const odd = { ...fake, findPayout: async () => ({ status: "ok", provider: fake.id, value }) } as unknown as PaymentProvider;
+      assert.deepEqual(tag(await wrapped(odd).findPayout!({ recipientRef, reference, since: null })), ["failed", "provider_error"], JSON.stringify(value)?.slice(0, 80));
+    }
+    const { findPayout: _, ...without } = fake;
+    assert.equal(wrapped(without as PaymentProvider).findPayout, undefined, "a provider that cannot look one up does not say it can");
   });
 });
 
