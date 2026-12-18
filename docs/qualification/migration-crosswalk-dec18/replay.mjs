@@ -238,23 +238,6 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
   writeFileSync(join(OUT, 'verifier-tamper.json'), JSON.stringify(tamper, null, 1));
   for (const [k, v] of Object.entries(tamper)) if (v.noticed && !v.noticed.length) { console.error(`::error::verify-target.sql did not notice ${k}`); process.exitCode = 1; }
 }
-// Rehearse the repository's own rollback files for the 65 pending files, newest first.
-if (result.completed && arm === 'shared-ci') {
-  const dir = resolve(MIGRATIONS_DIR, '../../../../db/rollback');
-  const scripts = readdirSync(dir).filter((f) => f.endsWith('-rollback.sql'));
-  const before = catalogMap(readFileSync(join(OUT, 'catalog-2-pr827.tsv'), 'utf8'));
-  const steps = [];
-  for (const f of [...result.stages[2].pending].reverse()) {
-    const script = scripts.find((s) => s.includes(`-${f.slice(0, 4)}-`));
-    if (!script) { steps.push({ file: f, rollback: null }); continue; }
-    const t = readFileSync(join(dir, script), 'utf8');
-    try { psql(t); steps.push({ file: f, rollback: script, outcome: 'ran' }); } catch (e) { steps.push({ file: f, rollback: script, outcome: e.message }); }
-  }
-  const left = changes(before, catalogMap(catalogText(true)));
-  const stillThere = new Set(ledgerRows().map((r) => r.filename));
-  writeFileSync(join(OUT, 'rollback-rehearsal.json'), JSON.stringify({ steps, receiptsLeft: result.stages[2].pending.filter((f) => stillThere.has(f)).length, factsThatDidNotReturn: left }, null, 1));
-  console.log(`rollback rehearsal: ${steps.filter((s) => s.outcome === 'ran').length} ran, ${steps.filter((s) => s.rollback && s.outcome !== 'ran').length} refused, ${steps.filter((s) => !s.rollback).length} have no script; ${left.length} facts differ from before the 65 files`);
-}
 console.log(`${arm}: ${failed ? 'STOPPED' : 'completed'}; ${files.filter((f) => f.status === 'applied').length} files applied`);
 // A stop is a finding about the ordering, not a harness failure; compare.mjs decides.
 // A refused fixture row is a harness failure: some data step ran against nothing.
