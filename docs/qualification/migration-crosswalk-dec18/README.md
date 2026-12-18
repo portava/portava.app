@@ -71,7 +71,9 @@ The limit exists because the provider forgets a request's key after about a day,
 2. The same claim moves `updated_at`, so Task 2's window starts again too.
 3. Release reads a payout PR 827 sent without an answer as never sent. It will send it again at any age.
 
-@@CLOCK Proposal F makes either mark set the other and refuses a late repeat from any server.
+@@CLOCK Proposal F makes either mark set the other and refuses a late repeat from either server. The [clock checks](payout-clock-check.sql) include a three-day-old planned payout imported with only the release marker. Before the insert trigger, 4082 returned `first`. It now returns `dispatch_window_expired`. The checks also require refusal on a future timestamp, both marks for a new claim, and an unchanged timestamp for a timely retry.
+
+On disposable PostgreSQL 16 through 4385 these checks passed inside rolled-back transactions for release-first, PR 827-first and merged filename order, plus a shared CI copy after the rollback rehearsal. Hosted replay runs them before rollback on each mixed order. No proposal was deployed. An original 4082 backfill equal to creation time remains ambiguous. Reconcile those records before switching servers.
 
 ## Order dependencies
 

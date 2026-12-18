@@ -224,6 +224,10 @@ if (withFixture) {
   if (arm !== 'pr827') for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql') && (arm !== 'release' || f.startsWith('a-'))).sort()) {
     const sql = readFileSync(join(dir, f), 'utf8');
     const applies = attempt(`${sql}\n${sql}\nSELECT 'applies, and applies again';`);
+    if (f === 'f-one-payout-clock.sql') {
+      const result = attempt(`${sql}\n${readFileSync(join(HERE, 'payout-clock-check.sql'), 'utf8')}`);
+      if (result !== 'payout clock checks passed') die(`${arm}: ${result}`);
+    }
     const after = checksWith(sql);
     proposals[f] = { applies, checksChanged: Object.fromEntries(Object.entries(after).filter(([k, v]) => plain[k] !== v).map(([k, v]) => [k, { before: plain[k], after: v }])) };
     if (!applies.startsWith('error')) {
