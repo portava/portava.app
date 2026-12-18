@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet, RefreshControl,
 } from 'react-native';
@@ -8,6 +8,8 @@ import { ArrowLeft, Clock, Users, DollarSign, MapPin } from 'lucide-react-native
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import { getMatchingRequests, type BuddyRequest } from '../../../src/services/rentABuddy';
+import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadlineClock';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 
 function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => void }) {
   const timeLeft = item.expiresAt
@@ -68,23 +70,39 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
 }
 
 export default function RequestsInbox() {
+  return <OpenRequests key={usePrivateSurfaceKey()} />;
+}
+
+function OpenRequests() {
   const insets = useSafeAreaInsets();
   const [requests, setRequests] = useState<BuddyRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const reads = useRef(0); // the newest read wins
+  const loaded = useRef(false);
+  const now = useDeadlineClock(requests.map((request) => request.expiresAt));
+  const open = requests.filter((request) => !deadlinePassed(request.expiresAt, now));
 
   const load = useCallback(async (silent = false) => {
+    const read = ++reads.current;
     if (!silent) setLoading(true);
-    setError(null);
     const res = await getMatchingRequests();
-    if (!silent) setLoading(false);
+    if (read !== reads.current) return;
+    setLoading(false);
     setRefreshing(false);
+    setError(null);
     if (!res.ok) { setError(res.error); return; }
+    loaded.current = true;
     setRequests(res.data.requests);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  // Requests are matched, cancelled and expire while an offer is being written
+  // on the next screen, so the queue re-reads each time it comes back.
+  usePrivateFocusEffect(useCallback(() => {
+    void load(loaded.current);
+    return () => { reads.current++; };
+  }, [load]));
 
   if (loading) return <TravelLoadingState label="Loading requests…" />;
   if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => load()} />;
@@ -97,12 +115,12 @@ export default function RequestsInbox() {
         </Pressable>
         <View>
           <Text style={s.title}>Traveler Requests</Text>
-          <Text style={s.sub}>{requests.length} open in your city</Text>
+          <Text style={s.sub}>{open.length} open in your city</Text>
         </View>
       </View>
 
       <FlatList
-        data={requests}
+        data={open}
         keyExtractor={(r) => r.id}
         contentContainerStyle={[s.list, { paddingBottom: insets.bottom + space.xxxl }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} />}
