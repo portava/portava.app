@@ -2209,6 +2209,7 @@
     },
     {
       "census": "census-media.md",
+      "review20261217GemControls": "Removing or replacing a Gem photo now invalidates the pending upload. Back and Remove have accessible names. The name and location fields, approximate area choice and media submission contract remain unchanged.",
       "review20261217MergeMain": "Merging origin/main into PR #832 brought main's WatchFeedList changes: each cell receives the feed sessionId, and poster prefetch skips private media references and sources that are not yet hydrated. isActive is still driven from viewability at line 589, and the MD278 mute and MD279 seek anchors hold. No change to media eligibility, ranking or the feed's form.",
       "review20261022quickCreate": "2026-10-22 iPhone fixes (PR #770): MediaQuickCreateSheet.tsx \u2014 its Story / Memory / Event / Trip rows now open their own create screens through CreateHubSheet's route table (they all opened /create, which opens the camera); Plan and Group activity, which have no create screen anywhere, show Soon. No census-media row cites this sheet and no capture/upload verdict is graded on it: NO ROW MOVES, not re-measured. NOTE, not graded here: the same PR adds a client-side media normalizer (src/lib/media/normalizeUpload*.ts \u2014 HEIC to JPEG, longest-edge cap without distortion, quality step-down to 10 MB, EXIF stripped on re-encode) wired into every picker; MD320 (graded W because \"the client has no processing module\") is a candidate for independent re-measurement.",
       "since": "1fe72289b",
@@ -3048,7 +3049,7 @@
         "travel-buddy-standalone/src/services/media/storyForeground.ts": "cf08e0a742724d40e6f81aa192819f0b7fcbf72c",
         "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "3d9817e16d8fecd84336888d0e13d5742471aa94",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "cdb8b84d8ff21ba5126dad1d9f70728f9771c519",
-        "travel-buddy-standalone/app/gems/submit.tsx": "9aa925e4fd07625718633e422cfa6488a33e0e28",
+        "travel-buddy-standalone/app/gems/submit.tsx": "4628a43795c48e2339c0ad5a12b96f42415793a0",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/lib/postcardMediaTransport.ts": "7e5d9d61ff053bb950e4f3d45113775e2f2d99f9",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
@@ -4593,6 +4594,7 @@
     },
     {
       "census": "census-input-intelligence.md",
+      "review20261217GemControls": "Removing or replacing a Gem photo now invalidates the pending upload. Back and Remove have accessible names. The name and location fields, approximate area choice and media submission contract remain unchanged.",
       "since": "a97bfdac0",
       "acknowledgedAt": "2026-10-16",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 8 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
@@ -5018,7 +5020,7 @@
         "artifacts/api-server/src/routes/safeReturn.ts": "25bae9a2c1128e9269f2215eb4f843696f7e8e4d",
         "travel-buddy-standalone/app/search.tsx": "3ec0f67a90880de6b193c40c7ceed84910884f11",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
-        "travel-buddy-standalone/app/gems/submit.tsx": "9aa925e4fd07625718633e422cfa6488a33e0e28"
+        "travel-buddy-standalone/app/gems/submit.tsx": "4628a43795c48e2339c0ad5a12b96f42415793a0"
       },
       "review20261216ChatSuggestions": "G320 still reports send results, regardless of AI availability. The picker uses authorized trip titles, and the composer supplies a confirmed message ID. No new free text collection. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217ClockAndWithdrawal": "The existing zone formatter map now bounds successful and unavailable zones together. Trip labels consume its parts without caching typed text, labels or instants. The message screen only forwards the status loading flag to the cancellation control. No change to suggestions, clipboard handling or user consent.",
