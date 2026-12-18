@@ -148,12 +148,22 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
   });
 
-  it("every column a 3931 write or read names, as the extractor sees it, is a 3931 column", () => {
+  it("every column a 3931 write or read names, as the extractor sees it, is a 3931 column (or 4344's dispute evidence)", () => {
+    const m4344 = readFileSync(join(here, "../migrations/4344_rab_payment_dispute_evidence.sql"), "utf8");
     for (const s of sites) {
       if (![T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS].includes(s.table)) continue;
       const cols = columnsOf(migration, s.table);
+      if (s.table === T_PAYMENTS && /ALTER TABLE public\.rent_buddy_booking_payments ADD COLUMN IF NOT EXISTS disputes jsonb NOT NULL DEFAULT '\{\}'::jsonb;/.test(m4344)) cols.add("disputes");
       for (const c of s.columns) assert.ok(cols.has(c), `${s.table}.${c} (${s.method}, supabaseStore.ts:${s.line})`);
     }
+  });
+
+  it("4344's dispute evidence is read and written by the dispute path alone, so a worker ahead of 4344 fails nothing else", () => {
+    assert.ok(!list(PAYMENT_COLUMNS).includes("disputes"), "not in the payment select every path uses");
+    const full = new Proxy({}, { get: (_t, p) => (p === "amount" ? { amountMinor: 1, currency: "USD" } : p === "components" ? { serviceMinor: 1, payerFeeMinor: 0, tipMinor: 0, taxMinor: 0 } : p === "platformFee" ? { commissionMinor: 0, payerFeeMinor: 0, taxMinor: 0 } : p === "taxCalculationRefs" || p === "bookingPaymentIds" ? [] : "x") });
+    assert.ok(!Object.keys(paymentRow(full as never)).includes("disputes"), "not in the payment row every write uses (a FULL record, as above)");
+    const evidenceSites = sites.filter((s) => s.table === T_PAYMENTS && s.columns.includes("disputes"));
+    assert.equal(evidenceSites.length, 2, "one read and one compare-and-set write");
   });
 
   // What the extractor reads must be what the builder WRITES. A key added to a

@@ -1062,7 +1062,9 @@ it(
         v<>rab_decide_segment('${other}','${handOld}',2000,'fixture finance decision') THEN RAISE EXCEPTION 'card settlement not idempotent'; END IF;
       IF rab_payment_case_evidence('${handOld}')->'payments'->0->'refunds'->0->>'state' IS DISTINCT FROM 'succeeded' THEN RAISE EXCEPTION 'actual refund receipt not linked'; END IF;
       BEGIN
-        UPDATE rent_buddy_booking_payments SET state='disputed' WHERE booking_id='${handOld}';
+        -- 4344: a payment becomes disputed only together with the dispute that says so.
+        UPDATE rent_buddy_booking_payments SET state='disputed', disputes=jsonb_build_object('dp_fixture',jsonb_build_object('reconcile',NULL,
+          'accepted',jsonb_build_object('state','needs_response','amountMinor',amount_minor,'currency',currency,'updatedAt','2026-12-16T09:00:00Z'))) WHERE booking_id='${handOld}';
         IF rab_party_segment_status('${handOld}')->>'currentPaymentState' IS DISTINCT FROM 'issuer_dispute' OR
           rab_party_segment_status('${handOld}')->>'state'<>'reconciled' THEN RAISE EXCEPTION 'historical receipt hid new dispute'; END IF;
         PERFORM rab_finance_followup('${other}','${handOld}',rab_rescue_now()+interval '1 day',NULL);

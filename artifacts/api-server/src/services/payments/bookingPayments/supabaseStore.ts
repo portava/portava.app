@@ -26,11 +26,13 @@ import {
   type BookingPaymentStore,
   type MonthlyPayoutRecord,
   type MonthlyPayoutState,
+  type PaymentCasKey,
   type Read,
   type RecipientRecord,
   type RefundRecord,
   type Write,
 } from "./model.js";
+import { parseDisputeEvidence, projectDisputeEvidence } from "./disputeEvidence.js";
 
 // The five 3931 tables. Every `.from(...)` below spells its table as a string
 // LITERAL, not through these names: check:write-path-columns and
@@ -185,6 +187,17 @@ function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
  */
 function dropUndefined(row: Record<string, unknown>): void {
   for (const k of Object.keys(row)) if (row[k] === undefined) delete row[k];
+}
+
+/**
+ * The compare-and-set predicate (verifier F1): the row still holds what was
+ * read — updated_at, state, intent state and both money counters.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- `sc` is untyped here (supabaseBookingPaymentStore(sc: any)); this adds filters only
+function unchanged(q: any, held: PaymentCasKey): any {
+  const f = q.eq("updated_at", held.updatedAt).eq("state", held.state)
+    .eq("amount_captured_minor", held.amountCapturedMinor).eq("amount_refunded_minor", held.amountRefundedMinor);
+  return held.intentState === null ? f.is("intent_state", null) : f.eq("intent_state", held.intentState);
 }
 
 /** The row for a (partial) payment record. Only the keys present are written. */
@@ -433,12 +446,20 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)").eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
     updatePayment: (id, patch) => touched(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id).select("id")),
-    updatePaymentIfUnchanged: (id, held, patch) => {
-      let q = sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id)
-        .eq("updated_at", held.updatedAt).eq("state", held.state)
-        .eq("amount_captured_minor", held.amountCapturedMinor).eq("amount_refunded_minor", held.amountRefundedMinor);
-      q = held.intentState === null ? q.is("intent_state", null) : q.eq("intent_state", held.intentState);
-      return touched(q.select("id"), true); // zero rows = another write landed first (F1)
+    updatePaymentIfUnchanged: (id, held, patch) =>
+      touched(unchanged(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id), held).select("id"), true), // zero rows = another write landed first (F1)
+    // 4344: the evidence is read by the dispute path alone (not in PAYMENT_COLUMNS),
+    // so a worker running ahead of 4344 fails disputes closed and nothing else.
+    readDisputeEvidence: async (paymentId) => {
+      const r = await one(sc.from("rent_buddy_booking_payments").select("disputes").eq("id", paymentId).maybeSingle(), (row) => parseDisputeEvidence(row["disputes"]));
+      if (!r.ok) return r;
+      return r.value ? readOk(r.value) : readFail("dispute evidence missing or malformed");
+    },
+    recordDisputeEvidence: (id, held, patch) => {
+      const disputeEvidenceWritten: Record<string, unknown> = {
+        state: patch.state, disputes: projectDisputeEvidence(patch.disputes), updated_at: patch.updatedAt,
+      };
+      return touched(unchanged(sc.from("rent_buddy_booking_payments").update(disputeEvidenceWritten).eq("id", id), held).select("id"), true);
     },
     listUnpaidSucceededPayments: (partyId) => {
       let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed"]);

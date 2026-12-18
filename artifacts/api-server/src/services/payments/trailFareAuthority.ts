@@ -358,9 +358,22 @@ export const FUNDING_SNAPSHOT_TTL_S=60;
  * plan appears, with exactly the currencies of their reviewed limits. */
 export type FundingAmounts=Record<string,Record<string,number>>;
 export interface TrailFundingScope {trip:string;version:string;generation:number;request:string;quote:string;surface:string}
-/** The parts of a reviewed optional visit that a paid receipt must match exactly. */
+export interface FundingService {kind:'flight'|'stay'|'activity'|'transport'|'other';issuer:string;occurrence:string;
+  movement?:z.infer<typeof trailMovement>}
+/** The original booking Trips linked to a visit. It is private to the server. */
+export interface FundingBookingProof {request:string;version:string;quote:string;line:number;receipt:string;booking:string;
+  stop:string;service:FundingService}
+/**
+ * The parts of a reviewed optional visit that a paid receipt must match exactly.
+ * Trips forwards its whole reviewed visit. The optional members are checked when
+ * the visit is read, not by the compiler: a visit without its place, duration,
+ * travelers or price earns no credit. `stop`, `booking_service` and `prior` come
+ * together, for a visit linked to its original booking, or not at all.
+ */
 export interface FundingVisit {id:string;source_key:string;source_revision:number;source_receipt:string;quote:string;
-  starts:readonly number[];costs:FundingAmounts}
+  starts:readonly number[];costs:FundingAmounts;
+  place?:string;duration?:number;attendees?:readonly string[];price?:Record<string,number>;
+  stop?:string;booking_service?:FundingService;prior?:FundingBookingProof}
 /** One paid receipt line that funds exactly one visit's cost for its own payer. */
 export interface CreditableReceiptLine {id:string;source_key:string;source_revision:number;source_receipt:string;quote:string;
   start:number;payer:string;currency:string;amount:number;receipt:string;line:number}
@@ -388,7 +401,12 @@ const fundingPlan=z.object({trip:id,request:id,version:id,generation:n,quote:id,
   binding:z.object({surface:name,currency,until:n}).passthrough(),
   people:z.array(z.object({id,facts:z.object({currency_limits:z.record(currency,z.unknown()).optional()}).passthrough()}).passthrough()).min(1),
 }).passthrough();
-const visitReceipt=receipt.extend({terms:serviceTerms});
+const bookedService=serviceTerms.shape.service.strict();
+// A service fact this reader does not know cannot be compared with the review.
+const visitReceipt=receipt.extend({terms:serviceTerms.extend({service:bookedService})});
+const reviewedVisit=z.object({place:id,duration:n.positive(),attendees:z.array(id).min(1),starts:z.array(n).length(1),
+  price:z.record(currency,n),costs:z.record(id,z.record(currency,n)),stop:id.optional(),booking_service:bookedService.optional(),
+  prior:z.object({request:id,version:id,quote:id,line:n,receipt:name,booking:name,stop:id,service:bookedService}).strict().optional()});
 const minor=z.string().regex(/^\d+$/);
 type BudgetRow=History|NativeShare;
 
@@ -418,11 +436,39 @@ function withheldFor(row:BudgetRow,counted:CountedLine,payer:string,visit:Fundin
   if(visit.starts.length!==1) return 'unverified';
   return null;
 }
+const sameMembers=(a:readonly string[],b:readonly string[])=>
+  a.length===b.length && new Set(a).size===a.length && new Set(b).size===b.length && a.every(x=>b.includes(x));
+// Everything the issuer confirmed must be what was reviewed: the service and its
+// stop, place and times, the travelers, the full price and how it is split. A
+// payer need not travel. Amounts alone never show that two visits are the same.
+function confirmsReview(r:z.infer<typeof visitReceipt>,row:BudgetRow,input:FundingVisit) {
+  const parsed=reviewedVisit.safeParse(input);
+  if(!parsed.success) return false;
+  const visit=parsed.data, t=r.terms, b=r.billing;
+  const [ref,booking,native]='binding' in row
+    ? [row.binding.locator,row.binding.booking,row.binding.native_receipt] : [row.locator,row.booking,row.native_receipt];
+  if(t.service.issuer!==r.issuer || t.place!==visit.place || t.start!==visit.starts[0] || t.end!==t.start+visit.duration ||
+    !sameMembers(t.passengers,visit.attendees)) return false;
+  // One bill in one currency. Its shares are the reviewed split and add up to the whole price.
+  if(!isDeepStrictEqual(visit.price,{[t.currency]:t.price}) || b.currency!==t.currency || b.amount_minor!==t.price) return false;
+  const billed=Object.entries(b.shares).filter(([,v])=>v>0);
+  const split=Object.entries(visit.costs).flatMap(([payer,units])=>Object.entries(units).filter(([,v])=>v>0).map(([unit,v])=>({payer,unit,v})));
+  if(billed.reduce((sum,[,v])=>sum+BigInt(v),0n)!==BigInt(t.price) || billed.length!==split.length ||
+    split.some(s=>s.unit!==t.currency || b.shares[s.payer]!==s.v)) return false;
+  // A linked visit names its booking in full. Half a proof is no proof.
+  const {prior,stop,booking_service:service}=visit;
+  // An unlinked review says nothing about a service that ends somewhere else.
+  if(!prior && !stop && !service) return !t.service.movement;
+  if(!prior || !stop || !service) return false;
+  return prior.request===ref.request && prior.version===row.version && prior.quote===ref.quote && prior.line===ref.line &&
+    prior.receipt===native && prior.booking===booking && prior.stop===stop && t.stop===stop &&
+    isDeepStrictEqual(prior.service,service) && isDeepStrictEqual(t.service,service);
+}
 // The receipt is read from its issuer by the original locator. Returns its expiry.
 async function visitReceiptProof(row:BudgetRow,payer:string,visit:FundingVisit,owners?:TrailFareOwners):Promise<number|WithheldReason> {
-  const [issuer,ref,booking,native]='binding' in row
-    ? [row.binding.issuer,row.binding.locator,row.binding.booking,row.binding.native_receipt]
-    : [row.provider,row.locator,row.booking,row.native_receipt];
+  const [issuer,ref,booking,native,settled]='binding' in row
+    ? [row.binding.issuer,row.binding.locator,row.binding.booking,row.binding.native_receipt,row.binding.settlement]
+    : [row.provider,row.locator,row.booking,row.native_receipt,row.settlement];
   const owner=owners?.carriers.get(issuer);
   if(!owner) return 'unverified';
   try {
@@ -435,6 +481,7 @@ async function visitReceiptProof(row:BudgetRow,payer:string,visit:FundingVisit,o
     const share=r.billing.shares[payer];
     if(!share) return 'payer_changed';
     if(share!==row.amount) return 'partial';
+    if(!isDeepStrictEqual(r.settlement,settled) || !confirmsReview(r,row,visit)) return 'unverified';
     if(owner.readCancellation && await owner.readCancellation(ref)!=null) return 'released';
     return r.valid_until;
   } catch {return 'unverified';}
@@ -965,19 +1012,51 @@ export async function openTrailFareIntent(scope:FareScope,index:number,token:str
   } catch {return 'reconciling';}
 }
 
+// The recorder's answer: the dispute's current state, and for a lost dispute
+// the fare its chargeback is posted against.
+const recordedDispute=fareDispute.extend({chargeback:z.object({instruction:id,payer:id,trip:id}).strict().optional()})
+  .refine(d=>(d.state==='lost')===(d.chargeback!==undefined));
+type LedgerPort=import('./bookingPayments/ledgerPostings.js').PaymentLedgerPort;
+type LedgerPosting=import('./bookingPayments/ledgerPostings.js').LedgerPosting;
+
+/**
+ * A lost dispute: the processor returned the disputed amount to the payer's
+ * bank, the reverse of the fare's capture. The key is the dispute's own, so
+ * every delivery of it, in any order, plans this one posting. Different money
+ * under that key is refused by the journal, never posted twice.
+ */
+export function planFareChargeback(processor:string,recipientRef:string|null,disputeRef:string,
+  lost:z.infer<typeof recordedDispute>&{chargeback:{instruction:string;payer:string;trip:string}}):LedgerPosting {
+  return {key:rankingDigest([processor,recipientRef,disputeRef,'chargeback']),kind:'chargeback',
+    fare:{payer:lost.chargeback.payer,trip:lost.chargeback.trip},subjectId:lost.chargeback.instruction,
+    bookingId:lost.chargeback.instruction,processor,currency:lost.currency,occurredAt:lost.at,externalRef:disputeRef,entries:[
+      {account:'user_receivable',partyId:null,amountMinor:lost.amount_minor,reason:'chargeback'},
+      {account:'processor_clearing',partyId:null,amountMinor:-lost.amount_minor,reason:'chargeback'},
+    ]};
+}
+
 /**
  * Records a processor dispute on a trail fare charge, under the trip's funding
- * lock. 'unknown': no trail fare holds this intent. 'mismatch': an unclaimed
- * fare, another currency, more than the fare, or a dispute already bound to
- * another fare. Throws when storage is unavailable, so the webhook is retried.
+ * lock, and posts the chargeback once the dispute is lost. 'unknown': no trail
+ * fare holds this intent. 'mismatch': an unclaimed fare, another currency, more
+ * than the fare, or a dispute already bound to another fare. 'unposted': the
+ * dispute is lost but the journal did not take its chargeback, so the webhook
+ * is retried. Throws when storage is unavailable, for the same reason.
  */
-export async function recordFareDispute(provider:PaymentProvider,snap:import('./PaymentProvider.js').DisputeSnapshot):
-  Promise<'recorded'|'unknown'|'mismatch'|'invalid'> {
+export async function recordFareDispute(provider:PaymentProvider,snap:import('./PaymentProvider.js').DisputeSnapshot,
+  ledger:LedgerPort):Promise<'recorded'|'unknown'|'mismatch'|'invalid'|'unposted'> {
   const result=await rpc('trail_record_fare_dispute',{provider:provider.id,p:{disputeRef:snap.disputeRef,intentRef:snap.intentRef,
     recipientRef:snap.recipientRef,state:snap.state,amount:snap.amount,updatedAt:snap.updatedAt}});
   if(result===null) return 'unknown';
   if(result?.error==='mismatch') return 'mismatch';
-  return fareDispute.safeParse(result).success ? 'recorded' : 'invalid';
+  const current=recordedDispute.safeParse(result);
+  if(!current.success) return 'invalid';
+  // The recorded state decides, not this delivery's: a late opening event after
+  // the loss still finds the chargeback posted, or posts it.
+  if(!current.data.chargeback) return 'recorded';
+  const posted=await ledger.post(planFareChargeback(provider.id,snap.recipientRef,snap.disputeRef,
+    {...current.data,chargeback:current.data.chargeback}));
+  return posted.ok ? 'recorded' : 'unposted';
 }
 export async function reconcileFareCredit(provider:PaymentProvider,parent:PaymentIntentSnapshot,
   snap:import('./PaymentProvider.js').RefundSnapshot,eventId:string) {

@@ -624,6 +624,334 @@ describe("disputes: opened, won, lost (chargeback) — explicit and booked", () 
   });
 });
 
+// ── Booking dispute order (2026-12-16): each dispute's closed outcome survives any delivery order ──
+//
+// The delivery receipt stops a repeat of ONE processed event id. An older
+// dispute event carries its own id, so it is not a repeat: before this fix the
+// LAST dispute event to arrive set the payment's state, and a closure delivered
+// before its opening ended `disputed`. Every dispute's accepted facts are now
+// held on the payment row (4344), keyed by the provider's dispute reference and
+// ordered by the payment fold's rule for that one dispute: time, then open
+// before closed. Disputes are never ordered against each other. A report that
+// contradicts a closed dispute is held for a person, never applied.
+describe("dispute events in any order: each dispute's closed outcome stands", () => {
+  type Delivery = ReturnType<FakePaymentProvider["control"]["webhooks"]["deliver"]>[number];
+  const closedState = { won: "succeeded", lost: "reversed" } as const;
+  const chargebacks = () => [...w.ledger.postings.values()].filter((x) => x.kind === "chargeback");
+  const run = (d: Delivery) => processPaymentWebhook(w.deps, d);
+  const stateOf = (paymentId: string) => w.store.payments.get(paymentId)?.state;
+  async function evidenceOf(paymentId: string, ref: string) {
+    const r = await w.store.readDisputeEvidence(paymentId);
+    assert.ok(r.ok, "evidence readable");
+    return r.value[ref];
+  }
+  /** A paid booking whose one dispute was opened and closed at the provider; neither event delivered yet. */
+  async function closedDispute(outcome: "won" | "lost") {
+    const paymentId = await paidBooking(w);
+    const p = w.store.payments.get(paymentId)!;
+    const d = w.fake.control.openDispute(p.intentRef!, "fraudulent");
+    w.fake.control.resolveDispute(d.disputeRef, outcome);
+    const [opening, closure] = w.fake.control.webhooks.deliver();
+    assert.ok(opening && closure && /dispute\.created/.test(opening.rawBody) && /dispute\.closed/.test(closure.rawBody), "premise: the opening, then the closure");
+    return { paymentId, ref: d.disputeRef, opening, closure };
+  }
+  /** `d` signed again under a NEW event id with its dispute facts changed: a resend carrying stale or conflicting facts. */
+  function resent(d: Delivery, id: string, change: (x: Record<string, unknown>) => Record<string, unknown> = (x) => x): Delivery {
+    const env = JSON.parse(d.rawBody) as { id: string; data: { kind: string; dispute: Record<string, unknown> } };
+    return w.fake.control.webhooks.signRawBody(JSON.stringify({ ...env, id, data: { ...env.data, dispute: change(env.data.dispute) } }), d.endpoint);
+  }
+  const updatedAtOf = (d: Delivery) => (JSON.parse(d.rawBody) as { data: { dispute: { updatedAt: string } } }).data.dispute.updatedAt;
+  const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
+
+  for (const outcome of ["won", "lost"] as const) {
+    it(`${outcome}: either order, every event twice, ends ${closedState[outcome]} with ${outcome === "lost" ? "one chargeback" : "no chargeback"}`, async () => {
+      for (const order of [[0, 1], [1, 0]]) {
+        w = world();
+        const paymentId = await paidBooking(w);
+        const p = w.store.payments.get(paymentId)!;
+        const d = w.fake.control.openDispute(p.intentRef!, "fraudulent");
+        w.fake.control.resolveDispute(d.disputeRef, outcome);
+        const statuses = await deliverAll(w, { order, duplicates: 1 });
+        assert.deepEqual(statuses, [200, 200, 200, 200], `order ${order.join(",")}`);
+        assert.equal(stateOf(paymentId), closedState[outcome], `order ${order.join(",")}`);
+        assert.equal(chargebacks().length, outcome === "lost" ? 1 : 0, `order ${order.join(",")}`);
+        if (outcome === "lost") assert.equal(chargebacks()[0]!.key, `rabpay:${paymentId}:dispute:${d.disputeRef}:lost`);
+      }
+    });
+
+    it(`${outcome}: the older opening resent under a NEW event id after the closure is stale`, async () => {
+      const { paymentId, opening, closure } = await closedDispute(outcome);
+      assert.equal((await run(closure)).httpStatus, 200);
+      const r = await run(resent(opening, "evt_resent_opening"));
+      assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
+      assert.equal(r.body["outcome"], "stale");
+      assert.equal(stateOf(paymentId), closedState[outcome]);
+      assert.equal(chargebacks().length, outcome === "lost" ? 1 : 0);
+    });
+
+    it(`${outcome}: at the same instant a closure outranks an opening, whichever arrives first`, async () => {
+      for (const closureFirst of [false, true]) {
+        w = world();
+        const { paymentId, opening, closure } = await closedDispute(outcome);
+        const sameTime = resent(closure, "evt_same_instant_closure", (x) => ({ ...x, updatedAt: updatedAtOf(opening) }));
+        for (const d of closureFirst ? [sameTime, opening] : [opening, sameTime]) assert.equal((await run(d)).httpStatus, 200);
+        assert.equal(stateOf(paymentId), closedState[outcome], `closure first: ${closureFirst}`);
+        assert.equal(chargebacks().length, outcome === "lost" ? 1 : 0);
+      }
+    });
+
+    it(`${outcome}: an opening reported AFTER the closure contradicts it, so it is held for reconciliation and changes nothing booked — in either order`, async () => {
+      for (const reopenedFirst of [false, true]) {
+        w = world();
+        const { paymentId, ref, opening, closure } = await closedDispute(outcome);
+        const reopened = resent(opening, "evt_reopened", (x) => ({ ...x, updatedAt: later(updatedAtOf(closure), 60_000) }));
+        for (const d of reopenedFirst ? [reopened, closure] : [closure, reopened]) assert.equal((await run(d)).httpStatus, 200, "recorded, so the provider stops retrying");
+        const e = await evidenceOf(paymentId, ref);
+        assert.equal(e?.accepted?.state, outcome, `the closure is accepted (reopened first: ${reopenedFirst})`);
+        assert.equal(e?.reconcile?.reason, "reopened_after_close");
+        assert.equal(e?.reconcile?.state, "needs_response");
+        assert.equal(stateOf(paymentId), outcome === "lost" ? "reversed" : "disputed", "a held contradiction keeps the payment out of payouts; a loss stays reversed");
+        assert.equal(chargebacks().length, outcome === "lost" ? 1 : 0);
+      }
+    });
+  }
+
+  it("the same dispute reported with the OTHER outcome needs reconciliation: nothing flips and nothing is booked twice", async () => {
+    for (const first of ["won", "lost"] as const) {
+      w = world();
+      const { paymentId, ref, closure } = await closedDispute(first);
+      assert.equal((await run(closure)).httpStatus, 200);
+      const other = first === "won" ? "lost" : "won";
+      const flipped = resent(closure, "evt_flipped", (x) => ({ ...x, state: other }));
+      assert.equal((await run(flipped)).httpStatus, 200);
+      assert.equal((await run(resent(closure, "evt_flipped_again", (x) => ({ ...x, state: other })))).body["outcome"], "stale", "the same contradiction again is already held");
+      const e = await evidenceOf(paymentId, ref);
+      assert.equal(e?.accepted?.state, first);
+      assert.equal(e?.reconcile?.reason, "outcome_changed");
+      assert.equal(e?.reconcile?.state, other);
+      assert.equal(stateOf(paymentId), first === "lost" ? "reversed" : "disputed");
+      assert.equal(chargebacks().length, first === "lost" ? 1 : 0, "no chargeback is posted or withdrawn on a contradiction");
+    }
+  });
+
+  it("insufficient evidence — another currency, more than the charge — is held for reconciliation and books nothing", async () => {
+    for (const change of [(x: Record<string, unknown>) => ({ ...x, amount: { amountMinor: 4400, currency: "EUR" } }), (x: Record<string, unknown>) => ({ ...x, amount: { amountMinor: 4401, currency: "USD" } })]) {
+      w = world();
+      const { paymentId, ref, closure } = await closedDispute("lost");
+      assert.equal((await run(resent(closure, "evt_odd_loss", change))).httpStatus, 200);
+      const e = await evidenceOf(paymentId, ref);
+      assert.equal(e?.accepted, null, "nothing was accepted");
+      assert.ok(e?.reconcile?.reason === "currency_differs" || e?.reconcile?.reason === "exceeds_charge");
+      assert.equal(stateOf(paymentId), "disputed");
+      assert.equal(chargebacks().length, 0);
+    }
+  });
+
+  it("a second dispute is ordered on its own: an older first dispute still counts after every newer event of the second", async () => {
+    const paymentId = await paidBooking(w);
+    const p = w.store.payments.get(paymentId)!;
+    const d1 = w.fake.control.openDispute(p.intentRef!, "fraudulent");
+    const d2 = w.fake.control.openDispute(p.intentRef!, "duplicate");
+    w.fake.control.resolveDispute(d2.disputeRef, "won");
+    const [o1, o2, c2] = w.fake.control.webhooks.deliver();
+    for (const d of [c2!, o2!, o1!]) assert.equal((await run(d)).httpStatus, 200);
+    assert.equal(stateOf(paymentId), "disputed", "the first dispute is still open although every event of the second is newer");
+    w.fake.control.resolveDispute(d1.disputeRef, "lost");
+    assert.deepEqual(await deliverAll(w), [200]);
+    assert.equal(stateOf(paymentId), "reversed");
+    assert.deepEqual(chargebacks().map((x) => x.key), [`rabpay:${paymentId}:dispute:${d1.disputeRef}:lost`], "only the lost dispute is booked");
+  });
+
+  it("two losses that together exceed the charge: the second is held for reconciliation, not booked", async () => {
+    const paymentId = await paidBooking(w);
+    const p = w.store.payments.get(paymentId)!;
+    const d1 = w.fake.control.openDispute(p.intentRef!, "fraudulent");
+    const d2 = w.fake.control.openDispute(p.intentRef!, "duplicate");
+    w.fake.control.resolveDispute(d1.disputeRef, "lost");
+    w.fake.control.resolveDispute(d2.disputeRef, "lost");
+    assert.deepEqual(await deliverAll(w), [200, 200, 200, 200]);
+    assert.equal(chargebacks().length, 1);
+    assert.equal((await evidenceOf(paymentId, d2.disputeRef))?.reconcile?.reason, "exceeds_charge");
+    assert.equal(stateOf(paymentId), "reversed");
+  });
+
+  for (const outcome of ["won", "lost"] as const) {
+    it(`${outcome}: concurrent deliveries that both read before either writes end ${closedState[outcome]}, whichever write lands first`, async () => {
+      for (const firstWriter of ["closure", "opening"] as const) {
+        w = world();
+        const { paymentId, opening, closure } = await closedDispute(outcome);
+        const realRead = w.store.readDisputeEvidence;
+        const realWrite = w.store.recordDisputeEvidence;
+        let reads = 0;
+        let bothRead: () => void = () => {};
+        const ready = new Promise<void>((res) => { bothRead = res; });
+        let firstLanded: () => void = () => {};
+        const landed = new Promise<void>((res) => { firstLanded = res; });
+        w.store.readDisputeEvidence = async (id) => { const r = await realRead(id); if (++reads === 2) bothRead(); return r; };
+        w.store.recordDisputeEvidence = async (id, held, patch) => {
+          await ready;
+          const isClosure = Object.values(patch.disputes).some((e) => e.accepted?.state === "won" || e.accepted?.state === "lost");
+          const mine = isClosure ? "closure" : "opening";
+          if (mine !== firstWriter) await landed;
+          const r = await realWrite(id, held, patch);
+          if (mine === firstWriter) firstLanded();
+          return r;
+        };
+        const results = await Promise.all([run(opening), run(closure)]);
+        w.store.readDisputeEvidence = realRead;
+        w.store.recordDisputeEvidence = realWrite;
+        assert.deepEqual(results.map((r) => r.httpStatus), [200, 200], JSON.stringify(results.map((r) => r.body)));
+        assert.ok(reads >= 3, "premise: the delivery whose write was refused read again");
+        assert.equal(stateOf(paymentId), closedState[outcome], `first writer: ${firstWriter}`);
+        assert.equal(chargebacks().length, outcome === "lost" ? 1 : 0);
+      }
+    });
+  }
+
+  it("a won dispute after a FULL refund leaves the payment refunded, in either order: no credit and no payout eligibility come back", async () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      w = world();
+      await paidBooking(w);
+      w.clock.now = new Date("2026-08-15T00:00:00.000Z");
+      const r = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
+      assert.equal(r.httpStatus, 202, JSON.stringify(r.body));
+      await deliverAll(w);
+      const p = [...w.store.payments.values()][0]!;
+      assert.equal(p.state, "refunded");
+      const books = canonicalBooks();
+      const d = w.fake.control.openDispute(p.intentRef!, "fraudulent");
+      w.fake.control.resolveDispute(d.disputeRef, "won");
+      assert.deepEqual(await deliverAll(w, { order }), [200, 200]);
+      assert.equal(w.store.payments.get(p.id)?.state, "refunded", `not partially_refunded, which a payout would take again (order ${order.join(",")})`);
+      assert.equal(canonicalBooks(), books, "a won dispute books nothing");
+      assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus, "refunded");
+    }
+  });
+
+  it("a won dispute after a PARTIAL refund leaves exactly the refunded part refunded, in either order", async () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      w = world();
+      await paidBooking(w);
+      const r = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100 });
+      assert.equal(r.httpStatus, 202, JSON.stringify(r.body));
+      await deliverAll(w);
+      const p = [...w.store.payments.values()][0]!;
+      const books = canonicalBooks();
+      const d = w.fake.control.openDispute(p.intentRef!, "fraudulent");
+      w.fake.control.resolveDispute(d.disputeRef, "won");
+      assert.deepEqual(await deliverAll(w, { order }), [200, 200]);
+      const after = w.store.payments.get(p.id)!;
+      assert.equal(after.state, "partially_refunded", `order ${order.join(",")}`);
+      assert.equal(after.amountRefundedMinor, 1100);
+      assert.equal(canonicalBooks(), books);
+    }
+  });
+
+  it("dispute events change nothing but the state: amounts, tax, commission, tip, payout link and booking history stay", async () => {
+    const { paymentId, closure, opening } = await closedDispute("lost");
+    const before = w.store.payments.get(paymentId)!;
+    const bookingWrites = w.store.bookingStatusWrites.length;
+    for (const d of [closure, opening]) assert.equal((await run(d)).httpStatus, 200);
+    const after = w.store.payments.get(paymentId)!;
+    const rest = (p: object) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "state" && k !== "updatedAt"));
+    assert.equal(after.state, "reversed");
+    assert.ok(Date.parse(after.updatedAt) > Date.parse(before.updatedAt));
+    assert.deepEqual(rest(after), rest(before));
+    assert.equal(w.store.bookingStatusWrites.length, bookingWrites, "a dispute writes no booking status");
+    assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus, "captured");
+  });
+
+  it("the evidence cannot be read: nothing is written or booked, and the provider's retry applies it", async () => {
+    const { paymentId, closure } = await closedDispute("lost");
+    w.store.failNext("readDisputeEvidence");
+    assert.equal((await run(closure)).httpStatus, 503);
+    assert.equal(stateOf(paymentId), "succeeded");
+    assert.equal(chargebacks().length, 0);
+    assert.equal((await run(closure)).httpStatus, 200);
+    assert.equal(stateOf(paymentId), "reversed");
+  });
+
+  it("the evidence write fails: nothing is booked, and the provider's retry applies it", async () => {
+    const { paymentId, closure } = await closedDispute("lost");
+    w.store.failNext("recordDisputeEvidence");
+    assert.equal((await run(closure)).httpStatus, 503);
+    assert.equal(stateOf(paymentId), "succeeded");
+    assert.equal(chargebacks().length, 0);
+    assert.equal((await run(closure)).httpStatus, 200);
+    assert.equal(stateOf(paymentId), "reversed");
+    assert.equal(chargebacks().length, 1);
+  });
+
+  it("the chargeback cannot be posted after the loss is recorded: the loss holds the payment and ANY later delivery of that dispute posts it", async () => {
+    const { paymentId, opening, closure } = await closedDispute("lost");
+    w.ledger.setAvailable(false);
+    assert.equal((await run(closure)).httpStatus, 503, "not acknowledged while the chargeback is owed");
+    assert.equal(stateOf(paymentId), "reversed", "the recorded loss already keeps the payment out of payouts");
+    assert.equal(chargebacks().length, 0);
+    w.ledger.setAvailable(true);
+    const late = await run(opening);
+    assert.equal(late.httpStatus, 200);
+    assert.equal(late.body["outcome"], "stale", "the older opening changes nothing…");
+    assert.equal(chargebacks().length, 1, "…but it re-asserts the chargeback the loss owes");
+    assert.equal((await run(w.fake.control.webhooks.redeliver(JSON.parse(closure.rawBody).id))).httpStatus, 200);
+    assert.equal(chargebacks().length, 1);
+    assert.equal(w.ledger.replays(), 1, "the closure's retry replayed the same posting");
+  });
+
+  it("the receipt cannot be marked after the posting: the redelivery converges without a second chargeback", async () => {
+    const { paymentId, closure } = await closedDispute("lost");
+    w.store.failNext("markWebhookEventProcessed");
+    assert.equal((await run(closure)).httpStatus, 503);
+    assert.equal(chargebacks().length, 1);
+    const again = await run(w.fake.control.webhooks.redeliver(JSON.parse(closure.rawBody).id));
+    assert.equal(again.httpStatus, 200);
+    assert.equal(stateOf(paymentId), "reversed");
+    assert.equal(chargebacks().length, 1);
+    assert.equal(w.ledger.replays(), 1);
+  });
+
+  it("a writer that ignores the evidence (an older worker) cannot move a lost or open dispute's payment back", async () => {
+    const lost = await closedDispute("lost");
+    assert.equal((await run(lost.closure)).httpStatus, 200);
+    assert.equal((await w.store.updatePayment(lost.paymentId, { state: "disputed" })).ok, false, "a stale opening's blind write is refused");
+    assert.equal((await w.store.updatePayment(lost.paymentId, { state: "succeeded" })).ok, false);
+    assert.equal(stateOf(lost.paymentId), "reversed");
+    w = world();
+    const open = await closedDispute("won");
+    assert.equal((await run(open.opening)).httpStatus, 200);
+    assert.equal((await w.store.updatePayment(open.paymentId, { state: "succeeded" })).ok, false, "an open dispute keeps the payment disputed");
+    assert.equal(stateOf(open.paymentId), "disputed");
+  });
+
+  it("a writer that ignores the evidence decides no dispute at all, and every other write still lands (4344's fence)", async () => {
+    const won = await closedDispute("won");
+    const blind = (state: "succeeded" | "disputed" | "reversed" | "partially_refunded") => w.store.updatePayment(won.paymentId, { state, updatedAt: w.deps.now().toISOString() });
+    for (const state of ["succeeded", "disputed", "reversed", "partially_refunded"] as const) assert.equal((await blind(state)).ok, false, `before any evidence: ${state}`);
+    assert.equal((await run(won.closure)).httpStatus, 200);
+    for (const state of ["succeeded", "disputed", "reversed", "partially_refunded"] as const) assert.equal((await blind(state)).ok, false, `after a win: ${state}`);
+    assert.equal(stateOf(won.paymentId), "succeeded");
+    const held = w.store.payments.get(won.paymentId)!;
+    assert.equal((await w.store.updatePayment(won.paymentId, { payoutId: null, updatedAt: w.deps.now().toISOString() })).ok, true, "a payout names no state");
+    assert.equal((await w.store.updatePaymentIfUnchanged(won.paymentId, w.store.payments.get(won.paymentId)!, { state: held.state, lastSnapshot: null })).ok, true, "an intent event writes its snapshot too");
+    assert.equal((await run(won.opening)).body["outcome"], "stale");
+  });
+
+  it("a payment reversed before 4344 (no evidence yet) is never un-reversed by another dispute, open or won", async () => {
+    const { paymentId, opening, closure } = await closedDispute("won");
+    const p = w.store.payments.get(paymentId)!;
+    w.store.payments.set(paymentId, { ...p, state: "reversed" }); // a loss the old worker booked; the replay has not seeded it yet
+    assert.equal((await run(opening)).httpStatus, 200);
+    assert.equal(stateOf(paymentId), "reversed", "an open dispute does not turn a booked reversal back into `disputed`");
+    assert.equal((await run(closure)).httpStatus, 200);
+    assert.equal(stateOf(paymentId), "reversed");
+  });
+
+  /** Every posting and balance, as one comparable text. */
+  function canonicalBooks(): string {
+    return JSON.stringify([...w.ledger.postings.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+});
+
 describe("payout eligibility is current and bound to the recorded provider", () => {
   async function finalisedPayment() {
     const paymentId = await paidBooking(w);
