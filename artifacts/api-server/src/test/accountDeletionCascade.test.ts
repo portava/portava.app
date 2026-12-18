@@ -179,8 +179,8 @@ describe("media event erasure boundary", () => {
     const outcome = await executeAccountDeletion(client, USER_ID, { ...PERMANENT_DELETION_TEST_OPTIONS });
     assert.equal(outcome.ok, true, JSON.stringify(outcome.steps));
     assert.equal(client._ops[0]?.table, "rpc:account_deletion_terminal_ready");
-    assert.equal(client._ops[1]?.table, "rpc:claim_account_permanent_deletion");
-    assert.deepEqual(client._ops.slice(2, 4).map(op => op.table), ["user_deletion_requests", "rpc:erase_media_events_for_actor"]);
+    const { before, after } = aroundClaim(client); assert.ok(before.length > 0 && before.every(op => op.op === "select"), "only reads precede the claim");
+    assert.deepEqual(after.slice(0, 2).map(op => op.table), ["user_deletion_requests", "rpc:erase_media_events_for_actor"]);
     assert.equal(outcome.steps[0]?.step, "erase_account_media_events");
     assert.equal(outcome.deletedCounts.media_events, 0);
     assert.ok(opFor(client, "media_assets", "select"));
@@ -626,7 +626,7 @@ describe("executeAccountDeletion — merged legacy cascade steps", () => {
     const comments = (c._ops as any[]).find(op => op.table === "rpc:erase_account_post_comments");
     assert.equal(comments.args.p_actor, USER_ID);
     assert.equal(comments.args.p_content_only, false);
-    assert.equal(comments.args.p_token, (c._ops as any[])[1].args.p_token);
+    assert.equal(comments.args.p_token, (aroundClaim(c).claim as any).args.p_token);
     assert.equal(opFor(c, "posts_comments", "delete"), undefined, "no direct cascading parent delete");
     for (const t of ["post_reactions", "post_shares", "post_saves", "posts_likes", "comment_likes"]) {
       assert.deepEqual(opFor(c, t, "delete")!.filters, [["eq", "user_id", USER_ID]], `${t} scoped to user`);
@@ -814,9 +814,15 @@ describe("claim evidence and incomplete schema", () => {
     const result = await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
     assert.equal(result.ok, false);
     assert.match(result.steps[0]!.error ?? "", /reconcile/);
-    assert.deepEqual(client._ops.map((op: Op) => op.table), [
-      "rpc:account_deletion_terminal_ready", "rpc:claim_account_permanent_deletion", "user_deletion_requests",
-    ]);
+    const { before, after } = aroundClaim(client); assert.ok(before.every(op => op.op === "select"));
+    assert.deepEqual(after.map((op: Op) => op.table), ["user_deletion_requests"]);
     assert.deepEqual(client._authDeleted, []);
   });
 });
+
+/** Erasure holds are read between the schema check and the claim. */
+function aroundClaim(c: { _ops: Op[] }): { claim: Op; before: Op[]; after: Op[] } {
+  const at = c._ops.findIndex(op => op.table === "rpc:claim_account_permanent_deletion");
+  assert.ok(at > 0, "the deletion was claimed");
+  return { claim: c._ops[at]!, before: c._ops.slice(1, at), after: c._ops.slice(at + 1) };
+}

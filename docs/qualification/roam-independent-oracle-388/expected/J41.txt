@@ -1,0 +1,140 @@
+J41  Late-offer consent withdrawn and the delivery worker dies mid-send
+scoring: scored   tags: last-call, changed-consent, process-death, retry   requirements: R-60, R-66, R-67, R-81
+
+--- legal history 10n ---
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=1 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=13  B request @S party=1 checkpoint=1 [intent b1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   5. t=14  C request @S party=1 checkpoint=1 [intent c1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   6. t=170  host lastcall_release @L
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   7. t=170  system lastcall_issue @L
+      -> ok | issued [A, B, C] suppressed {}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:valid<176 job queued provider 0 B->L:1:valid<176 job queued provider 0 C->L:1:valid<176 job queued provider 0
+      note: Offers are nonexclusive: all three are issued and none holds a seat.
+   8. t=170  B set_consent kind="late" value=false
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:valid<176 job queued provider 0 B->L:1:withdrawn<176 job queued provider 0 C->L:1:valid<176 job queued provider 0
+   9. t=171  system lastcall_dispatch @L owner="B"
+      -> ok | job suppressed | suppressed_because withdrawn | provider_acceptances 0
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:valid<176 job queued provider 0 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job queued provider 0
+      note: Consent changed before any send: the notice is suppressed.
+  10. t=171  PROCESS DIES during: system lastcall_dispatch @L owner="A"  => not_committed
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:valid<176 job queued provider 0 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job queued provider 0
+      note: The worker dies while sending. The provider either accepted the notice or did not.
+  11. t=171  A set_consent kind="late" value=false
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:withdrawn<176 job queued provider 0 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job queued provider 0
+  12. t=172  system lastcall_dispatch @L owner="A"
+      -> ok | job suppressed | suppressed_because withdrawn | provider_acceptances 0
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:withdrawn<176 job suppressed provider 0 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job queued provider 0
+      note: Recovery looks up the original provider key. A prior acceptance is reconciled without another send even though consent has changed; with no prior acceptance the changed consent suppresses the send.
+  13. t=173  system lastcall_dispatch @L owner="C"
+      -> ok | job suppressed | suppressed_because window_missed | provider_acceptances 0
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:withdrawn<176 job suppressed provider 0 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job suppressed provider 0
+      note: An unsent job that missed its send window expires.
+
+--- legal history 10c ---
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=1 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=13  B request @S party=1 checkpoint=1 [intent b1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   5. t=14  C request @S party=1 checkpoint=1 [intent c1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   6. t=170  host lastcall_release @L
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   7. t=170  system lastcall_issue @L
+      -> ok | issued [A, B, C] suppressed {}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:valid<176 job queued provider 0 B->L:1:valid<176 job queued provider 0 C->L:1:valid<176 job queued provider 0
+      note: Offers are nonexclusive: all three are issued and none holds a seat.
+   8. t=170  B set_consent kind="late" value=false
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:valid<176 job queued provider 0 B->L:1:withdrawn<176 job queued provider 0 C->L:1:valid<176 job queued provider 0
+   9. t=171  system lastcall_dispatch @L owner="B"
+      -> ok | job suppressed | suppressed_because withdrawn | provider_acceptances 0
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:valid<176 job queued provider 0 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job queued provider 0
+      note: Consent changed before any send: the notice is suppressed.
+  10. t=171  PROCESS DIES during: system lastcall_dispatch @L owner="A"  => committed
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:valid<176 job accepted provider 1 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job queued provider 0
+      note: The worker dies while sending. The provider either accepted the notice or did not.
+  11. t=171  A set_consent kind="late" value=false
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:withdrawn<176 job accepted provider 1 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job queued provider 0
+  12. t=172  system lastcall_dispatch @L owner="A"
+      -> ok | job accepted | provider_acceptances 1
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:withdrawn<176 job accepted provider 1 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job queued provider 0
+      note: Recovery looks up the original provider key. A prior acceptance is reconciled without another send even though consent has changed; with no prior acceptance the changed consent suppresses the send.
+  13. t=173  system lastcall_dispatch @L owner="C"
+      -> ok | job suppressed | suppressed_because window_missed | provider_acceptances 0
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied B:1:capacity_denied C:1:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:1:withdrawn<176 job accepted provider 1 B->L:1:withdrawn<176 job suppressed provider 0 C->L:1:valid<176 job suppressed provider 0
+      note: An unsent job that missed its send window expires.

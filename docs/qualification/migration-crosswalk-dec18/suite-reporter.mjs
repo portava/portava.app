@@ -1,0 +1,14 @@
+// One JSON line per finished test, so runs on different databases can be compared by name.
+import { basename } from 'node:path';
+export default async function* report(source) {
+  for await (const { type, data } of source) {
+    if (type !== 'test:pass' && type !== 'test:fail') continue;
+    const e = data.details?.error;
+    const cause = e?.cause ?? e;
+    yield JSON.stringify({
+      file: basename(data.file ?? ''), name: data.name, nesting: data.nesting, kind: data.details?.type ?? 'test',
+      status: data.todo !== undefined ? 'todo' : data.skip !== undefined ? 'skip' : type === 'test:pass' ? 'pass' : 'fail', failure: e?.failureType,
+      error: type === 'test:fail' ? String(cause?.message ?? cause ?? '').replace(/\n--- script ---[\s\S]*/, '').slice(0, 600) : undefined,
+    }) + '\n';
+  }
+}

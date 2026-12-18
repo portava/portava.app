@@ -146,7 +146,10 @@ router.get('/me/notifications', async (req, res) => {
     const { notifications, total, hasMore } = await svc.list({
       userId: user.id, category, priority, unreadOnly, limit, offset, since, before,
     });
-    let nextCursor: string | null = null;
+    // A walk started on an older API can reach an all-retired offset page.
+    // Omit the cursor to keep offset paging alive. Null means end of inbox.
+    const emptyMiddle = offset > 0 && !notifications.length && offset + limit < total;
+    let nextCursor: string | null | undefined = emptyMiddle ? undefined : null;
     if (hasMore) {
       const last = notifications.at(-1);
       const position = inboxPosition.parse([1, scope, last?.createdAt, last?.id]);

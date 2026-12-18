@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# run-suites.sh <arm>[+<proposal letters>] <release|pr827> [shards]
+# Builds one replayed database, clones the stopped cluster once per shard and runs
+# that tree's database suites against the clones. Suites stay serial within a
+# shard, as scripts/local-db/run-tests.sh requires, and every arm uses the same
+# split, so arms can be compared test by test. "shared-ci+a" applies proposals/a-*.sql
+# to this disposable database first. Writes $OUT/suites/<tree>/<arm>/.
+set -euo pipefail
+arm=$1; tree=$2; shards=${3:-4}
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+[ "$tree" = release ] && api="$root/artifacts/api-server" || api="$root/pr827/artifacts/api-server"
+out="$OUT/suites/$tree/$arm"; mkdir -p "$out"
+work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/suites.XXXXXX")
+opts="-c shared_preload_libraries=pg_cron -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024 -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+# The cron launcher stays connected to its database. Several suites copy portava_local
+# with CREATE DATABASE ... TEMPLATE, which that connection blocks, so it moves to
+# "postgres" once the migrations have run (as scripts/local-db/prepare-ci-template.sh does).
+start() { mkdir -p "$1.sock"; pg_ctl -D "$1" -l "$1.log" -w start -o "-h 127.0.0.1 -p $2 -k $1.sock -c cron.database_name=$3 $opts" >/dev/null; }
+
+initdb -U postgres -D "$work/base" --auth=trust --locale=C.UTF-8 -E UTF8 >/dev/null
+start "$work/base" 54340 portava_local
+export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:54340/portava_local"
+LOCAL_DB_TO=4044 LOCAL_DB_WORK="$work/up" bash "$root/artifacts/api-server/scripts/local-db/up.sh" | tail -n 1
+CROSSWALK_FIXTURE=off node "$here/replay.mjs" "${arm%%+*}" --pr827 "$root/pr827/artifacts/api-server/src/migrations" --out "$work/replay"
+psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c 'DROP EVENT TRIGGER crosswalk_ddl' -c 'DROP EVENT TRIGGER crosswalk_drop' -c 'DROP SCHEMA crosswalk CASCADE' 2>/dev/null
+if [[ $arm == *+* ]]; then
+  letters=${arm#*+}
+  for ((i = 0; i < ${#letters}; i++)); do psql -X -q -v ON_ERROR_STOP=1 -1 "$LOCAL_DB_URL" -f "$here"/proposals/"${letters:i:1}"-*.sql; done
+fi
+pg_ctl -D "$work/base" -m fast -w stop >/dev/null
+
+first=postconditionAmendments.db.test.ts
+if [ "$tree" = release ]; then
+  mapfile -t files < <(cd "$api/src/test/db" && ls ./*.db.test.ts | sed 's#^\./##' | grep -vxF "$first")
+else
+  # Only the suites the release tree does not have: the shared ones run above.
+  mapfile -t files < <(comm -23 <(cd "$api/src/test/db" && ls | grep 'db\.test\.ts$' | sort) <(cd "$root/artifacts/api-server/src/test/db" && ls | grep 'db\.test\.ts$' | sort))
+  first=''
+fi
+echo "$tree suites on $arm: $(( ${#files[@]} + $([ -n "$first" ] && echo 1 || echo 0) )) files, $shards shards"
+
+[[ "$shards" =~ ^[1-9][0-9]*$ && ${#files[@]} -gt 0 ]] || exit 2
+# Capture the expected files before launching any workers. A missing shard can
+# otherwise disappear from all three histories without changing their totals.
+printf '%s\n' "${files[@]}" > "$out/expected-files.txt"
+if [ -n "$first" ]; then printf '%s\n' "$first" >> "$out/expected-files.txt"; fi
+pids=()
+for ((s = 0; s < shards; s++)); do
+  (
+    cp -a "$work/base" "$work/s$s"; rm -f "$work/s$s/postmaster.pid"
+    start "$work/s$s" $((54341 + s)) postgres
+    export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$((54341 + s))/portava_local"
+    PORTAVA_TEST_CLUSTER_ID=$(psql -X -At "$LOCAL_DB_URL" -c 'SELECT system_identifier FROM pg_control_system()'); export PORTAVA_TEST_CLUSTER_ID
+    export SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy LOCAL_DB_WORK="$work/t$s" TMPDIR="$work/t$s"
+    mkdir -p "$TMPDIR"; cd "$api"
+    status=0
+    run() {
+      # Keep collecting other shards, but propagate the exit and missing output.
+      local code=0
+      node --import tsx/esm --test --test-concurrency=1 --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$1" "${@:2}" || code=$?
+      echo "$code" > "${1%.jsonl}.exit"
+      [[ "$code" == 0 ]] || status=1
+      [[ -s "$1" ]] || status=1
+    }
+    if [ "$s" = 0 ] && [ -n "$first" ]; then run "$out/first.jsonl" "src/test/db/$first"; fi
+    mine=(); for ((i = s; i < ${#files[@]}; i += shards)); do mine+=("src/test/db/${files[$i]}"); done
+    [ ${#mine[@]} -eq 0 ] || run "$out/shard-$s.jsonl" "${mine[@]}"
+    exit "$status"
+  ) > "$out/shard-$s.log" 2>&1 & pids+=($!)
+done
+rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
+node "$here/check-suites.mjs" --dir "$out" --tree "$tree" --order "$arm" --required "$root/artifacts/api-server/scripts/local-db/run-tests.sh" || rc=1
+exit $rc

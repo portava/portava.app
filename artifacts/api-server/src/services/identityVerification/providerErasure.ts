@@ -54,15 +54,15 @@ export interface ProviderErasureResult {
  *
  * @param providerFactory injected only by tests; production always uses the
  *   env-driven factory, which refuses the mock in production (invariant 4).
- */
+ * @param journal present for a permanent deletion: each request is sent at most once. */
 export async function requestProviderDeletionForUser(
   db: SupabaseClient,
   userId: string,
-  providerFactory: () => IdentityVerificationProvider = getIdentityProvider,
+  providerFactory: () => IdentityVerificationProvider = getIdentityProvider, journal?: IdentityRedactionJournal,
 ): Promise<ProviderErasureResult> {
   const { data, error } = await db
     .from("identity_verifications")
-    .select("id, provider_verification_ref")
+    .select("id, provider, provider_verification_ref")
     .eq("user_id", userId)
     .not("provider_verification_ref", "is", null);
 
@@ -73,9 +73,9 @@ export async function requestProviderDeletionForUser(
     );
   }
 
-  const refs = ((data ?? []) as Array<{ provider_verification_ref?: string | null }>)
-    .map((r) => r.provider_verification_ref)
-    .filter((r): r is string => typeof r === "string" && r.length > 0);
+  const stored = ((data ?? []) as Array<{ provider?: string | null; provider_verification_ref?: string | null }>)
+    .filter((r) => typeof r.provider_verification_ref === "string" && r.provider_verification_ref.length > 0);
+  const targets = await redactionTargets(stored, journal), refs = targets.map((t) => t.reference);
 
   // Nothing to redact: do not build the provider. In production the factory
   // THROWS for the default IDENTITY_PROVIDER=mock (invariant 4), so consulting
@@ -83,14 +83,14 @@ export async function requestProviderDeletionForUser(
   // almost every user — into a failed erasure step on every deletion.
   if (refs.length === 0) return { refs: [], requested: 0 };
 
-  const provider = providerFactory();
+  const provider = configuredProvider(providerFactory), failed: string[] = [];
 
   const failures: string[] = []; let refusedByGuard = 0; // sandbox-guard refusals (lib/paymentsMode.ts), counted apart
-  for (const ref of refs) {
+  for (const target of targets) { const ref = target.reference;
     try {
-      await provider.requestProviderDeletion(ref);
+      await sendRedaction(provider, target, journal);
     } catch (err: any) {
-      if (isPaymentsLiveModeRefusal(err)) refusedByGuard++; failures.push(`${ref}: ${err?.message ?? String(err)}`);
+      if (isPaymentsLiveModeRefusal(err)) refusedByGuard++; failures.push(`${ref}: ${err?.message ?? String(err)}`); failed.push(ref);
     }
   }
 
@@ -100,7 +100,7 @@ export async function requestProviderDeletionForUser(
     // still needs redacting at the vendor.
     throw new ProviderErasureFailure(
       `provider erasure failed for ${failures.length} of ${refs.length} reference(s) — ` +
-        `${refusedByGuard > 0 ? `${GUARD_REFUSED_TEXT} ` : ""}redact by hand at the provider: ${failures.join("; ")}`, refusedByGuard > 0,
+        `${refusedByGuard > 0 ? `${GUARD_REFUSED_TEXT} ` : ""}redact by hand at the provider: ${failures.join("; ")}`, refusedByGuard > 0, failed,
     );
   }
 
@@ -128,8 +128,50 @@ const GUARD_REFUSED_TEXT =
 /** The erasure failure. `retriable` is true when the sandbox guard refused (nothing was sent). */
 export class ProviderErasureFailure extends Error {
   readonly code = "provider_erasure_failed" as const;
-  constructor(message: string, readonly retriable: boolean) {
+  constructor(message: string, readonly retriable: boolean, readonly refs: readonly string[] = []) {
     super(message);
     this.name = "ProviderErasureFailure";
   }
 }
+
+// ── One request per reference, to the vendor that issued it (2026-12-18) ─────
+// Appended at the foot so every cited line keeps its number.
+import type { IdentityRedactionJournal, RedactionTarget } from "../accountDeletion/identityRedactionJournal.js";
+
+/** Stored references, plus any an earlier attempt could not settle and whose row
+ * is already gone. Without those, a retry reports "nothing to redact". */
+async function redactionTargets(
+  stored: ReadonlyArray<{ provider?: string | null; provider_verification_ref?: string | null }>,
+  journal: IdentityRedactionJournal | undefined,
+): Promise<RedactionTarget[]> {
+  const targets = stored.map((r) => ({ provider: r.provider ?? "", reference: r.provider_verification_ref! }));
+  for (const owed of (await journal?.outstanding()) ?? []) {
+    if (!targets.some((t) => t.provider === owed.provider && t.reference === owed.reference)) targets.push(owed);
+  }
+  return targets;
+}
+
+type Redactor = Pick<IdentityVerificationProvider, "requestProviderDeletion"> & { name?: string };
+/** The factory refuses an unset or unknown provider. That must fail each
+ * reference by name, not lose them all: their rows are deleted either way. */
+function configuredProvider(factory: () => IdentityVerificationProvider): Redactor {
+  try { return factory(); }
+  catch (err: any) {
+    return { requestProviderDeletion: async () => { throw neverSent(`no identity provider is usable (${err?.message ?? String(err)})`); } };
+  }
+}
+const neverSent = (why: string) => Object.assign(new Error(`not sent: ${why}`), { notSent: true });
+
+async function sendRedaction(provider: Redactor, target: RedactionTarget, journal: IdentityRedactionJournal | undefined): Promise<void> {
+  const send = async () => {
+    // A reference means nothing to any vendor but the one that issued it.
+    if (target.provider && provider.name && target.provider !== provider.name) {
+      throw neverSent(`issued by ${target.provider}, but ${provider.name} is configured`);
+    }
+    await provider.requestProviderDeletion(target.reference);
+  };
+  return journal ? journal.once(target, send) : send();
+}
+
+/** The references a failed erasure leaves for a person to check at the vendor. */
+export const unresolvedReferences = (err: unknown): string[] => (err instanceof ProviderErasureFailure ? [...err.refs] : []);

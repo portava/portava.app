@@ -1,0 +1,28 @@
+J23  The process dies during a request and the traveler retries
+scoring: scored   tags: process-death, retry, party-ownership   requirements: R-11, R-81, R-82
+
+--- legal history 1n ---
+   1. t=10  PROCESS DIES during: A request @O1 party=3 checkpoint=1 [intent a1]  => not_committed
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      note: No reply reaches the traveler. After restart the request is either wholly stored or absent.
+   2. t=11  A request @O1 party=3 checkpoint=1 [intent a1]
+      -> ok | pending for 3 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:3:pending
+      note: Retry with the same intent: a first receipt or its replay, and exactly one pending party of three either way.
+   3. t=12  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 3
+      O1 upcoming/open rev 1 seats 3/4 free 1 | pending [] waitlist [] | A:3:approved(3 seats)
+      calendar A@O1:confirmed
+
+--- legal history 1c ---
+   1. t=10  PROCESS DIES during: A request @O1 party=3 checkpoint=1 [intent a1]  => committed
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:3:pending
+      note: No reply reaches the traveler. After restart the request is either wholly stored or absent.
+   2. t=11  A request @O1 party=3 checkpoint=1 [intent a1]
+      -> replayed | pending for 3 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:3:pending
+      note: Retry with the same intent: a first receipt or its replay, and exactly one pending party of three either way.
+   3. t=12  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 3
+      O1 upcoming/open rev 1 seats 3/4 free 1 | pending [] waitlist [] | A:3:approved(3 seats)
+      calendar A@O1:confirmed

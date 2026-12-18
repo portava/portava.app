@@ -616,6 +616,39 @@ describe("NotificationTemplateService", () => {
 // 12. API: GET /me/notifications — list unread Activity Center
 // ─────────────────────────────────────────────────────────────────────────────
 describe("GET /api/me/notifications", () => {
+  it("keeps offset fallback alive through a fully dismissed intermediate page", async () => {
+    const previous = getServiceClient();
+    const oldGrace = process.env.NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS;
+    const time = new Date().toISOString();
+    const item = { user_id: USER_ID, id: NOTIF_ID, created_at: time, category: "trips", priority: "normal" };
+    const database = createClient("https://fixture.invalid", "fixture-key", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: async input => {
+        const offset = new URL(String(input)).searchParams.get("offset");
+        const rows = offset === "1" ? [{ ...item, dismissed_at: time }] : [item];
+        return new Response(JSON.stringify(rows), {
+          headers: { "content-type": "application/json", "content-range": offset === "1" ? "1-1/3" : "2-2/3" },
+        });
+      } },
+    });
+    _setTestServiceClient(database);
+    process.env.NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS = "60";
+    try {
+      const path = "/api/me/notifications?limit=1&offset=";
+      const middle = await req("GET", path + "1");
+      assert.equal(middle.status, 200);
+      assert.deepEqual(middle.body, { notifications: [], total: 3 });
+      const end = await req("GET", path + "2");
+      assert.equal(end.status, 200);
+      assert.equal(end.body.notifications[0].id, NOTIF_ID);
+      assert.equal(end.body.nextCursor, null);
+    } finally {
+      if (oldGrace === undefined) delete process.env.NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS;
+      else process.env.NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS = oldGrace;
+      _setTestServiceClient(previous);
+    }
+  });
+
   it("keeps the DB timestamp, id and filters when an earlier page is dismissed", async () => {
     const previous = getServiceClient();
     const queries: URLSearchParams[] = [];

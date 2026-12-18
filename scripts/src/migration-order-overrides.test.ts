@@ -39,6 +39,7 @@ import {
   orderMigrations,
   parseOrderOverrides,
   planApply,
+  serviceGrantConflicts,
   readOrderOverrides,
   usesConcurrently,
   type LedgerRow,
@@ -532,5 +533,31 @@ describe('resolve-order.mjs is the same algorithm', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("4383 and the PR 827 service privilege withdrawals", () => {
+  const repair = "4383_restore_service_grants.sql";
+  const withdrawals = [
+    "4053_trail_audit_minimization.sql",
+    "4059_discovery_request_event_retention.sql",
+    "4075_discovery_shadow_event_retention.sql",
+    "4076_creator_booking_rate_publication.sql",
+  ];
+  it("checks every subset of the four recorded withdrawals, including unproven history", () => {
+    for (let mask = 0; mask < 16; mask++) {
+      const names = withdrawals.filter((_, i) => mask & (1 << i));
+      const ledger = names.map(filename => ({ filename, checksum: "backfill", applied_by: "backfill" }));
+      assert.deepEqual(serviceGrantConflicts([repair], ledger), names);
+      assert.deepEqual(serviceGrantConflicts([...names, repair], []), names);
+      assert.deepEqual(serviceGrantConflicts([], ledger), []);
+    }
+  });
+  it("does not mistake the release branch's 4075 and 4076 for the other history", () => {
+    const release = listMigrationFiles();
+    assert.ok(release.includes(repair));
+    assert.ok(release.includes("4075_distribution_stats_classify_enum.sql"));
+    assert.ok(release.includes("4076_place_contributor_stamp_tiers.sql"));
+    assert.deepEqual(serviceGrantConflicts(release, []), []);
   });
 });

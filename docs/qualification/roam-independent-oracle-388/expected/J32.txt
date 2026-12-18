@@ -1,0 +1,74 @@
+J32  Early backup approved at release becomes a confirmed whole-party place
+scoring: scored   tags: early-backup, calendar, receipt, retry   requirements: R-51, R-52, R-56, R-57, R-71
+
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=3 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 3 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=20  G request @T party=1 checkpoint=1 [intent g1]
+      -> ok | pending for 1 | next wait_host
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [G] waitlist [] | G:1:pending
+      calendar P@S:confirmed
+   5. t=21  host approve @T target="G" [intent t1]
+      -> ok | approved for 1
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 1/8 free 7 | pending [] waitlist [] | G:1:approved(1 seats)
+      calendar G@T:confirmed P@S:confirmed
+   6. t=22  Q request @T party=2 checkpoint=1 [intent q1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 1/8 free 7 | pending [Q] waitlist [] | G:1:approved(1 seats) Q:2:pending
+      calendar G@T:confirmed P@S:confirmed
+   7. t=50  host grant_backup @T
+      -> ok
+      S upcoming/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 1/8 free 7 | pending [Q] waitlist [] | G:1:approved(1 seats) Q:2:pending
+      calendar G@T:confirmed P@S:confirmed
+   8. t=109  A link @T
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 1/8 free 7 | pending [Q] waitlist [] | G:1:approved(1 seats) Q:2:pending
+      calendar A@T:not confirmed G@T:confirmed
+   9. t=111  A file_backup source="S" target="T" revision=1 tapped=true [intent a2]
+      -> ok | backup_state filed
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 1/8 free 7 | pending [Q] waitlist [] | G:1:approved(1 seats) Q:2:pending
+      calendar A@T:not confirmed G@T:confirmed
+      backups A->T:3:filed
+  10. t=157  host release_backup @T accept=["A"] [intent t2]
+      -> rejected:too_early
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 1/8 free 7 | pending [Q] waitlist [] | G:1:approved(1 seats) Q:2:pending
+      calendar A@T:not confirmed G@T:confirmed
+      backups A->T:3:filed
+      note: Release is not open before tick 158.
+  11. t=158  host release_backup @T accept=["A"] [intent t3]
+      -> ok | results {"A":"approved"}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 4/8 free 4 | pending [Q] waitlist [] | G:1:approved(1 seats) Q:2:pending A:3:approved(3 seats)
+      calendar A@T:confirmed G@T:confirmed
+      backups A->T:3:approved
+  12. t=159  host release_backup @T accept=["A"] [intent t3]
+      -> replayed | results {"A":"approved"}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 4/8 free 4 | pending [Q] waitlist [] | G:1:approved(1 seats) Q:2:pending A:3:approved(3 seats)
+      calendar A@T:confirmed G@T:confirmed
+      backups A->T:3:approved
+      note: A repeated host batch returns the stored result.
+  13. t=159  host release_backup @T accept=["A"] [intent t4]
+      -> existing | results {"A":"approved"}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 4/8 free 4 | pending [Q] waitlist [] | G:1:approved(1 seats) Q:2:pending A:3:approved(3 seats)
+      calendar A@T:confirmed G@T:confirmed
+      backups A->T:3:approved

@@ -46,6 +46,8 @@ export function accountDeletionAuthorizationFixture(rows: Record<string, Row[]>,
         policy_version: args.p_policy, worker_version: args.p_worker });
       return { data: true, error: null };
     }
+    // This transport has no Auth store: settlement is asked only once the identity is gone.
+    if (name === 'lock_recoverable_account_identity') return { data: false, error: null };
     if (name === 'settle_account_auth_deletion') {
       // Transport-only fixture: actual Auth absence, races and current admin
       // authority are proved by accountRecovery.db.test.ts.

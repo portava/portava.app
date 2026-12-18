@@ -1,0 +1,63 @@
+J35  Consent is re-read at the tap, and release follows filing order
+scoring: scored   tags: early-backup, changed-consent, ordering, partial-group   requirements: R-50, R-52, R-56
+
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=2 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=13  B request @S party=2 checkpoint=1 [intent b1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   5. t=50  host grant_backup @T
+      -> ok
+      S upcoming/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   6. t=110  A show_backup source="S" opened=true
+      -> ok | options [T]
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+   7. t=111  A set_consent kind="early" value=false
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+   8. t=112  A file_backup source="S" target="T" revision=1 tapped=true [intent a2]
+      -> rejected:consent_required
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+      note: Consent was withdrawn after the card was shown.
+   9. t=113  B file_backup source="S" target="T" revision=1 tapped=true [intent b2]
+      -> ok | backup_state filed
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+      backups B->T:2:filed
+  10. t=114  A set_consent kind="early" value=true
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+      backups B->T:2:filed
+  11. t=115  A file_backup source="S" target="T" revision=1 tapped=true [intent a3]
+      -> ok | backup_state filed
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/5 free 5 | pending [] waitlist [] | no parties
+      backups B->T:2:filed A->T:2:filed
+      note: Both tickets coexist: a filed backup reserves nothing.
+  12. t=158  host release_backup @T accept=["A","B"] [intent t1]
+      -> ok | results {"B":"approved","A":"not_approved"}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 2/5 free 3 | pending [] waitlist [] | B:2:approved(2 seats)
+      calendar B@T:confirmed
+      backups B->T:2:approved A->T:2:not_approved
+      note: Five places leave early room three. B filed first and takes two; one place is not enough for A.

@@ -97,4 +97,10 @@ LOCAL_DB_URL=$HELDOUT_PG/DISPOSABLE_COPY node --import tsx/esm --test src/test/d
 
 ### Hosted regression verification
 
-The Roam Linux regression workflow runs the 70 previously consumed scenarios twice on separate Ubuntu runners with disposable PostgreSQL clusters. It compares the results against the recorded 65 matches and five known oracle discrepancies and retains the raw failures. The local self-test accepted both recorded batches and rejected 18 mutations. Hosted results are pending. These runs measure repeatability only and cannot count as a fresh independent evaluation.
+The Roam Linux regression workflow runs the 70 previously consumed scenarios twice on separate Ubuntu runners with disposable PostgreSQL clusters. It compares the results against the recorded 65 matches and five known oracle discrepancies and retains the raw failures. The local self-test accepted both recorded batches and rejected 18 mutations. Hosted results for 6b60c992b are below. These runs measure repeatability only and cannot count as a fresh independent evaluation.
+
+### First two Linux replays at 6b60c992b
+
+[Runner one](https://github.com/portava/portava.app/actions/runs/50261949743/job/155022559881) and [runner two](https://github.com/portava/portava.app/actions/runs/50261949743/job/155022559466) used different PostgreSQL cluster identifiers. Each completed 70 journeys and 716 steps. Both recorded the same five known discrepancies (H21, T01, T02, T05, B05). Both failed the stricter raw history check on H39. T05 also differed between Linux runs. The raw fingerprints differed between runners for H35, T05, B09 and B18.
+
+The observer enumerates parties without SQL ordering. Its state fingerprint includes JSON object insertion order. The first hosted artifacts lack step states, so key ordering is a possible explanation only. The next run records state values separately from HTTP replies and compares ordered JSON with structural equality even on a failed replay. A baseline failure still fails the job. Do not revise the frozen expectations from these observations.
