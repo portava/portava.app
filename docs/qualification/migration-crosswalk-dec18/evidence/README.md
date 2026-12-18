@@ -7,3 +7,9 @@ Both jobs failed. The recorded CSVs were missing at the time. Their generated co
 The comparison captures disagreements. It does not approve deployment. In particular, between-orders.csv shows four service role grants that depend on order. Keep 4383 on hold wherever the PR 827 withdrawals apply.
 
 The plan-only schema comparison failed separately. Tool version 1.0.10 could not process the function-dependent constraint map_telemetry_events_no_raw_location_check. The PostgreSQL 16 catalogs show the same validated expression in the clean release and all three mixed orders. No plan was produced or applied. The automated plan check remains required.
+
+## Integrated rollback through 4384
+
+The PostgreSQL 16.15 rehearsal for f65e455f8 used the shared CI ordering on an isolated local server. It applied the 118 release files, 53 PR 827 files and 65 remaining release files, with no ledger checksum drift. The input predated the addition of 4385. The [historical rollback table](rollback-through-4384.csv) is kept separate from the required current rollback.csv to avoid using the previous migration set as the new baseline.
+
+Of 65 pending files, 45 rollback scripts ran, 11 refused and 9 had no script. There were 49 receipts left and 324 catalog differences. The only changed CSV field versus the hosted rehearsal was the 4362 receipt, now removed on rollback. Restoring the backup instead matched all 25,505 catalog facts, all 35 populated tables measured and all 1,071 ledger entries. This verifies the disposable restore mechanism only. It does not authorize an operation on shared CI.
