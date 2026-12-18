@@ -46,6 +46,7 @@ import {
   type BookingPaymentState,
   type RecipientRecord,
 } from "./model.js";
+import { endAttempt, mayStillBeTaken } from "./openAttempts.js";
 
 const PAID_STATES: readonly BookingPaymentState[] = ["succeeded", "partially_refunded", "refunded", "disputed", "reversed"];
 const OPEN_STATES: readonly BookingPaymentState[] = ["creating", "awaiting_payment", "processing"];
@@ -436,21 +437,16 @@ function declineOutcome(paymentId: string, cancelled: boolean): SliceOutcome {
 }
 
 /** Only a confirmed, uncaptured cancellation makes a replacement intent safe. */
-async function cancelDeclinedIntent(deps: PaymentSliceDeps, p: Pick<BookingPaymentRecord, "idempotencyKey" | "intentRef" | "chargeModel" | "recipientRef">): Promise<boolean> {
-  if (!p.intentRef) return false;
-  const intent = intentHandle({ intentRef: p.intentRef, chargeModel: p.chargeModel, recipientRef: p.recipientRef });
-  const result = await deps.provider.cancelPaymentIntent({ idempotencyKey: `${p.idempotencyKey}:cancel`, intent, reason: "abandoned" });
-  const receipt = result.status === "failed" && result.reason === "illegal_state"
-    ? await deps.provider.getPaymentIntent(intent)
-    : result;
-  return receipt.status === "ok" && receipt.value.intentRef === p.intentRef &&
-    receipt.value.state === "canceled" && receipt.value.amountCapturedMinor === 0;
-}
+const cancelDeclinedIntent = async (deps: PaymentSliceDeps, p: Pick<BookingPaymentRecord, "idempotencyKey" | "intentRef" | "chargeModel" | "recipientRef">): Promise<boolean> =>
+  (await endAttempt(deps, p, "abandoned")).ended;
 
-/** Retry every owed cancellation for the booking; a refusal while one is still owed, else null. */
+/**
+ * End every attempt that is over here and still open at the provider; a refusal while one is, else null. That is an owed
+ * cancellation, and a failed attempt recorded before one was owed for it (webhookProcessor.ts).
+ */
 async function settleOwedCancels(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[]): Promise<SliceOutcome | null> {
   for (const p of payments) {
-    if (!p.providerCancelOwed) continue;
+    if (!p.providerCancelOwed && !(p.state === "failed" && mayStillBeTaken(p))) continue;
     const done = await cancelDeclinedIntent(deps, p);
     if (!done) {
       return refusal(503, "payments_unavailable", "The provider is checking an earlier payment attempt. Check this booking again shortly.", { reason: "provider_cancel_owed" });

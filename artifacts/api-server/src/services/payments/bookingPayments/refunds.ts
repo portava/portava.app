@@ -28,7 +28,10 @@
  * nothing is taken from a payout or written off for it.
  *
  * Money that was never captured is not "refunded": an open payment is
- * CANCELED with the provider instead, and nothing moves. The money of a
+ * CANCELED with the provider instead, and nothing moves. A booking can have
+ * several attempts. All of them are ended before anyone is told that a payment
+ * was cancelled, and a full refund covers every one that took money, also when
+ * it was captured after the request was first answered. The money of a
  * refund is booked when the provider's signed event reports it
  * (webhookProcessor.ts, from the intent's refunded counter), never here.
  */
@@ -36,6 +39,7 @@ import type { CancelReason, RefundReason, UnavailableReason } from "../PaymentPr
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { refundFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
+import { endAttempt, mayStillBeTaken } from "./openAttempts.js";
 import { feeReturnKey } from "./paymentWrite.js";
 import { payoutMayHaveLeft } from "./payouts.js";
 import { attemptOf, lastAttempts } from "./refundAttempts.js";
@@ -221,10 +225,11 @@ interface Asked {
 }
 
 /**
- * The refund this request already recorded, on any charge of the booking, or null. A support decision is found by its
- * request key, or as the charge's one full support refund when that refund states the same amount.
+ * The refunds this request already recorded, at most one on each charge of the booking. A support decision is found by
+ * its request key, or as the charge's one full support refund when that refund states the same amount.
  */
-async function findAsked(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[], terms: AskedTerms, requestKey: string | undefined): Promise<{ readonly ok: true; readonly value: Asked | null } | { readonly ok: false }> {
+async function findAsked(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[], terms: AskedTerms, requestKey: string | undefined): Promise<{ readonly ok: true; readonly value: readonly Asked[] } | { readonly ok: false }> {
+  const found: Asked[] = [];
   const seqs = terms.trigger === "support_decision" && requestKey ? [`req:${requestKey}`, "full"] : ["full"];
   for (const payment of payments.filter((p) => p.intentRef)) {
     const rows = await deps.store.listRefundsForPayment(payment.id);
@@ -234,10 +239,11 @@ async function findAsked(deps: PaymentSliceDeps, payments: readonly BookingPayme
       const original = rows.value.find((r) => r.idempotencyKey === base);
       if (!original) continue;
       if (seq === "full" && terms.trigger === "support_decision" && original.amountMinor !== terms.amount) continue;
-      return { ok: true, value: { payment, original, current: currentAttempt(rows.value, base).row, full: seq === "full" } };
+      found.push({ payment, original, current: currentAttempt(rows.value, base).row, full: seq === "full" });
+      break;
     }
   }
-  return { ok: true, value: null };
+  return { ok: true, value: found };
 }
 
 /** Which of the request's terms differ from those it first recorded. Empty when it is the same request. */
@@ -303,43 +309,113 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   }
   const terms: AskedTerms = { trigger: req.trigger, role, partyId: requesterParty, amount: req.trigger === "support_decision" ? req.amountMinor! : "full", reviewed: req.reviewed === true };
 
-  // A request already on file is answered from what it recorded, before anything new is decided: the same request gets
-  // its own refund back, and a changed one is refused with the first one left as it was.
   const asked = await findAsked(deps, ps.value, terms, req.requestKey);
   if (!asked.ok) return READ_FAILED;
-  if (asked.value) {
-    const answer = await answerAsked(deps, booking, asked.value, terms);
-    if (answer) return answer;
+  // A full refund gives back everything the booking took: each charge that has money left or was asked about before.
+  // Support decides an amount, and that is one refund of one charge.
+  const everything = req.trigger !== "support_decision";
+  const refundable = ps.value.filter((p) => REFUNDABLE_STATES.includes(p.state));
+  const charges = everything
+    ? ps.value.filter((p) => refundable.includes(p) || asked.value.some((a) => a.payment.id === p.id))
+    : asked.value.length > 0 ? [asked.value[0]!.payment] : refundable.slice(0, 1);
+  if (charges.length === 0) return cancelOpenAttempts(deps, booking, ps.value, req.trigger);
+
+  const answers: SliceOutcome[] = [];
+  for (const charge of charges) {
+    answers.push(await refundCharge(deps, req, { booking, role, requesterParty, terms, charge, asked: asked.value.find((a) => a.payment.id === charge.id) }));
   }
+  const answer = answerForAll(charges, answers);
+  if (!everything || answer.httpStatus >= 300) return answer;
+  // The money is on its way back. Another attempt must not take it again.
+  const left = await endAll(deps, ps.value.filter(mayStillBeTaken), CANCEL_REASON[req.trigger]);
+  if (left.length === 0) return answer;
+  return outcome(202, { ...answer.body, openPayments: left.length, message: `${String(answer.body["message"])} ${STILL_OPEN}` });
+}
 
-  const captured = ps.value.find((p) => REFUNDABLE_STATES.includes(p.state));
-  const open = ps.value.find((p) => (p.providerCancelOwed || p.state === "awaiting_payment" || p.state === "processing") && p.intentRef);
+const STILL_OPEN = "Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly.";
 
-  if (!captured) {
-    if (!open || !open.intentRef) {
-      return refusal(409, "nothing_to_refund", ps.value.some(p => p.state === "refunded")
-        ? "Everything paid for this booking has already been refunded. Nothing else was refunded."
-        : "No payment was taken for this booking.");
-    }
-    // Not captured: cancel the intent. Nothing moved, so nothing is refunded.
-    const r = await deps.provider.cancelPaymentIntent({
-      idempotencyKey: `${open.idempotencyKey}:cancel`,
-      intent: { intentRef: open.intentRef, chargeModel: open.chargeModel, recipientRef: open.recipientRef },
-      reason: CANCEL_REASON[req.trigger],
-    });
-    if (r.status !== "ok") {
-      return refusal(r.status === "unavailable" || (r.status === "failed" && r.retriable) ? 503 : 409, "cancel_failed", "The pending payment could not be cancelled. Please try again or contact support.", { reason: r.reason });
-    }
-    if (r.value.state !== "canceled") {
-      return refusal(409, "payment_reconciling", "The payment provider has not confirmed cancellation.");
-    }
-    const w = await deps.store.updatePayment(open.id, { state: "canceled", providerCancelOwed: false, intentState: r.value.state, updatedAt: deps.now().toISOString() });
-    if (!w.ok) return READ_FAILED;
+/** One answer for every charge of the booking. With one charge it is that charge's own answer. */
+function answerForAll(charges: readonly BookingPaymentRecord[], answers: readonly SliceOutcome[]): SliceOutcome {
+  if (answers.length === 1) return answers[0]!;
+  const refunds = answers.map((a, i) => ({ paymentId: charges[i]!.id, httpStatus: a.httpStatus, refundId: a.body["refundId"] ?? null, state: a.body["state"] ?? null, error: a.body["error"] ?? null }));
+  const refused = answers.find((a) => a.httpStatus >= 300);
+  if (!refused) {
+    // The one that is furthest from done speaks for all.
+    const last = answers.find((a) => a.httpStatus === 202 && a.body["replayed"] !== true) ?? answers.find((a) => a.httpStatus === 202) ?? answers[0]!;
+    return outcome(last.httpStatus, { ...last.body, refunds });
+  }
+  if (answers.every((a) => a.httpStatus >= 300)) return outcome(refused.httpStatus, { ...refused.body, refunds });
+  return outcome(refused.httpStatus, { ...refused.body, refunds, message: "This booking was paid more than once. One payment is being refunded. Another could not be refunded yet. Please ask again or contact support." });
+}
+
+/** End each attempt at the provider and record it. The ones that are still open, with why. */
+async function endAll(deps: PaymentSliceDeps, open: readonly BookingPaymentRecord[], reason: CancelReason): Promise<Array<{ readonly answered: boolean; readonly retriable: boolean; readonly reason: string }>> {
+  const left = [];
+  for (const p of open) {
+    const r = await endAttempt(deps, p, reason);
+    if (!r.ended) { left.push(r); continue; }
+    const w = await deps.store.updatePayment(p.id, { state: "canceled", providerCancelOwed: false, intentState: "canceled", updatedAt: deps.now().toISOString() });
+    if (!w.ok) left.push({ answered: false, retriable: true, reason: "store_unavailable" });
+  }
+  return left;
+}
+
+/** Nothing to give back: end what could still be captured. "Cancelled" is said only once no attempt is left that can be. */
+async function cancelOpenAttempts(deps: PaymentSliceDeps, booking: BookingForPayment, payments: readonly BookingPaymentRecord[], trigger: RefundTrigger): Promise<SliceOutcome> {
+  const open = payments.filter(mayStillBeTaken);
+  const taken = payments.filter((p) => p.amountCapturedMinor > 0);
+  if (open.length === 0) {
+    return refusal(409, "nothing_to_refund", taken.some((p) => p.state === "refunded")
+      ? "Everything paid for this booking has already been refunded. Nothing else was refunded."
+      : taken.length > 0 ? "This booking's payment is disputed with the payer's bank, and the dispute decides it. Nothing was refunded."
+      : "No payment was taken for this booking.");
+  }
+  const left = await endAll(deps, open, CANCEL_REASON[trigger]);
+  if (left.length > 0) {
+    const unsure = left.find((l) => !l.answered);
+    return unsure
+      ? refusal(left.some((l) => l.retriable) ? 503 : 409, "cancel_failed", "The pending payment could not be cancelled, and it may still go through. Please try again or contact support.", { reason: unsure.reason, openPayments: left.length })
+      : refusal(409, "payment_reconciling", "The payment provider has not confirmed cancellation. The payment may still go through.", { reason: left[0]!.reason, openPayments: left.length });
+  }
+  // Another attempt may have been opened, or an event booked, while these were being ended.
+  const after = await deps.store.listPaymentsForBooking(booking.bookingId);
+  if (!after.ok) return refusal(503, "degraded_unavailable", "The pending payment was ended, but we couldn't check this booking's other payments. Please ask again.");
+  if (after.value.some(mayStillBeTaken) || after.value.filter((p) => p.amountCapturedMinor > 0).length > taken.length) {
+    return refusal(409, "payment_reconciling", "This booking's payments changed while they were being cancelled. A payment may still go through. Please ask again.");
+  }
+  if (taken.length === 0) {
     const s = await deps.store.setBookingPaymentStatus(booking.bookingId, "failed");
     if (!s.ok) return READ_FAILED;
-    return outcome(200, { canceled: true, refunded: false, paymentId: open.id, message: "The pending payment was cancelled. You were not charged." });
   }
+  return outcome(200, {
+    canceled: true, refunded: false, paymentId: open[0]!.id, ...(open.length > 1 && { paymentIds: open.map((p) => p.id) }),
+    message: taken.length === 0 ? "The pending payment was cancelled. You were not charged." : "The pending payment was cancelled. It was not charged. Nothing was changed about what was paid before.",
+  });
+}
 
+/** What every charge of one request shares, and the charge itself. */
+interface ChargeRefund {
+  readonly booking: BookingForPayment;
+  readonly role: RefundActorRole;
+  readonly requesterParty: string | null;
+  readonly terms: AskedTerms;
+  readonly charge: BookingPaymentRecord;
+  /** What this request already recorded on the charge. */
+  readonly asked: Asked | undefined;
+}
+
+async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { booking, role, requesterParty, terms, charge: captured, asked }: ChargeRefund): Promise<SliceOutcome> {
+  // A request already on file is answered from what it recorded, before anything new is decided: the same request gets
+  // its own refund back, and a changed one is refused with the first one left as it was.
+  if (asked) {
+    const answer = await answerAsked(deps, booking, asked, terms);
+    if (answer) return answer;
+  }
+  if (!REFUNDABLE_STATES.includes(captured.state)) {
+    return refusal(409, "nothing_to_refund", captured.state === "refunded"
+      ? "Everything paid for this booking has already been refunded. Nothing else was refunded."
+      : "This booking's payment is disputed with the payer's bank, and the dispute decides it. Nothing was refunded.");
+  }
   const decision = decideRefund({ trigger: req.trigger, role, booking, payment: captured, now: deps.now(), amountMinor: req.amountMinor });
   if (!decision.ok) return refusal(decision.httpStatus, decision.error, decision.message);
   if (!captured.intentRef) return READ_FAILED;

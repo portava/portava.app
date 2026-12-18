@@ -48,6 +48,7 @@ const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "w
 const ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4392-rab-refund-reconciliation-rollback.sql", import.meta.url));
 const LATER = ["../../../../../db/rollback/2026-12-18-4393-rab-loss-share-rollback.sql", "../../migrations/4393_rab_loss_share.sql"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8"));
 const MIGRATION = fileURLToPath(new URL("../../migrations/4392_rab_refund_reconciliation.sql", import.meta.url));
+const BEFORE = fileURLToPath(new URL("../../migrations/4219_rab_finance_case_evidence.sql", import.meta.url));
 const SCRIPT = fileURLToPath(new URL("../../scripts/reconcile-refund", import.meta.url));
 const WHY = "Stripe dashboard checked, case 4392";
 
@@ -111,8 +112,8 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
   /** Refunds Stripe was asked to make in this case. */
   const sentRefunds = () => refundPosts() - asked0;
 
-  /** A Buddy with a verified account and one paid, completed booking past its dispute window. */
-  async function paid(name: string) {
+  /** A Buddy with a verified account and one confirmed booking, not paid yet. */
+  async function booked(name: string) {
     const user = randomUUID(), tag = `${name}_${user.slice(0, 8)}`;
     await w.db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [user, `${tag}@local.test`]);
     await w.db.query("INSERT INTO public.profiles(id,handle,name,role) VALUES($1,$2,$3,'user')", [user, tag, name]);
@@ -124,6 +125,11 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     const recipient = String(onboarded.body["recipientRef"]);
     sim.control.verifyAccount(recipient);
     await deliver();
+    return { booking, user, recipient };
+  }
+  /** The same with the booking paid, completed and past its dispute window. */
+  async function paid(name: string) {
+    const { booking, user, recipient } = await booked(name);
     const as = { bookingId: booking, actorUserId: w.id.ana };
     const checkout = await startBookingCheckout(deps, { ...as, expectedTotalMinor: 4400 });
     assert.equal(checkout.httpStatus, 201, JSON.stringify(checkout));
@@ -454,6 +460,60 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
 
   // ── who, and how ───────────────────────────────────────────────────────────
 
+  it("a failed attempt is still open at Stripe: a closed rescue waits, every attempt is ended, and what was captured late is refunded", async () => {
+    const b = await booked("attempts"), as = { bookingId: b.booking, actorUserId: w.id.ana };
+    const state = () => w.one<string>("SELECT public.rab_rescue_finance_state(x) FROM public.rent_buddy_bookings x WHERE id=$1", [b.booking]);
+    const attempts = () => w.all<Json>("SELECT id, state, intent_ref, intent_state, provider_cancel_owed AS owed, amount_captured_minor::int AS captured, amount_refunded_minor::int AS refunded FROM public.rent_buddy_booking_payments WHERE booking_id=$1 ORDER BY attempt_no", [b.booking]);
+    const noCancel: StripeTransport = async (r) => { if (r.path.endsWith("/cancel")) throw new Error("socket hang up (stub)"); return sim.transport(r); };
+    /** One declined attempt whose intent could not be ended, as it was recorded before that was owed (or after, with `owed`). */
+    const open = async (owed: boolean) => {
+      assert.equal((await startBookingCheckout(deps, { ...as, expectedTotalMinor: 4400 })).httpStatus, 201);
+      sim.control.declineNextConfirm("card_declined");
+      transport = noCancel;
+      assert.equal((await confirmBookingPayment(deps, { ...as, paymentMethodRef: "pm_card_visa", returnUrl: null, requestKey: randomUUID() } as never)).httpStatus, 402);
+      transport = sim.transport;
+      await deliver();
+      await w.db.query("UPDATE public.rent_buddy_booking_payments SET provider_cancel_owed=$2 WHERE booking_id=$1 AND state='failed'", [b.booking, owed]);
+    };
+    const ask = () => requestBookingRefund(deps, { ...as, actorIsAdmin: false, trigger: "cancelled_before_service", requestKey: "attempts" });
+    const late = (intent: string) => deps.provider.confirmPaymentIntent({ idempotencyKey: randomUUID(), intent: { intentRef: intent, chargeModel: "direct", recipientRef: b.recipient }, paymentMethodRef: "pm_card_visa", returnUrl: null } as never);
+
+    assert.equal(await state(), "released", "nothing was ever asked");
+    await open(true);
+    assert.equal(await state(), "reconcile");
+    await w.db.query("UPDATE public.rent_buddy_booking_payments SET provider_cancel_owed=false WHERE booking_id=$1", [b.booking]);
+    assert.equal(await state(), "reconcile", "recorded before its cancellation was owed");
+    const [first] = await attempts();
+    assert.deepEqual([first!["state"], first!["intent_state"] === "canceled"], ["failed", false]);
+
+    // A second attempt beside the open one, as an older server opened it.
+    await w.db.query("UPDATE public.rent_buddy_booking_payments SET state='canceled', intent_state='canceled' WHERE id=$1", [first!["id"]]);
+    assert.equal(await state(), "released");
+    assert.equal((await startBookingCheckout(deps, { ...as, expectedTotalMinor: 4400 })).httpStatus, 201);
+    await w.db.query("UPDATE public.rent_buddy_booking_payments SET state='failed', intent_state=$2 WHERE id=$1", [first!["id"], first!["intent_state"]]);
+    const [, second] = await attempts();
+
+    transport = noCancel;
+    const unsure = await ask();
+    transport = sim.transport;
+    assert.equal(unsure.httpStatus, 503, JSON.stringify(unsure));
+    assert.deepEqual([unsure.body["error"], unsure.body["openPayments"], unsure.body["canceled"]], ["cancel_failed", 2, undefined]);
+    assert.equal(await state(), "reconcile");
+
+    // The first is completed after all. The request now refunds it and ends the second.
+    assert.equal((await late(first!["intent_ref"])).status, "ok");
+    await deliver();
+    const back = await ask();
+    assert.equal(back.httpStatus, 202, JSON.stringify(back));
+    assert.equal(back.body["openPayments"], undefined);
+    assert.notEqual((await late(second!["intent_ref"])).status, "ok");
+    await deliver();
+    assert.deepEqual((await attempts()).map((x) => [x["state"], x["captured"], x["refunded"], x["owed"]]), [["refunded", 4400, 4400, false], ["canceled", 0, 0, false]]);
+    assert.equal(await state(), "refunded");
+    assert.equal(await w.one("SELECT payment_status FROM public.rent_buddy_bookings WHERE id=$1", [b.booking]), "refunded");
+    assert.equal(sentRefunds(), 1);
+  });
+
   describe("through the admin route and the command", () => {
     let base: string;
     before(async () => {
@@ -539,8 +599,14 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
       const before_ = await shape(c);
       await c.query(readFileSync(ROLLBACK, "utf8"));
       const gone = await shape(c);
-      const ours = /rab_finance_(operator|record)|rab_refund_(reconciliations|in_flight|success_guard)|rab_reconcile_refund|rbprf_success_guard/;
-      assert.equal(gone, before_.split("\n").filter((line) => !ours.test(line)).join("\n"));
+      // 4392 replaces one function. The rollback puts 4219's back, word for word.
+      const rescue = (x: string) => x.split("\n").filter((line) => line.startsWith("f rab_rescue_finance_state"));
+      assert.equal(rescue(gone).length, 1);
+      assert.notDeepEqual(rescue(gone), rescue(before_));
+      const body = (f: string) => { const x = readFileSync(f, "utf8"), at = x.indexOf("CREATE OR REPLACE FUNCTION public.rab_rescue_finance_state"); return x.slice(at, x.indexOf("$$;", at)); };
+      assert.equal(body(ROLLBACK), body(BEFORE));
+      const ours = /rab_rescue_finance_state|rab_finance_(operator|record)|rab_refund_(reconciliations|in_flight|success_guard)|rab_reconcile_refund|rbprf_success_guard/;
+      assert.equal(gone.split("\n").filter((line) => !line.startsWith("f rab_rescue_finance_state")).join("\n"), before_.split("\n").filter((line) => !ours.test(line)).join("\n"));
       assert.ok(gone.length < before_.length);
       await c.query(readFileSync(MIGRATION, "utf8"));
       assert.equal(await shape(c), before_);

@@ -1,0 +1,341 @@
+/**
+ * buddyPaymentAttempts.test.ts: a booking with one or several payment attempts, cancelled or refunded.
+ *
+ * The provider keeps a failed attempt's intent open and captures a confirmed one by itself. So nobody may be told that a
+ * payment was cancelled while any attempt can still be captured (owner decision, 2026-12-18), and what is captured after
+ * all is refunded by asking again. Each case ends with a late confirmation, or the events, and checks the money.
+ *
+ * Fake provider, in memory. Run: node --import tsx/esm --test src/test/buddyPaymentAttempts.test.ts
+ */
+import { beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createFakePaymentProvider, type FakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
+import { guardPaymentProvider, intentHandle, type PaymentProvider, type WebhookDelivery } from "../services/payments/PaymentProvider.js";
+import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
+import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
+import { confirmBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
+import type { PaymentSliceDeps, SliceOutcome } from "../services/payments/bookingPayments/deps.js";
+import type { BookingPaymentRecord } from "../services/payments/bookingPayments/model.js";
+import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
+import { requestBookingRefund, type RefundTrigger } from "../services/payments/bookingPayments/refunds.js";
+import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
+import { createMemoryLedger, createMemoryStore, partyIdFor, type MemoryLedger, type MemoryStore } from "./helpers/memoryBookingPayments.js";
+
+const LOCAL = { NODE_TEST_CONTEXT: "child-v8" } as unknown as NodeJS.ProcessEnv;
+const TRAVELER = "traveler-1", BUDDY = "buddy-user-1", ADMIN = "admin-1", BOOKING = "booking-1";
+
+let fake: FakePaymentProvider, store: MemoryStore, ledger: MemoryLedger, deps: PaymentSliceDeps, clock: Date;
+
+/** Signed events that were handed out and kept back by `deliver(only)`. */
+let late: WebhookDelivery[] = [];
+/** Deliver the signed events that are waiting; with `only`, those about that attempt first, and the others at the next call. */
+const deliver = async (only?: BookingPaymentRecord): Promise<void> => {
+  const all = [...late, ...fake.control.webhooks.deliver()], now = only ? all.filter((d) => d.rawBody.includes(only.intentRef!)) : all;
+  late = all.filter((d) => !now.includes(d));
+  for (const d of now) { const r = await processPaymentWebhook(deps, d); assert.equal(r.httpStatus, 200, JSON.stringify(r.body)); }
+};
+const row = (p: BookingPaymentRecord) => store.payments.get(p.id)!;
+const attempts = () => [...store.payments.values()].sort((a, b) => a.attemptNo - b.attemptNo);
+const handle = (p: BookingPaymentRecord) => intentHandle({ intentRef: p.intentRef!, chargeModel: p.chargeModel, recipientRef: p.recipientRef });
+const atProvider = async (p: BookingPaymentRecord) => { const r = await deps.provider.getPaymentIntent(handle(p)); return r.status === "ok" ? r.value.state : r.status; };
+const bookingStatus = () => store.bookings.get(BOOKING)!.paymentStatus;
+const checkout = () => startBookingCheckout(deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+const confirm = () => confirmBookingPayment(deps, { bookingId: BOOKING, actorUserId: TRAVELER, paymentMethodRef: "fake_pm", returnUrl: null });
+const ask = (trigger: RefundTrigger = "cancelled_before_service", amountMinor?: number): Promise<SliceOutcome> =>
+  requestBookingRefund(deps, { bookingId: BOOKING, actorUserId: trigger === "cancelled_before_service" ? TRAVELER : ADMIN, actorIsAdmin: trigger !== "cancelled_before_service", trigger, amountMinor, requestKey: "one-request" });
+/** The payer's card form, still open on an old attempt. It talks to the provider, not to this server. */
+const lateConfirm = async (p: BookingPaymentRecord) => (await deps.provider.confirmPaymentIntent({ idempotencyKey: `late:${p.id}:${fake.control.webhooks.pending().length}`, intent: handle(p), paymentMethodRef: "fake_pm_late", returnUrl: null })).status;
+const refundsAtProvider = () => [...store.refunds.values()].filter((r) => r.refundRef).map((r) => ({ payment: r.bookingPaymentId, amount: r.amountMinor }));
+const down = (n = 1) => { for (let i = 0; i < n; i++) fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable"); };
+/** Nobody here was told that a payment is over. */
+const saysNothingIsCancelled = (r: SliceOutcome) => {
+  assert.notEqual(r.body["canceled"], true, JSON.stringify(r.body));
+  assert.doesNotMatch(String(r.body["message"]), /was cancelled|not charged|no payment was taken/i);
+  assert.match(String(r.body["message"]), /may still go through/);
+};
+
+/** One attempt whose bank check failed: recorded as failed, and its intent is open at the provider. */
+async function failedAtTheBank(): Promise<BookingPaymentRecord> {
+  assert.equal((await checkout()).httpStatus, 201);
+  fake.control.script.requireActionOnNextConfirm();
+  assert.equal((await confirm()).httpStatus, 202);
+  const p = attempts().at(-1)!;
+  fake.control.completePayerAction(p.intentRef!, "failed");
+  await deliver();
+  assert.equal(row(p).state, "failed");
+  assert.equal(await atProvider(p), "requires_payment_method");
+  return p;
+}
+/** Two open intents on one booking, as a server without this change left them: attempt 1 failed, attempt 2 opened. */
+async function twoAttempts(): Promise<[BookingPaymentRecord, BookingPaymentRecord]> {
+  const first = await failedAtTheBank();
+  const kept = { ...row(first), providerCancelOwed: false };
+  store.payments.set(first.id, { ...kept, state: "canceled", intentState: "canceled", providerCancelOwed: false });
+  assert.equal((await checkout()).httpStatus, 201);
+  store.payments.set(first.id, kept);
+  await deliver();
+  const [a, b] = attempts();
+  assert.deepEqual([await atProvider(a!), await atProvider(b!)].map((s) => s !== "canceled" && s !== "succeeded"), [true, true]);
+  return [a!, b!];
+}
+/** Attempt 1 was paid after all, and attempt 2 is still open. */
+async function paidAndOpen(): Promise<[BookingPaymentRecord, BookingPaymentRecord]> {
+  const [first, second] = await twoAttempts();
+  assert.equal(await lateConfirm(first), "ok");
+  await deliver();
+  assert.equal(row(first).state, "succeeded");
+  return [first, second];
+}
+
+beforeEach(async () => {
+  late = [];
+  fake = createFakePaymentProvider({ env: LOCAL }); store = createMemoryStore(); ledger = createMemoryLedger(); clock = new Date("2026-08-10T12:00:00.000Z");
+  const tax = createFakeTaxProvider({ env: LOCAL });
+  let n = 0;
+  deps = {
+    provider: enforcePaymentPolicy(guardPaymentProvider(fake, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }), tax, store, ledger,
+    paymentsOperational: () => ({ operational: true, reason: "ok" }), bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified",
+    newId: () => `id-${++n}`, now: () => clock,
+  };
+  store.bookings.set(BOOKING, {
+    bookingId: BOOKING, status: "confirmed", paymentStatus: "not_required", travelerId: TRAVELER, buddyProfileId: "bp-1", buddyUserId: BUDDY, serviceCountry: "US", serviceMinor: 4000,
+    currency: "USD", startsAt: "2026-08-20T15:00:00.000Z", startBasis: "city_timezone", completedAt: null, disputeWindowExpiresAt: null, isTestBooking: false, paymentMode: "full_in_app",
+  });
+  const r = await startRecipientOnboarding(deps, { userId: BUDDY, country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
+  fake.control.setRecipientOnboarding(String(r.body["recipientRef"]), "verified");
+  await deliver();
+});
+
+describe("one attempt", () => {
+  it("failed at the bank: its intent is ended before the answer, and a late confirmation takes nothing", async () => {
+    const p = await failedAtTheBank();
+    const r = await ask();
+    assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
+    assert.equal(r.body["message"], "The pending payment was cancelled. You were not charged.");
+    assert.equal(await atProvider(p), "canceled");
+    assert.notEqual(await lateConfirm(p), "ok");
+    await deliver();
+    assert.equal(row(p).amountCapturedMinor, 0);
+    assert.equal(ledger.postings.size, 0);
+    assert.equal(bookingStatus(), "failed");
+    assert.equal((await ask()).body["error"], "nothing_to_refund", "nothing is left to end");
+  });
+
+  it("failed at the bank: ending it is owed, and the next checkout ends it before it opens another", async () => {
+    const p = await failedAtTheBank();
+    assert.equal(row(p).providerCancelOwed, true);
+    down();
+    const held = await checkout();
+    assert.equal(held.httpStatus, 503);
+    assert.equal(held.body["reason"], "provider_cancel_owed");
+    assert.equal(attempts().length, 1, "no second intent beside an open one");
+    assert.equal((await checkout()).httpStatus, 201);
+    assert.equal(await atProvider(p), "canceled");
+    assert.equal(row(p).providerCancelOwed, false);
+    assert.equal(attempts().length, 2);
+  });
+
+  it("a failed attempt recorded before that was owed is ended by the next checkout too", async () => {
+    const p = await failedAtTheBank();
+    store.payments.set(p.id, { ...row(p), providerCancelOwed: false });
+    assert.equal((await checkout()).httpStatus, 201);
+    assert.equal(await atProvider(p), "canceled");
+  });
+
+  it("refused while the bank was checking: the provider repeats that refusal, and the attempt is ended all the same", async () => {
+    const p = await failedAtTheBank();
+    // The first request met a payment being processed. Its refusal is what the key answers from then on.
+    const real = deps.provider, keys: string[] = [];
+    const busy: PaymentProvider = { ...real, cancelPaymentIntent: async (req) => {
+      keys.push(req.idempotencyKey);
+      return req.idempotencyKey === `${p.idempotencyKey}:cancel`
+        ? { status: "failed", provider: "fake", reason: "illegal_state", retriable: false, detail: "replayed" } as Awaited<ReturnType<PaymentProvider["cancelPaymentIntent"]>>
+        : real.cancelPaymentIntent(req);
+    } };
+    deps = { ...deps, provider: busy };
+    const r = await ask();
+    assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
+    assert.equal(await atProvider(p), "canceled");
+    assert.equal(keys.length, 2);
+    assert.notEqual(keys[0], keys[1]);
+  });
+
+  it("being set up, with no answer recorded: it is not called cancelled, and not called untaken", async () => {
+    assert.equal((await checkout()).httpStatus, 201);
+    const p = attempts()[0]!;
+    store.payments.set(p.id, { ...p, state: "creating", intentRef: null, intentState: null });
+    const r = await ask();
+    assert.equal(r.httpStatus, 409);
+    assert.equal(r.body["error"], "payment_reconciling");
+    saysNothingIsCancelled(r);
+  });
+});
+
+describe("two attempts, nothing captured", () => {
+  it("both are ended before anyone is told so, and neither can be captured later", async () => {
+    const [first, second] = await twoAttempts();
+    const r = await ask();
+    assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
+    assert.equal(r.body["canceled"], true);
+    assert.deepEqual(r.body["paymentIds"], [first.id, second.id]);
+    for (const p of [first, second]) {
+      assert.equal(await atProvider(p), "canceled");
+      assert.notEqual(await lateConfirm(p), "ok");
+    }
+    await deliver();
+    assert.equal(ledger.postings.size, 0);
+    assert.equal(bookingStatus(), "failed");
+  });
+
+  it("one cannot be ended: the answer says it may still go through, and what it then takes is refunded by asking again", async () => {
+    const [first, second] = await twoAttempts();
+    down();
+    const r = await ask();
+    assert.equal(r.httpStatus, 503, JSON.stringify(r.body));
+    assert.equal(r.body["error"], "cancel_failed");
+    assert.equal(r.body["openPayments"], 1);
+    saysNothingIsCancelled(r);
+    assert.equal(await atProvider(second), "canceled", "the other one is ended all the same");
+    assert.notEqual(bookingStatus(), "failed");
+
+    assert.equal(await lateConfirm(first), "ok");
+    // Captured, and its event has not come yet.
+    const between = await ask();
+    assert.equal(between.httpStatus, 409, JSON.stringify(between.body));
+    assert.equal(between.body["error"], "payment_reconciling");
+    saysNothingIsCancelled(between);
+    await deliver();
+    const back = await ask();
+    assert.equal(back.httpStatus, 202, JSON.stringify(back.body));
+    await deliver();
+    assert.deepEqual(refundsAtProvider(), [{ payment: first.id, amount: 4400 }]);
+    assert.equal(bookingStatus(), "refunded");
+    assert.equal(ledger.balance("processor_clearing", null, "USD"), 0);
+    assert.equal(ledger.balance("user_payable", partyIdFor(BUDDY), "USD"), 0);
+  });
+
+  it("another attempt appears while they are being ended: not called cancelled", async () => {
+    const p = await failedAtTheBank();
+    const real = deps.provider;
+    deps = { ...deps, provider: { ...real, cancelPaymentIntent: async (req) => {
+      const r = await real.cancelPaymentIntent(req);
+      store.payments.set("new", { ...row(p), id: "new", attemptNo: 2, idempotencyKey: "another", intentRef: "fake_pi_other", intentState: "requires_confirmation", state: "awaiting_payment", providerCancelOwed: false });
+      return r;
+    } } };
+    const r = await ask();
+    assert.equal(r.httpStatus, 409, JSON.stringify(r.body));
+    saysNothingIsCancelled(r);
+  });
+
+  it("asked twice at once: one answer, every intent ended, nothing booked", async () => {
+    const [first, second] = await twoAttempts();
+    const both = await Promise.all([ask(), ask()]);
+    assert.deepEqual(both.map((r) => r.httpStatus), [200, 200], JSON.stringify(both.map((r) => r.body)));
+    assert.deepEqual([await atProvider(first), await atProvider(second)], ["canceled", "canceled"]);
+    await deliver();
+    assert.equal(ledger.postings.size, 0);
+  });
+});
+
+describe("two attempts, one or both captured", () => {
+  it("the refund of one ends the other, and the booking stays refunded whatever event comes last", async () => {
+    const [first, second] = await paidAndOpen();
+    const r = await ask();
+    assert.equal(r.httpStatus, 202, JSON.stringify(r.body));
+    assert.equal(r.body["openPayments"], undefined);
+    assert.equal(await atProvider(second), "canceled");
+    assert.notEqual(await lateConfirm(second), "ok");
+    await deliver(first);
+    assert.equal(bookingStatus(), "refunded");
+    await deliver();
+    assert.equal(row(second).state, "canceled");
+    assert.equal(bookingStatus(), "refunded", "the end of an attempt that took nothing says nothing about the booking");
+    assert.equal(refundsAtProvider().length, 1);
+  });
+
+  it("the other cannot be ended and is captured late: the same request refunds that one too, once", async () => {
+    const [first, second] = await paidAndOpen();
+    down();
+    const r = await ask();
+    assert.equal(r.httpStatus, 202, JSON.stringify(r.body));
+    assert.equal(r.body["openPayments"], 1);
+    assert.match(String(r.body["message"]), /Refund issued.*Another payment attempt.*may still go through/s);
+    await deliver();
+    assert.equal(bookingStatus(), "refunded");
+
+    assert.equal(await lateConfirm(second), "ok");
+    await deliver();
+    assert.equal(bookingStatus(), "captured", "money was taken again");
+    const again = await ask();
+    assert.equal(again.httpStatus, 202, JSON.stringify(again.body));
+    assert.equal(again.body["message"], "Refund issued. It is final when the payment provider confirms it.");
+    await deliver();
+    assert.deepEqual(refundsAtProvider(), [{ payment: first.id, amount: 4400 }, { payment: second.id, amount: 4400 }]);
+    assert.equal(bookingStatus(), "refunded");
+    assert.equal(ledger.balance("processor_clearing", null, "USD"), 0);
+    assert.equal(ledger.balance("user_payable", partyIdFor(BUDDY), "USD"), 0);
+
+    const last = await ask();
+    assert.equal(last.httpStatus, 200);
+    assert.equal(last.body["message"], "This refund was already issued.");
+    assert.equal(refundsAtProvider().length, 2);
+  });
+
+  it("both captured: one request refunds both, and the booking is not refunded while one still holds money", async () => {
+    const [first, second] = await paidAndOpen();
+    assert.equal(await lateConfirm(second), "ok");
+    await deliver();
+    const r = await ask("service_unavailable");
+    assert.equal(r.httpStatus, 202, JSON.stringify(r.body));
+    assert.equal((r.body["refunds"] as unknown[]).length, 2);
+    await deliver(first);
+    assert.equal(row(first).state, "refunded");
+    assert.equal(bookingStatus(), "partial");
+    await deliver();
+    assert.equal(bookingStatus(), "refunded");
+    assert.equal(ledger.balance("processor_clearing", null, "USD"), 0);
+    assert.equal(refundsAtProvider().length, 2);
+  });
+
+  it("both captured and one refund refused: the answer does not say that nothing was refunded", async () => {
+    const [, second] = await paidAndOpen();
+    assert.equal(await lateConfirm(second), "ok");
+    await deliver();
+    const real = deps.provider;
+    deps = { ...deps, provider: { ...real, refundPayment: async (req) => req.intent.intentRef === second.intentRef
+      ? { status: "failed", provider: "fake", reason: "refund_rejected", retriable: false, detail: "scripted" } as unknown as Awaited<ReturnType<PaymentProvider["refundPayment"]>>
+      : real.refundPayment(req) } };
+    const r = await ask();
+    assert.equal(r.httpStatus, 422, JSON.stringify(r.body));
+    assert.match(String(r.body["message"]), /One payment is being refunded\. Another could not be refunded yet/);
+    assert.equal(refundsAtProvider().length, 1);
+  });
+
+  it("support decides a part: one charge, and the other attempt is left alone", async () => {
+    const [first, second] = await paidAndOpen();
+    const r = await ask("support_decision", 1100);
+    assert.equal(r.httpStatus, 202, JSON.stringify(r.body));
+    assert.deepEqual(refundsAtProvider(), [{ payment: first.id, amount: 1100 }]);
+    assert.notEqual(await atProvider(second), "canceled");
+  });
+
+  it("a refused refund ends nothing: the traveller asked after the start", async () => {
+    const [, second] = await paidAndOpen();
+    clock = new Date("2026-08-20T16:00:00.000Z");
+    const r = await ask();
+    assert.equal(r.body["error"], "service_already_started");
+    assert.notEqual(await atProvider(second), "canceled");
+  });
+
+  it("attempt 1 ended, attempt 2 paid: the late event of the first leaves the booking paid", async () => {
+    const first = await failedAtTheBank();
+    assert.equal((await checkout()).httpStatus, 201);
+    assert.equal((await confirm()).httpStatus, 200);
+    const second = attempts()[1]!;
+    await deliver(second);
+    assert.equal(bookingStatus(), "captured");
+    await deliver();
+    assert.equal(row(first).intentState, "canceled");
+    assert.equal(bookingStatus(), "captured");
+  });
+});

@@ -167,10 +167,21 @@ async function returnFee(deps: PaymentSliceDeps, intentRef: string, due: (p: Boo
 /** As of the whole second it was read in, like the provider's own events: none made after it then looks older. */
 const asOfSecond = (s: PaymentIntentSnapshot): PaymentIntentSnapshot => ({ ...s, updatedAt: new Date(Math.floor(Date.parse(s.updatedAt) / 1000) * 1000).toISOString() });
 
-/** The booking's payment_status from the payment row as it stands; CAS_MISS when the row moved underneath. */
+/**
+ * The booking's payment_status from the payment row as it stands; CAS_MISS when the row moved underneath. A booking can
+ * have several attempts, and the one that took money decides: the end of another one says nothing about it, and a booking
+ * is not refunded while an attempt still holds its money.
+ */
 async function projectBooking(deps: PaymentSliceDeps, payment: BookingPaymentRecord): Promise<string | null | typeof CAS_MISS> {
-  const bs = bookingStatusFor(payment.state);
+  let bs = bookingStatusFor(payment.state);
   if (!bs) return null;
+  if (payment.amountCapturedMinor === 0 || bs === "refunded") {
+    const all = await deps.store.listPaymentsForBooking(payment.bookingId);
+    if (!all.ok) return "store unreadable";
+    const others = all.value.filter((p) => p.id !== payment.id && p.amountCapturedMinor > 0);
+    if (payment.amountCapturedMinor === 0 && others.length > 0) return null;
+    if (others.some((p) => p.state !== "reversed" && p.amountCapturedMinor > p.amountRefundedMinor)) bs = "partial";
+  }
   const b = await deps.store.setBookingPaymentStatus(payment.bookingId, bs);
   if (!b.ok) return "booking payment_status write failed";
   const again = await deps.store.findPaymentByIntent(deps.provider.id, payment.intentRef ?? "");
@@ -222,13 +233,14 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
     ...next,
     intentState: snap.state,
     state,
-    ...(snap.state === "canceled" || next.amountCapturedMinor > 0 ? { providerCancelOwed: false } : {}),
+    // A failed attempt's intent stays open, and the payer's card form can still complete it: ending it is owed (checkout.ts).
+    ...(snap.state === "canceled" || next.amountCapturedMinor > 0 ? { providerCancelOwed: false } : state === "failed" ? { providerCancelOwed: true } : {}),
     lossAdjustmentMinor: change.lossAdjustmentMinor,
     lastSnapshot: snap,
     failureReason: state === "failed" ? "payment_failed_after_confirmation" : payment.failureReason,
   }, change.postings);
   if (!w.ok) return w.conflict ? CAS_MISS : `payment not written: ${w.detail}`;
-  const projected = await projectBooking(deps, { ...payment, state, updatedAt: w.updatedAt });
+  const projected = await projectBooking(deps, { ...payment, ...next, state, updatedAt: w.updatedAt });
   if (projected === CAS_MISS) return CAS_MISS; // the stale-path re-run re-projects from the newer row; this delivery's money is already booked and idempotent
   if (projected !== null) return projected;
   return "applied";
