@@ -140,7 +140,9 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image='system-images;android-36;google_apis;x86_64'
-          (yes || true) | "$tools/sdkmanager" --install emulator platform-tools 'platforms;android-36' "$image" > /dev/null
+          # Finite input avoids a broken pipe when sdkmanager finishes reading.
+          printf 'y\n%.0s' {1..32} > "$RUNNER_TEMP/sdk-answers"
+          "$tools/sdkmanager" --install emulator platform-tools 'platforms;android-36' "$image" < "$RUNNER_TEMP/sdk-answers" > /dev/null
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo no | "$tools/avdmanager" create avd -n upload36 -k "$image" -d pixel_5
           mkdir -p evidence
