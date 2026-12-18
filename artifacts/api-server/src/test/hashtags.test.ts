@@ -318,9 +318,10 @@ describe('GET /hashtags/:slug', () => {
   let server: http.Server;
   let store: Record<string, Row[]>;
 
+  const options: { userId: string; failedRead?: string } = { userId: UID };
   before(() => {
     store = makeStore();
-    const c = makeClient(store, { userId: UID });
+    const c = makeClient(store, options);
     _setTestClient(c, true);
     _setTestServiceClient(c);
     server = createServer(makeApp());
@@ -390,6 +391,33 @@ describe('GET /hashtags/:slug', () => {
     const inStore = store.hashtags.find((h: any) => h.slug === 'brandnewslug');
     assert.ok(inStore, 'new slug must be auto-created in store (upsert-on-read)');
   });
+
+  for (const [method, suffix, failedRead] of [
+    ['GET', '', 'user_hashtag_follows'], ['POST', '/follow', 'hashtags'],
+    ['DELETE', '/follow', 'hashtags'], ['GET', '/feed', 'hashtags'], ['POST', '/report', 'hashtags'],
+  ] as const) {
+    it(`${method} ${suffix || 'details'} treats a failed lookup as unavailable even with partial data`, async () => {
+      const id = 'dddddddd-1111-4444-8888-000000000004';
+      const priorTags = store.hashtags;
+      const priorFollows = store.user_hashtag_follows;
+      store.hashtags = [{ id, slug: 'foodtour', name: 'Food Tour', is_blocked: false }];
+      store.user_hashtag_follows = method === 'DELETE' ? [{ user_id: UID, hashtag_id: id }] : [];
+      const before = structuredClone(store);
+      options.failedRead = failedRead;
+      try {
+        const result = await request(server, method, `/api/hashtags/foodtour/by-id/${id}${suffix}`, {
+          token: 'tok', body: suffix === '/report' ? { reason: 'spam' } : undefined,
+        });
+        assert.equal(result.status, 503);
+        assert.equal('isFollowing' in result.body, false);
+        assert.deepEqual(store, before);
+      } finally {
+        delete options.failedRead;
+        store.hashtags = priorTags;
+        store.user_hashtag_follows = priorFollows;
+      }
+    });
+  }
 });
 
 // ─── POST /api/hashtags/:slug/follow ─────────────────────────────────────────
@@ -706,35 +734,4 @@ describe('GET /admin/hashtags', () => {
     assert.ok(Array.isArray(body.hashtags));
     assert.equal(typeof body.total, 'number');
   });
-});
-
-describe('saved hashtag read failures', () => {
-  for (const [method, suffix, failedRead] of [
-    ['GET', '', 'user_hashtag_follows'], ['POST', '/follow', 'hashtags'],
-    ['DELETE', '/follow', 'hashtags'], ['GET', '/feed', 'hashtags'], ['POST', '/report', 'hashtags'],
-  ] as const) {
-    it(`${method} ${suffix || 'details'} treats a failed lookup as unavailable even with partial data`, async () => {
-      const id = 'dddddddd-1111-4444-8888-000000000004';
-      const store = makeStore({
-        hashtags: [{ id, slug: 'foodtour', name: 'Food Tour', is_blocked: false }],
-        user_hashtag_follows: method === 'DELETE' ? [{ user_id: UID, hashtag_id: id }] : [],
-      });
-      const before = JSON.stringify(store);
-      const c = makeClient(store, { userId: UID, failedRead });
-      _setTestClient(c, true);
-      _setTestServiceClient(c);
-      const server = createServer(makeApp());
-      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-      try {
-        const result = await request(server, method, `/api/hashtags/foodtour/by-id/${id}${suffix}`, {
-          token: 'tok', body: suffix === '/report' ? { reason: 'spam' } : undefined,
-        });
-        assert.equal(result.status, 503);
-        assert.equal('isFollowing' in result.body, false);
-        assert.equal(JSON.stringify(store), before);
-      } finally {
-        await new Promise<void>(resolve => server.close(() => resolve()));
-      }
-    });
-  }
 });
