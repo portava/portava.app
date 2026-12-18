@@ -194,6 +194,7 @@
     },
     {
       "census": "census-discovery.md",
+      "review20261218ErasureTests": "The API test list adds accountDeletionReconciliation.test.ts while preserving the candidate inventory. No discovery command or verdict changed.",
       "review20261218DatabaseRegistration": "Fourteen payment suites skip without PostgreSQL. The mandatory SQL job retains each one and rejects skipped tests. Removing duplicate no-database invocations leaves Discovery registrations unchanged.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
       "review20261218PaymentIntegration": "b7513b89e The combined test command retains every prior registration and adds the Payments recovery guard and database tests. Discovery scripts and assertions are unchanged.",
@@ -959,7 +960,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "752a48d20366c377841c5e556e2e3bbfc2411837",
+        "artifacts/api-server/package.json": "c60323dbce45668edb62df74f78a8fa03860423d",
         "travel-buddy-standalone/app/search.tsx": "4719f0b9a8947fcb1e0c3f8869b095f94b5d62f1",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
@@ -3607,6 +3608,7 @@
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
       "review20261218BookingOwners": "Three database suites and three fixture helpers at 158547b7d exercise Roam and Buddy recovery and legacy grants on cloned databases with loopback workers. They do not change production owner behavior, authorize legacy grants or move Trips verdicts.",
+      "review20261218ErasureTests": "Two new isolated deletion suites cover worker interruption, simulated provider responses and read-only target checks. Neither changes Trips runtime behavior or establishes which operator can release an abandoned claim.",
       "census": "census-trips.md",
       "review20261218Foreground": "61bd6dd4f rechecks focused trip reads after one minute and scopes co-host controls to the returned trip, account and read revision. No change to Layover links, Trip permissions or service writes.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -3637,6 +3639,8 @@
       "review20261218MobileControls": "The Trip screen reads display status and window expiry via useTripClock and preserves cleanup via settleThen. TripDetail.compiled covers the uncached clock, a midnight transition, compilation and cleanup on success and failure. It keeps the same status, end date, time zone and existing service calls. All 42 mounted Trip Detail and compiler checks passed. No native timing claim.",
       "review20261218Inventory": "The static checker now counts only the two expressions installed by the pinned 4349 Trail title transform. No deployed owner or SQL changed. All eight transform cases passed.",
       "files": [
+        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts",
+        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts",
@@ -4414,6 +4418,8 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "87ca1de6c4999899d97b53ccf99913ce1cf09f9b",
+        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "dd91cd25d6028102a6375036b5c25f674ce9d18a",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "6af3eb79834fd08b097b1622a62f7aa2267d782b",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts": "cffb665479edc3fa3ad7eb5d1dbd633b1fdfd3e7",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "2925348fc73e99bb4394b681f63c3e662c265503",
