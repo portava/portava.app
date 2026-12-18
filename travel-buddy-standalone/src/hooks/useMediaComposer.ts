@@ -307,6 +307,13 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
         type: currentItem.type,
         duration: currentItem.duration,
       });
+    } catch (error) {
+      // A rejected transport must settle this item too, so the rest of the
+      // batch can finish and retryUpload can resume only this file.
+      result = {
+        ok: false, url: null, mediaType: null, errorKind: 'upload_failed',
+        message: error instanceof Error && error.message ? error.message : 'Upload failed. Please try again.',
+      };
     } finally {
       clearInterval(tick);
     }

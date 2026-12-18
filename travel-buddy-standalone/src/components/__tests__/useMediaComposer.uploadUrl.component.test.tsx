@@ -11,11 +11,12 @@
 
 import React from 'react';
 import { TouchableOpacity } from 'react-native';
-import { render, act } from '@testing-library/react-native';
+import { render, renderHook, act } from '@testing-library/react-native';
 import { fireEvent } from '@testing-library/react-native';
 import { useMediaComposer } from '../../hooks/useMediaComposer.ts';
 import type { ContentPolicyKey } from '../../lib/contentMediaPolicy.ts';
 import type * as ImagePickerNS from 'expo-image-picker';
+import { uploadMedia } from '../../services/media.ts';
 
 // NOTE: exhaustive by design — only the two permission functions are used here;
 // spreading requireActual would pull in native expo-image-picker bindings that
@@ -95,6 +96,30 @@ describe('useMediaComposer — photo URL reaches submit payload', () => {
     });
 
     expect(onDone).toHaveBeenCalledWith(UPLOADED_URL);
+  });
+
+  it('retains the completed file when another transfer throws and retries only the failed file', async () => {
+    const { result } = await renderHook(() => useMediaComposer('review'));
+    await act(async () => {
+      result.current.onPickResult(makeImageAsset('first'));
+      result.current.onPickResult(makeImageAsset('second'));
+    });
+    const ids = result.current.items.map(item => item.id);
+    expect(ids).toHaveLength(2);
+    const upload = jest.mocked(uploadMedia);
+    upload.mockClear();
+    upload.mockRejectedValueOnce(new Error('Connection lost'));
+    await act(async () => {
+      const batch = await result.current.uploadAll();
+      expect(batch.get(ids[0]!)).toBeNull();
+      expect(batch.get(ids[1]!)?.url).toBe(UPLOADED_URL);
+    });
+    expect(result.current.items.map(item => item.uploadState)).toEqual(['error', 'done']);
+    await act(async () => { await result.current.retryUpload(ids[0]!); });
+    expect(result.current.items.map(item => item.uploadState)).toEqual(['done', 'done']);
+    expect(upload.mock.calls.map(([asset]) => asset.uri)).toEqual([
+      'file:///test/first.jpg', 'file:///test/second.jpg', 'file:///test/first.jpg',
+    ]);
   });
 
   it("'review': upload result URL is passed to onDone after successful upload", async () => {
