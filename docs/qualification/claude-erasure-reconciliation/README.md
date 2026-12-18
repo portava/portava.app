@@ -240,6 +240,7 @@ node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
 | `accountDeletionRecovery.db.test.ts` and `accountRecovery.db.test.ts` | 82 and 58 pass |
 | 216 unit files: the deletion, media, identity and admin ones, and those that scan the source | 5,493 pass, 2 fail. `docCitations` and `frozenDirCheck` run two of the guards below and fail on the same files |
 | 20 component test files of the admin app | 396 pass, and the app typecheck is clean |
+| `accountDeletionMediaBoundary.native.test.ts`, with PostgreSQL 17.11 | 15 pass. One failed on the release branch, see below |
 | The failing case of `schemaColumnProductionScan`, run alone | Passes. The whole file was not run; it spins when a case fails |
 | Source typecheck | Clean |
 | Test typecheck | 860 errors. Two are in `adminProfileActions.test.ts` and were there before |
@@ -270,9 +271,13 @@ An earlier version of this page gave 5,054 and 396 passes for the unit files. Th
 - `accountDeletionCascade.test.ts`: the profile photo in the fixture has the path the app really writes. The old one carried no owner, and a file without one is not removed.
 - `accountDeletionTargetCheck.db.test.ts`: two cases about a missing Buddy read first take that read away, because 4397 grants it.
 
+- `accountMediaDeletionFixture.ts`: PR 850 made the settlement ask whether the identity is still there, and the fixture of the native media suite did not pass that question on. One of its 15 tests has failed on the release branch since then. Only the fixture was wrong.
+
+**Hosted CI.** The [run](https://github.com/portava/portava.app/actions/runs/50362393900) for `62cac81a4`, the first part of this follow-up, failed. Its failures are those of the release branch at `03b549b62` ([run](https://github.com/portava/portava.app/actions/runs/50356243129)): the same unit tests, one discovery report, and the native media test named above, which is fixed here. "CI (live DB)" is cancelled on this branch before it reaches the shared database.
+
 **MSW was not added.** It is not installed, and CI installs from a frozen lockfile. Every worker process installs the same local handlers before it loads the service, and any other host is refused.
 
-**Not run.** `telegraphLinkPreviews.db`, `accountDeletionMediaBoundary.native` and `memoryLifecycleLive`. No real provider, shared database, device or deployment was used.
+**Not run here.** `telegraphLinkPreviews.db` and `memoryLifecycleLive`. No real provider, shared database, device or deployment was used.
 
 ## Buddy deletion preflight on December 18
 
