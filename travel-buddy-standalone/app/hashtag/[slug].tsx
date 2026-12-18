@@ -6,7 +6,7 @@
  *
  * Scope filter: Global | Current City | Nearby
  */
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, FlatList, StyleSheet, ActivityIndicator, ScrollView, Alert,
 } from 'react-native';
@@ -63,11 +63,17 @@ function timeAgo(iso: string): string {
 
 // ── Feed item renderers ────────────────────────────────────────────────────────
 
-function PostRow({ item }: { item: FeedPostItem }) {
+function PostRow({ item, position }: { item: FeedPostItem; position: number }) {
+  const openPost = () => router.push(`/post/${item.id}` as any);
+  const authorName = item.author ? item.author.name ?? item.author.handle : null;
   return (
+    // Touching anywhere on the row opens the post, but the row is not one
+    // accessibility stop: the author, the inline links and the stats line
+    // (Open post) are reached on their own.
     <Pressable
       style={fr.row}
-      onPress={() => router.push(`/post/${item.id}` as any)}
+      onPress={openPost}
+      accessible={false}
     >
       {item.mediaUrls.length > 0 && (
         <CachedImage source={{ uri: item.mediaUrls[0] }} style={fr.postThumb} fallbackLabel="" />
@@ -77,21 +83,35 @@ function PostRow({ item }: { item: FeedPostItem }) {
           <Pressable
             style={fr.authorRow}
             onPress={() => router.push(`/u/${item.author!.handle}` as any)}
+            accessibilityRole="button"
+            accessibilityLabel={`View author ${authorName}`}
           >
             <Avatar
               uri={item.author.avatarUrl}
-              name={item.author.name ?? item.author.handle}
+              name={authorName}
               size={24}
             />
-            <Text style={fr.authorName}>{item.author.name ?? item.author.handle}</Text>
+            <Text style={fr.authorName}>{authorName}</Text>
             <Text style={fr.meta}>{timeAgo(item.createdAt)}</Text>
           </Pressable>
         )}
         <RichText content={item.content} tags={item.tags} hashtagUsages={item.hashtagUsages} style={fr.postContent} numberOfLines={3} />
-        <View style={fr.statRow}>
+        {/* Labelled by position and visible author only. The post text stays out
+            because it can hold blocked or deleted mentions. */}
+        <Pressable
+          style={fr.statRow}
+          onPress={openPost}
+          accessibilityRole="button"
+          accessibilityLabel={`Open post ${position}${authorName ? ` by ${authorName}` : ''}`}
+          accessibilityValue={{ text: [
+            item.author ? timeAgo(item.createdAt) : null,
+            `${item.likeCount} ${item.likeCount === 1 ? 'like' : 'likes'}`,
+            `${item.commentCount} ${item.commentCount === 1 ? 'comment' : 'comments'}`,
+          ].filter(Boolean).join(', ') }}
+        >
           <Text style={fr.stat}>♡ {item.likeCount}</Text>
           <Text style={fr.stat}>💬 {item.commentCount}</Text>
-        </View>
+        </Pressable>
       </View>
     </Pressable>
   );
@@ -188,8 +208,8 @@ function TripRow({ item }: { item: FeedTripItem }) {
   );
 }
 
-function FeedRow({ item }: { item: FeedItem }) {
-  if (item.type === 'post')    return <PostRow   item={item as FeedPostItem} />;
+function FeedRow({ item, position }: { item: FeedItem; position: number }) {
+  if (item.type === 'post')    return <PostRow   item={item as FeedPostItem} position={position} />;
   if (item.type === 'user')    return <UserRow   item={item as FeedUserItem} />;
   if (item.type === 'event')   return <EventRow  item={item as FeedEventItem} />;
   if (item.type === 'place')   return <PlaceRow  item={item as FeedPlaceItem} />;
@@ -212,6 +232,7 @@ export default function HashtagFeedScreen() {
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
+  const reportPending = useRef(false); // two open dialogs must not send two reports
 
   const [activeTab, setActiveTab] = useState<FeedTab>('recent');
   const [scope, setScope] = useState<FeedScope>('global');
@@ -294,9 +315,11 @@ export default function HashtagFeedScreen() {
   }
 
   async function submitReport(reason: HashtagReportReason) {
-    if (!slug) return;
+    if (!slug || reportPending.current) return;
+    reportPending.current = true;
     setReportBusy(true);
     const res = await reportHashtag(slug, reason);
+    reportPending.current = false;
     setReportBusy(false);
     if (res.ok) {
       Alert.alert('Reported', 'Thank you — your report has been submitted.');
@@ -324,7 +347,7 @@ export default function HashtagFeedScreen() {
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={10}>
+          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -339,7 +362,7 @@ export default function HashtagFeedScreen() {
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={10}>
+          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -360,7 +383,7 @@ export default function HashtagFeedScreen() {
     <View style={[s.container, { paddingTop: insets.top }]}>
       {/* Top bar */}
       <View style={s.topBar}>
-        <Pressable onPress={() => router.back()} hitSlop={10}>
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View style={s.topBarCenter}>
@@ -382,7 +405,11 @@ export default function HashtagFeedScreen() {
           }
         </Pressable>
         {meta && <SaveButton entityType="hashtag" entityId={meta.id} size={18} />}
-        <Pressable onPress={handleReport} hitSlop={10} disabled={reportBusy} style={s.reportBtn}>
+        <Pressable
+          onPress={handleReport} hitSlop={10} disabled={reportBusy} style={s.reportBtn}
+          accessibilityRole="button" accessibilityLabel="Report hashtag"
+          accessibilityState={{ disabled: reportBusy, busy: reportBusy }}
+        >
           <Flag size={18} color={color.haze} />
         </Pressable>
       </View>
@@ -441,7 +468,7 @@ export default function HashtagFeedScreen() {
         <FlatList
           data={items}
           keyExtractor={(item) => `${item.type}-${item.id}`}
-          renderItem={({ item }) => <FeedRow item={item} />}
+          renderItem={({ item, index }) => <FeedRow item={item} position={index + 1} />}
           contentContainerStyle={s.list}
           showsVerticalScrollIndicator={false}
           onScroll={navBarScrollHandler}
