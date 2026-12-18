@@ -110,6 +110,8 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     await reached.opened;
     // A holds the job row in a transaction it has not committed: nobody else can see its lease yet.
     assert.equal(await w.root.one("SELECT lease IS NULL FROM public.roam_core_jobs WHERE operation=$1", [s.operation]), true);
+    // If the claim ever waited for A's row instead of skipping it, B fails here in two seconds instead of holding the shard.
+    await b.core.all("SET lock_timeout='2s'");
     assert.equal(await b.run(), "idle", "B's whole pass ran while A's claim was still open");
     assert.deepEqual(b.calls.map((c) => [c.fn, c.data]), [["roam_core_claim", {}]]);
     assert.equal(r.ownerCalls(s.link, "reserve").length, 0);
@@ -676,5 +678,86 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
       }
       assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_admission_receipts WHERE outing_id=$1 AND command->>'action'='request'", [s.outing]), 1, k.what);
     }
+  });
+
+  // OPEN DECISION 7, pinned so that a change is seen. This is today's result, not the wanted one.
+  it("open decision 7: after the host approved, a guest who withdraws consent is still held to the outing and cannot clear it", async () => {
+    const none = { booker: 0, guest: 0, outsider: 0, principal: 0 };
+    const s = await r.stop();
+    assert.equal(await (await r.worker(s)).run(), "submitted");
+    assert.equal((await s.approve()).outcome, "approved");
+    const rival = await s.rival();
+    // Before the withdrawal the booker's check-in is only early.
+    assert.equal((await s.command(s.booker, { action: "checkin", checkpoint: 1, requestId: s.link, party: 2 })).outcome, "unavailable");
+    assert.equal((await s.action(s.guest, "revoke")).myConsent, false);
+    let d = await s.durable();
+    assert.deepEqual([d.parties.map((p) => p.state), d.seats, d.calendars, d.consented], [["approved"], 2, none, [s.booker]]);
+    // The withdrawal changed the approvals on the link and nothing else: the host has no notice of it.
+    assert.equal(await w.root.one("SELECT count(*)::int FROM public.notifications WHERE user_id=$1", [s.host]), 0);
+
+    // The guest is still counted as attending: another outing in the same hours refuses them. Someone
+    // with no commitment gets past that check and stops at the next one (no reviewed card in this fixture).
+    assert.deepEqual(await rival.request(s.guest), { error: "other_commitment" });
+    assert.deepEqual(await rival.request(s.outsider), { error: "review_selection_again" });
+    // The guest has no command that ends it: their own withdrawal finds no request of theirs, and they cannot act for the booker.
+    assert.equal((await s.command(s.guest, { action: "withdraw", requestId: s.link })).outcome, "request_changed");
+    assert.deepEqual(await s.command(s.guest, { action: "withdraw", requestId: s.link, bookerId: s.booker }), { error: "forbidden" });
+    // The party cannot check in either.
+    assert.deepEqual(await s.command(s.booker, { action: "checkin", checkpoint: 1, requestId: s.link, party: 2 }), { error: "party_review_required" });
+
+    // "Until the booker withdraws" is not always open. If the host blocks the booker, the booker can no
+    // longer see the outing: the withdrawal is answered not_found, and so is the guest's fresh approval.
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s.host, s.booker]);
+    assert.deepEqual(await s.command(s.booker, { action: "withdraw", requestId: s.link }), { error: "not_found" });
+    assert.deepEqual(await s.action(s.guest, "consent", { checkpoint: 1 }), { error: "not_found" });
+    d = await s.durable();
+    assert.deepEqual([d.parties.map((p) => p.state), d.seats], [["approved"], 2], "two places stay held with nobody able to release them");
+    assert.deepEqual(await rival.request(s.guest), { error: "other_commitment" });
+    await w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1 AND blocked_id=$2", [s.host, s.booker]);
+
+    // The exits that exist. The guest approves again: the outing is back on both calendars and the guest is attending.
+    assert.equal((await s.action(s.guest, "consent", { checkpoint: 1 })).consentCount, 2);
+    d = await s.durable();
+    assert.deepEqual([d.parties.map((p) => p.state), d.seats, d.calendars], [["approved"], 2, { ...none, booker: 1, guest: 1 }]);
+    // Or the booker withdraws: the places are returned and the guest is free for the other outing.
+    assert.equal((await s.action(s.guest, "revoke")).myConsent, false);
+    assert.equal((await s.command(s.booker, { action: "withdraw", requestId: s.link })).outcome, "withdrawn");
+    assert.equal((await s.durable()).seats, 0);
+    assert.deepEqual(await rival.request(s.guest), { error: "review_selection_again" });
+    assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_admission_receipts WHERE outing_id=$1 AND command->>'action'='request'", [s.outing]), 1);
+  });
+
+  // OPEN DECISION 6, pinned so that a change is seen. This is today's result, not the wanted one.
+  it("open decision 6: while a block stands a member cannot withdraw approval, and after the unblock the dispatch in transit runs on the old approval", async () => {
+    const s = await r.stop(), a = await r.worker(s);
+    const hold = gate(), held = r.ownerFault(s.link, "execute", { hold: hold.opened });
+    const run = a.run(); run.catch(() => {});
+    await held.arrived();
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s.guest, s.booker]);
+    // The link is out of scope while the block stands, and the scope is checked before the action is read.
+    assert.deepEqual(await s.action(s.guest, "revoke"), { error: "not_found" });
+    assert.deepEqual(await s.action(s.booker, "revoke"), { error: "not_found" });
+    let d = await s.durable();
+    assert.deepEqual([d.consented.length, d.delegations], [2, 1], "both approvals and the delegation are still stored");
+    await w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1 AND blocked_id=$2", [s.guest, s.booker]);
+    hold.open();
+    assert.equal(await run, "submitted");
+    const reply = r.ownerCalls(s.link, "execute").at(-1)! as { status: number; data: Json };
+    assert.deepEqual([reply.status, reply.data.state, reply.data.receipt.outcome], [200, "submitted", "pending"]);
+    d = await s.durable();
+    await settled(s, d.jobs[0]!.receipt);
+    assert.deepEqual([d.consented.length, d.delegations, d.seats], [2, 1, 0]);
+
+    // The booker's withdrawal of the delegation is not scope-checked: under the same block it does fence the dispatch.
+    const t = await r.stop(), b = await r.worker(t);
+    const hold2 = gate(), held2 = r.ownerFault(t.link, "execute", { hold: hold2.opened });
+    const run2 = b.run(); run2.catch(() => {});
+    await held2.arrived();
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [t.guest, t.booker]);
+    assert.deepEqual(await coordinate(t, "undelegate", {}, t.booker), { delegated: false });
+    await w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1 AND blocked_id=$2", [t.guest, t.booker]);
+    hold2.open();
+    assert.equal(await run2, "fenced");
+    await settled(t, null);
   });
 });
