@@ -1,6 +1,7 @@
 order A,order B,kind,object,grants in A,grants in B
 pr827-first,shared-ci,column-order,public.rent_buddy_bookings,,
 pr827-first,release-first,column-order,public.rent_buddy_bookings,,
+pr827-first,release-first,column-order,public.rent_buddy_monthly_payouts,,
 pr827-first,release-first,grant-relation,public.creator_rule_versions TO service_role,"INSERT,SELECT",SELECT
 pr827-first,release-first,grant-relation,public.discovery_admin_audit_events TO service_role,"INSERT,SELECT",INSERT
 pr827-first,release-first,grant-relation,public.discovery_shadow_serves TO service_role,"INSERT,SELECT",INSERT

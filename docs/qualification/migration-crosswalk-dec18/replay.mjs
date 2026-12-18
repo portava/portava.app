@@ -251,6 +251,11 @@ const attempt = (sql) => { try { return psql(`BEGIN;\n${sql}\nROLLBACK;`, ['-v',
 const checksWith = (before) => Object.fromEntries(blocks('scenarios.sql', 'check').map(([name, sql]) => [name, attempt(`${before}\n${sql}`)]));
 if (withFixture) {
   const plain = checksWith('');
+  if (arm !== 'release' && arm !== 'pr827') {
+    const clock = attempt(readFileSync(join(HERE, 'payout-unreserved.sql'), 'utf8'));
+    if (clock !== 'first / t|t / marked, so it is sent again')
+      die(`${arm}: review the cross-version dispatch result without a prior balance: ${clock}`);
+  }
   writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(plain, null, 1));
   // Each proposal is applied inside the same rolled-back transaction as the check.
   const proposals = {};

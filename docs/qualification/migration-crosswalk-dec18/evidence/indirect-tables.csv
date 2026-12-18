@@ -32,7 +32,6 @@ public.ranking_debug_samples,PR 827,column: 4054; column-order: 4054; constraint
 public.recommendations,PR 827,grant-relation: 4059; trigger: 4059; trigger-enabled: 4059,4341 4383,
 public.rent_buddy_earnings_entries,release,trigger: 4204; trigger-enabled: 4204,,upsert
 public.rent_buddy_earnings_ledger,release,trigger: 4204; trigger-enabled: 4204,,update upsert
-public.rent_buddy_monthly_payouts,PR 827,trigger: 4079 4082; trigger-enabled: 4079 4082; column: 4082; column-order: 4082,4219 4229 4231 4313,insert update
 public.rent_buddy_offers,release,column: 4220 4224; column-order: 4220 4224; trigger: 4220 4221 4224; trigger-enabled: 4220 4221 4224,,insert update
 public.rent_buddy_packages,release,trigger: 4202 4222; trigger-enabled: 4202 4222; column: 4225; column-order: 4225,4044 4045 4046 4072 4077 4087 4089,delete insert update
 public.rent_buddy_payment_recipients,PR 827,column: 4051; column-order: 4051; constraint: 4051; trigger: 4051; trigger-enabled: 4051,,upsert
