@@ -78,3 +78,85 @@ it('waits while paused and fetches on return', async () => {
   await screen.rerender({ paused: false });
   expect(screen.result.current.sessionId).toBe('resume');
 });
+
+it('requires a fresh serve after blur even on a failed return to the same location', async () => {
+  fetchItems.mockResolvedValueOnce(batch('old', card('private')))
+    .mockResolvedValueOnce({ ok: false, error: 'offline' });
+  const view = await renderHook(({ paused }: { paused: boolean }) => useLivePulse({ paused }),
+    { initialProps: { paused: false } });
+  expect(view.result.current.sessionId).toBe('old');
+  await view.rerender({ paused: true });
+  await view.rerender({ paused: false });
+  expect(view.result.current.items).toEqual([]);
+  expect(view.result.current.sessionId).toBeNull();
+  expect(view.result.current.error).toBe('offline');
+});
+
+it('does not revive a prior city when a round trip finishes before its replacement loads', async () => {
+  fetchItems.mockResolvedValueOnce(batch('old', card('private'))).mockImplementation(() => new Promise(() => {}));
+  const view = await renderHook(({ citySlug }: { citySlug: string }) => useLivePulse({ citySlug }),
+    { initialProps: { citySlug: 'rome' } });
+  await view.rerender({ citySlug: 'cebu' });
+  await view.rerender({ citySlug: 'rome' });
+  expect(view.result.current.items).toEqual([]);
+  expect(view.result.current.sessionId).toBeNull();
+});
+
+it('retires old refresh and dismissal callbacks when another viewer receives the same id', async () => {
+  setDiscoveryViewerFromSession('original');
+  const gem: LivePulseItem = { ...card('shared'), item_type: 'hidden_gem' };
+  fetchItems.mockResolvedValueOnce(batch('original', gem)).mockResolvedValue(batch('replacement', gem));
+  const view = await renderHook(() => useLivePulse());
+  try {
+    const previous = view.result.current;
+    await act(async () => { setDiscoveryViewerFromSession('replacement'); });
+    await act(async () => { previous.dismiss(gem.id); previous.refresh(); });
+    expect(fetchItems).toHaveBeenCalledTimes(2);
+    expect(view.result.current.items).toEqual([gem]);
+    expect(view.result.current.sessionId).toBe('replacement');
+    await act(async () => { view.result.current.dismiss(gem.id); });
+    expect(view.result.current.items).toEqual([]);
+  } finally {
+    await view.unmount();
+    setDiscoveryViewerFromSession(null);
+  }
+});
+
+it('retires the serve on access refusal but keeps the current serve on a transient refresh error', async () => {
+  fetchItems.mockResolvedValueOnce(batch('serve', card('plan')))
+    .mockResolvedValueOnce({ ok: false, error: 'unreachable' })
+    .mockResolvedValueOnce({ ok: false, error: 'forbidden', accessLost: true });
+  const view = await renderHook(() => useLivePulse());
+  await act(async () => { view.result.current.refresh(); });
+  expect(view.result.current.sessionId).toBe('serve');
+  await act(async () => { view.result.current.refresh(); });
+  expect(view.result.current.sessionId).toBeNull();
+  expect(view.result.current.items).toEqual([]);
+});
+
+it('rejects a stale dismissal after refresh and keeps a same-id safety timer visible', async () => {
+  const gem: LivePulseItem = { ...card('same-id'), item_type: 'hidden_gem' };
+  const timer: LivePulseItem = { ...gem, item_type: 'safe_return' };
+  fetchItems.mockResolvedValueOnce(batch('one', gem)).mockResolvedValueOnce(batch('two', gem, timer));
+  const view = await renderHook(() => useLivePulse());
+  const old = view.result.current;
+  await act(async () => { old.refresh(); });
+  await act(async () => { old.dismiss(gem.id); });
+  expect(view.result.current.items).toEqual([gem, timer]);
+  await act(async () => { view.result.current.dismiss(gem.id); });
+  expect(view.result.current.items).toEqual([timer]);
+});
+
+it('requires the reviewed row when two dismissible cards share an id', async () => {
+  const one: LivePulseItem = { ...card('alias'), item_type: 'hidden_gem', item_id: 'first' };
+  const two: LivePulseItem = { ...one, item_id: 'second' };
+  const three: LivePulseItem = { ...one, item_type: 'available_buddy' };
+  fetchItems.mockResolvedValue(batch('mixed', one, two, three));
+  const view = await renderHook(() => useLivePulse());
+  await act(async () => { view.result.current.dismiss(one.id); });
+  expect(view.result.current.items).toEqual([one, two, three]);
+  await act(async () => { view.result.current.dismiss(one.id, one); });
+  expect(view.result.current.items).toEqual([two, three]);
+  await act(async () => { view.result.current.refresh(); });
+  expect(view.result.current.items).toEqual([two, three]);
+});

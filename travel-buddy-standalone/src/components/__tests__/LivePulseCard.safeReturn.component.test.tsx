@@ -183,3 +183,8 @@ it('discards a Pulse batch decoded after sign-out', async () => {
   expect(result.ok).toBe(false);
   expect(result).not.toHaveProperty('items');
 });
+
+it.each([401, 403, 503])('distinguishes an access refusal from a temporary Live Pulse error (%s)', async status => {
+  api.mockResolvedValueOnce(reply({}, status));
+  expect(await getLivePulseItems({})).toMatchObject({ ok: false, accessLost: status !== 503 });
+});

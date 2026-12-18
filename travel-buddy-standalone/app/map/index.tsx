@@ -76,7 +76,7 @@ import { LivePulseCard } from '../../src/components/map/LivePulseCard.tsx';
 import { MapHeader, mapHeaderStackOffset } from '../../src/components/map/MapHeader.tsx';
 import { MapFilterChips, MAP_FILTER_CHIPS_HEIGHT } from '../../src/components/map/MapFilterChips.tsx';
 import { homeVisibleObjects, homeChipCounts } from '../../src/features/map/home/homeFilters.ts';
-import { getLivePulseItems, type LivePulseItem } from '../../src/services/livePulse.ts';
+import { useLivePulse } from '../../src/hooks/useLivePulse.ts';
 import { OptimizeTodaySheet } from '../../src/components/map/OptimizeTodaySheet.tsx';
 import {
   tripToMapObjects,
@@ -1441,31 +1441,13 @@ function FullScreenMapScreenInner() {
   // card itself decides WHICH item is most important, via the pure
   // selectHeadlinePulseItem, so that choice is deterministic and testable rather
   // than baked into this screen.
-  const [pulseItems, setPulseItems] = useState<LivePulseItem[]>([]);
-  useEffect(() => {
-    if (mode === 'passport') return;
-    let cancelled = false;
-    void (async () => {
-      // §26 Map → Pulse: the narrative feed follows the geographic state. The
-      // reverse of the deep-link tap — mapStateToPulseQuery, via pulseQueryForMap
-      // — turns "where the map is looking" into "which Pulse context/coords to
-      // ask for", so the bottom card summarises the change near what the user is
-      // actually looking at rather than a fixed default.
-      const query = pulseQueryForMap({
-        mode: machine.mode as MapMode,
-        center: cameraCenter ?? null,
-        citySlug: null,
-      });
-      const res = await getLivePulseItems({
-        context: query.context,
-        lat: query.lat,
-        lng: query.lng,
-        citySlug: query.citySlug,
-      }).catch(() => null);
-      if (!cancelled && res && res.ok) setPulseItems(res.items);
-    })();
-    return () => { cancelled = true; };
-  }, [mode, machine.mode, cameraCenter]);
+  const pulseQuery = pulseQueryForMap({
+    mode: machine.mode as MapMode, center: cameraCenter ?? null, citySlug: null,
+  });
+  const { items: pulseItems, dismiss: dismissPulse } = useLivePulse({
+    context: pulseQuery.context, lat: pulseQuery.lat, lng: pulseQuery.lng, citySlug: pulseQuery.citySlug,
+    mapMode: machine.mode, paused: !screenFocused || mode === 'passport',
+  });
 
   // ── §35 telemetry ───────────────────────────────────────────────────────────
   // Retries survive map unmounts only within the same authenticated owner epoch.
@@ -2947,7 +2929,7 @@ function FullScreenMapScreenInner() {
               });
             }
           }}
-          onDismiss={(item) => setPulseItems((prev) => prev.filter((i) => i.id !== item.id))}
+          onDismiss={(item) => dismissPulse(item.id, item)}
         />
       ) : null}
 

@@ -88,6 +88,11 @@ export interface LivePulseResponse {
 
 const _dismissed = new Set<string>();
 
+/** A row id alone can recur for a different kind of card or a different subject. */
+export function livePulseItemKey(item: LivePulseItem): string {
+  return JSON.stringify([item.item_type, item.item_id, item.id]);
+}
+
 /**
  * Mark a card as dismissed for the current session.
  * Dismissed cards are excluded by isLivePulseDismissed() and by useLivePulse.
@@ -124,14 +129,14 @@ export async function getLivePulseItems(
   params: GetLivePulseParams = {},
 ): Promise<
   | { ok: true; items: LivePulseItem[]; sessionId: string | null }
-  | { ok: false; error: string }
+  | { ok: false; error: string; accessLost?: boolean }
 > {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
   const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: 'Not authenticated' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, accessLost: true, error: 'Not authenticated' };
 
   const qs = new URLSearchParams();
   if (params.context)  qs.set('context', params.context);
@@ -145,10 +150,10 @@ export async function getLivePulseItems(
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as Record<string, unknown>;
-      return { ok: false, error: (body.message as string) ?? `HTTP ${res.status}` };
+      return { ok: false, accessLost: res.status === 401 || res.status === 403, error: (body.message as string) ?? `HTTP ${res.status}` };
     }
     const data = (await res.json()) as LivePulseResponse;
-    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: 'Account changed' };
+    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, accessLost: true, error: 'Account changed' };
     // Normalise to `string | null`: an older server build (or a build with the
     // serve-logging disabled) omits the field entirely, and an empty string
     // would be forwarded as a real session and rejected by the outcome route's

@@ -25,7 +25,7 @@ import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import { LivePulseCard } from './LivePulseCard.tsx';
 import { buildSummaryText, filterItems, RAIL_FILTERS, type RailFilter } from './LivePulseRail.machine.ts';
 import type { UseLivePulseResult } from '../hooks/useLivePulse.ts';
-import type { LivePulseItem } from '../services/livePulse.ts';
+import { livePulseItemKey, type LivePulseItem } from '../services/livePulse.ts';
 import { useLocationContext } from '../context/LocationContext.tsx';
 
 // Re-export so the test file can import from the component barrel if needed
@@ -169,11 +169,11 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
               data={filteredItems}
               horizontal
               showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.id}
+              keyExtractor={livePulseItemKey}
               contentContainerStyle={styles.cardRow}
               ItemSeparatorComponent={() => <View style={{ width: space.md }} />}
               renderItem={({ item }) => {
-                const card = <LivePulseCard item={item} sessionId={sessionId} onDismiss={dismiss} onActionDone={refresh} />;
+                const card = <LivePulseCard item={item} sessionId={sessionId} onDismiss={(id) => dismiss(id, item)} onActionDone={refresh} />;
                 if (!item.recommendationId || !['event', 'trip', 'trip_request', 'hidden_gem', 'available_buddy'].includes(item.item_type)) {
                   return card;
                 }

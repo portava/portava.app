@@ -29,6 +29,7 @@ import type {
   PulseSubjectGeo,
 } from '../../features/map/pulse/pulseMapBridge.ts';
 import {
+  livePulseItemKey,
   dismissLivePulseItem,
   isLivePulseDismissed,
   isLivePulseDismissible,
@@ -51,7 +52,7 @@ export interface LivePulseCardProps {
   resolveGeo?: (item: LivePulseItem) => PulseSubjectGeo | null;
   /** Called with the §26 map state for the tapped item. */
   onDeepLink: (state: MapDeepLinkState, item: LivePulseItem) => void;
-  /** Called after a dismissible card is dismissed, so the caller can refresh. */
+  /** The owner checks that the served batch is still current before dismissing. */
   onDismiss?: (item: LivePulseItem) => void;
   /** Bottom inset so the card clears the safe area / action rail. */
   bottomInset?: number;
@@ -65,7 +66,7 @@ export function LivePulseCard({
   bottomInset = 0,
 }: LivePulseCardProps) {
   const item = useMemo(
-    () => selectHeadlinePulseItem(items ?? [], (i) => isLivePulseDismissed(i.id)),
+    () => selectHeadlinePulseItem(items ?? [], (i) => isLivePulseDismissible(i) && isLivePulseDismissed(livePulseItemKey(i))),
     [items],
   );
 
@@ -81,8 +82,8 @@ export function LivePulseCard({
   };
 
   const handleDismiss = () => {
-    dismissLivePulseItem(item.id);
-    onDismiss?.(item);
+    if (onDismiss) onDismiss(item);
+    else dismissLivePulseItem(livePulseItemKey(item));
   };
 
   return (
