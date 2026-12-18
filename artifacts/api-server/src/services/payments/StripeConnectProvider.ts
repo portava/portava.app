@@ -254,6 +254,11 @@ export interface StripeConnectProviderOptions {
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+/** One page of Stripe's refunds, or null when the answer cannot be read as one. A list that does not say whether it ended has not been read to its end. */
+const refundList = (body: Obj): Obj[] | null => {
+  const data = body["data"];
+  return Array.isArray(data) && data.every(isObj) && typeof body["has_more"] === "boolean" ? data : null;
+};
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 const int = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
 const isoFromUnix = (v: unknown): string | null => (typeof v === "number" && Number.isFinite(v) ? new Date(v * 1000).toISOString() : null);
@@ -437,7 +442,10 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     if (!r.ok) return r.refusal;
     const meta = isObj(r.body["metadata"]) ? r.body["metadata"] : {};
     if (str(r.body["id"]) && !Object.values(META).some((k) => k in meta)) { onForeign?.(); return malformed("payment intent"); }
+    // A figure that is not there is not a zero: what the Buddy is owed and who bears a loss are worked out from these.
     const charge = isObj(r.body["latest_charge"]) ? r.body["latest_charge"] : null;
+    if (int(r.body["amount_received"]) === null || typeof r.body["livemode"] !== "boolean" || (!charge && r.body["latest_charge"] !== null) ||
+      (charge && (int(charge["amount_refunded"]) === null || charge["application_fee"] === undefined))) return malformed("payment intent");
     let fee: FeeFacts = { collectedMinor: 0, refundedMinor: 0 };
     const feeId = charge ? str(charge["application_fee"]) : null;
     if (feeId) {
@@ -445,8 +453,10 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const f = await send("GET", `/v1/application_fees/${encodeURIComponent(feeId)}`, { requestIds });
       // "Not found" is about the fee here. The intent was found, and must not be taken for one that does not exist.
       if (!f.ok) return f.status === 404 ? paymentFailed(id, "provider_error", "the platform's fee on this charge could not be read", true) : f.refusal;
+      const collectedMinor = int(f.body["amount"]), refundedMinor = int(f.body["amount_refunded"]);
+      if (collectedMinor === null || refundedMinor === null) return malformed("platform fee");
       onFee?.(feeId);
-      fee = { collectedMinor: int(f.body["amount"]) ?? 0, refundedMinor: int(f.body["amount_refunded"]) ?? 0 };
+      fee = { collectedMinor, refundedMinor };
     }
     const snap = intentSnapshot(r.body, h.recipientRef, fee, updatedAt);
     return snap ? paymentOk(id, snap) : malformed("payment intent");
@@ -700,16 +710,21 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       if (before.value.amountRefundedMinor > 0 || req.firstSentAt !== undefined || lookupOnly()) {
         const list = await send("GET", "/v1/refunds", { query: [["payment_intent", req.intent.intentRef], ["limit", "100"]], account: req.intent.recipientRef });
         if (!list.ok) return paymentNotSent(list.refusal);
-        const listed = (Array.isArray(list.body["data"]) ? (list.body["data"] as unknown[]) : []).filter(isObj);
+        const listed = refundList(list.body);
+        if (!listed) return paymentNotSent(malformed("list of refunds"));
         const keyOf = (x: Obj) => (isObj(x["metadata"]) ? str(x["metadata"][META.refundRequest]) : null);
         made = listed.find((x) => keyOf(x) === req.idempotencyKey) ?? null;
-        // Money that went back without a request of ours, since this one was first sent, may have been given in its place.
-        const since = req.firstSentAt === undefined ? null : Math.floor(Date.parse(req.firstSentAt) / 1000) - 300;
+        // Money that went back without a request of ours, since this one was asked for, may have been given in its place.
+        // Five minutes are allowed for clocks once it was sent: rab_settle_refund (4392) allows the same.
+        const asked = req.askedAt ?? req.firstSentAt, since = asked === undefined ? null : Math.floor(Date.parse(asked) / 1000) - (req.firstSentAt === undefined ? 0 : 300);
         byHand = since !== null && listed.some((x) => keyOf(x) === null && x["status"] !== "failed" && x["status"] !== "canceled" && !(Number(x["created"]) < since));
         if (!made && list.body["has_more"] === true) return paymentFailed(id, "provider_error", "this charge has more refunds than can be searched for the original request");
         if (made && req.amountMinor !== "full" && int(made["amount"]) !== req.amountMinor) return paymentFailed(id, "idempotency_conflict", "this request already made a refund of another amount");
       }
-      if (!made && byHand) return paymentUnavailable(id, "provider_unreachable", "this charge was refunded by hand since this refund was first sent, and only Finance can say whether that was in its place", true);
+      if (!made && byHand) {
+        const refused = paymentUnavailable(id, "provider_unreachable", "this charge was refunded by hand since this refund was asked for, and only Finance can say whether that was in its place", true);
+        return req.firstSentAt === undefined ? paymentNotSent(refused) : refused;
+      }
       // Repeat the check after I/O, immediately before a possible write.
       if (!made && lookupOnly()) return paymentUnavailable(id, "provider_unreachable", "no refund was made for this request, and it may no longer be sent", true);
       const r: Call = made ? { ok: true, body: made } : await send("POST", "/v1/refunds", { form, account: req.intent.recipientRef, idempotencyKey: req.idempotencyKey });
@@ -740,9 +755,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       for (let page = 0, after: string | null = null; page < REFUND_PAGES && !complete; page++) {
         const list: Call = await send("GET", "/v1/refunds", { query: [["payment_intent", h.intentRef], ["limit", "100"], ...(after ? [["starting_after", after] as [string, string]] : [])], account, requestIds });
         if (!list.ok) return list.refusal;
-        const data = Array.isArray(list.body["data"]) ? (list.body["data"] as unknown[]).filter(isObj) : null;
-        // Stated, not assumed: a list that does not say whether it ended has not been read to its end.
-        if (!data || typeof list.body["has_more"] !== "boolean") return malformed("list of refunds");
+        const data = refundList(list.body);
+        if (!data) return malformed("list of refunds");
         listed.push(...data);
         complete = list.body["has_more"] === false;
         after = str(data.at(-1)?.["id"]);
@@ -771,7 +785,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const r: Call = await send("GET", `/v1/disputes/${encodeURIComponent(req.disputeRef)}`, { account, requestIds });
       if (!r.ok) return r.refusal;
       const dispute = disputeSnapshot(r.body, account, at);
-      if (!dispute) return malformed("dispute");
+      if (!dispute || typeof r.body["livemode"] !== "boolean") return malformed("dispute");
+      if (dispute.intentRef !== h.intentRef) return paymentFailed(id, "not_found", "this dispute is about another payment");
       const read = await readIntentFull(h, at, undefined, requestIds);
       if (read.status !== "ok") return read.status === "failed" || read.status === "unavailable" ? read : malformed("payment intent");
       return paymentOk(id, { dispute, intent: read.value, requestIds, checkedAt: at });

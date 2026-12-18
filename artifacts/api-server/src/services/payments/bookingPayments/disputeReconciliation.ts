@@ -128,7 +128,7 @@ export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFina
     if (!intentRef) return refused({ refused: "not_found" })!;
     const checkedAt = deps.now().toISOString();
     const read = await deps.provider.findDispute({ intent: intentHandle({ ...found.value.payment, intentRef }), disputeRef: req.disputeRef });
-    if (read.status === "failed" && read.reason === "not_found") return refusal(404, "not_found", "The provider has no such dispute on this account.");
+    if (read.status === "failed" && read.reason === "not_found") return refusal(404, "not_found", "The provider has no such dispute on this payment.");
     if (read.status !== "ok") return refusal(503, "provider_unavailable", "The payment provider could not be read. Nothing was changed.", { reason: read.reason });
     const { dispute, intent, requestIds } = read.value;
     if (dispute.disputeRef !== req.disputeRef || dispute.intentRef !== intentRef || dispute.recipientRef !== found.value.payment.recipientRef) return refused({ refused: "evidence_does_not_match" })!;

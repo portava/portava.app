@@ -877,7 +877,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       const r = findIntent(req.intent);
       if (isRefusal(r)) return r;
       const d = disputes.get(req.disputeRef);
-      if (!d) return paymentFailed(id, "not_found", "no such dispute");
+      if (!d || d.intentRef !== r.intentRef) return paymentFailed(id, "not_found", "no such dispute on this payment");
       const at = tick();
       return paymentOk(id, { dispute: { ...disputeSnapshot(d), updatedAt: at }, intent: { ...intentSnapshot(r), updatedAt: at }, requestIds: [nextRef("req")], checkedAt: at });
     },
@@ -906,7 +906,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       const refused = gate("refundPayment") ?? validateRefundPayment(id, req);
       if (refused) return refused;
       // The simulator retains replies indefinitely. Retry timing is not a change of terms.
-      const { firstSentAt: _sent, lookupOnly, ...terms } = req;
+      const { firstSentAt: _sent, askedAt: _asked, lookupOnly, ...terms } = req;
       if (lookupOnly && !idempotent.has(`refundPayment:${req.idempotencyKey}`)) return paymentUnavailable(id, "provider_unreachable", "no refund was made for this request", true);
       return once("refundPayment", req.idempotencyKey, terms, () => {
         const r = findIntent(req.intent);
@@ -982,7 +982,10 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
     async returnPlatformFee(req: ReturnPlatformFeeRequest): Promise<PaymentResult<PaymentIntentSnapshot>> {
       const refused = gate("returnPlatformFee") ?? validateReturnPlatformFee(id, req);
       if (refused) return refused;
-      // One step per total already returned, as the Stripe adapter keys it: a later, larger total is another step.
+      // One step per total already returned, as the Stripe adapter keys it: a later, larger total is another step. A total
+      // that is already back asks for nothing, so it uses no key up either.
+      const back = intents.get(req.intent.intentRef);
+      if (back && back.recipientRef === req.intent.recipientRef && back.platformFeeRefundedMinor >= req.totalReturnedMinor && !validateFeeReturnAgainstIntent(id, back, req)) return paymentOk(id, intentSnapshot(back));
       return once("returnPlatformFee", `${req.idempotencyKey}:${intents.get(req.intent.intentRef)?.platformFeeRefundedMinor ?? 0}`, req, () => {
         if (!capabilities.exactPlatformFeeReturn) return paymentUnavailable(id, "capability_not_supported", "this provider cannot return a stated platform fee");
         const r = findIntent(req.intent);

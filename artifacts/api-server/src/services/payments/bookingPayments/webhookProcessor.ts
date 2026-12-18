@@ -110,18 +110,21 @@ function bookingStatusFor(state: string): "pending" | "captured" | "partial" | "
 const CAS_MISS = Symbol("cas_miss");
 const CAS_ATTEMPTS = 4;
 
-/** Book what the provider says about one charge, once. Also used by refundReconciliation.ts, so both book the same. */
-export async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
-  const r = await bookIntent(deps, snap, occurredAt);
+/**
+ * Book what the provider says about one charge, once. Also used by refundReconciliation.ts, so both book the same.
+ * `readFrom`: the payment as it was before the provider was read for this. See applyIntentOnce.
+ */
+export async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string, readFrom?: BookingPaymentRecord): Promise<WebhookEventOutcome | string> {
+  const r = await bookIntent(deps, snap, occurredAt, readFrom);
   return done(r) ? (await returnLossFee(deps, snap.intentRef)) ?? r : r;
 }
 
 const done = (r: string): boolean => r === "applied" || r === "stale";
 
 /** Book the counters and nothing else: no fee is returned. disputeReconciliation.ts does this before it decides. */
-export async function bookIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
+export async function bookIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string, readFrom?: BookingPaymentRecord): Promise<WebhookEventOutcome | string> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
-    const r = await applyIntentOnce(deps, snap, occurredAt);
+    const r = await applyIntentOnce(deps, snap, occurredAt, readFrom);
     if (r !== CAS_MISS) return r;
   }
   return "payment changed concurrently on every attempt";
@@ -137,29 +140,37 @@ export async function bookIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnap
  * A loss that another report contradicts is not counted: a fee that went back for a dispute that was won cannot be fetched
  * back. Finance settles the contradiction first.
  */
-export const returnLossFee = (deps: PaymentSliceDeps, intentRef: string): Promise<string | null> =>
-  returnFee(deps, intentRef, (p) => p.state === "reversed" && !!p.lossAdjustmentMinor);
+export const returnLossFee = (deps: PaymentSliceDeps, intentRef: string): Promise<string | null> => returnFee(deps, intentRef, "loss");
 
 /**
  * The same total, for a refund of ours that somebody made by hand at the provider: the request was to return Portava's
  * part of the fee with it. Only refundReconciliation.ts asks, once Finance has named that refund. Any other refund made
- * by hand is listed by rab_loss_findings(), and nothing is sent for it.
+ * by hand is listed by rab_loss_findings(), and nothing is sent for it. An operator waits for this answer, so it also
+ * names a refusal that asking again may not change.
  */
-export const returnRefundFee = (deps: PaymentSliceDeps, intentRef: string): Promise<string | null> =>
-  returnFee(deps, intentRef, (p) => p.state === "refunded" || p.state === "partially_refunded");
+export const returnRefundFee = (deps: PaymentSliceDeps, intentRef: string): Promise<string | null> => returnFee(deps, intentRef, "refund");
 
-async function returnFee(deps: PaymentSliceDeps, intentRef: string, due: (p: BookingPaymentRecord) => boolean): Promise<string | null> {
+async function returnFee(deps: PaymentSliceDeps, intentRef: string, of: "loss" | "refund"): Promise<string | null> {
   const found = await deps.store.findPaymentByIntent(deps.provider.id, intentRef);
   if (!found.ok) return "store unreadable";
   const p = found.value;
-  if (!p || !due(p) || p.platformFeeRefundedMinor >= p.platformFeeCollectedMinor) return null;
+  const due = p && (of === "loss" ? p.state === "reversed" && !!p.lossAdjustmentMinor : p.state === "refunded" || p.state === "partially_refunded");
+  if (!p || !due || p.platformFeeRefundedMinor >= p.platformFeeCollectedMinor) return null;
   const evidence = await deps.store.readDisputeEvidence(p.id);
   if (!evidence.ok) return "dispute evidence unreadable";
-  const { feeTargetMinor } = lossShareOf(p, p, Object.fromEntries(Object.entries(evidence.value).filter(([, d]) => d.reconcile === null)));
-  if (feeTargetMinor <= p.platformFeeRefundedMinor || !deps.provider.capabilities().exactPlatformFeeReturn) return null;
-  const r = await deps.provider.returnPlatformFee({ idempotencyKey: feeReturnKey(p.id), intent: intentHandle({ ...p, intentRef }), totalReturnedMinor: feeTargetMinor, ...(p.state === "reversed" ? { lostDispute: true as const } : {}) });
+  const certain = Object.fromEntries(Object.entries(evidence.value).filter(([, d]) => d.reconcile === null));
+  if (of === "loss" && lostMinor(certain) === 0) return null; // what a refund by hand kept of the fee is not sent for a loss nobody is sure of
+  const missing = lossShareOf(p, p, certain).feeTargetMinor - p.platformFeeRefundedMinor;
+  if (missing <= 0 || !deps.provider.capabilities().exactPlatformFeeReturn) return null;
+  if (of === "refund" && p.state === "partially_refunded") {
+    // The provider rounds each refund's part down, and the total is rounded once: rab_loss_findings allows the same.
+    const refunds = await deps.store.listRefundsForPayment(p.id);
+    if (!refunds.ok) return "store unreadable";
+    if (missing <= Math.max(1, refunds.value.filter((r) => r.state === "succeeded").length)) return null;
+  }
+  const r = await deps.provider.returnPlatformFee({ idempotencyKey: feeReturnKey(p.id), intent: intentHandle({ ...p, intentRef }), totalReturnedMinor: p.platformFeeRefundedMinor + missing, ...(p.state === "reversed" ? { lostDispute: true as const } : {}) });
   // Another total was asked for under this key a moment ago: the next reading sees what came of it.
-  if (r.status !== "ok") return (r.status === "failed" || r.status === "unavailable") && (r.retriable || r.reason === "idempotency_conflict") ? `fee not returned yet: ${r.reason}` : null;
+  if (r.status !== "ok") return of === "refund" || ((r.status === "failed" || r.status === "unavailable") && (r.retriable || r.reason === "idempotency_conflict")) ? `fee not returned yet: ${r.reason}` : null;
   const booked = await bookIntent(deps, asOfSecond(r.value), r.value.updatedAt);
   return done(booked) ? null : booked;
 }
@@ -190,7 +201,12 @@ async function projectBooking(deps: PaymentSliceDeps, payment: BookingPaymentRec
   return null;
 }
 
-async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
+/**
+ * A refund that fails lowers the charge's total, and between two reports of one second the higher total counts
+ * (paymentEventFold.ts). A charge that was read again because a refund failed is newer than everything recorded before
+ * that reading, so it counts then, as long as nothing was recorded since `readFrom`.
+ */
+async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string, readFrom: BookingPaymentRecord | undefined): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
   const found = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
   if (!found.ok) return "store unreadable";
   const payment = found.value;
@@ -198,7 +214,10 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   if (snap.amount.amountMinor !== payment.amount.amountMinor || snap.amount.currency !== payment.amount.currency) {
     return "provider reported a different original amount for this intent; refusing to book it";
   }
-  if (!isNewer(intentBody(payment.lastSnapshot), { kind: "payment_intent", intent: snap }, bodyTime)) {
+  const last = payment.lastSnapshot;
+  const fell = readFrom !== undefined && last !== null && sameInstant(last.updatedAt, snap.updatedAt) && snap.amountRefundedMinor < last.amountRefundedMinor;
+  if (fell && !sameInstant(payment.updatedAt, readFrom.updatedAt)) return "the charge changed while it was read";
+  if (!fell && !isNewer(intentBody(last), { kind: "payment_intent", intent: snap }, bodyTime)) {
     // Stale or a re-delivery of what is already applied. Re-assert the booking's
     // projection from the CURRENT payment state: if an earlier delivery wrote the
     // payment and then failed on the booking, this is what completes it.
@@ -272,18 +291,19 @@ const recordRefund = (deps: PaymentSliceDeps, read: RefundRecord, patch: Partial
 
 /**
  * A refund that failed or was canceled puts its money back on the charge, and no event is promised to say so. The charge is
- * read again, on every delivery of this one, so that the books and the hold on that money follow (4393).
+ * read again, on every delivery of this one, so that the books and the hold on that money follow (4393). That holds for a
+ * refund somebody made by hand as well: it is not on record here, and its money is in the charge's total.
  */
 async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot, eventId: string): Promise<WebhookEventOutcome | string> {
   const r = await recordRefundReport(deps, snap, eventId);
-  if (!done(r) || (snap.state !== "failed" && snap.state !== "canceled")) return r;
+  if ((!done(r) && r !== "ignored") || (snap.state !== "failed" && snap.state !== "canceled")) return r;
   const charge = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
   if (!charge.ok) return "store unreadable";
   if (!charge.value?.intentRef) return r;
   const now = await deps.provider.getPaymentIntent(intentHandle({ ...charge.value, intentRef: charge.value.intentRef }));
   if (now.status !== "ok") return "the charge of a refund that ended could not be read again";
-  const booked = await applyIntent(deps, asOfSecond(now.value), now.value.updatedAt);
-  return done(booked) ? r : booked;
+  const booked = await applyIntent(deps, asOfSecond(now.value), now.value.updatedAt, charge.value);
+  return done(booked) && r !== "ignored" ? r : booked;
 }
 
 async function recordRefundReport(deps: PaymentSliceDeps, snap: RefundSnapshot, eventId: string): Promise<WebhookEventOutcome | string> {
@@ -409,7 +429,8 @@ async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot): 
     // late, contradicts nothing.
     const settled = await deps.store.disputeSettledAt(payment.id, snap.disputeRef);
     if (!settled.ok) return "finance decisions unreadable";
-    if (settled.value !== null && Date.parse(settled.value) > Date.parse(snap.updatedAt)) decision = { kind: "stale" };
+    // In whole seconds, like the provider's events: one from the same second may be the later of the two.
+    if (settled.value !== null && Math.floor(Date.parse(settled.value) / 1000) > Math.floor(Date.parse(snap.updatedAt) / 1000)) decision = { kind: "stale" };
   }
   const evidence = decision.kind === "stale" ? held.value : decision.evidence;
   if (lostMinor(evidence) > 0 && payment.amountCapturedMinor === 0) {

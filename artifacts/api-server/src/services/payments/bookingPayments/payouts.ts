@@ -47,7 +47,7 @@ import type { DisputeEvidence } from "./disputeEvidence.js";
 import { heldMinor, lostMinor, providerFeeMinor } from "./lossShare.js";
 import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord, Write } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
-import { refundOwedMinor } from "./refundAttempts.js";
+import { failedStillCounted, refundOwedMinor } from "./refundAttempts.js";
 import { returnLossFee } from "./webhookProcessor.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
@@ -125,8 +125,8 @@ export function payoutMayHaveLeft(payout: Pick<MonthlyPayoutRecord, "state" | "p
   return ["requested", "pending", "in_transit", "paid"].includes(payout.state) || (payout.payoutRef === null && payout.failureCode === NO_ANSWER);
 }
 
-// Only what no dispute has taken or holds can enter a plan. An excess loss is in rab_payout_balance, whose
-// rab_charge_position (4393) is the same rule.
+// Only what no dispute has taken or holds can enter a plan. What a dispute takes beyond this charge's own earnings is in
+// rab_payout_balance, whose rab_charge_position (4393) is the same rule.
 function availableMinor(p: BookingPaymentRecord, evidence: DisputeEvidence): number {
   const net = netForRecipientMinor(p) - lostMinor(evidence);
   return Math.max(0, net) - heldMinor(evidence, p.amount.currency, net);
@@ -143,14 +143,14 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
 /**
  * Why a refund of this charge keeps it out of payouts, or null. `refund_pending`: its own total does not show one yet that
  * was asked for, is on its way, or is confirmed and not booked. `refund_failed`: one failed at the bank, so its money is
- * back with the Buddy and still owed to the traveller. Only somebody can end that: by asking for the refund again, or by
- * a Finance decision not to.
+ * back with the Buddy and still owed to the traveller, or the provider still counts it as returned. Only somebody can end
+ * that: by asking for the refund again, or by a Finance decision not to.
  */
 function refundHold(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): "refund_pending" | "refund_failed" | null {
   if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return "refund_pending";
   const confirmed = refunds.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
   if (confirmed > p.amountRefundedMinor) return "refund_pending";
-  return refundOwedMinor(p, refunds) > 0 ? "refund_failed" : null;
+  return refundOwedMinor(p, refunds) > 0 || failedStillCounted(p, refunds) ? "refund_failed" : null;
 }
 
 /** Reprice disputes and offsets only. A changed gross amount still requires refund review. */
@@ -413,7 +413,8 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     const eligibilityRefusal = await payoutEligibilityRefusal(deps, payout);
     if (eligibilityRefusal) { results.push({ payoutId: id, result: eligibilityRefusal }); continue; }
     // What Portava still owes this Buddy's balance at the provider goes back before they are paid from it. The amount owed
-    // does not depend on it, so a fee that cannot go back now does not stop the payout.
+    // does not depend on it, so the payout is asked for even when that fee cannot go back now. The provider refuses it if
+    // the balance is too small without the fee, and the charges are planned again next month.
     const losses = await deps.store.listUncoveredLosses(payout.recipientPartyId, payout.currency);
     for (const p of losses.ok ? losses.value : []) if (p.intentRef) await returnLossFee(deps, p.intentRef);
     const checked = await checkedPayout(deps, payout);

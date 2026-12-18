@@ -730,6 +730,8 @@ export interface RefundPaymentRequest {
   /** On a retry of an uncertain booking refund: when it was first sent. Local dispatch policy only, never part of the
    * provider's request or key. */
   readonly firstSentAt?: string;
+  /** When it was asked for here. Money that went back by hand since then may have been given in its place: nothing is sent. */
+  readonly askedAt?: string;
   /** Find what this request already made, and never make it now. The caller has learned that it may no longer be sent. */
   readonly lookupOnly?: true;
   readonly idempotencyKey: string;
@@ -1559,6 +1561,7 @@ export function isPaymentIntentSnapshot(v: unknown): v is PaymentIntentSnapshot 
     isObject(v) && nonEmpty(v["intentRef"]) && PAYMENT_INTENT_STATES.includes(v["state"] as PaymentIntentState) && isMoney(v["amount"]) &&
     CHARGE_MODELS.includes(v["chargeModel"] as ChargeModel) && isObject(v["components"]) && isObject(v["platformFee"]) &&
     isMinorUnits(v["amountCapturableMinor"]) && isMinorUnits(v["amountCapturedMinor"]) && isMinorUnits(v["amountRefundedMinor"]) &&
+    isMinorUnits(v["platformFeeCollectedMinor"]) && isMinorUnits(v["platformFeeRefundedMinor"]) &&
     typeof v["livemode"] === "boolean" && isIsoInstant(v["updatedAt"])
   );
 }

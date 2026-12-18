@@ -537,9 +537,9 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
 
-    refundCovered: async (paymentId, amountMinor) => {
+    refundCovered: async (paymentId, refund, amountMinor) => {
       try {
-        const { data, error } = await sc.rpc("rab_refund_covered", { p_payment: paymentId, p_minor: amountMinor });
+        const { data, error } = await sc.rpc("rab_refund_covered", { p_payment: paymentId, p_key: refund.idempotencyKey, p_minor: amountMinor, p_fee: refund.refundPlatformFee });
         return error || typeof data !== "boolean" ? readFail("refund cover unavailable") : readOk(data);
       } catch { return readFail("refund cover unavailable"); }
     },

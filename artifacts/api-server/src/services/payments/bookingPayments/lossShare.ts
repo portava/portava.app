@@ -86,8 +86,10 @@ export function lostMinor(evidence: DisputeEvidence): number {
 /**
  * What an unsettled dispute holds back of `netMinor`, the net left on its charge after every accepted loss (owner,
  * 2026-12-18: "Hold only the disputed amount. Do not freeze unrelated earnings."). An open dispute holds its full
- * amount. Reports that contradict each other hold the larger one, less what is already deducted as lost. Nothing holds
- * more than its own charge has left. Where the amount cannot be known, that whole charge is held, and no other.
+ * amount. Reports that contradict each other hold the larger one, less what is already deducted as lost. This is what is
+ * held of the charge itself, so never more than it has left. Where the amount cannot be known, that whole charge is held.
+ * The provider takes the whole disputed amount at once, also when it is more than the charge earned: that rest comes off
+ * the Buddy's payout balance until the dispute is closed (`beyond_minor` of rab_charge_position, 4393).
  */
 export function heldMinor(evidence: DisputeEvidence, currency: string, netMinor: number): number {
   const room = Math.max(0, netMinor);

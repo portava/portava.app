@@ -28,7 +28,21 @@ export function lastAttempts(refunds: readonly RefundRecord[]): RefundRecord[] {
  * How much was decided to go back on this charge and has not: refunds asked for, confirmed and not booked yet, or failed
  * and neither repeated nor given up. Nothing more than the charge has left. Money given back some other way counts.
  */
-export function refundOwedMinor(p: Pick<BookingPaymentRecord, "amountCapturedMinor" | "amountRefundedMinor">, refunds: readonly RefundRecord[]): number {
-  const decided = lastAttempts(refunds).reduce((sum, r) => sum + (r.notRepeatedBy ? 0 : r.amountMinor ?? p.amountCapturedMinor), 0);
-  return Math.max(0, Math.min(decided, p.amountCapturedMinor) - p.amountRefundedMinor);
+export const refundOwedMinor = (p: Counted, refunds: readonly RefundRecord[]): number =>
+  Math.max(0, refundDecidedMinor(p, refunds) - p.amountRefundedMinor);
+
+type Counted = Pick<BookingPaymentRecord, "amountCapturedMinor" | "amountRefundedMinor">;
+
+/** What was decided to go back on this charge in all, and not given up. */
+export const refundDecidedMinor = (p: Counted, refunds: readonly RefundRecord[]): number =>
+  Math.min(p.amountCapturedMinor, lastAttempts(refunds).reduce((sum, r) => sum + (r.notRepeatedBy ? 0 : r.amountMinor ?? p.amountCapturedMinor), 0));
+
+/**
+ * One failed and nobody has decided about it, and the charge's total counts money that no refund here explains. Either the
+ * provider still counts the failed one, or somebody gave it back by hand: only a person can tell, so the charge waits.
+ * The report names it as refund_failed_still_counted.
+ */
+export function failedStillCounted(p: Counted, refunds: readonly RefundRecord[]): boolean {
+  const explained = refunds.reduce((sum, r) => sum + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
+  return p.amountRefundedMinor > explained && lastAttempts(refunds).some((r) => (r.state === "failed" || r.state === "canceled") && !r.notRepeatedBy);
 }

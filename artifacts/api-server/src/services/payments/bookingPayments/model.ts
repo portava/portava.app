@@ -341,8 +341,8 @@ export interface BookingPaymentStore {
   /** With `held`, only while the refund is as `held` says: `conflict: true` when it is not. A patch that names no `updatedAt` is stamped now. */
   updateRefund(id: string, patch: Partial<RefundRecord>, held?: RefundCasKey): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
-  /** Is what failed refunds of this charge gave back still held, and enough to give `amountMinor` of it back again (4393)? */
-  refundCovered(bookingPaymentId: string, amountMinor: number): Promise<Read<boolean>>;
+  /** Is what failed refunds of this charge gave back still held, and enough to give `amountMinor` of it back again beside the other refunds under way (4393)? */
+  refundCovered(bookingPaymentId: string, refund: Pick<RefundRecord, "idempotencyKey" | "refundPlatformFee">, amountMinor: number): Promise<Read<boolean>>;
 
   releasedPayoutCredits(): Promise<Read<readonly Pick<MonthlyPayoutRecord, "recipientPartyId" | "recipientRef" | "provider" | "currency">[]>>;
   payoutBalance(party: string, currency: string, exclude: string | null): Promise<Read<number>>;

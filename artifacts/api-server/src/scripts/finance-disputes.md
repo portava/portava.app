@@ -69,7 +69,7 @@ Contradictory reports about a trail fare stay held. There is no command for them
 
 ## Portava's share that no fee covers
 
-`loss_cover_not_funded` means Portava bears more than the fee it collected on that charge. Nothing sends that difference by itself. Finance adds it to the Buddy's balance at Stripe.
+`loss_cover_not_funded` means Portava bears more than the fee it collected on that charge. Nothing sends that difference by itself: Finance adds it to the Buddy's balance at Stripe. The report cannot see that it was sent, so the line stays. Put the payment id in the description of the transfer, and look for that id at Stripe before sending anything, so that it is sent once.
 
 ## Exit codes and records
 

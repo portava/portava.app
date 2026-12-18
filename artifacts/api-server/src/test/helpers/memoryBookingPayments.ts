@@ -224,7 +224,7 @@ export function createMemoryStore(): MemoryStore {
       return ok;
     }),
     // Without the journal, which this double does not join: rab_refund_covered (4393) also asks whether the Buddy's account has it.
-    refundCovered: (id, minor) => r("refundCovered", () => {
+    refundCovered: (id, _refund, minor) => r("refundCovered", () => {
       const p = payments.get(id);
       return p !== undefined && minor > 0 && minor <= refundOwedMinor(p, [...refunds.values()].filter((x) => x.bookingPaymentId === id));
     }),

@@ -52,7 +52,12 @@ export interface StripeSimulator {
     /** A day passes: every idempotency key is forgotten, as Stripe documents. */
     forgetKeys(): void;
     payPayout(payoutRef: string): void;
-    openDispute(intentRef: string): void;
+    /** The cardholder disputes a charge, whole or in part. Returns Stripe's reference. The record holds made-up personal details, as a real one holds real ones. */
+    openDispute(intentRef: string, opts?: { amountMinor?: number }): string;
+    /** Stripe's record of a dispute changes, and no event says so. */
+    changeDispute(disputeRef: string, fields: Record<string, unknown>): void;
+    /** Every GET whose path starts with `path` is answered with what `change` makes of the answer, until it is called with null. A throw is an answer that never came. */
+    changeReads(path: string, change: ((answer: StripeResponse) => StripeResponse) | null): void;
     /** Signed deliveries of every event not yet handed out, oldest first. */
     deliveries(opts?: { livemode?: boolean }): WebhookDelivery[];
     sign(rawBody: string, endpoint: WebhookEndpoint): WebhookDelivery;
@@ -68,6 +73,8 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   const fees = new Map<string, Obj>();
   const refunds: Array<Obj & { _account: string }> = [];
   const payouts = new Map<string, Obj & { _account: string }>();
+  const disputes = new Map<string, Obj & { _account: string }>();
+  const changedReads = new Map<string, (answer: StripeResponse) => StripeResponse>();
   const idem = new Map<string, { signature: string; response: StripeResponse }>();
   const outbox: Array<{ id: string; type: string; account: string | null; object: Obj; created: number }> = [];
   let seq = 0;
@@ -289,6 +296,13 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       return fee ? ok(fee) : err(404, "invalid_request_error", "resource_missing");
     }
 
+    // ── disputes, on the connected account ───────────────────────────────────
+    if (p.startsWith("/v1/disputes") && !account) violations.push(`${req.method} ${p} without Stripe-Account`);
+    if (req.method === "GET" && (m = p.match(/^\/v1\/disputes\/([^/]+)$/))) {
+      const d = disputes.get(decodeURIComponent(m[1]!));
+      return d && d._account === account ? ok(publicIntent(d)) : err(404, "invalid_request_error", "resource_missing");
+    }
+
     // ── payouts, on the connected account ────────────────────────────────────
     if (p.startsWith("/v1/payouts") && !account) violations.push(`${req.method} ${p} without Stripe-Account`);
     if (req.method === "POST" && p === "/v1/payouts") {
@@ -321,7 +335,11 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
     return err(404, "invalid_request_error", "resource_missing");
   };
 
-  const transport: StripeTransport = async (req) => ({ ...await answer(req), requestId: next("req") });
+  const transport: StripeTransport = async (req) => {
+    const answered = { ...await answer(req), requestId: next("req") }; // Stripe's `Request-Id` header
+    const change = req.method === "GET" ? [...changedReads].find(([path]) => req.path.startsWith(path))?.[1] : undefined;
+    return change ? change(answered) : answered;
+  };
   const answer = async (req: StripeRequest): Promise<StripeResponse> => {
     const formMap: Record<string, string> = {};
     for (const [k, v] of req.form) formMap[k] = v;
@@ -407,10 +425,20 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
         const { _account: acct, ...pub } = po;
         emit("payout.paid", acct, pub);
       },
-      openDispute(intentRef) {
+      openDispute(intentRef, o = {}) {
         const pi = intents.get(intentRef) as Obj & { _account: string };
-        emit("charge.dispute.created", pi._account, { id: next("dp"), object: "dispute", payment_intent: intentRef, amount: pi["amount_received"], currency: pi["currency"], status: "needs_response", reason: "fraudulent", livemode: false });
+        const d: Obj = {
+          id: next("dp"), object: "dispute", payment_intent: intentRef, charge: pi["latest_charge"], created: now(), amount: o.amountMinor ?? pi["amount_received"], currency: pi["currency"],
+          status: "needs_response", reason: "fraudulent", livemode: false, metadata: {},
+          evidence: { customer_name: "Sim Cardholder", customer_email_address: "cardholder@example.invalid", customer_purchase_ip: "192.0.2.7", billing_address: "1 Simulated Street" },
+          payment_method_details: { type: "card", card: { brand: "visa", network_reason_code: "10.4" } },
+        };
+        disputes.set(String(d["id"]), { ...d, _account: pi._account });
+        emit("charge.dispute.created", pi._account, d);
+        return String(d["id"]);
       },
+      changeDispute(ref, fields) { Object.assign(disputes.get(ref) as Obj, fields); },
+      changeReads(path, change) { if (change) changedReads.set(path, change); else changedReads.delete(path); },
       deliveries(o = {}) {
         const out = outbox.splice(0, outbox.length);
         return out.map((e) => {

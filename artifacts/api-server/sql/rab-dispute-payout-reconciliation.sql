@@ -58,7 +58,9 @@
 --                               until it is asked for again (repeat-refund) or Finance gives it up (give-up-refund).
 --   refund_failed_still_counted a refund failed, and the provider's total for the charge counts money as returned that no
 --                               other refund here explains. Look up whether the traveller has it. If so, or once they do,
---                               give-up-refund with 0 clears the line.
+--                               give-up-refund with 0 clears the line, and its charge waits for that before it is paid out.
+--                               One that was asked again since cannot be given up. Its line stays while the provider's total
+--                               does, and the Buddy was paid that much less: settle it with the provider.
 --   event_not_processed         a provider event that arrived over an hour ago and was never finished. Only another delivery
 --                               of it clears the line: have the provider send it again. When it no longer can, compare
 --                               the event with what it was about, and leave the line.
@@ -148,12 +150,13 @@ SELECT 'refund', 'refund_not_booked', p.id::text, p.intent_ref, p.currency, sum(
   FROM public.rent_buddy_payment_refunds f JOIN public.rent_buddy_booking_payments p ON p.id = f.booking_payment_id
  WHERE f.state = 'succeeded' GROUP BY p.id HAVING sum(coalesce(f.amount_minor, p.amount_captured_minor)) > p.amount_refunded_minor
 UNION ALL
-SELECT 'refund', CASE WHEN o.owed > 0 THEN 'refund_failed_not_repeated' ELSE 'refund_failed_still_counted' END, f.id::text, f.refund_ref, f.currency,
-       CASE WHEN o.owed > 0 THEN least(coalesce(f.amount_minor, p.amount_captured_minor), o.owed) ELSE f.amount_minor END, f.updated_at
+SELECT 'refund', CASE WHEN o.owed > 0 AND o.last THEN 'refund_failed_not_repeated' ELSE 'refund_failed_still_counted' END, f.id::text, f.refund_ref, f.currency,
+       CASE WHEN o.owed > 0 AND o.last THEN least(coalesce(f.amount_minor, p.amount_captured_minor), o.owed) ELSE f.amount_minor END, f.updated_at
   FROM public.rent_buddy_payment_refunds f JOIN public.rent_buddy_booking_payments p ON p.id = f.booking_payment_id
-  CROSS JOIN LATERAL (SELECT public.rab_refund_owed(p) AS owed, (SELECT coalesce(sum(s.amount_minor), 0) FROM public.rent_buddy_payment_refunds s WHERE s.booking_payment_id = p.id AND s.state = 'succeeded') AS explained) o
- WHERE f.state IN ('failed', 'canceled') AND f.not_repeated_by IS NULL AND (o.owed > 0 OR p.amount_refunded_minor > o.explained)
-   AND EXISTS (SELECT FROM public.rab_refund_attempts(p.id) l WHERE l.id = f.id)
+  CROSS JOIN LATERAL (SELECT public.rab_refund_owed(p) AS owed, EXISTS (SELECT FROM public.rab_refund_attempts(p.id) l WHERE l.id = f.id) AS last,
+    p.amount_refunded_minor - (SELECT coalesce(sum(s.amount_minor), 0) FROM public.rent_buddy_payment_refunds s WHERE s.booking_payment_id = p.id AND s.state = 'succeeded') AS unexplained) o
+ WHERE f.state IN ('failed', 'canceled') AND f.not_repeated_by IS NULL
+   AND CASE WHEN o.last THEN o.owed > 0 OR o.unexplained > 0 ELSE f.refund_ref IS NOT NULL AND o.unexplained >= f.amount_minor END
 UNION ALL
 SELECT 'event', 'event_not_processed', e.event_type, e.provider_event_id, NULL, NULL, e.received_at
   FROM public.payment_webhook_events e WHERE e.processed_at IS NULL AND e.received_at < now() - interval '1 hour'

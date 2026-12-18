@@ -17,6 +17,10 @@ BEGIN
   ['public.trail_fare_losses(uuid)','WHEN EXISTS(SELECT FROM public.rab_finance_decisions w WHERE w.fare_key=j.key) THEN ''written_off''
    WHEN j.fits IS NOT TRUE THEN ''fare_differs''','WHEN j.fits IS NOT TRUE THEN ''fare_differs'''],
   ['public.trail_unposted_fare_losses(text,integer)','h.status NOT IN (''owed'',''posted'',''written_off'')','h.status NOT IN (''owed'',''posted'')'],
+  ['public.rab_chargeback_fence()','  IF public.rab_standing_chargeback(m[1]::uuid, m[2]) <> NEW.idempotency_key THEN
+    RAISE EXCEPTION ''ptx_rab_chargeback_fence: this dispute has a chargeback that still stands (4393)'' USING ERRCODE = ''RB409'';
+  END IF;
+',''],
   ['public.rab_chargeback_fence()',':lost(?::[0-9]{1,15})?$',':lost$'],['public.rab_booked_losses()',':lost(?::[0-9]{1,15})?$',':lost$'],
   ['public.payment_post_transaction(jsonb)','
                   AND NOT (a.account_type=''user_payable'' AND public.rab_may_owe(v_scope,v_kind,v_key,a.owner_id,v_currency,d.delta_minor))','']] LOOP
@@ -73,7 +77,7 @@ CREATE INDEX rbbp_party_currency ON public.rent_buddy_booking_payments(recipient
  WHERE payout_id IS NOT NULL OR state='reversed';
 
 DROP TRIGGER rbprf_not_repeated_guard ON public.rent_buddy_payment_refunds;
-DROP FUNCTION public.rab_close_failed_refund(uuid,uuid,bigint,text),public.rab_refund_covered(uuid,bigint),public.rab_journal_payable(uuid,text,uuid),
+DROP FUNCTION public.rab_close_failed_refund(uuid,uuid,bigint,text),public.rab_refund_covered(uuid,text,bigint,boolean),public.rab_journal_payable(uuid,text,uuid),
  public.rab_refund_not_repeated_guard(),public.rab_write_off_fare_loss(uuid,uuid,text,bigint,text),public.rab_settle_dispute(uuid,uuid,text,text,jsonb,jsonb,bigint,jsonb,jsonb),
  public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text),public.rab_take_back(uuid,uuid,text,uuid,text,jsonb),public.rab_buddy_debt(uuid,text),
  public.rab_charge_shortfalls(uuid,text),public.rab_standing_chargeback(uuid,text),public.rab_may_owe(text,text,text,uuid,text,bigint),
