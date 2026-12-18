@@ -48,7 +48,7 @@ export function AiRepresentationLabel({ style, testID }: Props) {
           <View style={s.sheetHead}>
             <Sparkles size={18} color="#6D28D9" />
             <Text style={s.sheetTitle}>AI-generated representation</Text>
-            <Pressable onPress={() => setOpen(false)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close AI image information" onPress={() => setOpen(false)} hitSlop={8}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>

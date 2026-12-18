@@ -123,7 +123,7 @@ export function GlobalTimePicker({
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={s.header}>
             <Text style={s.title}>{title ?? 'Select Time'}</Text>
-            <Pressable onPress={onClose} style={s.closeBtn} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close time picker" onPress={onClose} style={s.closeBtn} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>

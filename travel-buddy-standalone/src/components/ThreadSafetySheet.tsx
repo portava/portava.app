@@ -156,7 +156,7 @@ export function ThreadSafetySheet({
           <View style={sh.handle} />
           <View style={sh.headerRow}>
             <Text style={sh.title}>Chat settings</Text>
-            <Pressable onPress={onClose} hitSlop={8}><X size={18} color={color.mute} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close chat settings" onPress={onClose} hitSlop={8}><X size={18} color={color.mute} /></Pressable>
           </View>
 
           {onAddPeople && <Pressable accessibilityRole="button" style={sh.row} onPress={onAddPeople}><Text style={sh.rowLabel}>Start a group with more people</Text></Pressable>}

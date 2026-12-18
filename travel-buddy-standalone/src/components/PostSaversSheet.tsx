@@ -47,7 +47,7 @@ export function PostSaversSheet({ visible, postId, onClose }: Props) {
               : 'Saved by'}
           </Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close post savers" onPress={onClose} hitSlop={8} style={s.closeBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>

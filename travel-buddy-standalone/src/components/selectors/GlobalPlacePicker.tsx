@@ -622,7 +622,7 @@ export function GlobalPlacePicker({
           {/* Header */}
           <View style={s.header}>
             <Text style={s.title}>{title ?? (cityMode ? 'Choose a City' : 'Choose Location')}</Text>
-            <Pressable style={s.closeBtn} onPress={dismiss} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close place picker" style={s.closeBtn} onPress={dismiss} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>

@@ -310,7 +310,7 @@ export default function CompassPreferencesScreen() {
     return (
       <SafeAreaView style={[s.root, { paddingTop: insets.top }]}>
         <View style={s.header}>
-          <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={s.headerTitle}>Compass Preferences</Text>
@@ -340,7 +340,7 @@ export default function CompassPreferencesScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Compass Preferences</Text>

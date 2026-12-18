@@ -656,7 +656,7 @@ function PassportDocumentScreenInner() {
                 <Text style={vs.sheetSecondary}>Open to plans</Text>
               ) : null}
             </View>
-            <Pressable onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close availability settings" onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8}>
               <ArrowLeft size={18} color={PP.inkMuted} style={{ transform: [{ rotate: '180deg' }] }} />
             </Pressable>
           </View>

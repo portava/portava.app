@@ -147,7 +147,7 @@ export default function CircleContextSettingsScreen() {
 
   const pageHeader = (
     <View style={s.header}>
-      <Pressable
+      <Pressable accessibilityRole="button" accessibilityLabel="Back"
         onPress={() => {
           if (router.canGoBack()) {
             router.back();

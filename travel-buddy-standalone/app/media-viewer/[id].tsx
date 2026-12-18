@@ -696,7 +696,7 @@ function MediaViewerForSession() {
   if (items.length === 0) {
     return (
       <View style={ms.screen}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Close media viewer"
           style={[ms.closeBtn, { top: insets.top + 12 }]}
           onPress={handleClose}
           hitSlop={8}

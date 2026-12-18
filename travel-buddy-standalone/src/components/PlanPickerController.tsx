@@ -318,13 +318,13 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
           {/* Header */}
           <View style={s.head}>
             {step === 'pick_time' ? (
-              <Pressable onPress={() => setStep('pick_trip')} hitSlop={layout.hitSlop} style={s.backBtn}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back to trip selection" onPress={() => setStep('pick_trip')} hitSlop={layout.hitSlop} style={s.backBtn}>
                 <ChevronLeft size={18} color={color.ink} />
               </Pressable>
             ) : null}
             <Text style={s.title}>Add to Trip Plan</Text>
             <View style={{ flex: 1 }} />
-            <Pressable onPress={close} hitSlop={layout.hitSlop} style={s.xBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close plan picker" onPress={close} hitSlop={layout.hitSlop} style={s.xBtn}>
               <X size={18} color={color.ink} />
             </Pressable>
           </View>

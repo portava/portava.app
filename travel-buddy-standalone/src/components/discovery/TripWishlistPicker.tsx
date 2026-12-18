@@ -237,7 +237,7 @@ export function TripWishlistPicker({
               <Text style={styles.placeName} numberOfLines={1}>{payload.name}</Text>
             )}
           </View>
-          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close Save to Trip" onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

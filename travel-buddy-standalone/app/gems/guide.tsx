@@ -132,7 +132,7 @@ function GuideForViewer({ userId }: { userId: string }) {
       >
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.headerBack}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.headerBack}>
             <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Local Guide</Text>

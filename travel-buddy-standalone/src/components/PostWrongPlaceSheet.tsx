@@ -98,7 +98,7 @@ export function PostWrongPlaceSheet({
         {/* Header */}
         <View style={s.header}>
           <Text style={s.title}>Wrong place?</Text>
-          <Pressable onPress={handleClose} hitSlop={8} testID="post-wrong-place-close">
+          <Pressable accessibilityRole="button" accessibilityLabel="Close place correction" onPress={handleClose} hitSlop={8} testID="post-wrong-place-close">
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

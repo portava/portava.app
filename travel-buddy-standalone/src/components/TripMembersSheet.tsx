@@ -180,7 +180,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
             <Text style={s.count}>{totalCount} {totalCount === 1 ? 'member' : 'members'}</Text>
           )}
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close trip members" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
         </View>
 
         {loading ? (

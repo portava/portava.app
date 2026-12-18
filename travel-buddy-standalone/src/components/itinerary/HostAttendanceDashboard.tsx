@@ -165,7 +165,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
         <View style={d.header}>
           <Users size={18} color={color.deep} />
           <Text style={d.headerTitle}>Attendance</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={{ marginLeft: 'auto' }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close attendance dashboard" onPress={onClose} hitSlop={8} style={{ marginLeft: 'auto' }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>

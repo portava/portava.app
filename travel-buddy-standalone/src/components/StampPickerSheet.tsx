@@ -78,7 +78,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
         <View style={[sp.panel, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
           <View style={sp.header}>
             <Text style={sp.title}>Add a stamp</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close stamp picker" onPress={onClose} hitSlop={10}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>

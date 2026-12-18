@@ -252,7 +252,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
       <View style={s.root}>
         <View style={s.header}>
           <Text style={s.title}>Invite Links</Text>
-          <Pressable hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close invite links" hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

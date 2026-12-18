@@ -195,7 +195,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
               <Route size={20} color={color.deep} />
               <Text style={styles.headerTitle}>Build Route</Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close route builder" onPress={onClose} hitSlop={12}>
               <X size={22} color={color.mute} />
             </Pressable>
           </View>

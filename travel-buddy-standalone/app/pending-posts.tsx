@@ -207,7 +207,7 @@ export default function PendingPostsScreen() {
     return (
       <SafeAreaView style={s.root}>
         <View style={s.header}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={s.back}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={s.back}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <Text style={s.title}>Pending Posts</Text>
@@ -222,7 +222,7 @@ export default function PendingPostsScreen() {
   return (
     <SafeAreaView style={s.root}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={s.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={s.back}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Pending Posts</Text>

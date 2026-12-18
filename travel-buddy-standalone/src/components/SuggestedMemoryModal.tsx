@@ -103,7 +103,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
             <Shield size={18} color={color.signal} />
             <Text style={s.headerTitle}>Memory suggestion</Text>
           </View>
-          <Pressable onPress={onClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close suggested memory" onPress={onClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
         </View>
 
         <View style={s.body}>

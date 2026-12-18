@@ -138,7 +138,7 @@ export function ImageSourceBadge({
           <View style={bs.sheetHead}>
             <LabelIcon label={sourceLabel} size={18} col={color.ink} />
             <Text style={bs.sheetTitle}>{IMAGE_LABEL_STRINGS.info_sheet_title}</Text>
-            <Pressable onPress={() => setInfoOpen(false)} hitSlop={8} testID="image-info-close">
+            <Pressable accessibilityRole="button" accessibilityLabel="Close image information" onPress={() => setInfoOpen(false)} hitSlop={8} testID="image-info-close">
               <X size={18} color={color.mute} />
             </Pressable>
           </View>

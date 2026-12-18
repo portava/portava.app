@@ -389,7 +389,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
         <View style={styles.modalRoot}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>Translation language</Text>
-            <Pressable onPress={() => setLangPickerVisible(false)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close language picker" onPress={() => setLangPickerVisible(false)} hitSlop={8}>
               <X size={22} color={PP.ink} />
             </Pressable>
           </View>
