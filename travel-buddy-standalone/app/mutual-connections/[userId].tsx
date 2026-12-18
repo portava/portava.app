@@ -8,6 +8,9 @@ import { Users } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { useSession } from '../../src/context/SessionContext';
+import { identityHandle, identityRealName } from '../../src/lib/displayIdentity';
+import { navigateToProfile } from '../../src/lib/navigateToProfile';
 import { getMutualFollows, type MutualFollowUser } from '../../src/services/follows';
 import { VerifiedStamp } from '../../src/components/ui/VerifiedStamp';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
@@ -18,6 +21,7 @@ export default function MutualConnectionsScreen() {
   const [users, setUsers] = useState<MutualFollowUser[]>([]);
   const [loading, setLoading] = useState(true);
   const navBarScrollHandler = useNavBarScrollHandler();
+  const { userId: currentUserId } = useSession();
 
   const load = useCallback(async () => {
     if (!userId) { setLoading(false); return; }
@@ -50,30 +54,45 @@ export default function MutualConnectionsScreen() {
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
           ListFooterComponent={<NavBarFiller />}
-          renderItem={({ item }) => (
-            <Pressable
-              style={s.row}
-              onPress={() => router.push(`/u/${item.handle}` as any)}
-            >
-              <Avatar
-                uri={item.avatarUrl}
-                name={item.displayName ?? item.handle}
-                size={44}
-                style={s.avatarBox}
-              />
-              <View style={{ flex: 1 }}>
-                <View style={s.nameRow}>
-                  <Text style={s.name} numberOfLines={1}>
-                    {item.displayName ?? item.handle ?? 'Unknown'}
-                  </Text>
-                  {item.verified ? <VerifiedStamp size="sm" /> : null}
+          renderItem={({ item }) => {
+            const handle = identityHandle({ handle: item.handle });
+            const shown = identityRealName(item) ?? handle;
+            const content = (
+              <>
+                <Avatar
+                  uri={item.avatarUrl}
+                  name={shown}
+                  size={44}
+                  style={s.avatarBox}
+                />
+                <View style={{ flex: 1 }}>
+                  <View style={s.nameRow}>
+                    <Text style={s.name} numberOfLines={1}>
+                      {shown ?? 'Unknown'}
+                    </Text>
+                    {item.verified ? <VerifiedStamp size="sm" /> : null}
+                  </View>
+                  {handle ? (
+                    <Text style={s.handle} numberOfLines={1}>@{handle}</Text>
+                  ) : null}
                 </View>
-                {item.handle ? (
-                  <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
-                ) : null}
-              </View>
-            </Pressable>
-          )}
+              </>
+            );
+            // Without a handle only the viewer's own row has a destination:
+            // /u/<id> does nothing but look up the handle this row is missing.
+            if (!handle && !(currentUserId && item.id === currentUserId)) {
+              return <View style={s.row} accessible>{content}</View>;
+            }
+            return (
+              <Pressable
+                style={s.row}
+                onPress={() => navigateToProfile(handle ?? item.id, item.id, currentUserId)}
+                accessibilityRole="button"
+              >
+                {content}
+              </Pressable>
+            );
+          }}
         />
       )}
     </View>
