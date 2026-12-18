@@ -66,8 +66,8 @@ export interface PushResult {
   sent: number;
   errors: Array<{ token: string; error: string; message?: string }>;
   /**
-   * True when the failure was caused by a transient condition (network error
-   * or an HTTP 429 or 5xx response from Expo) and the caller should retry.
+   * True when the failure was caused by a transient condition (network error,
+   * a 5xx response from Expo, or 429) and the caller should retry.
    * False (or absent) for per-token errors such as DeviceNotRegistered.
    */
   retryable?: boolean;
@@ -138,10 +138,10 @@ export async function sendPushNotification(
 
     if (!res.ok) {
       logger.warn({ status: res.status }, "expo push: non-2xx response");
-      if (res.status === 429 || res.status >= 500) {
-        return { sent: 0, errors: [], retryable: true };
-      }
-      return { sent: 0, errors: valid.map(token => ({ token, error: `HTTP_${res.status}` })), retryable: false };
+      // 429 is a refusal of THIS request, not of the message: nothing was accepted,
+      // so sending it again cannot duplicate a push. Other 4xx replies say the
+      // request itself is wrong, and repeating it would only be refused again.
+      return { sent: 0, errors: [], retryable: res.status >= 500 || res.status === 429, refusedStatus: res.status };
     }
 
     let tickets: PushTicket[] = [];
@@ -188,4 +188,14 @@ export async function sendPushNotification(
     logger.warn({ err }, "expo push: network error");
     return { sent: 0, errors: [], retryable: true };
   }
+}
+
+// Declared here, merged into PushResult above, so the lines that the census
+// documents cite in this file by number keep their place.
+export interface PushResult {
+  /**
+   * Set when Expo answered the whole request with a non-2xx status: it accepted
+   * none of the messages. A caller must not record such a send as delivered.
+   */
+  refusedStatus?: number;
 }
