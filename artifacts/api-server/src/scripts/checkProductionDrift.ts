@@ -1058,6 +1058,7 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   post_entity_mentions: { classification: "unapplied", note: "4375_post_entity_mentions.sql creates the service-only span table. Absent from the production snapshot. Keep entity mention writes gated until its receipt and audience checks are verified." },
   trail_retired_replacements: { classification: "unapplied", note: "4369_trail_retired_replacement.sql creates the private record of retired paired replacements. Verify its owner functions and receipt before rolling out replacement recovery." },
   rab_finance_operators: { classification: "unapplied", note: "Created by 4392_rab_refund_reconciliation.sql: who may settle money by hand. Empty until the database owner adds a person. Absent from the production snapshot." },
+  rab_finance_decisions: { classification: "unapplied", note: "Created by 4393_rab_loss_share.sql: the append-only record of disputes Finance settled and debts it wrote off. Absent from the production snapshot." },
   rab_refund_reconciliations: { classification: "unapplied", note: "Created by 4392_rab_refund_reconciliation.sql: the append-only record of refunds Finance settled from the provider's own records. Absent from the production snapshot." },
   rab_review_effects: { classification: "unapplied", note: "Created by 4380_rab_review_release_effects.sql (Master v2, PR #832 RAB review release); local disposable database only, awaiting the release owner's target press before the API that reads it." },
 };

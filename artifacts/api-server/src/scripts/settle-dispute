@@ -1,0 +1,14 @@
+#!/usr/bin/env node
+// Ask the API to settle a dispute from the provider's own record. The operator never says how it ended.
+import { REF, UUID, command } from "./financeCall.mjs";
+
+const { positional: [payment, dispute, ...rest], options, usage, ask } = command(
+  "settle-dispute <payment-uuid> <provider dispute id> --reason <why> [--accept-fee-loss <minor units>]", { reason: "reason", "accept-fee-loss": "minor" });
+if (!UUID.test(payment ?? "") || !REF.test(dispute ?? "") || rest.length || !options.reason) usage();
+
+const r = await ask("/admin/rent-a-buddy/payments/" + payment + "/disputes/" + encodeURIComponent(dispute) + "/settle",
+  { reason: options.reason, ...("accept-fee-loss" in options ? { acceptFeeLossMinor: options["accept-fee-loss"] } : {}) });
+if (r.paymentId !== payment.toLowerCase() || r.disputeRef !== dispute) { console.error("The answer is not about this dispute. Run this again."); process.exit(1); }
+const { paymentId, disputeRef, outcome, state, decisionId, feeGivenUpMinor, writeOffTakenBackMinor } = r;
+console.log(JSON.stringify({ paymentId, disputeRef, outcome, state, decisionId, feeGivenUpMinor, writeOffTakenBackMinor }));
+if (outcome !== "won" && outcome !== "lost") { console.error("The provider has not closed this dispute. Its amount stays held. Run this again later."); process.exit(1); }

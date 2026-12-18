@@ -1,0 +1,15 @@
+#!/usr/bin/env node
+// Show what a Buddy owes, give up some or all of it, or take back a write-off whose debt is gone.
+import { UUID, command } from "./financeCall.mjs";
+
+const { positional: [party, currency, ...rest], options, usage, ask } = command(
+  "write-off-debt <party-uuid> <CURRENCY> [--amount <minor units> --seen <debt shown> --reason <why> | --take-back <unused write-off shown> --reason <why>]",
+  { reason: "reason", amount: "minor", seen: "minor", "take-back": "minor" });
+const given = Object.keys(options).sort().join();
+if (!UUID.test(party ?? "") || !/^[A-Z]{3}$/.test(currency ?? "") || rest.length || !["", "amount,reason,seen", "reason,take-back"].includes(given)) usage();
+
+const path = "/admin/rent-a-buddy/debts/" + party + "/" + currency;
+const r = given === "" ? await ask(path)
+  : await ask(path + "/write-off", "amount" in options ? { amountMinor: options.amount, seenMinor: options.seen, reason: options.reason } : { takeBack: true, seenMinor: options["take-back"], reason: options.reason });
+const { debtMinor, journalDebtMinor, writtenOffMinor, unusedWriteOffMinor, decisionId, writtenOffNowMinor, takenBackMinor } = r;
+console.log(JSON.stringify({ partyId: party, currency, debtMinor, journalDebtMinor, writtenOffMinor, unusedWriteOffMinor, decisionId, writtenOffNowMinor, takenBackMinor }));

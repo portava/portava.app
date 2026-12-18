@@ -458,7 +458,7 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
       const app = express();
       app.use(express.json());
       app.use("/api", createRentABuddyPaymentsRouter(() => deps));
-      await new Promise<void>((up) => { server = app.listen(0, "127.0.0.1", up); });
+      await new Promise<void>((up) => { server = app.listen(0, "127.0.0.1", () => up()); });
       base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api`;
       for (const id of [fin, fin2, w.id.admin, w.id.ana]) signedIn[id] = id;
     });
