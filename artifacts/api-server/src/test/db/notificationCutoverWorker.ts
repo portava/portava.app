@@ -1,17 +1,20 @@
 /**
  * One API process for notificationCutover.db.test.ts. Not a test file.
  *
- * It mounts the real notifications router over the real supabase-js client and
- * a real PostgREST gateway, so every read and write is the product's own. It
+ * It mounts the real notifications router over the real supabase-js client,
+ * the service client's readiness check (withV2SchemaCapability) and a real
+ * PostgREST gateway, so every read and write is the product's own. It
  * holds nothing durable: killing it is a genuine worker death, and only
  * committed rows and the sink's own records survive.
  *
  * What it can stand for (argv[2], JSON):
  *   writer  "guarded"    the current writer: notification_insert_unless_duplicate.
- *           "unguarded"  an API process from before 4362. Its duplicate read is
- *                        the same code; the guarded call is answered "function
- *                        not found" before it reaches the gateway, which leaves
- *                        the plain insert and the inline route that process had.
+ *           "unguarded"  an APPROXIMATION of an API process from before 4362
+ *                        (4b5491749), not that source: current code whose
+ *                        guarded call is answered "function not found" before
+ *                        it reaches the gateway. That leaves the plain insert
+ *                        and the inline route, which is what the older process
+ *                        did; anything else that differed in it is not here.
  *   inbox   "cursor"     the current GET /me/notifications.
  *           "offset"     the list from before the cursor walk
  *                        (fixtures/legacyNotificationInbox.ts).
@@ -29,6 +32,7 @@ import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
+import { withV2SchemaCapability } from "../../lib/capability/v2SchemaCapability.ts";
 import { _setTestClient } from "../../lib/http.ts";
 import { _setTestFetch } from "../../lib/push.ts";
 import { PushRetryQueue, _setTestNow } from "../../lib/pushRetryQueue.ts";
@@ -108,9 +112,12 @@ const gatewayFetch: typeof fetch = async (input, init) => {
   return steered(pointOf(method, url.pathname, typeof init?.body === "string" ? init.body : ""), () => fetch(url, init));
 };
 
+// The service client's own readiness check, as lib/supabase.ts installs it: a
+// call that needs a reviewed migration is refused unless that migration's
+// receipt, with the reviewed checksum, is in schema_migration_ledger.
 const client = createClient(cfg.gateway, cfg.serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false },
-  global: { fetch: gatewayFetch },
+  global: { fetch: withV2SchemaCapability(cfg.gateway, gatewayFetch) },
 });
 // The suite's Auth: one file both workers read on every check, so a session
 // ended there is ended for each of them at once.

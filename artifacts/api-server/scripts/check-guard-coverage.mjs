@@ -1121,6 +1121,18 @@ const EXEMPT = [
       'the origin or token ever comes from the environment, the exemption is void and this file must import ' +
       'the guard.',
   },
+  {
+    file: 'src/test/db/notificationCutoverWorker.ts',
+    reason:
+      'One API process spawned by src/test/db/notificationCutover.db.test.ts; not a test file and named by no ' +
+      'package script or workflow, so CI cannot invoke it on its own. It builds the REAL @supabase/supabase-js client, but only from the JSON its parent ' +
+      'passes on argv: the origin is the PostgREST the suite spawned itself on 127.0.0.1 over its own ' +
+      'throwaway clone of LOCAL_DB_URL, and the token is minted by the suite from a per-run secret. The file ' +
+      'throws at load unless it has an IPC parent and both the gateway and the push sink origins begin ' +
+      'http://127.0.0.1:, and it reads no Supabase credential variable. EXEMPTION MEANS UNGUARDED, NOT SAFE ' +
+      '— if the origin or token ever comes from the environment, or the loopback refusal is removed, the ' +
+      'exemption is void and this file must import the guard.',
+  },
 
   {
     file: 'src/test/mediaAccessFailClosed.test.ts',
