@@ -1,4 +1,4 @@
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 /**
  * A failed read must not fabricate a safety verdict.
  *
@@ -262,21 +262,18 @@ describe("accountDeletion: an unreadable moderation_reports must not hard-delete
         update: (v: any) => builder(table, "update", v),
         upsert: async () => ({ data: null, error: null }),
       }),
-      rpc: async (fn: string, args: any) => { rpcCalls.push({ fn, args }); const receipt = authorize(fn, args); if (receipt) return receipt; return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }; },
+      async rpc(fn: string, args: any): Promise<any> {
+        rpcCalls.push({ fn, args });
+        if (fn === "erase_account_post") return accountPostFixture(this, rows, args);
+        return authorize(fn, args) ?? { data: null, error: null };
+      },
       storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
       auth: { admin: { deleteUser: async () => ({ data: null, error: null }) } },
     };
   }
 
-  // WHAT CHANGED, 2026-09-21. This branch's own fix TOMBSTONED on an unreadable
-  // precondition and put the over-preservation on the receipt. main arrived at
-  // the same property by a stricter route — hasThirdPartyInterest THROWS, the
-  // caller records the post as failed, and the deletion request is reported as
-  // failed rather than complete — so the two cases below assert main's mechanism
-  // instead of this branch's. The property they pin is unchanged and is the
-  // whole point: an unread precondition destroys nothing. main's own
-  // failOpenAccountDeletionReads.test.ts covers the same ground from the service
-  // side; these keep it pinned from the route-level fake this suite uses.
+  // Permanent deletion delegates interest checks to migration 4378.
+  // Run those probes through the same transport as the clean-read control.
   it("hard-deletes NOTHING when moderation_reports is unreadable", async () => {
     const sc = deletionClient({ posts: ["p-under-report"], failTables: new Set(["moderation_reports"]) });
 
@@ -297,15 +294,8 @@ describe("accountDeletion: an unreadable moderation_reports must not hard-delete
       postsStep && postsStep.ok === false,
       `the posts step must be recorded failed; steps: ${JSON.stringify(out.steps)}`,
     );
-    assert.match(String(postsStep!.error), /refusing to hard-delete/);
-    // NOT ASSERTED, and it is a gap rather than an omission: `out.ok` is still
-    // true here. executeAccountDeletion computes `ok = profileOk && authOk &&
-    // markedOk` and marks the request completed regardless of a failed step, so
-    // a deletion that left this post behind is reported complete — which is the
-    // claim the service's own comment above hasThirdPartyInterest makes and does
-    // not keep ("recorded as failed instead of reported complete"). Fixing that
-    // changes account-deletion completion semantics and belongs in its own
-    // change, not in bringing this branch up to date. Reported 2026-09-21.
+    assert.match(String(postsStep!.error), /moderation_reports unreadable/);
+    assert.equal(out.ok, false);
   });
 
   it("hard-deletes NOTHING when posts_comments is unreadable", async () => {
@@ -313,7 +303,8 @@ describe("accountDeletion: an unreadable moderation_reports must not hard-delete
     const out = await executeAccountDeletion(sc as any, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
     assert.equal(sc._deletes.some((d) => d.table === "posts"), false);
     assert.equal(out.deletedCounts.posts ?? 0, 0);
-    assert.equal(out.steps.find((st) => st.step === "tombstone_or_delete_posts")?.ok, false);
+    assert.match(String(out.steps.find((st) => st.step === "tombstone_or_delete_posts")?.error), /posts_comments unreadable/);
+    assert.equal(out.ok, false);
   });
 
   it("still hard-deletes a post when BOTH checks genuinely read clean", async () => {

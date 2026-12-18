@@ -89,3 +89,9 @@ Two existing test files changed. The cascade test now expects the receipt read t
 2. Canonical media removal is sent once by design. One provider 503 therefore blocks the deletion until someone confirms the object is absent. Should an operator be able to send it again?
 3. A failed removal of post and story bytes does not stop the deletion, by an existing test. The paths are then lost. Should it stop, or should the paths be kept for a later sweep?
 4. A dispatched deletion whose Auth call failed is never sent again. The only route is removing the identity at the provider, then reconcile. Is that acceptable?
+
+## Integrated follow-up on December 18
+
+The release candidate reproduced the three failures above. The post fixture now routes permanent removal through the existing 4378 test helper. It verifies that each failed interest read leaves the post intact and the deletion incomplete, and that clean reads still allow removal. The media test injects its failure before the generic fixture can acknowledge erasure. The only table read permitted in this case is the claim evidence lookup.
+
+The same 316 local tests passed with zero skips. The integrated database suite remains a separate GitHub check. The interrupted-worker proposal stays outside the migration chain. No live erasure or provider operation was run.
