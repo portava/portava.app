@@ -7375,7 +7375,7 @@ trimmed and bounded, with no AI opt-in
   (`travel-buddy-standalone/app/gems/submit.tsx:295#draft: { city: form.city, country: form.country },`).
 - Proof, through the Gem wizard: the pair (and nothing else) is sent, the server's correction renders in the form's
   banner, and the form asks again after the Country is corrected
-  (`travel-buddy-standalone/app/gems/__tests__/submit.cityCountryCheck.component.test.tsx:164#the name field sends exactly the pair`).
+  (`travel-buddy-standalone/app/gems/__tests__/submit.cityCountryCheck.component.test.tsx:165#the name field sends exactly the pair`).
   On a public field, a verdict about one pair is never served for another
   (`travel-buddy-standalone/src/platform/input-assistance/hooks/__tests__/useInputAssistance.checkDraft.component.test.tsx:75#a new pair re-asks for the same text`).
   5 mutants killed.

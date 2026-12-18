@@ -331,7 +331,7 @@ describe('wizard controls', () => {
 
   it('a gem whose reply was lost is sent again under the same key; an edit gets a new key, and undoing it gets the first back', async () => {
     const realFetch = globalThis.fetch;
-    const fetchMock = jest.fn(async (_url: string, _init: RequestInit): Promise<Response> => { throw new TypeError('Network request failed'); });
+    const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>(async (): Promise<Response> => { throw new TypeError('Network request failed'); });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     // The real submitGem, so this reads the header the server gets.
     (submitGem as jest.Mock).mockImplementation(jest.requireActual('../../../src/services/hiddenGems').submitGem);

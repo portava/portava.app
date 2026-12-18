@@ -272,7 +272,7 @@ const type = async (placeholder: string, text: string) => {
 /** The real submitGem over a fetch whose first `lost` replies never arrive. */
 function serveLostReplies(lost: number) {
   const realFetch = globalThis.fetch;
-  const fetchMock = jest.fn(async (_url: string, _init: RequestInit) => {
+  const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>(async () => {
     if (fetchMock.mock.calls.length <= lost) throw new TypeError('Network request failed');
     return new Response(JSON.stringify({ ok: true, gem: { id: 'gem-1', name: 'Lantern Steps' } }));
   });
