@@ -3616,6 +3616,7 @@
       "review20261218ReplacementTests": "Three replacement suites and the notification cutover suite now run exclusively in mandatory PostgreSQL CI. Only test registration changed in package.json. Discovery behavior is unchanged.",
       "review20261218ErasureTests": "Two new isolated deletion suites cover worker interruption, simulated provider responses and read-only target checks. Neither changes Trips runtime behavior or establishes which operator can release an abandoned claim.",
       "census": "census-trips.md",
+      "review20261218Erasure": "9c2f60ae2 expands database checks for interrupted deletion, missing evidence and references that prevent deletion. These test changes do not change Trip behavior.",
       "review20261218NotificationOwners": "The cutover tests exercise the new writer and retry gates, claim resolution, live device revalidation, provider waits and rollback. The direct push helper relies on per-recipient enqueue results for logging. No trip authority changes.",
       "review20261218WithdrawalStatus": "637807aa9 updates six Trips test files for the 4385 preflight, interrupted capture, lost cancellation responses, replaced reviews and withdrawal wording. These changes do not regrade the census.",
       "review20261218BookingConsent": "aea86dbbd adds a refused push at the local process boundary, a timeout on concurrent claims and two tests reproducing unresolved guest withdrawal and approval behavior. No census verdict changed.",
@@ -4443,8 +4444,8 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
-        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "87ca1de6c4999899d97b53ccf99913ce1cf09f9b",
-        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "dd91cd25d6028102a6375036b5c25f674ce9d18a",
+        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "ad02be23f83bd3a9e91f009bfad9444279f6d481",
+        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "da257c741cb6b135e6ca0ce118f6e5172dab9519",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "7e3d148ec7bc34d5a5b6b45041867f1f3188e038",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "8eab8a160d95c5c693f8771b670e6c16c367b6af",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts": "3b471a1d2a4ebe7202902a7ae9a4dc339bea47d4",
