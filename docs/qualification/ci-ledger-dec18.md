@@ -28,3 +28,18 @@ This test covers transactional restoration in a fixture. For the deployment targ
 The [API contract check](https://github.com/portava/portava.app/actions/runs/50255175040/job/155002635934) also reports four absent relations (`notification_dispatch_pending`, `post_entity_mentions`, `trip_opportunity_access`, `trip_opportunity_place_access`) and 15 missing columns across ten other tables. The column declarations are in 4319, 4329, 4330, 4333, 4336, 4339, 4341, 4343, 4344 and 4348. Recheck these after ledger reconciliation. Counts from different checks overlap.
 
 For authenticated users the job reports no INSERT columns on post_media and only caption and alt_text for UPDATE. [PR 827 migration 4047](https://github.com/portava/portava.app/blob/6417cb3cceb2af4a8c5bdc19c330153d2cf5c524/artifacts/api-server/src/migrations/4047_post_media_owner_descriptions.sql) is in the extra-filename list. Its UPDATE grant matches the observation. Its INSERT check sets a ceiling and does not require any INSERT grant. The receipt alone cannot establish why all INSERT grants are absent. Both branches still list descriptor writes in their authorization contracts. Reconcile the intended author editing policy, service upload path and direct client compatibility before changing either contract or grants. Do not regrant writes to satisfy this check.
+
+## Release hold for 4383 on mixed histories
+
+The [PostgreSQL 16](https://github.com/portava/portava.app/actions/runs/50261446962/job/155020889239) and [PostgreSQL 17](https://github.com/portava/portava.app/actions/runs/50261446962/job/155020889741) job logs agree on eight conflicting outcomes, four per mixed order. The migration tree acda00a8183ab906fea566e0690ea4f34cedd337 is identical at dbdc76758 and release 6b60c992b. The standalone branches applied 183 and 53 files respectively after their common history. Each mixed replay completed 236. Completion here means that SQL ran. All four prior service-role withdrawals were reversed in both mixed histories. The PostgreSQL 17 comparison CSV attributes each reversal to 4383.
+
+| PR 827 withdrawal | Direct access restored by 4383 | Intended path in PR 827 |
+| --- | --- | --- |
+| 4053_trail_audit_minimization.sql | SELECT discovery_admin_audit_events | read_trail_admin_audit and staff assignments |
+| 4059_discovery_request_event_retention.sql | SELECT recommendations | recommendations_visible |
+| 4075_discovery_shadow_event_retention.sql | SELECT discovery_shadow_serves | discovery_shadow_serves_visible |
+| 4076_creator_booking_rate_publication.sql | INSERT creator_rule_versions | manage_creator_booking_rate |
+
+All four filenames occur in the shared CI ledger comparison. Treat their missing direct privileges as an unresolved policy conflict. The earlier grant restoration fixture only establishes what that SQL changes. It cannot authorize restoring these privileges.
+
+The migration CLI now refuses a pending 4383 batch when any of those four exact filenames is present in receipts or the pending set. Dry runs still print the ordered inventory. The offline planner can continue to model both histories. This guard does not detect an unrecorded manual change or repair a target that has already applied 4383. Review target receipts, runtime clients, mediated access paths and approved access contracts before any rollout. Preserve prior receipts and prepare a forward-only reconciliation. No shared database was modified.
