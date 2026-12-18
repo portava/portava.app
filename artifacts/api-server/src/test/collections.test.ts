@@ -468,6 +468,32 @@ describe("Collections & Saves", () => {
   });
 
   // ── Hashtag save round-trip ───────────────────────────────────────────────
+  it("projects the canonical saved hashtag only while the registry still permits it", async () => {
+    const ids = [1, 2, 3, 4, 5].map(n => `aaaaaaaa-0000-4000-8000-00000000000${n}`);
+    ({ url, close } = await startServer({
+      collections: { rows: [{ id: COL_ID, owner_id: OWNER_ID, name: "Saved" }] },
+      collection_items: { rows: ids.map((id, n) => ({
+        id: `item-${n}`, collection_id: COL_ID, entity_type: "hashtag",
+        entity_id: id, saved_at: "2026-12-17T00:00:00Z",
+      })) },
+      hashtags: { rows: [
+        { id: ids[0], slug: "travel", name: "Display name", is_blocked: false },
+        { id: ids[1], slug: "hidden", name: "Hidden", is_blocked: true },
+        { id: ids[2], slug: null, name: "Old name", is_blocked: false },
+        { id: ids[3], slug: "wrong/path", is_blocked: false },
+      ] },
+    }));
+    const res = await fetch(`${url}/api/users/me/collections/${COL_ID}/items`, { headers: auth("owner-token") });
+    assert.equal(res.status, 200);
+    const { items } = await res.json();
+    assert.equal(items.length, ids.length, "keep the owner's filing even if the preview is withheld");
+    for (const [i, id] of ids.entries()) {
+      const row = items.find((item: Row) => item.entityId === id);
+      assert.equal(row.title, i === 0 ? "#travel" : null);
+      assert.equal(row.hashtagSlug, i === 0 ? "travel" : null);
+    }
+  });
+
   it("hashtag save round-trip — GET /users/me/saved-hashtags returns saved hashtag", async () => {
     ({ url, close } = await startServer({
       collections: {
