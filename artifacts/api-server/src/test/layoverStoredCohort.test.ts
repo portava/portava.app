@@ -1,0 +1,421 @@
+/**
+ * layoverStoredCohort — the bridge from STORED Layover decisions to the replay
+ * and decision diff (census-layover L241's historical half; layover-certification
+ * R-2). No database: the store is a fake that answers the exact queries the
+ * collector sends, so every way a read can lie is reproducible here. The same
+ * paths run against real PostgreSQL in db/layoverStoredCohortRoundTrip.db.test.ts.
+ *
+ * Rows are made by the REAL engine (`certifySessionFeasibility`) and the REAL
+ * serializer (`certifiedComputationRowFor`) from the fixed synthetic cohort.
+ *
+ * Run: node --import tsx/esm --test src/test/layoverStoredCohort.test.ts
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  COHORT_COLUMNS,
+  COHORT_MAX_PAGE_SIZE,
+  collectStoredCohort,
+  compareEngineRuns,
+  factSummary,
+  factsFromStoredRow,
+  freezeCohort,
+  instantMicros,
+  readSessionOwners,
+  replayCohort,
+  rowDigest,
+  stableJson,
+  verifyFrozenCohort,
+  droppedFacts,
+  ENGINE_RUN_FORMAT,
+  type CohortRow,
+  type CohortProvenance,
+  type EngineRun,
+} from "../services/layover/replay/layoverStoredCohort.js";
+import { canonicalJson } from "../services/layover/replay/layoverDecisionGolden.js";
+import { certifySessionFeasibility, feasibilityInputs, certifyFeasibility, LAYOVER_FEASIBILITY_VERSION } from "../services/airport/LayoverFeasibility.js";
+import { LAYOVER_ENGINE_VERSION } from "../services/airport/LayoverSafetyEngine.js";
+import { decisionRecordFor } from "../services/airport/layoverLedger.js";
+import { certifiedComputationRowFor } from "../services/layover/LayoverDecisionStore.js";
+import { COHORT_SESSIONS, COHORT_WINDOW, resolvedSteps, sessionIdOf, travellerIdOf } from "./fixtures/layoverStoredCohortSpec.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const COLUMNS = COHORT_COLUMNS.split(",");
+const pick = (r: Record<string, unknown>) => Object.fromEntries(COLUMNS.map((c) => [c, r[c]]));
+
+/** Every decision of the named sessions, as the writer serializes it and the store returns it. */
+function cohortRows(keys: readonly string[]): CohortRow[] {
+  const rows: CohortRow[] = [];
+  for (const s of COHORT_SESSIONS.filter((x) => keys.includes(x.key))) {
+    for (const r of resolvedSteps(s)) {
+      const record = certifySessionFeasibility(r.airport, { id: sessionIdOf(s), ...r.session } as never, {
+        nowMs: r.step.nowMs, entry: r.entry as never, liveConditions: r.liveConditions as never, landsideProbe: r.landsideProbe as never, constraints: r.constraints as never,
+      });
+      rows.push(pick(certifiedComputationRowFor(travellerIdOf(s.traveller), sessionIdOf(s), record)) as unknown as CohortRow);
+    }
+  }
+  return rows.sort((a, b) => (instantMicros(a.computed_at)! - instantMicros(b.computed_at)!) || (a.snapshot_id < b.snapshot_id ? -1 : 1));
+}
+
+const KEYS = ["S01-tpe-6h-ladder", "S12-exact-cutoffs", "S14a-shared-flight", "S14b-shared-flight", "S15-second-session-same-traveller", "S05-baggage-uncertain"];
+const ROWS = cohortRows(KEYS);
+
+// ── a store that answers the collector's queries, and can be made to lie ─────
+
+interface Resp { data: unknown; count: number | null; error: unknown }
+interface FakeState {
+  rows: CohortRow[];
+  sessions?: Array<{ id: string; user_id: string }>;
+  /** Page n (1-based, row selects only) — return a different response. */
+  page?: (n: number, resp: Resp) => Resp;
+  /** The closing HEAD count — return a different response. */
+  head?: (resp: Resp) => Resp;
+  throwOn?: number;
+  selects: number;
+}
+function fakeStore(state: FakeState) {
+  return {
+    from(table: string) {
+      const filters: Array<(r: Record<string, any>) => boolean> = [];
+      let limit = Infinity, head = false, cols: string[] = [];
+      const b: any = {
+        select(c: string, o: { head?: boolean } = {}) { cols = c.split(","); head = Boolean(o.head); return b; },
+        gte(c: string, v: string) { filters.push((r) => instantMicros(r[c])! >= instantMicros(v)!); return b; },
+        lt(c: string, v: string) { filters.push((r) => instantMicros(r[c])! < instantMicros(v)!); return b; },
+        in(c: string, vs: string[]) { filters.push((r) => vs.includes(r[c])); return b; },
+        or(expr: string) {
+          const m = /^computed_at\.gt\."(.+)",and\(computed_at\.eq\."(.+)",snapshot_id\.gt\."(.+)"\)$/.exec(expr);
+          if (!m || m[1] !== m[2]) throw new Error(`fake store: unexpected or() ${expr}`);
+          const t = instantMicros(m[1]!)!, s = m[3]!;
+          filters.push((r) => instantMicros(r.computed_at)! > t || (instantMicros(r.computed_at)! === t && r.snapshot_id > s));
+          return b;
+        },
+        order() { return b; },
+        limit(n: number) { limit = n; return b; },
+        then(res: (v: Resp) => unknown, rej: (e: unknown) => unknown) {
+          try {
+            if (table === "layover_sessions") {
+              const data = (state.sessions ?? []).filter((r) => filters.every((f) => f(r)));
+              return Promise.resolve({ data, count: null, error: null }).then(res, rej);
+            }
+            const matched = state.rows.filter((r) => filters.every((f) => f(r)))
+              .sort((x, y) => (instantMicros(x.computed_at)! - instantMicros(y.computed_at)!) || (x.snapshot_id < y.snapshot_id ? -1 : 1));
+            let resp: Resp = { data: head ? null : matched.slice(0, limit).map((r) => Object.fromEntries(cols.map((c) => [c, (r as any)[c]]))), count: matched.length, error: null };
+            if (head) { if (state.head) resp = state.head(resp); }
+            else {
+              state.selects += 1;
+              if (state.throwOn === state.selects) throw new Error("socket hang up");
+              if (state.page) resp = state.page(state.selects, resp);
+            }
+            return Promise.resolve(resp).then(res, rej);
+          } catch (err) { return Promise.reject(err).then(res, rej); }
+        },
+      };
+      return b;
+    },
+  } as any;
+}
+const store = (over: Partial<FakeState> = {}) => { const s: FakeState = { rows: ROWS, selects: 0, ...over }; return { s, db: fakeStore(s) }; };
+const collect = (db: any, opts: Partial<Parameters<typeof collectStoredCohort>[2]> = {}, scope = COHORT_WINDOW as { fromIso: string; toIso: string; sessionIds?: string[] }) =>
+  collectStoredCohort(db, scope, { pageSize: 4, ...opts });
+const refusedWith = (r: Awaited<ReturnType<typeof collectStoredCohort>>, reason: string) => {
+  assert.equal(r.ok, false, `expected a refusal (${reason}), got ok`);
+  if (!r.ok) { assert.equal(r.reason, reason, r.detail); assert.ok(!("rows" in r), "a refusal never carries rows a caller could replay"); }
+};
+
+describe("the fixed synthetic cohort", () => {
+  it("is deterministic: the same rows twice", () => {
+    assert.equal(stableJson(cohortRows(KEYS)), stableJson(ROWS));
+  });
+  it("the writer's row carries every column the reader selects (the store's list plus user_id)", () => {
+    const src = readFileSync(path.join(HERE, "../services/layover/LayoverDecisionStore.ts"), "utf8");
+    const m = /const STORED_COMPUTATION_COLUMNS =\s*"([^"]+)"/.exec(src);
+    assert.ok(m, "STORED_COMPUTATION_COLUMNS not found in LayoverDecisionStore.ts");
+    assert.equal(COHORT_COLUMNS, `${m![1]},user_id`, "COHORT_COLUMNS must stay the store's replay column list plus user_id");
+    for (const r of ROWS) for (const c of COLUMNS) assert.ok(r[c as keyof CohortRow] !== undefined, `serializer omits ${c}`);
+  });
+  it("has ties: several decisions at one instant, so a page boundary can fall inside a tie", () => {
+    const n = new Map<string, number>();
+    for (const r of ROWS) n.set(r.computed_at, (n.get(r.computed_at) ?? 0) + 1);
+    assert.ok(Math.max(...n.values()) >= 4, "the fixture must hold a tie of at least 4");
+  });
+  it("stableJson is byte-identical to the golden comparator's canonicalJson", () => {
+    for (const r of ROWS) assert.equal(stableJson(r), canonicalJson(r));
+    assert.equal(stableJson({ b: [1, { d: null, c: "x" }], a: -0.5 }), canonicalJson({ b: [1, { d: null, c: "x" }], a: -0.5 }));
+  });
+});
+
+describe("collectStoredCohort — the whole cohort or a refusal, never a partial pass", () => {
+  it("collects every row in order across several pages, ties included", async () => {
+    for (const pageSize of [1, 3, 4, 7, ROWS.length, COHORT_MAX_PAGE_SIZE]) {
+      const { db } = store();
+      const r = await collect(db, { pageSize, expectedRows: ROWS.length });
+      assert.ok(r.ok, r.ok ? "" : `${r.reason}: ${r.detail}`);
+      assert.deepEqual(r.rows.map((x) => x.snapshot_id), ROWS.map((x) => x.snapshot_id));
+      assert.equal(r.pages, Math.ceil(ROWS.length / pageSize));
+    }
+  });
+  it("an instant spelled to the microsecond orders as PostgreSQL orders it", () => {
+    assert.ok(instantMicros("2026-10-01 02:20:00.000001+00")! > instantMicros("2026-10-01T02:20:00Z")!);
+    assert.equal(instantMicros("2026-10-01T10:20:00+08:00"), instantMicros("2026-10-01T02:20:00.000000Z"));
+    assert.equal(instantMicros("yesterday"), null);
+  });
+  it("an empty scope, a fully filtered scope and an empty session filter are refused, not passed", async () => {
+    refusedWith(await collect(store({ rows: [] }).db), "empty_cohort");
+    refusedWith(await collect(store().db, {}, { ...COHORT_WINDOW, sessionIds: ["00000000-0000-4000-8000-000000000000"] }), "empty_cohort");
+    refusedWith(await collect(store().db, {}, { ...COHORT_WINDOW, sessionIds: [] }), "empty_cohort");
+    refusedWith(await collect(store().db, {}, { fromIso: "2027-01-01T00:00:00Z", toIso: "2028-01-01T00:00:00Z" }), "empty_cohort");
+  });
+  it("a bad scope or page size is refused before any read", async () => {
+    const { s, db } = store();
+    refusedWith(await collect(db, {}, { fromIso: COHORT_WINDOW.toIso, toIso: COHORT_WINDOW.fromIso }), "invalid_scope");
+    refusedWith(await collect(db, { pageSize: 0 }), "invalid_scope");
+    refusedWith(await collect(db, { pageSize: COHORT_MAX_PAGE_SIZE + 1 }), "invalid_scope");
+    assert.equal(s.selects, 0);
+  });
+  it("a lost page (the store skips ahead) is a count drift", async () => {
+    const { db } = store({ page: (n, resp) => (n === 2 ? { ...resp, data: (resp.data as unknown[]).slice(0) } : resp) });
+    assert.ok((await collect(db)).ok, "control: an honest page 2 passes");
+    const lost = store();
+    lost.s.page = (n, resp) => {
+      if (n !== 2) return resp;
+      // page 2 answered with page 3's rows and page 3's count
+      const after = ROWS.slice(8);
+      return { data: after.slice(0, 4).map(pick), count: after.length, error: null };
+    };
+    refusedWith(await collect(lost.db), "count_drift");
+  });
+  it("a truncated read (fewer rows than the store counted) is a short page", async () => {
+    const { db } = store({ page: (n, resp) => (n === 2 ? { ...resp, data: (resp.data as unknown[]).slice(0, 2) } : resp) });
+    refusedWith(await collect(db), "short_page");
+    const last = store({ page: (n, resp) => (n === Math.ceil(ROWS.length / 4) ? { ...resp, data: (resp.data as unknown[]).slice(0, -1) } : resp) });
+    refusedWith(await collect(last.db), "short_page");
+  });
+  it("an overflowing page, or rows beyond the count, are refused", async () => {
+    refusedWith(await collect(store({ page: (n, resp) => (n === 1 ? { ...resp, data: [...(resp.data as unknown[]), pick(ROWS[9]!)] } : resp) }).db), "page_overflow");
+    refusedWith(await collect(store({ page: (n, resp) => (n === 1 ? { ...resp, count: 2 } : resp) }).db), "count_drift");
+  });
+  it("a row repeated, reordered or from outside the window is refused", async () => {
+    refusedWith(await collect(store({ page: (n, resp) => (n === 2 ? { ...resp, data: [pick(ROWS[3]!), ...(resp.data as unknown[]).slice(1)] } : resp) }).db), "order_violation");
+    refusedWith(await collect(store({ page: (n, resp) => (n === 1 ? { ...resp, data: [...(resp.data as unknown[])].reverse() } : resp) }).db), "order_violation");
+    const outside = { ...pick(ROWS[0]!), computed_at: "2025-01-01T00:00:00+00:00" };
+    refusedWith(await collect(store({ page: (n, resp) => (n === 1 ? { ...resp, data: [outside, ...(resp.data as unknown[]).slice(1)] } : resp) }).db), "order_violation");
+  });
+  it("one computation stored twice under two snapshot ids is a duplicate identity", async () => {
+    const twin = { ...ROWS[5]!, snapshot_id: "snap:" + "f".repeat(32) } as CohortRow;
+    refusedWith(await collect(store({ rows: [...ROWS, twin] }).db, { pageSize: 50 }), "duplicate_identity");
+  });
+  it("a row that lacks a column, or carries the wrong type, is refused", async () => {
+    refusedWith(await collect(store({ page: (n, resp) => (n === 1 ? { ...resp, data: (resp.data as any[]).map((r, i) => (i === 0 ? (({ inputs: _x, ...rest }) => rest)(r) : r)) } : resp) }).db), "row_incomplete");
+    refusedWith(await collect(store({ page: (n, resp) => (n === 1 ? { ...resp, data: (resp.data as any[]).map((r, i) => (i === 0 ? { ...r, user_id: null } : r)) } : resp) }).db), "row_incomplete");
+  });
+  it("a row inserted or deleted while the cohort is read is a count drift, behind the cursor included", async () => {
+    const live = store({ rows: [...ROWS] });
+    refusedWith(await collect(live.db, { beforePage: (n) => { if (n === 2) live.s.rows.push({ ...ROWS[0]!, snapshot_id: "snap:" + "9".repeat(32), input_hash: "9".repeat(64), computed_at: "2026-11-30T00:00:00+00:00" }); } }), "count_drift");
+    const behind = store({ rows: [...ROWS] });
+    refusedWith(await collect(behind.db, { beforePage: (n) => { if (n === Math.ceil(ROWS.length / 4)) behind.s.rows.splice(0, 1); } }), "count_drift");
+    refusedWith(await collect(store({ head: (resp) => ({ ...resp, count: ROWS.length + 1 }) }).db), "count_drift");
+  });
+  it("an interrupted collection is refused with where it stopped", async () => {
+    const r = await collect(store().db, { beforePage: (n) => { if (n === 3) throw new Error("operator stopped"); } });
+    refusedWith(r, "interrupted");
+    if (!r.ok) { assert.equal(r.pages, 2); assert.equal(r.collected, 8); assert.ok(r.cursor); }
+    const ac = new AbortController(); ac.abort();
+    refusedWith(await collect(store().db, { signal: ac.signal }), "interrupted");
+  });
+  it("an unavailable store and a failed read are told apart, and neither is an empty cohort", async () => {
+    refusedWith(await collect(store({ page: () => ({ data: null, count: null, error: { code: "42P01", message: 'relation "layover_certified_computations" does not exist' } }) }).db), "storage_unavailable");
+    refusedWith(await collect(store({ page: () => ({ data: null, count: null, error: { code: "PGRST205", message: "Could not find the table 'public.layover_certified_computations' in the schema cache" } }) }).db), "storage_unavailable");
+    refusedWith(await collect(store({ page: () => ({ data: null, count: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }) }).db), "read_failed");
+    refusedWith(await collect(store({ throwOn: 2 }).db), "read_failed");
+    refusedWith(await collect(store({ page: (_n, resp) => ({ ...resp, count: null }) }).db), "read_failed");
+    refusedWith(await collect(store({ head: () => ({ data: null, count: null, error: { code: "57014", message: "timeout" } }) }).db), "read_failed");
+  });
+  it("the frozen row count, page budget and expected count hold", async () => {
+    refusedWith(await collect(store().db, { expectedRows: ROWS.length - 1 }), "expected_count_mismatch");
+    refusedWith(await collect(store().db, { pageSize: 1, maxPages: 3 }), "page_budget_exhausted");
+  });
+});
+
+const provenance = (rows: readonly CohortRow[], over: Partial<CohortProvenance> = {}): CohortProvenance => ({
+  origin: "synthetic-lab", label: "unit", writerRevision: "test", readerRevision: "test", collectedAt: "2026-12-17T00:00:00.000Z",
+  scope: { ...COHORT_WINDOW, sessionCount: new Set(rows.map((r) => r.session_id)).size }, pageSize: 4, pages: Math.ceil(rows.length / 4),
+  rowCountAtStart: rows.length, rowCountAtEnd: rows.length, ...over,
+});
+
+describe("the frozen cohort", () => {
+  const frozen = freezeCohort(ROWS, provenance(ROWS));
+  it("verifies as frozen, and carries counts, versions and the clock", () => {
+    assert.deepEqual(verifyFrozenCohort(JSON.parse(JSON.stringify(frozen)), { rows: ROWS.length, cohortSha256: frozen.cohortSha256 }), []);
+    assert.equal(frozen.counts.byEngineVersion[LAYOVER_ENGINE_VERSION], ROWS.length);
+    assert.equal(frozen.clock.firstComputedAt, ROWS[0]!.computed_at);
+  });
+  it("names every alteration: a row, its hash, the cohort hash, the order, a duplicate, a truncation, a mix", () => {
+    const f = () => JSON.parse(JSON.stringify(frozen));
+    const a = f(); a.rows[2].row.usable_minutes += 5;
+    assert.ok(verifyFrozenCohort(a).some((p) => /row 2 .*does not match its sha256/.test(p)));
+    const b = f(); b.cohortSha256 = "0".repeat(64);
+    assert.ok(verifyFrozenCohort(b).some((p) => /cohortSha256/.test(p)));
+    const c = f(); [c.rows[0], c.rows[1]] = [c.rows[1], c.rows[0]];
+    assert.ok(verifyFrozenCohort(c).some((p) => /order/.test(p)) || verifyFrozenCohort(c).some((p) => /cohortSha256/.test(p)));
+    const d = freezeCohort([...ROWS, ROWS[3]!], provenance([...ROWS, ROWS[3]!]));
+    assert.ok(verifyFrozenCohort(d).some((p) => /appears twice/.test(p)));
+    const e = f(); e.rows.pop();
+    assert.ok(verifyFrozenCohort(e).some((p) => /incomplete or mixed/.test(p)));
+    assert.ok(verifyFrozenCohort(freezeCohort([], provenance([]))).some((p) => /empty/.test(p)));
+    assert.ok(verifyFrozenCohort(frozen, { rows: ROWS.length + 1 }).some((p) => /expected/.test(p)));
+    assert.ok(verifyFrozenCohort({ ...frozen, format: "x" }).some((p) => /format/.test(p)));
+    assert.deepEqual(verifyFrozenCohort(null), ["not a frozen cohort object"]);
+  });
+  it("a row's digest is its canonical JSON, so key order does not matter and a value does", () => {
+    const r = ROWS[0]!;
+    const shuffled = Object.fromEntries(Object.entries(r).reverse()) as unknown as CohortRow;
+    assert.equal(rowDigest(shuffled), rowDigest(r));
+    assert.notEqual(rowDigest({ ...r, verdict: "yes" === r.verdict ? "no" : "yes" }), rowDigest(r));
+  });
+});
+
+describe("replayCohort — same-version replay with the owner boundary", () => {
+  const owners = new Map(ROWS.map((r) => [r.session_id, r.user_id]));
+  it("replays every row of this engine and finds the owners", () => {
+    const r = replayCohort(ROWS, owners);
+    assert.equal(r.summary.matched, ROWS.length);
+    assert.equal(r.ownerViolations.length, 0);
+    assert.equal(r.vacuous, false);
+  });
+  it("a wrong traveller, an unknown session and inputs naming another session are violations", () => {
+    const rows = ROWS.map((r) => ({ ...r }));
+    const s01 = sessionIdOf(COHORT_SESSIONS.find((s) => s.key === "S01-tpe-6h-ladder")!);
+    const s15 = sessionIdOf(COHORT_SESSIONS.find((s) => s.key === "S15-second-session-same-traveller")!);
+    const moved = rows.findIndex((r) => r.session_id === s01);
+    const robbed = rows.findIndex((r) => r.session_id !== s01 && r.session_id !== s15);
+    rows[robbed]!.user_id = travellerIdOf("traveller-13");
+    // the same traveller's OTHER session: the owner is right, the hashed inputs still name S01
+    rows[moved] = { ...rows[moved]!, session_id: s15 };
+    const r = replayCohort(rows, owners);
+    assert.deepEqual(r.ownerViolations.map((v) => [v.owner, v.inputsSession]).sort(), [["ok", "mismatch"], ["owner_mismatch", "ok"]].sort());
+    assert.equal(replayCohort(ROWS, new Map()).ownerViolations.every((v) => v.owner === "session_unknown"), true);
+  });
+  it("an export without a session table still catches one session with two owners", () => {
+    const rows = ROWS.map((r) => ({ ...r }));
+    const i = rows.findIndex((r, j) => rows.some((x, k) => k < j && x.session_id === r.session_id));
+    rows[i]!.user_id = travellerIdOf("traveller-13");
+    assert.equal(replayCohort(rows, null).ownerViolations.length, 1);
+  });
+  it("another engine's rows are refused and listed, never recomputed; only those rows is vacuous", () => {
+    const old = ROWS.map((r) => ({ ...r, engine_version: "2026.09.22-1" }));
+    const r = replayCohort(old, owners);
+    assert.equal(r.summary.refusalsByReason.ENGINE_VERSION_CHANGED, ROWS.length);
+    assert.equal(r.skipped.length, ROWS.length);
+    assert.equal(r.vacuous, true);
+  });
+  it("an altered stored decision or input is a mismatch, not a refusal", () => {
+    const rows = ROWS.map((r) => ({ ...r }));
+    rows[0] = { ...rows[0]!, hard_return_time: new Date(Date.parse(rows[0]!.hard_return_time) + 15 * 60_000).toISOString() };
+    rows[1] = { ...rows[1]!, inputs: { ...(rows[1]!.inputs as object), nowMs: (rows[1]!.inputs as { nowMs: number }).nowMs + 1 } };
+    const r = replayCohort(rows, owners);
+    assert.equal(r.summary.mismatched, 2);
+  });
+  it("readSessionOwners reads in chunks and fails closed", async () => {
+    const sessions = [...owners].map(([id, user_id]) => ({ id, user_id }));
+    const ok = await readSessionOwners(fakeStore({ rows: [], sessions, selects: 0 }), [...owners.keys()]);
+    assert.ok(ok.ok && ok.owners.size === owners.size);
+    const bad = { from: () => ({ select: () => ({ in: () => Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } }) }) }) } as any;
+    assert.deepEqual((await readSessionOwners(bad, ["x"])).ok, false);
+  });
+});
+
+describe("the fact export — what two engines are handed", () => {
+  it("is lossless for this engine: every row's facts re-certify to the stored hash and decision", () => {
+    for (const row of ROWS) {
+      const f = factsFromStoredRow(row);
+      assert.ok(f.ok);
+      if (!f.ok) continue;
+      let inputs = feasibilityInputs(f.facts.airport as never, f.facts.session as never, {
+        nowMs: f.facts.nowMs, landsideProbe: f.facts.landsideProbe as never, bufferPercentile: f.facts.bufferPercentile as never,
+        liveConditions: f.facts.liveConditions as never, entry: f.facts.entry as never, constraints: f.facts.constraints as never,
+      });
+      inputs = { ...inputs, ...f.facts.verbatim } as typeof inputs;
+      const record = certifyFeasibility(inputs);
+      assert.equal(record.inputHash, row.input_hash, `${row.snapshot_id}: exported facts do not re-certify to the stored hash`);
+      assert.deepEqual(droppedFacts(row.inputs, inputs), { facts: [], policy: [] });
+      assert.equal(decisionRecordFor(row.session_id, record).result.verdict, row.verdict);
+    }
+  });
+  it("names the facts a narrower contract drops instead of approximating them", () => {
+    const [terminalRow] = cohortRows(["S04-changed-terminal"]);
+    const f = factsFromStoredRow(terminalRow!);
+    assert.ok(f.ok);
+    if (!f.ok) return;
+    const narrowed = JSON.parse(JSON.stringify(f.facts.storedInputs));
+    delete narrowed.session.arrivalTerminalId; delete narrowed.airport.timingEvidence;
+    const d = droppedFacts(f.facts.storedInputs, narrowed);
+    assert.ok(d.facts.includes("session.arrivalTerminalId"));
+    assert.ok(d.facts.some((p) => p.startsWith("airport.timingEvidence.")));
+  });
+  it("a report's fact summary carries no free text, countries, coordinates or evidence references", () => {
+    const rows = cohortRows(["S13d-landside-probe", "S04-changed-terminal"]);
+    for (const row of rows) {
+      const f = factsFromStoredRow(row);
+      assert.ok(f.ok);
+      if (!f.ok) continue;
+      const text = JSON.stringify(factSummary(f.facts));
+      for (const banned of ["synthetic probe", "passportCountry", "destinationCountry", "\"US\"", "example.test", "lat", "lng", "factId"]) assert.ok(!text.includes(banned), `${banned} leaked into a fact summary`);
+    }
+  });
+  it("refuses a stored input set it cannot read", () => {
+    assert.equal(factsFromStoredRow({ ...ROWS[0]!, inputs: null } as never).ok, false);
+    assert.equal(factsFromStoredRow({ ...ROWS[0]!, inputs: { ...(ROWS[0]!.inputs as object), constraints: { read: "mystery" } } } as never).ok, false);
+  });
+});
+
+describe("compareEngineRuns — later deadlines and newly permissive verdicts first", () => {
+  const run = (engineVersion: string, mutate?: (d: any, i: number) => any, over: Partial<EngineRun["rows"][number]> = {}): EngineRun => ({
+    format: ENGINE_RUN_FORMAT, engineRoot: "/unit", engineVersion, feasibilityVersion: LAYOVER_FEASIBILITY_VERSION, ledgerVersion: "x", factsSha256: "x",
+    rows: ROWS.map((row, i) => {
+      const key = `${row.session_id}#${row.snapshot_id}`;
+      const inputs = { ...(row.inputs as Record<string, unknown>), engineVersion } as never;
+      let decision = decisionRecordFor(key, certifyFeasibility(inputs));
+      if (mutate) decision = mutate(JSON.parse(JSON.stringify(decision)), i) ?? decision;
+      return { rowKey: key, decision, inputHash: decision.inputHash, reproducedStoredHash: false, dropped: { facts: [], policy: [] }, clockReads: 0, error: null, ...over };
+    }),
+  });
+  it("two engines that agree produce no change; a comparison of nothing is vacuous", () => {
+    const c = compareEngineRuns(run("prev"), run("cand"));
+    assert.equal(c.comparable.length, ROWS.length);
+    assert.equal(c.changes.length, 0, JSON.stringify(c.changes[0]));
+    assert.equal(compareEngineRuns({ ...run("prev"), rows: [] }, { ...run("cand"), rows: [] }).vacuous, true);
+  });
+  it("a later deadline and a newly permissive verdict are highlighted and sorted first; earlier ones are not", () => {
+    const later = (d: any, i: number) => {
+      if (i === 0) { d.result.hardReturnTime = new Date(Date.parse(d.result.hardReturnTime) + 20 * 60_000).toISOString(); }
+      if (i === 1) { d.result.verdict = "yes"; d.result.usableMinutes += 30; }
+      if (i === 2) { d.result.hardReturnTime = new Date(Date.parse(d.result.hardReturnTime) - 10 * 60_000).toISOString(); }
+      return d;
+    };
+    const base = run("prev", (d, i) => { if (i === 1) d.result.verdict = "tight"; return d; });
+    const c = compareEngineRuns(base, run("cand", later));
+    assert.equal(c.highlights.length, 2);
+    assert.deepEqual(c.changes.slice(0, 2).map((x) => x.highlight), [true, true]);
+    assert.equal(c.changes[0]!.laterDeadlineMin, 20, "the largest later deadline is listed first");
+    assert.equal(c.changes.find((x) => x.verdict)!.verdict!.direction, "more_permissive");
+    const earlier = c.changes.find((x) => x.earlierDeadlineMin)!;
+    assert.equal(earlier.highlight, false);
+    assert.equal(earlier.earlierDeadlineMin, 10);
+  });
+  it("a verdict into or out of stay_airside is a preference change and is read first", () => {
+    const c = compareEngineRuns(run("prev"), run("cand", (d, i) => { if (i === 0) d.result.verdict = "stay_airside"; return d; }));
+    assert.equal(c.highlights[0]!.verdict!.direction, "preference_arm");
+  });
+  it("rows with dropped facts are not compared; rows an engine could not decide are failures", () => {
+    const c = compareEngineRuns(run("prev", undefined, { dropped: { facts: ["session.arrivalTerminalId"], policy: [] } }), run("cand"));
+    assert.equal(c.notComparable.length, ROWS.length);
+    assert.equal(c.vacuous, true);
+    const f = compareEngineRuns(run("prev"), run("cand", undefined, { error: "boom" }));
+    assert.equal(f.failed.length, ROWS.length);
+  });
+});
