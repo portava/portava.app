@@ -53,6 +53,36 @@ for (const mode of ['cold', 'warm']) {
   });
 }
 
+const FEATURED = { eventType: 'featured.permission_request', notificationId: 'note1', actionUrl: '/post/p1?featured_permission=1' };
+for (const mode of ['cold', 'warm']) {
+  it(mode + ' Featured permission tap opens the decision entry, not the post, from the notice id alone', async () => {
+    // Push metadata is spread into data; none of it may reach the URL.
+    const notice = tap({ ...FEATURED, featuredId: 'f1', postId: 'p1', category: 'food', body: 'private text' });
+    if (mode === 'cold') last.mockResolvedValueOnce(notice);
+    await renderHook(useNotificationHandler);
+    if (mode === 'warm') await act(async () => { deliver(notice); deliver(notice); });
+    expect(jest.mocked(router.push).mock.calls).toEqual([['/notifications?featuredRequest=note1']]);
+  });
+}
+it('keeps the legacy marker working without a notice id and leaves ordinary post links alone', async () => {
+  await renderHook(useNotificationHandler);
+  await act(async () => {
+    deliver(tap({ actionUrl: '/post/p1?featured_permission=1' }, 'legacy'));
+    deliver(tap({ actionUrl: '/post/p2', eventType: 'comment', notificationId: 'c1' }, 'plain'));
+  });
+  expect(jest.mocked(router.push).mock.calls).toEqual([['/notifications?featuredPost=p1'], ['/post/p2']]);
+});
+it('does not open a Featured entry for a different account\'s late cold-start tap', async () => {
+  let resolve!: (response: NotificationResponse) => void;
+  last.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const screen = await renderHook(useNotificationHandler);
+  mockSession.userId = 'other';
+  mockSession.sessionRevision++;
+  await screen.rerender(undefined);
+  await act(async () => resolve(tap(FEATURED, 'old')));
+  expect(router.push).not.toHaveBeenCalled();
+});
+
 it.each([
   { url: '/admin' }, { url: '//stranger.invalid' }, { url: 'https://stranger.invalid/event/a' },
   { url: '/event/../other' }, { url: '/layover/a%2fb' }, { url: '/event/a?admin=true' },

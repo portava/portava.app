@@ -19,6 +19,7 @@ import { color, space, type as t, radius, shadow } from '../theme/tokens.ts';
 import { useNotificationScope, useNotificationState } from '../hooks/useNotificationScope.ts';
 import { subscribeNotificationChanges } from '../services/notificationEvents.ts';
 import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
+import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts';
 import { visibleNotification, type AppNotification } from '../services/notifications.ts';
 
 const DISPLAY_DURATIONS: Record<string, number> = {
@@ -90,7 +91,7 @@ function SingleToast({
   const handlePress = useCallback(() => {
     if (!isCurrent()) return;
     dismiss();
-    const target = normalizeNotificationRoute(notification.actionUrl);
+    const target = featuredEntryRoute(notification) ?? normalizeNotificationRoute(notification.actionUrl);
     if (target) router.push(target as never);
   }, [notification, dismiss, isCurrent]);
 
