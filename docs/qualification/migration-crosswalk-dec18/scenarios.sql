@@ -109,6 +109,13 @@ SELECT public.notification_insert_unless_duplicate(jsonb_build_object('user_id',
 -- check: a permitted mention notice through the dispatching overload
 DELETE FROM public.notifications WHERE id='00000000-0000-4000-b500-000000000003';
 SELECT public.notification_insert_unless_duplicate(jsonb_build_object('user_id','00000000-0000-4000-a000-00000000000b','actor_id','00000000-0000-4000-a000-00000000000a','category','pulse','event_type','pulse.user_tagged','title','cw-t','body','b','source_type','post','source_id','00000000-0000-4000-b400-000000000001'),'[]'::jsonb,'{}'::jsonb)->>'outcome';
+-- check: a server that inserts a notice directly, as PR 827's and main's do
+SET LOCAL request.path='/notifications';
+SET LOCAL ROLE service_role;
+INSERT INTO public.notifications(user_id,category,event_type,priority,title,body) VALUES ('00000000-0000-4000-a000-00000000000b','system','system.notice','normal','cw-d','b') RETURNING 'stored';
+-- check: a push retry worker that claims without a nonce, as PR 827's and main's do
+INSERT INTO public.push_retry_queue(user_id,tokens,payload,status,next_retry_at) VALUES ('00000000-0000-4000-a000-00000000000b','{}','{}','queued',now());
+UPDATE public.push_retry_queue SET status='processing',updated_at=now() WHERE status='queued' AND user_id='00000000-0000-4000-a000-00000000000b' RETURNING 'claimed';
 -- check: release mention of someone who allows 'interacted' when only the tagger follows
 INSERT INTO public.user_follows(follower_id,following_id) VALUES ('00000000-0000-4000-a000-00000000000a','00000000-0000-4000-a000-00000000000d');
 INSERT INTO public.tags(source_type,source_id,tagger_id,tagged_user_id,status) VALUES ('post','00000000-0000-4000-b400-000000000002','00000000-0000-4000-a000-00000000000a','00000000-0000-4000-a000-00000000000d','approved') RETURNING 'stored';
