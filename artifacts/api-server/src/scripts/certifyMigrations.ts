@@ -104,7 +104,7 @@ import {
   isPreconditionDoBlock,
   maskForKeywordScan,
   maskNonCode,
-  planPostconditionAmendments, planPostconditionRerun, postconditionBlocks,
+  needsOwnerHistory, planPostconditionAmendments, planPostconditionRerun, postconditionBlocks,
   supersededPostconditionFiles,
   topLevelStatements,
   type AmendmentPlan, type PostconditionRerunPlan,
@@ -926,7 +926,7 @@ async function planStage4(
   }
   const inScope = new Set(scopeFiles);
   const headerNamesScope = [...declarations.values()].some((named) => named.some((n) => inScope.has(n)));
-  const amendmentNamesScope = POSTCONDITION_AMENDMENTS.some((a) => inScope.has(a.file));
+  const amendmentNamesScope = scopeFiles.some(needsOwnerHistory) || POSTCONDITION_AMENDMENTS.some((a) => inScope.has(a.file));
   const sqlOf = (f: string) => (onDisk.has(f) ? readFileSync(join(MIGRATIONS_DIR, f), "utf8") : null);
   if (!headerNamesScope && !amendmentNamesScope) {
     // No declaration names a scoped file: exactly the plan this stage always had.

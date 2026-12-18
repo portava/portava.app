@@ -178,3 +178,16 @@ The [temporary payout pause](migration-crosswalk-dec18/payout-pause.sql) was reh
 At 5ca0c1d07 the PostgreSQL 16 replay through 4386 passed all 45 Buddy and Roam cases. The mounted confirmation route attempted one push to a synthetic device. The test process stopped it before it left the machine. Only one retry was queued after replays. The Roam tests also reproduce two harms. Removing a block lets pending dispatch use earlier consent. An approved guest who revokes consent can remain committed and blocked from another outing.
 
 [Decisions 6 and 7](booking-recovery/README.md#decisions) were recorded at e311aad94. When the new owner code lands, replace those two regression expectations with the required outcomes. Verify withdrawal during a block, permanent cancellation of unused permission, immediate guest release, a bounded hold on remaining places, and notices to both host and booker. The hold duration is undecided.
+
+### Certification after a release apply through 4386
+
+The PostgreSQL 16.15 replay reproduced nine failures in eight release migrations. Eight untagged input checks expected the earlier function, index or account deletion protocol. The remaining check expected the 4323 coordinator after later rewrites. The applier still runs the original SQL. Stage 4 now checks the committed objects only for the eight exact file digests, selects the Roam version and deletion protocol from applied filenames, and reports each replacement. A different file runs its original assertions. The mixed-history permission decision for 4383 is unchanged.
+
+| Disposable database | Files in last apply | Last apply, passed / checked | Failed checks across the whole ledger using the release list |
+| --- | ---: | ---: | ---: |
+| Release | 185 | 29 / 29 | 21 of 867 |
+| PR 827 first | 185 | 29 / 29 | 28 of 870 |
+| Merged order | 183 | 28 / 28 | 28 of 870 |
+| Shared CI simulation | 67 | 29 / 29 | 28 of 870 |
+
+All 318 planner tests and 53 database amendment tests passed. The database tests require each new check to reject a deliberately changed permission, function definition, trigger or index and pass again after transaction rollback. These results concern stage 4 on local replays. They do not establish that the full certification pipeline, hosted target or PostgreSQL 17 passed.
