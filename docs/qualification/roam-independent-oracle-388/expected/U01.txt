@@ -1,0 +1,46 @@
+U01  Probes of requirements that are ambiguous: recorded, never scored
+scoring: unscored   tags: unscored-probe   requirements: AMB-02, AMB-06, AMB-07, AMB-08, AMB-13, AMB-19
+
+   1. t=10  P request @O1 party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+   2. t=11  host approve @O1 target="P" [intent h1]
+      -> ok | approved for 2
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      calendar P@O1:confirmed
+   3. t=12  A request @O1 party=1 checkpoint=1 [intent a1]  (UNSCORED AMB-02)
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next join_waitlist | UNSCORED AMB-02
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied
+      calendar P@O1:confirmed
+      note: Full outing with the waitlist on: denial with a waitlist control, or automatic waitlisting?
+   4. t=13  A request @O1 party=1 checkpoint=1 [intent a1]  (UNSCORED AMB-19)
+      -> replayed | capacity_denied for 1 | next join_waitlist | UNSCORED AMB-19
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:1:capacity_denied
+      calendar P@O1:confirmed
+      note: Replay of an intent whose first result was a refusal.
+   5. t=14  B join_waitlist @O1 party=2 checkpoint=1 [intent b1]
+      -> ok | waitlisted for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [B] | P:2:approved(2 seats) A:1:capacity_denied B:2:waitlisted
+      calendar P@O1:confirmed
+   6. t=15  C join_waitlist @O1 party=1 checkpoint=1 [intent c1]
+      -> ok | waitlisted for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [B, C] | P:2:approved(2 seats) A:1:capacity_denied B:2:waitlisted C:1:waitlisted
+      calendar P@O1:confirmed
+   7. t=16  P withdraw @O1 [intent p2]
+      -> ok | withdrawn for 2 | next none
+      O1 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [B, C] | P:2:withdrawn A:1:capacity_denied B:2:waitlisted C:1:waitlisted
+   8. t=17  host offer @O1 target="C" [intent h2]  (UNSCORED AMB-08)
+      -> ok | held for 1 | deadline 23
+      O1 upcoming/open rev 1 seats 1/2 free 1 | pending [] waitlist [B] | P:2:withdrawn A:1:capacity_denied B:2:waitlisted C:1:held(1 seats)<23
+      note: The host offers the second waitlisted party before the first.
+   9. t=18  host decline @O1 target="B" [intent h3]
+      -> ok | declined for 2
+      O1 upcoming/open rev 1 seats 1/2 free 1 | pending [] waitlist [] | P:2:withdrawn A:1:capacity_denied B:2:declined C:1:held(1 seats)<23
+  10. t=19  B request @O1 party=1 checkpoint=1 [intent b2]  (UNSCORED AMB-06)
+      -> ok | pending for 1 | next wait_host | UNSCORED AMB-06
+      O1 upcoming/open rev 1 seats 1/2 free 1 | pending [B] waitlist [] | P:2:withdrawn A:1:capacity_denied B:1:pending C:1:held(1 seats)<23
+      note: A new request after the host declined.
+  11. t=20  B resize @O1 party=2 expect=1 checkpoint=1 confirmed=true [intent b3]  (UNSCORED AMB-07)
+      -> ok | pending for 2 | next wait_host | UNSCORED AMB-07
+      O1 upcoming/open rev 1 seats 1/2 free 1 | pending [B] waitlist [] | P:2:withdrawn A:1:capacity_denied B:2:pending C:1:held(1 seats)<23
+      note: Growing a pending party beyond the free places.

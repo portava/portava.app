@@ -1,0 +1,60 @@
+J34  A successful manual request supersedes the backup; a failed one does not
+scoring: scored   tags: early-backup, party-ownership, receipt   requirements: R-13, R-52, R-54, R-56
+
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=3 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 3 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=50  host grant_backup @T
+      -> ok
+      S upcoming/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   5. t=111  A file_backup source="S" target="T" revision=1 tapped=true [intent a2]
+      -> ok | backup_state filed
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      backups A->T:3:filed
+   6. t=115  A request @U party=3 checkpoint=9 [intent a3]
+      -> rejected:stale_revision | none | next request
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      backups A->T:3:filed
+      note: A manual attempt that fails leaves the backup in place.
+   7. t=116  A request @U party=3 checkpoint=1 [intent a4]
+      -> ok | pending for 3 | next wait_host
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:3:pending
+      backups A->T:3:superseded
+   8. t=120  host approve @U target="A" [intent u1]
+      -> ok | approved for 3
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 3/4 free 1 | pending [] waitlist [] | A:3:approved(3 seats)
+      calendar A@U:confirmed
+      backups A->T:3:superseded
+   9. t=158  host release_backup @T accept=["A"] [intent t1]
+      -> ok | results {}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:3:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      U upcoming/open rev 1 seats 3/4 free 1 | pending [] waitlist [] | A:3:approved(3 seats)
+      calendar A@U:confirmed
+      backups A->T:3:superseded
+      note: The superseded backup cannot become a second place.

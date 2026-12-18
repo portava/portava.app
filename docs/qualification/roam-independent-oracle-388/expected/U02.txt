@@ -1,0 +1,28 @@
+U02  Probes of late admission, early start and leaving after check-in: recorded, never scored
+scoring: unscored   tags: unscored-probe   requirements: AMB-10, AMB-12, AMB-13
+
+   1. t=10  A request @O1 party=1 checkpoint=1 [intent a1]
+      -> ok | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:1:pending
+   2. t=11  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 1
+      O1 upcoming/open rev 1 seats 1/4 free 3 | pending [] waitlist [] | A:1:approved(1 seats)
+      calendar A@O1:confirmed
+   3. t=90  host start @O1  (UNSCORED AMB-12)
+      -> ok | UNSCORED AMB-12
+      O1 happening/open rev 1 seats 1/4 free 3 | pending [] waitlist [] | A:1:approved(1 seats)
+      calendar A@O1:confirmed
+      note: The host starts before the scheduled time.
+   4. t=91  A check_in @O1 [intent a2]  (UNSCORED AMB-12)
+      -> ok | checked_in for 1 | next none
+      O1 happening/open rev 1 seats 1/4 free 3 | pending [] waitlist [] | A:1:checked_in(1 seats)
+      calendar A@O1:confirmed
+   5. t=101  B request @O1 party=1 checkpoint=1 [intent b1]  (UNSCORED AMB-10)
+      -> rejected:closed | none | next request | UNSCORED AMB-10
+      O1 happening/open rev 1 seats 1/4 free 3 | pending [] waitlist [] | A:1:checked_in(1 seats)
+      calendar A@O1:confirmed
+      note: A request after the start with late admission off.
+   6. t=102  A withdraw @O1 [intent a3]  (UNSCORED AMB-13)
+      -> ok | withdrawn for 1 | next none | UNSCORED AMB-13
+      O1 happening/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | A:1:withdrawn
+      note: A checked-in guest leaves.

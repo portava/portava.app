@@ -1,0 +1,5 @@
+{
+  "fast_check_version": "5.0.1",
+  "frozen_sequences": { "seeds": [388, 20261218, 1207, 4096], "runs_per_seed": 10, "min_commands": 18, "max_commands": 32 },
+  "live_property": { "seeds": [388001, 388002, 388003, 388004, 388005], "runs_per_seed": 200, "max_commands": 40 }
+}
