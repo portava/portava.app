@@ -112,6 +112,7 @@ import { sharedSuggestionCache } from '../../../src/platform/input-assistance/se
 import { checkDraftPair } from '../../../src/platform/input-assistance/hooks/useInputAssistance.ts';
 import type { InputSuggestion } from '../../../src/platform/input-assistance/types/inputSuggestion.ts';
 import * as mediaService from '../../../src/services/media';
+import * as apiToken from '../../../src/services/apiToken.ts';
 import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
 import { INPUT_CONTEXTS as _SEED_CONTEXTS } from '../../../src/platform/input-assistance/types/inputContext.ts';
 import { _seedPolicyForTests as _seedPolicy } from '../../../src/platform/input-assistance/services/policyStore.ts';
@@ -326,5 +327,40 @@ describe('wizard controls', () => {
     await press(screen.getByText('Replace photo'));
     await submitFromPhotoStep();
     expect(payload().imageUrl).toBe('https://cdn.example.com/two.jpg');
+  });
+
+  it('a gem whose reply was lost is sent again under the same key; an edit gets a new key, and undoing it gets the first back', async () => {
+    const realFetch = globalThis.fetch;
+    const fetchMock = jest.fn(async (_url: string, _init: RequestInit): Promise<Response> => { throw new TypeError('Network request failed'); });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    // The real submitGem, so this reads the header the server gets.
+    (submitGem as jest.Mock).mockImplementation(jest.requireActual('../../../src/services/hiddenGems').submitGem);
+    jest.spyOn(apiToken, 'freshToken').mockResolvedValue(null);
+    const submit = async (attempt: number) => {
+      await press(screen.getByText('Submit Gem'));
+      await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(attempt));
+    };
+    const rename = async (name: string) => {
+      for (const step of ['Privacy', 'Photo', 'Details']) await press(button(`Back to ${step}`));
+      await type('What locals call it', name);
+      for (let i = 0; i < 3; i++) await press(screen.getByText('Next'));
+    };
+    try {
+      await openPhotoStep();
+      await press(screen.getByText('Next'));
+      await press(screen.getByText('Next'));
+      await submit(1);
+      await submit(2);
+      await rename('Lantern Stairs');
+      await submit(3);
+      await rename('Lantern Steps');
+      await submit(4);
+    } finally { globalThis.fetch = realFetch; }
+
+    const [first, retry, edited, undone] = fetchMock.mock.calls.map(([, init]) => (init.headers as Record<string, string>)['Idempotency-Key']);
+    expect(first).toMatch(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,254}$/); // what the server accepts
+    expect(retry).toBe(first);
+    expect(edited).not.toBe(first);
+    expect(undone).toBe(first);
   });
 });

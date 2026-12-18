@@ -53,7 +53,7 @@ import {
   unsaveGem,
   listSavedGems,
 } from "../services/hiddenGems/HiddenGemService.js";
-import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
+import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js"; import { openGemSubmission, replayGemSubmission } from "../services/hiddenGems/gemSubmissionReplay.js";
 import {
   applyGemPrivacy,
   applyGemPrivacyBatch,
@@ -283,7 +283,7 @@ router.post("/hidden-gems", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-
+  const submission = await openGemSubmission(req, res, sc, user.id, parsed.data); if (!submission) return; // Idempotency-Key: a retry gets the gem it already made
   // ── Dedicated "Add a Gem" flow validation ─────────────────────────────────
   // When canonicalPlaceId OR sourceConfirmation is present in the payload (i.e.
   // the request came from the dedicated gem-creation UI, not a legacy path),
@@ -400,13 +400,13 @@ router.post("/hidden-gems", async (req, res) => {
   }
 
   try {
-    const gem = await submitGem(sc, { ...parsed.data, submittedBy: user.id });
+    const gem = await submitGem(sc, { ...parsed.data, submittedBy: user.id, id: submission.id });
     const safe = await applyGemPrivacy(gem, sc, user.id);
     if (!safe) { sendError(res, "not_found", "Gem not found"); return; }
     res.status(201).json({ ok: true, gem: safe }); recordGemContributionSignal(sc, { userId: user.id, gemId: String((gem as any).id), kind: "gem_submission" });
   } catch (err: any) {
     if (isCanonicalPlaceAdmissionError(err)) { sendError(res, "not_found", "Place not found"); return; }
-    sendError(res, "db_error", err.message);
+    if (submission.id && err?.code === "23505" && await replayGemSubmission(res, sc, user.id, submission.id, parsed.data)) return; sendError(res, "db_error", err.message);
   }
 });
 

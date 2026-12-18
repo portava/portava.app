@@ -8,7 +8,7 @@ import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { gemSubmissionKey, type GemSubmissionKeys } from '../lib/gems/submissionKey.ts';
 import { normalizeGuideProfile, normalizeGemVisitOutcomes, type GemVisitOutcomes } from './hiddenGemsMappers.ts';
 import type {
   GemState,
@@ -235,7 +235,7 @@ export async function getGem(
   };
 }
 
-/** Submit a new gem. */
+/** Submit a new gem. Pass the form's `keys` so that sending the same gem again returns the one already created. */
 export async function submitGem(input: {
   name: string;
   category: GemCategory;
@@ -273,9 +273,9 @@ export async function submitGem(input: {
   crowdLevel?: string;
   /** UUID of the trip to attach this gem to at submission time (optional). */
   tripId?: string;
-}): Promise<HiddenGem> {
+}, keys?: GemSubmissionKeys): Promise<HiddenGem> {
   const data = await apiFetch<{ gem: any }>('/api/hidden-gems', {
-    method: 'POST',
+    method: 'POST', ...(keys ? { headers: { 'Idempotency-Key': gemSubmissionKey(keys, input) } } : {}),
     body: JSON.stringify(input),
   });
   return mapGem(data.gem);
