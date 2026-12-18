@@ -19,8 +19,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
-import type { DeletionOutcome, ReconciliationOutcome } from '../../services/accountDeletion/AccountDeletionService.js';
-import { DELETION_WORKER_VERSION } from '../../services/accountDeletion/AccountDeletionService.js';
+import { DELETION_WORKER_VERSION, type DeletionOutcome, type reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
 import type { DeletionPhase, DeletionReconciliation, DeletionReconciliationResult } from '../../services/accountDeletion/DeletionReconciliation.js';
 import { REFUSING_REFERENCES } from '../../services/accountDeletion/erasureHolds.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
@@ -28,6 +27,8 @@ import { openErasureProviders, type ErasureProviders } from '../helpers/erasureP
 import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
 import type { Stop } from '../helpers/erasureWorker.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
+
+type ReconciliationOutcome = Awaited<ReturnType<typeof reconcileAccountDeletion>>;
 
 describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_REASON, concurrency: 4 }, () => {
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, h: ReturnType<typeof interruptionHarness>, admin: string;
@@ -41,9 +42,9 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await db.exec(`UPDATE profiles SET role='admin' WHERE id='${admin}'`);
     h = interruptionHarness(db, admin);
     folder = mkdtempSync(join(tmpdir(), 'erasure-providers-'));
-    auth = new pg.Pool({ connectionString: db.databaseUrl, max: 4, application_name: 'erasure-auth-provider' });
+    auth = new pg.Pool({ connectionString: db.databaseUrl!, max: 4, application_name: 'erasure-auth-provider' });
     providers = await openProviders();
-    pool = erasureWorkers(db.databaseUrl, providers.url);
+    pool = erasureWorkers(db.databaseUrl!, providers.url);
     idle.push(...await Promise.all(Array.from({ length: 6 }, () => pool.start())));
   });
   after(async () => {

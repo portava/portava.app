@@ -16,7 +16,7 @@ export function erasureWorkers(databaseUrl: string, providerUrl: string) {
   async function start(): Promise<Worker> {
     const name = `w${++started}`;
     const child = fork(fileURLToPath(new URL('./erasureWorker.ts', import.meta.url)), [databaseUrl, providerUrl, name],
-      { stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: { ...process.env, LOG_LEVEL: 'silent' } });
+      { stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: 'test', LOG_LEVEL: 'silent' } });
     children.add(child);
     const ended = new Promise<string>(done => child.once('exit', (code, signal) => { children.delete(child); done(signal ?? String(code)); }));
     let runs = 0;

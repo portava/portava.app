@@ -1583,6 +1583,12 @@ const EXEMPT = [
       'request to the disposable database client its caller opened; Auth and Storage are replaced in memory. It reads ' +
       'no environment. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch is removed or the URL changes.',
   },
+  {
+    file: 'src/test/helpers/erasureWorker.ts',
+    reason: 'createClient("http://erasure-worker.invalid", "synthetic") with an injected fetch that answers from a ' +
+      'loopback PostgreSQL clone and the synthetic providers, and throws for any other host. Its parent starts it ' +
+      'without credentials. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch or the loopback check goes.',
+  },
 
   // Registered (CI-run) unit tests with a REAL createClient that cannot dial —
   // pinnedTestEnv because CI invokes them through the test script. Importing

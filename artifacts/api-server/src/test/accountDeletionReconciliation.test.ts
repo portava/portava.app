@@ -1,0 +1,285 @@
+/** Units behind interrupted-deletion recovery: the receipt stamp, the identity
+ * vendor journal, the schema holds, the read-only report and its admin route.
+ * The same behaviour over real PostgreSQL and killed processes is in
+ * db/accountDeletionInterruption.db.test.ts. Nothing here reaches a provider. */
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import express from 'express';
+import { _setTestClient } from '../lib/http.js';
+import { _setTestServiceClient } from '../lib/supabase.js';
+import router from '../routes/adminDeletionReconciliation.js';
+import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, RECEIPT_CAVEATS } from '../services/accountDeletion/receiptEvidence.js';
+import { IDENTITY_REDACTION_ACTION, identityRedactionJournal, provesNotPerformed, redactionStates } from '../services/accountDeletion/identityRedactionJournal.js';
+import { accountErasureHold, erasureHoldRefusal, REFUSING_REFERENCES } from '../services/accountDeletion/erasureHolds.js';
+import { readDeletionReconciliation, type DeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
+import { requestProviderDeletionForUser, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
+
+type Row = Record<string, any>;
+const USER = 'aaaaaaaa-0000-4000-8000-000000000001', ADMIN = 'aaaaaaaa-0000-4000-8000-000000000002';
+const REQUEST = 'cccccccc-0000-4000-8000-000000000001', GENERATION = 'bbbbbbbb-0000-4000-8000-000000000001', TOKEN = 'dddddddd-0000-4000-8000-000000000001';
+const VERSION = '2026-12-18.3';
+
+/** The PostgREST calls these modules make, over plain rows. A table in `fail`
+ * answers an error; one named in `lose` commits the write and loses the reply. */
+function store(rows: Record<string, Row[]>, options: { fail?: string[]; lose?: string[]; identity?: unknown; onRead?: (table: string) => void } = {}) {
+  const writes: Array<[string, Row]> = [];
+  const broken = { message: 'synthetic outage', code: '08006' };
+  const from = (table: string) => {
+    const tests: Array<(row: Row) => boolean> = []; let inserted: Row | undefined, order = '', descending = false, limit = Infinity, single = false;
+    const run = () => {
+      options.onRead?.(table);
+      if (options.fail?.includes(table)) return { data: null, error: broken };
+      const held = rows[table] ??= [];
+      if (inserted) {
+        if (held.some(row => row.id === inserted!.id)) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+        held.push(inserted); writes.push([table, inserted]);
+        return { data: null, error: options.lose?.includes(table) ? broken : null };
+      }
+      let found = held.filter(row => tests.every(test => test(row)));
+      if (order) found = [...found].sort((a, b) => (a[order] < b[order] ? -1 : 1) * (descending ? -1 : 1));
+      found = found.slice(0, limit).map(row => structuredClone(row));
+      return { data: single ? found[0] ?? null : found, error: null };
+    };
+    const query: any = {
+      select: () => query, insert: (row: Row) => { inserted = structuredClone(row); return query; },
+      eq: (column: string, value: unknown) => { tests.push(row => row[column] === value); return query; },
+      neq: (column: string, value: unknown) => { tests.push(row => row[column] !== value); return query; },
+      not: (column: string, _is: 'is', value: unknown) => { tests.push(row => (row[column] ?? null) !== value); return query; },
+      gt: (column: string, value: any) => { tests.push(row => row[column] > value); return query; },
+      in: (column: string, values: unknown[]) => { tests.push(row => values.includes(row[column])); return query; },
+      order: (column: string, { ascending }: { ascending: boolean }) => { order = column; descending = !ascending; return query; },
+      limit: (count: number) => { limit = count; return query; },
+      maybeSingle: () => { single = true; return query; },
+      then: (done: any, failed: any) => Promise.resolve().then(run).then(done, failed),
+    };
+    return query;
+  };
+  const rpc = async (name: string) => name === 'lock_recoverable_account_identity' && options.identity !== undefined
+    ? { data: options.identity, error: null } : { data: null, error: { message: `unexpected ${name}` } };
+  return { client: { from, rpc, auth: { getUser: async () => ({ data: { user: { id: ADMIN } }, error: null }) } } as any, rows, writes };
+}
+
+describe('receipt stamp', () => {
+  it('reads back every caveat it writes, in one order', () => {
+    const none = { steps: [], warnings: [] };
+    assert.equal(receiptStamp(VERSION, [], none), VERSION);
+    const all = receiptStamp(VERSION, ['storage-unconfirmed', 'earlier-counts-unknown'], { steps: [{ step: 'request_provider_verification_deletion', ok: false }], warnings: [] });
+    assert.deepEqual(readReceiptStamp(all), { version: VERSION, caveats: [...RECEIPT_CAVEATS], recordsCaveats: true });
+    assert.equal(receiptStamp(VERSION, [...RECEIPT_CAVEATS], none), all, 'a later clean attempt drops nothing');
+    assert.equal(caveatWarnings(RECEIPT_CAVEATS).length, 3);
+  });
+  it('marks storage unconfirmed for a failed removal, a failed path read and a short one', () => {
+    for (const outcome of [
+      { steps: [{ step: 'delete_storage:post-media', ok: false }], warnings: [] },
+      { steps: [{ step: 'collect_post_media_paths', ok: false }], warnings: [] },
+      { steps: [], warnings: ['Some objects may remain in storage'] },
+    ]) assert.equal(receiptStamp(VERSION, [], outcome), `${VERSION}+storage-unconfirmed`);
+    assert.equal(receiptStamp(VERSION, [], { steps: [{ step: 'delete_storage:post-media', ok: true }, { step: 'delete_posts', ok: false }], warnings: ['other'] }), VERSION);
+  });
+  it('vouches for nothing it does not recognise', () => {
+    for (const stamp of [null, undefined, 7, '', 'worker', '2026-12-18', `${VERSION}+made-up`, `${VERSION}+storage-unconfirmed+x`]) {
+      assert.deepEqual([readReceiptStamp(stamp).recordsCaveats, readReceiptStamp(stamp).caveats], [false, []], String(stamp));
+    }
+    for (const [stamp, records] of [['2026-12-18.2', false], ['2026-12-18.10', true], ['2027-01-01.1', true], ['2026-11-30.9', false]] as const) assert.equal(readReceiptStamp(stamp).recordsCaveats, records, stamp);
+  });
+  it('calls earlier counts recorded only where that is proved', () => {
+    const counts = (worker_version: unknown, retry_count: unknown, recovery_verified = true) => earlierCounts({ worker_version, retry_count, recovery_verified });
+    assert.deepEqual([counts(null, 0), counts('2026-12-18.2', 1), counts(VERSION, 9)], ['recorded', 'recorded', 'recorded']);
+    assert.deepEqual([counts(null, 1), counts('2026-12-18.2', 2), counts('2026-12-01.1', 1), counts(null, 0, false), counts('2026-12-18.2', 'x'), counts(`${VERSION}+earlier-counts-unknown`, 1)], Array(6).fill('unknown'));
+    assert.equal(earlierCounts(null), 'unknown');
+    assert.deepEqual(inheritedCaveats(null), [...RECEIPT_CAVEATS], 'an unreadable receipt is assumed to have carried every caveat');
+    assert.deepEqual(inheritedCaveats({ worker_version: null, retry_count: 2 }), ['earlier-counts-unknown']);
+  });
+});
+
+describe('identity vendor journal', () => {
+  const claim = { p_admin: ADMIN, p_request: REQUEST, p_generation: GENERATION }, target = { provider: 'stripe', reference: 'vs_synthetic' };
+  const phases = (rows: Row[]) => rows.map(({ metadata }) => `${metadata.sequence}:${metadata.phase}`);
+  const status = (httpStatus: number) => Object.assign(new Error('synthetic'), { httpStatus });
+
+  it('records the intent before it sends and the answer after', async () => {
+    const db = store({}), seen: string[][] = [];
+    await identityRedactionJournal(db.client, USER, claim).once(target, async () => { seen.push(phases(db.rows.moderation_actions!)); });
+    assert.deepEqual([seen, phases(db.rows.moderation_actions!)], [[['1:dispatched']], ['1:dispatched', '1:accepted']]);
+    assert.ok(db.writes.every(([, row]) => row.action_type === IDENTITY_REDACTION_ACTION && row.target_user_id === USER && row.performed_by === ADMIN));
+    let again = 0;
+    await identityRedactionJournal(db.client, USER, claim).once(target, async () => { again++; });
+    assert.equal(again, 0, 'accepted is final');
+  });
+  it('never sends again after silence, and may after proof of refusal', async () => {
+    for (const [error, sends, left] of [[new Error('socket hang up'), 1, ['1:dispatched']], [status(503), 1, ['1:dispatched']], [status(409), 1, ['1:dispatched']],
+      [status(400), 2, ['1:dispatched', '1:not_performed', '2:dispatched', '2:accepted']], [Object.assign(new Error('x'), { notSent: true }), 2, ['1:dispatched', '1:not_performed', '2:dispatched', '2:accepted']]] as const) {
+      const db = store({}); let sent = 0;
+      const attempt = () => identityRedactionJournal(db.client, USER, claim).once(target, async () => { if (++sent === 1) throw error; });
+      await assert.rejects(attempt());
+      const outstanding = await identityRedactionJournal(db.client, USER, claim).outstanding();
+      assert.deepEqual(outstanding, [target]);
+      await attempt().catch(() => {});
+      assert.deepEqual([sent, phases(db.rows.moderation_actions!)], [sends, left]);
+    }
+    assert.deepEqual([408, 409, 429, 404, 500].map(code => provesNotPerformed(status(code))), [false, false, true, true, false]);
+  });
+  it('sends nothing unless its own intent is stored', async () => {
+    let sent = 0; const send = async () => { sent++; };
+    await assert.rejects(identityRedactionJournal(store({}, { fail: ['moderation_actions'] }).client, USER, claim).once(target, send));
+    assert.equal(sent, 0, 'no readable history, no send');
+    // Both workers read an empty history; only one owns the row.
+    const db = store({}), workers = [0, 1].map(() => identityRedactionJournal(db.client, USER, claim));
+    await Promise.all(workers.map(worker => worker.outstanding()));
+    const outcomes = await Promise.allSettled(workers.map(worker => worker.once(target, send)));
+    assert.deepEqual([sent, outcomes.filter(({ status }) => status === 'rejected').length], [1, 1]);
+  });
+  it('proves a write whose reply was lost, and reads no guess from a damaged record', async () => {
+    const db = store({}, { lose: ['moderation_actions'] }); let sent = 0;
+    await identityRedactionJournal(db.client, USER, claim).once(target, async () => { sent++; });
+    assert.deepEqual([sent, phases(db.rows.moderation_actions!)], [1, ['1:dispatched', '1:accepted']]);
+    assert.throws(() => redactionStates([{ metadata: { ...target, sequence: 1, phase: 'maybe' } }]));
+    assert.throws(() => redactionStates([{ metadata: null }]));
+  });
+  it('covers a reference whose verification row is already gone, and names only what is unresolved', async () => {
+    const db = store({ identity_verifications: [{ id: '1', user_id: USER, provider: 'stripe', provider_verification_ref: 'vs_kept' }],
+      moderation_actions: [{ id: '0', target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, metadata: { provider: 'stripe', reference: 'vs_gone', sequence: 1, phase: 'dispatched' } }] });
+    const asked: string[] = [];
+    const provider = { name: 'stripe', requestProviderDeletion: async (reference: string) => { asked.push(reference); } } as any;
+    const error = await requestProviderDeletionForUser(db.client, USER, () => provider, identityRedactionJournal(db.client, USER, claim)).then(() => null, (reason: unknown) => reason);
+    assert.deepEqual([asked, unresolvedReferences(error)], [['vs_kept'], ['vs_gone']]);
+  });
+});
+
+describe('schema holds', () => {
+  const entry = (owned: string, by?: string) => REFUSING_REFERENCES.find(item => item.owned === owned && (!by || item.by === by))!;
+  it('finds nothing for an account with nothing that refuses', async () => {
+    assert.equal(await accountErasureHold(store({}).client, USER), null);
+    assert.equal(await accountErasureHold(store({ rent_buddy_bookings: [{ id: 'b', traveler_id: USER, buddy_id: 'p' }], rent_buddy_profiles: [{ id: 'p', user_id: USER }] }).client, USER), null, 'a booking with oneself goes with the account');
+  });
+  it('finds every listed reference on its own', async () => {
+    for (const { hold, owned, by, references } of REFUSING_REFERENCES) for (const [table, column] of references) {
+      const rows: Record<string, Row[]> = { [owned]: [{ id: 'mine', [by]: USER }, { id: 'theirs', [by]: ADMIN }] };
+      (rows[table] ??= []).push({ id: 'child', [column]: 'theirs' });
+      assert.equal(await accountErasureHold(store(structuredClone(rows)).client, USER), null, `${table}.${column} of another account`);
+      rows[table]!.push({ id: 'child-2', [column]: 'mine' });
+      assert.equal(await accountErasureHold(store(rows).client, USER), `erasure_held:${hold}`, `${table}.${column}`);
+    }
+    for (const table of ['creator_attributions', 'creator_earning_entries', 'rent_buddy_earnings_entries']) {
+      assert.equal(await accountErasureHold(store({ [table]: [{ id: '1', beneficiary_user_id: USER }] }).client, USER), 'erasure_held:ledger_records', table);
+    }
+  });
+  it('reads past the first page of owned rows', async () => {
+    const reports = Array.from({ length: 450 }, (_, index) => ({ id: `r${String(index).padStart(4, '0')}`, reporter_id: USER }));
+    assert.equal(await accountErasureHold(store({ reports, report_evidence: [{ id: 'e', report_id: 'r0449' }] }).client, USER), 'erasure_held:report_evidence');
+  });
+  it('stops when a hold cannot be read, and says so plainly', async () => {
+    for (const table of ['creator_attributions', 'reports', entry('rent_buddy_reviews', 'reviewee_id').owned]) assert.equal(await accountErasureHold(store({}, { fail: [table] }).client, USER), 'erasure_hold_unreadable', table);
+    const refused = (error: string, extra = {}) => erasureHoldRefusal({ ok: false, steps: [{ error }], ...extra });
+    assert.match(refused('erasure_held:ledger_records,report_evidence')!, /^Nothing was erased\..*: ledger records, report evidence\.$/);
+    assert.match(refused('erasure_hold_unreadable')!, /could not be read\. Nothing was erased\.$/);
+    assert.equal(refused('terminal_dispatch_unverified'), null);
+    assert.equal(refused('erasure_held:ledger_records', { deletionRequestId: REQUEST }), null, 'after the claim, content may already be gone');
+  });
+});
+
+const receipt = (values: Row = {}): Row => ({ deletion_request_id: REQUEST, user_id: USER, status: 'pending', requested_at: '2026-12-01T00:00:00Z', completed_at: null, failure_code: null,
+  retry_count: 0, execution_token: null, execution_subject_id: null, recovery_generation: GENERATION, recovery_verified: true, deleted_counts: null, tombstoned_counts: null, policy_version: null, worker_version: null, ...values });
+const claimed = { status: 'executing', execution_token: TOKEN };
+const dispatched = { ...claimed, execution_subject_id: USER, failure_code: 'auth_delete_dispatched', worker_version: VERSION, deleted_counts: { posts: 2, media_assets: 0, media_events: 1 } };
+const world = (values: Row = {}, rows: Record<string, Row[]> = {}) => ({ user_deletion_requests: [receipt(values)], profiles: [{ id: USER, role: 'user' }, { id: ADMIN, role: 'admin' }], ...rows });
+
+describe('deletion report', () => {
+  async function read(rows: Record<string, Row[]>, options: Parameters<typeof store>[1] = {}): Promise<DeletionReconciliation> {
+    const db = store(rows, options), result = await readDeletionReconciliation(db.client, REQUEST);
+    assert.equal(result.kind, 'ok'); assert.deepEqual(db.writes, [], 'a report writes nothing');
+    return (result as { report: DeletionReconciliation }).report;
+  }
+  const fence = { media_event_erasure_fences: [{ user_id: USER }] };
+  const noProfile = { profiles: [{ id: ADMIN, role: 'admin' }] };
+
+  it('names each phase, the next safe action and whether a decision is owed', async () => {
+    const cases: Array<[string, Record<string, Row[]>, Parameters<typeof store>[1], string, boolean]> = [
+      ['pending', world(), {}, 'review_and_execute', false],
+      ['failed', world({ status: 'failed', retry_count: 1, worker_version: VERSION }), {}, 'review_and_execute', false],
+      ['cancelled', world({ status: 'cancelled' }), {}, 'none', false],
+      ['claimed_nothing_erased', world(claimed), {}, 'hold_for_decision', true],
+      ['claimed_partly_erased', world(claimed, fence), {}, 'hold_for_decision', true],
+      ['claimed_unknown', world(claimed), { fail: ['media_event_erasure_fences'] }, 'hold_for_decision', true],
+      ['dispatched_identity_present', world(dispatched), {}, 'hold_for_decision', true],
+      ['dispatched_identity_absent', world(dispatched, noProfile), { identity: false }, 'confirm_result', false],
+      ['dispatched_identity_unknown', world(dispatched, noProfile), {}, 'wait_then_refresh', false],
+      ['completed_confirmed', world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: VERSION }), {}, 'none', false],
+      ['completed_unverified', world({ status: 'completed', user_id: null, worker_version: VERSION }), {}, 'hold_for_decision', true],
+      ['completed_unverified', world({ status: 'executed' }), {}, 'hold_for_decision', true],
+      ['subject_missing', world({ user_id: null }), {}, 'hold_for_decision', true],
+      ['unrecognised', world({ status: 'paused' }), {}, 'hold_for_decision', true],
+    ];
+    for (const [phase, rows, options, nextAction, decision] of cases) {
+      const found = await read(rows, options);
+      assert.deepEqual([found.phase, found.nextAction, found.decisionNeeded !== null], [phase, nextAction, decision], phase);
+    }
+  });
+  it('gives a count its meaning and never turns unknown into zero', async () => {
+    const deleted = async (values: Row) => (await read(world(values))).receipt.deleted.posts;
+    assert.deepEqual(await deleted({}), { value: 0, meaning: 'total' });
+    assert.deepEqual(await deleted({ status: 'failed', retry_count: 1, worker_version: VERSION, deleted_counts: { posts: 3 } }), { value: 3, meaning: 'total' });
+    assert.deepEqual(await deleted({ status: 'failed', retry_count: 2, worker_version: `${VERSION}+earlier-counts-unknown`, deleted_counts: { posts: 3 } }), { value: 3, meaning: 'at_least' });
+    for (const posts of [undefined, null, -1, 1.5, '3']) assert.deepEqual(await deleted({ status: 'failed', retry_count: 1, worker_version: VERSION, deleted_counts: { posts } }), { value: null, meaning: 'unknown' });
+    assert.deepEqual(await deleted({ ...claimed, worker_version: VERSION, deleted_counts: { posts: 3 } }), { value: 3, meaning: 'at_least' }, 'an attempt is still running');
+  });
+  it('counts unanswered storage and vendor requests, and gives up rather than guess', async () => {
+    const event = (id: string, event_type: string, path: string) => ({ id, media_asset_id: 'm', actor_user_id: USER, event_type, details: { path } });
+    const redaction = (reference: string, phase: string) => ({ id: reference, target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference, sequence: 1, phase } });
+    const rows = { ...fence, media_asset_lifecycle_events: [event('1', 'purge_object_started', 'a'), event('2', 'purge_object_absent', 'a'), event('3', 'purge_object_started', 'b')],
+      moderation_actions: [redaction('vs_1', 'accepted'), redaction('vs_2', 'dispatched'), redaction('vs_3', 'not_performed')] };
+    const found = await read(world(claimed, rows));
+    assert.deepEqual([found.evidence.mediaObjectsUnknown, found.evidence.identityVendor], [1, { accepted: 1, unknown: 1, notPerformed: 1 }]);
+    assert.ok(['media_outcome_unknown', 'identity_vendor_outcome_unknown'].every(reason => found.reasons.includes(reason as never)));
+    const blind = await read(world(claimed, rows), { fail: ['media_asset_lifecycle_events', 'moderation_actions'] });
+    assert.deepEqual([blind.evidence.mediaObjectsUnknown, blind.evidence.identityVendor, blind.reasons.includes('evidence_unreadable')], [null, null, true]);
+  });
+  it('carries no token, person, path or vendor reference', async () => {
+    const found = JSON.stringify(await read(world(claimed, { ...fence, moderation_actions: [
+      { id: '1', target_user_id: USER, action_type: 'account_permanent_deletion_authorized', created_at: '2026-12-02T00:00:00Z', metadata: { deletion_request_id: REQUEST, execution_token: TOKEN } },
+      { id: '2', target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference: 'vs_private', sequence: 1, phase: 'dispatched' } }],
+      media_asset_lifecycle_events: [{ id: '1', media_asset_id: 'm', actor_user_id: USER, event_type: 'purge_object_started', details: { path: 'private/path' } }] })));
+    assert.match(found, /"currentStartedAt":"2026-12-02T00:00:00Z"/);
+    for (const secret of [TOKEN, USER, ADMIN, 'vs_private', 'private/path']) assert.ok(!found.includes(secret), secret);
+  });
+  it('never mixes two states, and tells a newer cycle apart from a missing one', async () => {
+    const rows = world(claimed);
+    const moving = store(rows, { onRead: table => { if (table === 'media_event_erasure_fences') rows.user_deletion_requests[0]!.status = 'failed'; } });
+    assert.equal((await readDeletionReconciliation(moving.client, REQUEST)).kind, 'changing');
+    assert.equal((await readDeletionReconciliation(store(world()).client, REQUEST, TOKEN)).kind, 'moved_on');
+    assert.equal((await readDeletionReconciliation(store({}).client, REQUEST)).kind, 'not_found');
+    assert.equal((await readDeletionReconciliation(store(world(), { fail: ['user_deletion_requests'] }).client, REQUEST)).kind, 'unavailable');
+  });
+});
+
+describe('GET /admin/deletion-requests/:id/reconciliation', () => {
+  let server: http.Server, base: string;
+  before(async () => {
+    const app = express(); app.use((req: any, _res, next) => { req.log = { info() {}, warn() {}, error() {}, debug() {} }; next(); }); app.use(router);
+    server = http.createServer(app); await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+  after(() => server.close());
+  async function get(rows: Record<string, Row[]>, path = REQUEST, options: Parameters<typeof store>[1] = {}) {
+    const db = store(rows, options); _setTestClient(db.client, true); _setTestServiceClient(db.client);
+    const response = await fetch(`${base}/admin/deletion-requests/${path}/reconciliation`.replace(/(\?.*)\/reconciliation$/, '/reconciliation$1'), { headers: { authorization: 'Bearer synthetic' } });
+    return { status: response.status, body: await response.json() as any, cache: response.headers.get('cache-control'), db };
+  }
+  it('answers an admin, uncached, and changes nothing but the access log', async () => {
+    const { status, body, cache, db } = await get(world(claimed));
+    assert.deepEqual([status, body.phase, body.nextAction, cache], [200, 'claimed_nothing_erased', 'hold_for_decision', 'private, no-store']);
+    assert.ok(db.writes.every(([table]) => table === 'admin_access_log'), JSON.stringify(db.writes.map(([table]) => table)));
+  });
+  it('refuses everyone else before reading the request', async () => {
+    const seen: string[] = [], rows = world(claimed); rows.profiles[1]!.role = 'user';
+    const { status } = await get(rows, REQUEST, { onRead: table => seen.push(table) });
+    assert.equal(status, 403); assert.deepEqual([...new Set(seen)], ['profiles']);
+  });
+  it('separates a bad id, a missing request, a newer cycle and an outage', async () => {
+    assert.equal((await get(world(), 'not-a-uuid')).status, 400);
+    assert.equal((await get({ profiles: world().profiles })).status, 404);
+    assert.equal((await get(world(), `${REQUEST}?generation=${TOKEN}`)).status, 409);
+    assert.equal((await get(world(), REQUEST, { fail: ['user_deletion_requests'] })).status, 503);
+  });
+});
