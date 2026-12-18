@@ -4349,7 +4349,7 @@
         "artifacts/api-server/src/test/db/notificationDispatch.db.test.ts": "6ce67fb039fa6779a032f87af1a821172fe6ac8a",
         "artifacts/api-server/src/lib/pushWithRetry.ts": "ddb523be6ddd3d04c746f8d974387ad0db36b1de",
         "travel-buddy-standalone/app/trip/[id].tsx": "dcb8cd41f8e3d665300d033a60e1f40b2f329328",
-        "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "3db60f9f162b4d7af5948e9fcf5af5458d109a86",
+        "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "61898096b395b0cf00fafd07a6c1bdb6c484b453",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "travel-buddy-standalone/src/components/TripPage.tsx": "5a63b012ccca0385c6566b86ff9703fe9ed59a0f",
         "travel-buddy-standalone/src/services/compass.ts": "72bcd657cf138a7f45060475dfbe63bff206cd7c",
@@ -4448,7 +4448,8 @@
       "review20261217WithdrawalDeadline": "Only outgoing status and cancellation use the bounded request. An uncertain write reconciles by reading. The timing sample excludes session setup and an incomplete body cannot emit a second result. No change to acceptance, media access or Trips authority.",
       "review20261217MixedRecovery": "Three rollback-only database tests exercise the coordinator receipt, a retired draft and the outstanding payment balance. They add no production Trip read or write path. The changed mixed recovery and funding functions are tracked separately in the P5 qualification record.",
       "review20261217LivePulse": "Readiness refreshes drop the previous summary and wait for the latest request. The rail adds visibility receipts and a local database case. It still shows a trip and its request as one canonical plan for attribution and does not change membership, routing, booking or payment state. The combined Layover cohort harness limits its reusable fixture reader to the parent lease and adds refusal cases. No application writer changed. The readiness cases cover late failure, a changed trip and the latest header callback.",
-      "review20261218Combined": "The Pulse destination guide now filters on the visible geographic tag before the page limit and rejects conflicting labels. The trip permission and commitment readers are unchanged."
+      "review20261218Combined": "The Pulse destination guide now filters on the visible geographic tag before the page limit and rejects conflicting labels. The trip permission and commitment readers are unchanged.",
+      "review20261218Brief": "Reviewed the Trip Detail scroll test in 09d94b692. It mounts the current Daily Brief and confirms loss of access withdraws the unplanned-day nudge while the trip remains visible. No Trips row or permissions changed."
     },
     {
       "census": "census-map.md",

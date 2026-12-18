@@ -1072,6 +1072,14 @@ const EXEMPT = [
       'this file must import the guard.',
   },
   {
+    file: 'src/test/db/discoveryAudience.postgrest.local.ts',
+    reason:
+      'Standalone Discovery replay outside the package test scripts and workflows. It requires the local ' +
+      'AUDIENCE_LAB_POSTGREST executable and a disposable discovery_audience_ clone. The lab constructs ' +
+      'its client on the spawned loopback port with a per-run key and checks the database and gateway hosts. ' +
+      'This exemption leaves it unguarded by the CI project allowlist. Reassess before any CI registration.',
+  },
+  {
     file: 'src/test/db/tripContinuity.http.db.test.ts',
     pinnedTestEnv: true,
     reason:
@@ -1546,6 +1554,8 @@ const EXEMPT = [
   // pinnedTestEnv because CI invokes them through the test script. Importing
   // the guard would refuse the loopback pin and take the unit suite red.
   ...[
+    ['src/test/notificationProducerRace.test.ts', 'notificationProducerRace.test.ts uses the fixed supabase.test origin and an injected in-memory ledger that resolves the two competing writes'],
+    ['src/test/notifications.test.ts', 'notifications.test.ts uses the fixed fixture.invalid origin and an injected fetch that constructs the two inbox pages and count responses in memory'],
     ['src/test/blockGuardReadHonesty.test.ts', 'blockGuardReadHonesty.test.ts:26 — createClient("http://block.fixture.invalid", "dummy-only"), injected fetch asserts that origin and the /rest/v1/blocks path and answers in memory'],
     ['src/test/memoryQualityMetrics.test.ts', 'memoryQualityMetrics.test.ts:1071 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and the /rest/v1/trip_saved_places path and answers in memory (its other fetch, :639, targets the test\'s own 127.0.0.1 app server)'],
     ['src/test/trailFundedOptions.test.ts', 'trailFundedOptions.test.ts uses a loopback fixture and an injected fetch that answers the reviewed option and fare RPCs in memory'],
