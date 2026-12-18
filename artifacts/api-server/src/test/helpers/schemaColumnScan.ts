@@ -58,6 +58,7 @@
  * reached only through a parameter no call site binds is not seen at all.
  */
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import ts from "typescript";
 import {
@@ -870,6 +871,15 @@ export function provenance(): Provenance {
       note(out.tables, view, rel);
       out.views.add(view);
     }
+  }
+  const audit = "src/test/db/proposals/4053_trail_audit_minimization.sql";
+  const auditSql = fs.readFileSync(path.join(API_ROOT, audit), "utf8");
+  if (createHash("sha256").update(auditSql).digest("hex") !== "3c79fc48041d2f9b315b8750c7f8cb772288364abb73bcec563899596192e3c4") {
+    throw new Error("Trail audit rehearsal SQL differs from PR 827 at 6417cb3cc");
+  }
+  const trailFunctions = declarationsIn(auditSql).functions;
+  for (const fn of ["trail_admin_audit_assigned", "read_trail_admin_audit"]) {
+    if (trailFunctions.has(fn)) note(out.functions, fn, audit);
   }
   provCache = out;
   return out;
