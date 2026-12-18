@@ -56,7 +56,7 @@ export const PAYMENT_COLUMNS =
   "tax_provider, tax_calculation_refs, buyer_market, seller_market, amount_captured_minor, amount_refunded_minor, platform_fee_collected_minor, " +
   "platform_fee_refunded_minor, settlement, last_snapshot, failure_reason, provider_cancel_owed, payout_id, created_at, updated_at";
 export const REFUND_COLUMNS =
-  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, created_at";
+  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, created_at, updated_at";
 export const PAYOUT_COLUMNS =
   "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, gross_minor, adjustment_minor, minimum_minor, resolution, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
 
@@ -255,11 +255,12 @@ function toRefund(r: Record<string, unknown>): RefundRecord {
     requestedByPartyId: str(r["requested_by_party_id"]),
     lastSnapshot: (r["last_snapshot"] ?? null) as RefundSnapshot | null,
     createdAt: String(r["created_at"]),
+    updatedAt: String(r["updated_at"]),
   };
 }
 
-/** The row for a (partial) refund record. `updatedAt` is the UPDATE's own stamp (RefundRecord carries none). */
-export function refundRow(p: Partial<RefundRecord>, updatedAt?: string): Record<string, unknown> {
+/** The row for a (partial) refund record. `updatedAt` is the stamp of an UPDATE whose patch names none. */
+export function refundRow(p: Partial<RefundRecord>, updatedAt = p.updatedAt): Record<string, unknown> {
   const refundColumnsWritten: Record<string, unknown> = {
     id: p.id, booking_payment_id: p.bookingPaymentId, provider: p.provider, idempotency_key: p.idempotencyKey,
     refund_ref: p.refundRef, state: p.state, reason: p.reason, amount_minor: p.amountMinor, currency: p.currency,
@@ -481,9 +482,12 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
 
     insertRefund: (rec) => touched(sc.from("rent_buddy_payment_refunds").insert(refundRow(rec)).select("id")),
     findRefundByRef: (provider, ref) => one(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("provider", provider).eq("refund_ref", ref).maybeSingle(), toRefund),
-    updateRefund: (id, patch, from) => {
-      const q = sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id);
-      return touched((from === undefined ? q : q.eq("state", from)).select("id"), from !== undefined);
+    updateRefund: (id, patch, held) => {
+      const q = sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, patch.updatedAt ?? new Date().toISOString())).eq("id", id);
+      if (!held) return touched(q.select("id"));
+      const inState = q.in("state", held.states);
+      const unanswered = held.refundRef === null ? inState.is("refund_ref", null) : inState;
+      return touched((held.updatedAt === undefined ? unanswered : unanswered.eq("updated_at", held.updatedAt)).select("id"), true); // zero rows = somebody wrote it first
     },
     listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
 

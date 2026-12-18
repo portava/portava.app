@@ -23,11 +23,11 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFakePaymentProvider, type FakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
-import { guardPaymentProvider } from "../services/payments/PaymentProvider.js";
+import { guardPaymentProvider, intentHandle } from "../services/payments/PaymentProvider.js";
 import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider, type TaxProvider } from "../services/payments/TaxProvider.js";
 import { LEDGER_NOT_AVAILABLE, planPayoutPaidPosting } from "../services/payments/bookingPayments/ledgerPostings.ts";
-import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
+import { stampAfter, type PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
 import { quoteBookingPayment, startBookingCheckout, confirmBookingPayment } from "../services/payments/bookingPayments/checkout.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { requestBookingRefund, settleReviewedSegment } from "../services/payments/bookingPayments/refunds.js";
@@ -35,6 +35,9 @@ import { resolvePayout, planMonthlyPayouts, executePlannedPayouts, holdOrRelease
 import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { createMemoryStore, createMemoryLedger, partyIdFor, type MemoryStore, type MemoryLedger } from "./helpers/memoryBookingPayments.js";
 import type { BookingForPayment } from "../services/payments/bookingPayments/model.js";
+import { STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV, createStripeConnectProvider, type StripeTransport } from "../services/payments/StripeConnectProvider.js";
+import { createStripeSimulator } from "./helpers/stripeSimulator.js";
+import { buildCharge, okValue } from "./helpers/paymentFixtures.js";
 
 const LOCAL = { NODE_TEST_CONTEXT: "child-v8" } as unknown as NodeJS.ProcessEnv; // the test runner: a dev host no longer counts (N-2)
 const TRAVELER = "traveler-1";
@@ -1582,11 +1585,13 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       // An earlier version could send a payout beside a refund it had not heard back about.
       else w.store.payouts.set(payoutId, { ...w.store.payouts.get(payoutId)!, state: "paid", payoutRef: "po_earlier" });
       assert.ok(["requested", "paid"].includes(w.store.payouts.get(payoutId)!.state));
-      const before = structuredClone([w.store.payouts.get(payoutId)!, charge(), [...w.store.refunds.values()], w.fake.control.balances()]);
+      // All but the refund's `updatedAt`: one left `refused` is opened, looked at and closed again.
+      const left = () => structuredClone([w.store.payouts.get(payoutId)!, charge(), [...w.store.refunds.values()].map((r) => ({ ...r, updatedAt: null })), w.fake.control.balances()]);
+      const before = left();
       const again = await part();
       assert.deepEqual([again.httpStatus, again.body["error"]], [409, "prior_payout_review"]);
       assert.equal(asked, 0);
-      assert.deepEqual([w.store.payouts.get(payoutId)!, charge(), [...w.store.refunds.values()], w.fake.control.balances()], before);
+      assert.deepEqual(left(), before);
     });
   }
 
@@ -1834,6 +1839,231 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.deepEqual([other, first, w.store.payouts.get(payoutId)!.failureCode], [{ payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" },
       { payoutId, result: "retry_later:rate_limited" }, null]);
 
+  });
+
+  /** The Stripe adapter over a stubbed transport, with one paid charge that a refund request of this slice is sent to. */
+  async function stripeCharge() {
+    const env = { STRIPE_SECRET_KEY: "sk_test_slice", [STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV]: "express_platform_liable" } as unknown as NodeJS.ProcessEnv;
+    const sim = createStripeSimulator({ env, nowMs: () => w.clock.now.getTime() });
+    let transport: StripeTransport = sim.transport;
+    const stripe = createStripeConnectProvider({ env, transport: (request) => transport(request), nowMs: () => w.clock.now.getTime() });
+    const made = await stripe.createRecipient({ idempotencyKey: "r", profileId: "party", country: "US", entityType: "individual", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
+    const recipientRef = made.status === "requires_action" ? made.value.recipientRef : assert.fail(made.status);
+    sim.control.verifyAccount(recipientRef);
+    const pi = okValue(await stripe.createPaymentIntent(await buildCharge({ key: "c", recipientRef })), "create"), intent = intentHandle(pi);
+    okValue(await stripe.confirmPaymentIntent({ idempotencyKey: "c:confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const { provider } = w.deps;
+    w.deps = { ...w.deps, provider: { ...provider, refundPayment: (request) => stripe.refundPayment({ ...request, intent }) } };
+    return { stripe, sim, refunds: () => sim.requests.filter((r) => r.method === "POST" && r.path === "/v1/refunds").length,
+      /** What the processor is heard to say, when that is not what it did. */
+      hear: (f: (request: Parameters<StripeTransport>[0], real: () => ReturnType<StripeTransport>) => ReturnType<StripeTransport>) => { transport = (request) => f(request, () => sim.transport(request)); } };
+  }
+  const KEY_REFUSED = { status: 403, body: { error: { type: "invalid_request_error", message: "(stub)" } } };
+  const planned08 = async () => (await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08")).body;
+  /** No payout can be planned while nobody knows whether this charge was refunded. */
+  async function blocked() {
+    assert.deepEqual([...w.store.refunds.values()].map((r) => [r.state, r.refundRef]), [["pending", null]]);
+    const plan = await planned08();
+    assert.deepEqual([rows(plan["report"]), rows(plan["ineligible"]).map((x) => x.reason), w.store.payouts.size], [[], ["refund_pending"], 0]);
+  }
+
+  for (const [answer, status, body] of [["a 200 with no body", 200, null], ["a 200 that is not an object", 200, "ok"], ["a redirect", 302, null], ["a 408", 408, null],
+    ["a 408 in Stripe's own form", 408, { error: { type: "invalid_request_error" } }]] as const) {
+    it(`${answer} to the first asking is no answer: the payout may have been made, and keeps its charges`, async () => {
+      const payoutId = await plannedPayout();
+      const stripe = createStripeConnectProvider({ env: { STRIPE_SECRET_KEY: "sk_test_slice" } as unknown as NodeJS.ProcessEnv, transport: async () => ({ status, body: body as never }) });
+      const { provider } = w.deps;
+      w.deps = { ...w.deps, provider: { ...provider, requestPayout: (request) => stripe.requestPayout(request) } };
+      assert.deepEqual(await runOnce(payoutId), { payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" });
+      assert.deepEqual([w.store.payouts.get(payoutId)!.state, w.store.payouts.get(payoutId)!.failureCode, charge().payoutId], ["planned", "no_answer_recorded", payoutId]);
+    });
+  }
+
+  it("a refund whose answer was lost and whose retry is refused for the API key may have been made: no payout until that is known", async () => {
+    await finalisedPayment();
+    const s = await stripeCharge();
+    s.sim.control.loseReplyTo("/v1/refunds");
+    assert.deepEqual([(await part()).httpStatus, s.refunds()], [503, 1]);
+    s.hear(async () => KEY_REFUSED);
+    const again = await part();
+    assert.deepEqual([again.httpStatus, again.body["error"], again.body["unresolved"]], [503, "refund_failed", "refund_outcome_unknown"]);
+    await blocked();
+    s.hear((_request, real) => real());
+    const settled = await part();
+    assert.deepEqual([settled.httpStatus, settled.body["state"], s.sim.violations], [202, "succeeded", []], "asked again, the processor names the refund the first request made");
+  });
+
+  it("a refund that was made, and then a charge that cannot be read again: no payout until that is known", async () => {
+    await finalisedPayment();
+    const s = await stripeCharge();
+    s.hear((request, real) => s.refunds() > 0 && request.method === "GET" ? Promise.resolve(KEY_REFUSED) : real());
+    const made = await part();
+    assert.deepEqual([made.httpStatus, made.body["error"], made.body["unresolved"], s.refunds()], [503, "refund_failed", "refund_outcome_unknown", 1]);
+    await blocked();
+  });
+
+  it("a refund refused at its one asking was not made: it is closed, the payout can be planned, and it can be asked for again", async () => {
+    await finalisedPayment();
+    const s = await stripeCharge();
+    s.hear(async () => KEY_REFUSED);
+    const refused = await part();
+    assert.deepEqual([refused.httpStatus, refused.body["unresolved"], [...w.store.refunds.values()].map((r) => r.state)], [422, undefined, ["refused"]]);
+    assert.equal(rows((await planned08())["report"])[0]!.result, "planned");
+    s.hear((_request, real) => real());
+    assert.deepEqual([(await part()).httpStatus, (await part()).httpStatus, s.refunds()], [202, 202, 1]);
+  });
+
+  // ── One refund, several callers ───────────────────────────────────────────
+  // The clock of this file stands still, so every caller below writes in the same millisecond.
+  type RefundAnswer = Awaited<ReturnType<FakePaymentProvider["refundPayment"]>>;
+  const refusedAnswer = (): RefundAnswer => ({ status: "failed", provider: w.deps.provider.id, reason: "provider_error", retriable: false, detail: "scripted" });
+  const refundNoAnswer = (): RefundAnswer => ({ status: "unavailable", provider: w.deps.provider.id, reason: "provider_unreachable", retriable: true, detail: "scripted" });
+  /** The nth asking is answered by the nth script; `real` is the processor carrying it out. */
+  function askings(...scripts: Array<(real: () => Promise<RefundAnswer>) => Promise<RefundAnswer>>) {
+    const { provider } = w.deps, seen = { asked: 0 };
+    w.deps = { ...w.deps, provider: { ...provider, refundPayment: (request) => scripts[seen.asked++]!(() => provider.refundPayment(request)) } };
+    return seen;
+  }
+  const recorded = () => [...w.store.refunds.values()].map((r) => [r.state, r.refundRef !== null]);
+
+  it("refused for the first caller while a second one's request was taken: it stays open", async () => {
+    await finalisedPayment();
+    let second: number | undefined;
+    const seen = askings(async () => { second = (await part()).httpStatus; return refusedAnswer(); }, async (real) => { await real(); return refundNoAnswer(); });
+    const first = await part();
+    assert.deepEqual([seen.asked, second, first.httpStatus, first.body["unresolved"]], [2, 503, 503, "refund_outcome_unknown"]);
+    await blocked();
+  });
+
+  for (const reason of ["rate_limited", "key_absent", "payments_disabled"]) it(`turned away once before it was sent (${reason}): a refusal of the next asking still closes it`, async () => {
+    await finalisedPayment();
+    askings(async () => ({ ...refundNoAnswer(), reason }) as RefundAnswer, async () => refusedAnswer());
+    const busy = await part();
+    assert.deepEqual([busy.httpStatus, busy.body["unresolved"], recorded()], [503, undefined, [["requested", false]]]);
+    assert.deepEqual([rows((await planned08())["ineligible"]).map((x) => x.reason), w.store.payouts.size], [["refund_pending"], 0], "it is still asked for");
+    assert.deepEqual([(await part()).httpStatus, recorded()], [422, [["refused", false]]]);
+  });
+
+  it("refused for a second caller while the first one's request is on its way: it stays open, and the first answer is recorded", async () => {
+    await finalisedPayment();
+    let second: Awaited<ReturnType<typeof part>> | undefined, between: unknown;
+    askings(async (real) => { second = await part(); between = recorded(); return real(); }, async () => refusedAnswer());
+    const first = await part();
+    assert.deepEqual([second!.httpStatus, second!.body["unresolved"], between], [503, "refund_outcome_unknown", [["pending", false]]]);
+    assert.deepEqual([first.httpStatus, first.body["state"], recorded()], [202, "succeeded", [["succeeded", true]]], "whoever has asked since");
+  });
+
+  it("refused for the first caller once a second one's success is recorded: the success stands, and both are told of it", async () => {
+    await finalisedPayment();
+    let second: number | undefined;
+    askings(async () => { second = (await part()).httpStatus; return refusedAnswer(); }, (real) => real());
+    const first = await part();
+    assert.deepEqual([second, first.httpStatus, first.body["state"], first.body["replayed"], recorded()], [202, 202, "succeeded", true, [["succeeded", true]]]);
+  });
+
+  it("a late answer does not write over the provider's final event", async () => {
+    await finalisedPayment();
+    askings(async (real) => {
+      const made = await real();
+      await deliverAll(w);
+      assert.deepEqual(recorded(), [["succeeded", true]], "premise: the event was recorded first");
+      return made.status === "ok" ? { ...made, value: { ...made.value, state: "pending" } } : made;
+    });
+    const asked = await part();
+    assert.deepEqual([asked.httpStatus, asked.body["state"], recorded()], [202, "succeeded", [["succeeded", true]]]);
+  });
+
+  it("a refund the provider has reported failed is not answered as one that is on its way", async () => {
+    await finalisedPayment();
+    askings(async (real) => {
+      const made = await real();
+      const [row] = [...w.store.refunds.values()];
+      w.store.refunds.set(row!.id, { ...row!, state: "failed", refundRef: made.status === "ok" ? made.value.refundRef : "re_x" }); // what its event writes
+      return refundNoAnswer();
+    });
+    const asked = await part();
+    assert.deepEqual([asked.httpStatus, asked.body["error"], asked.body["state"], asked.body["unresolved"]], [422, "refund_failed", "failed", undefined]);
+  });
+
+  it("a refund that is found to have failed when it is asked for again says so, and the next asking is a new one", async () => {
+    await finalisedPayment();
+    const seen = askings(async () => refundNoAnswer(), async (real) => { const made = await real(); return made.status === "ok" ? { ...made, value: { ...made.value, state: "failed" } } : made; }, async (real) => real());
+    assert.equal((await part()).httpStatus, 503);
+    const found = await part();
+    assert.deepEqual([found.httpStatus, found.body["error"], found.body["state"], recorded()], [422, "refund_failed", "failed", [["failed", true]]]);
+    assert.deepEqual([(await part()).httpStatus, seen.asked, w.store.refunds.size], [202, 3, 2]);
+  });
+
+  it("a caller that looked before the payout left sends nothing after it, even when the refund is `requested` again", async () => {
+    await finalisedPayment();
+    const seen = askings(async () => refusedAnswer());
+    const { store } = w.deps, live = w.deps;
+    let payoutId = "", stalled = false;
+    const slow = { ...live, store: { ...store, updateRefund: async (...args: Parameters<typeof store.updateRefund>) => {
+      if (args[1].state === "pending" && !stalled) {
+        stalled = true;
+        // Meanwhile: refused for another caller, which frees the charge; the payout goes; and a third caller reopens it.
+        assert.equal((await part()).httpStatus, 422);
+        payoutId = String(rows((await planned08())["report"])[0]!.payoutId);
+        assert.equal((await runOnce(payoutId) as Row).result, "requested");
+        const [row] = [...w.store.refunds.values()];
+        assert.deepEqual(await store.updateRefund(row!.id, { state: "requested", updatedAt: stampAfter(row!.updatedAt, live.now()) }, { states: ["refused"] }), { ok: true });
+      }
+      return store.updateRefund(...args);
+    } } };
+    const late = await requestBookingRefund(slow, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100, requestKey: "one" });
+    assert.deepEqual([late.httpStatus, late.body["error"], seen.asked, charge().payoutId], [409, "prior_payout_review", 1, payoutId]);
+  });
+
+  const whole = (deps = w.deps) => requestBookingRefund(deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "service_unavailable" });
+  const busyAnswer = () => ({ ...refundNoAnswer(), reason: "rate_limited" }) as RefundAnswer;
+
+  it("a refund that was turned away, and whose charge is lost in a dispute since, is closed by the next asking", async () => {
+    await finalisedPayment();
+    const seen = askings(async () => busyAnswer());
+    await part();
+    w.store.payments.set(charge().id, { ...charge(), state: "reversed" });
+    const again = await part();
+    assert.deepEqual([again.httpStatus, again.body["error"], seen.asked, recorded()], [409, "payments_changed", 1, [["refused", false]]], "left open, it would hold the rest of the payout");
+  });
+
+  it("two refunds that nobody has sent do not wait for each other for good", async () => {
+    await finalisedPayment();
+    askings(async () => refusedAnswer(), async () => busyAnswer(), async (real) => real());
+    await part(); await whole();
+    // The first is opened again, sees the second one and stops, and its closing write is lost.
+    const live = w.deps, { store } = live;
+    w.deps = { ...live, store: { ...store, updateRefund: async (...args) => args[1].state === "refused" ? { ok: false, conflict: false, detail: "scripted" } : store.updateRefund(...args) } };
+    const stopped = await part();
+    w.deps = live;
+    assert.deepEqual([stopped.body["error"], recorded()], ["refund_in_progress", [["requested", false], ["requested", false]]], "premise");
+    assert.deepEqual([(await part()).body["error"], (await whole()).httpStatus, recorded()], ["refund_in_progress", 202, [["refused", false], ["succeeded", true]]]);
+  });
+
+  for (const [how, readable, expected] of [["reads", true, [200, undefined, undefined, true]], ["cannot read", false, [503, "refund_failed", "refund_outcome_unknown", undefined]]] as const) {
+    it(`a call that recorded a refund, and ${how} its payment after a repeat has made it, does not say that nothing was refunded`, async () => {
+      await finalisedPayment();
+      const seen = askings(async (real) => real());
+      const live = w.deps, { store } = live;
+      let reads = 0;
+      const late = await whole({ ...live, store: { ...store, listPaymentsForBooking: async (id) => {
+        if (++reads !== 2) return store.listPaymentsForBooking(id);
+        assert.equal((await whole(live)).httpStatus, 202);
+        await deliverAll(w);
+        return readable ? store.listPaymentsForBooking(id) : { ok: false, detail: "scripted" };
+      } } });
+      assert.deepEqual([late.httpStatus, late.body["error"], late.body["unresolved"], late.body["replayed"]], expected);
+      assert.deepEqual([seen.asked, recorded()], [1, [["succeeded", true]]]);
+    });
+  }
+
+  it("a refund whose outcome is unknown, asked for again while its payout cannot be read, is still unknown", async () => {
+    await plannedPayout();
+    const seen = askings(async (real) => { await real(); return refundNoAnswer(); });
+    assert.equal((await part()).httpStatus, 503);
+    w.store.failNext("getPayout");
+    const again = await part();
+    assert.deepEqual([again.httpStatus, again.body["error"], again.body["unresolved"], seen.asked, recorded()], [503, "refund_failed", "refund_outcome_unknown", 1, [["pending", false]]]);
   });
 
   it("asked again, no refusal says what became of the first request: the payout stays open and keeps its charges", async () => {
@@ -2619,7 +2849,7 @@ describe("NEW-5: the refund in-flight rules, edge by edge", () => {
       w.store.refunds.set(`old-${state}`, {
         id: `old-${state}`, bookingPaymentId: paymentId, provider: w.deps.provider.id, idempotencyKey: `rab-refund:${paymentId}:service_unavailable:full`,
         refundRef: null, state, reason: "service_unavailable", amountMinor: null, currency: "USD", refundPlatformFee: true,
-        requestedByRole: "admin", requestedByPartyId: null, lastSnapshot: null, createdAt: "2026-08-10T12:00:00.000Z",
+        requestedByRole: "admin", requestedByPartyId: null, lastSnapshot: null, createdAt: "2026-08-10T12:00:00.000Z", updatedAt: "2026-08-10T12:00:00.000Z",
       });
       const r = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
       assert.equal(r.httpStatus, 202, `a ${state} refund moved no money and holds nothing: ${JSON.stringify(r.body)}`);
@@ -2786,6 +3016,18 @@ describe("after a handoff, each Buddy's money is their own", () => {
     assert.deepEqual([r?.httpStatus, r?.body["platformFeeRefundedMinor"], r?.body["platformFeeReturn"]], [202, 560, "returned"]);
     await deliverAll(w);
     assert.deepEqual([w.store.payments.get(first)!.platformFeeRefundedMinor, of(BUDDY_PARTY)], [560, -(1200 - 120 + 225)]);
+  });
+
+  it("a reviewed refund that is on record is answered from it, also when the fee to return cannot be read", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4400);
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, refundAllocation: { taxCreditMinor: 280, commissionCreditMinor: 280 } });
+    const settle = () => settleReviewedSegment(w.deps, { bookingId: BOOKING, adminUserId: ADMIN }, { state: "refund_due", refundDueMinor: 3080 });
+    assert.equal((await settle())?.httpStatus, 202);
+    w.store.failNext("findPaymentByIntent");
+    const again = await settle();
+    assert.deepEqual([again?.httpStatus, again?.body["state"], again?.body["platformFeeReturn"], w.store.refunds.size], [202, "succeeded", "pending", 1]);
   });
 
   it("a refund nobody reviewed keeps its proportional fee, tip or no tip", async () => {

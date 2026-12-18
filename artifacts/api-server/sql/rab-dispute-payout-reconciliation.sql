@@ -33,7 +33,7 @@
 --   payouts_exceed_payable      the payouts not yet booked add up to more than the payee is owed (by this much)
 --   payee_owes_platform         the payee's balance is below zero (by this much). The Buddy owes it against future earnings.
 --   refund_not_sent             a refund recorded over an hour ago that no worker has sent
---   refund_outcome_unknown      a refund sent over an hour ago, and no answer was recorded. It may have left.
+--   refund_outcome_unknown      a refund recorded over an hour ago that was sent, and no answer was recorded. It may have left.
 --   refund_no_final_report      a refund the provider took, and nothing heard for over 7 days
 --   event_not_processed         a provider event that arrived over an hour ago and was never finished. Only another delivery
 --                               of it clears the line: have the provider send it again. When it no longer can, compare
@@ -110,11 +110,12 @@ SELECT 'payout', 'payouts_exceed_payable', o.recipient_party_id::text, NULL, o.c
 UNION ALL
 SELECT 'payout', 'payee_owes_platform', b.party::text, NULL, b.currency, -b.minor, NULL FROM payable b WHERE b.minor < 0
 UNION ALL
-SELECT 'refund', x.finding, f.id::text, f.refund_ref, f.currency, f.amount_minor, f.updated_at
+SELECT 'refund', x.finding, f.id::text, f.refund_ref, f.currency, f.amount_minor, x.since
   FROM public.rent_buddy_payment_refunds f CROSS JOIN LATERAL (VALUES
-    ('refund_not_sent', f.state = 'requested' AND f.updated_at < now() - interval '1 hour'),
-    ('refund_outcome_unknown', f.state = 'pending' AND f.refund_ref IS NULL AND f.updated_at < now() - interval '1 hour'),
-    ('refund_no_final_report', f.state = 'pending' AND f.refund_ref IS NOT NULL AND f.updated_at < now() - interval '7 days')) AS x(finding, found)
+    -- Asking again writes updated_at, and the rescue sweep asks every few minutes: these two are as old as the refund.
+    ('refund_not_sent', f.state = 'requested' AND f.created_at < now() - interval '1 hour', f.created_at),
+    ('refund_outcome_unknown', f.state = 'pending' AND f.refund_ref IS NULL AND f.created_at < now() - interval '1 hour', f.created_at),
+    ('refund_no_final_report', f.state = 'pending' AND f.refund_ref IS NOT NULL AND f.updated_at < now() - interval '7 days', f.updated_at)) AS x(finding, found, since)
  WHERE x.found
 UNION ALL
 SELECT 'event', 'event_not_processed', e.event_type, e.provider_event_id, NULL, NULL, e.received_at

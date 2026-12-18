@@ -240,7 +240,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
         fee["amount_refunded"] = Number(fee["amount_refunded"]) + share;
         if (share > 0) emit("application_fee.refunded", null, fee);
       }
-      const re: Obj = { id: next("re"), object: "refund", amount, currency: pi["currency"], status: "succeeded", payment_intent: pi["id"], charge: ch["id"], metadata: {}, livemode: false };
+      const re: Obj = { id: next("re"), object: "refund", created: now(), amount, currency: pi["currency"], status: "succeeded", payment_intent: pi["id"], charge: ch["id"], metadata: {}, livemode: false };
       for (const [k, v] of Object.entries(f)) { const mm = k.match(/^metadata\[(.+)\]$/); if (mm) (re["metadata"] as Obj)[mm[1]!] = v; }
       refunds.push({ ...re, _account: account as string });
       emit("refund.created", account, re);

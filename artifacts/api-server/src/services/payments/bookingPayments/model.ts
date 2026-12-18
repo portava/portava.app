@@ -196,6 +196,15 @@ export interface RefundRecord {
   readonly requestedByPartyId: string | null;
   readonly lastSnapshot: RefundSnapshot | null;
   readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** What a refund compare-and-set compares: its state is one of these, and whatever else is given is as it was read. */
+export interface RefundCasKey {
+  readonly states: readonly RefundRecord["state"][];
+  /** Null: no provider reference is recorded. */
+  readonly refundRef?: null;
+  readonly updatedAt?: string;
 }
 
 export type MonthlyPayoutState =
@@ -306,8 +315,8 @@ export interface BookingPaymentStore {
 
   insertRefund(rec: RefundRecord): Promise<Write>;
   findRefundByRef(provider: string, refundRef: string): Promise<Read<RefundRecord | null>>;
-  /** With `from`, only while the refund is still in that state: `conflict: true` when it is not. */
-  updateRefund(id: string, patch: Partial<RefundRecord>, from?: RefundRecord["state"]): Promise<Write>;
+  /** With `held`, only while the refund is as `held` says: `conflict: true` when it is not. A patch that names no `updatedAt` is stamped now. */
+  updateRefund(id: string, patch: Partial<RefundRecord>, held?: RefundCasKey): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
 
   releasedPayoutCredits(): Promise<Read<readonly Pick<MonthlyPayoutRecord, "recipientPartyId" | "recipientRef" | "provider" | "currency">[]>>;
