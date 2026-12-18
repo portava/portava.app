@@ -171,6 +171,7 @@ describe("v2 migration checks on the service client", () => {
     ['4376', ['rpc/account_deletion_terminal_ready','rpc/remove_account_media_asset']],
     ['4377', ['rpc/memory_public_feed_scoped']],
     ['4378', ['rpc/account_deletion_terminal_ready','rpc/erase_account_post','rpc/erase_account_post_comments','rpc/prepare_account_auth_deletion']],
+    ['4379', ['rpc/accept_generated_visual']],
   ];
   for (const [prefix, paths] of reviewedRequests) {
     it(`checks the ${prefix} dependency before sending integrated requests`, async () => {
