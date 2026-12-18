@@ -16,10 +16,12 @@ import { View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, shadow } from '../../src/theme/tokens';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { AddGemForm } from '../../src/components/media/AddGemForm';
 
 export default function AddGemScreen() {
   const insets = useSafeAreaInsets();
+  const viewer = usePrivateSurfaceKey();
 
   const dismissed = React.useRef(false);
   function dismiss() {
@@ -36,6 +38,7 @@ export default function AddGemScreen() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.sheet}>
         <AddGemForm
+          key={viewer}
           onClose={dismiss}
           onSuccess={() => {
             // Stay on the processing/done screen; dismiss handled inside form
