@@ -1074,6 +1074,9 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
         { state: ["failed", "recipient may no longer receive this notice"], pushes: 0 }, "the sender blocked the member");
       assert.deepEqual(await afterRefusal("sos_left", (id) => `UPDATE public.message_thread_members SET left_at = now() WHERE thread_id='${thread}' AND user_id='${id}';`),
         { state: ["failed", "recipient has left the conversation"], pushes: 0 });
+      // The producer never routes a help request to a member who archived the conversation; neither does its retry.
+      assert.deepEqual(await afterRefusal("sos_archived", (id) => `UPDATE public.message_thread_members SET archived_at = now() WHERE thread_id='${thread}' AND user_id='${id}';`),
+        { state: ["failed", "recipient has archived the conversation"], pushes: 0 });
       // Only the account state is left out, because this first dispatch never asked it (S9).
       assert.deepEqual(await afterRefusal("sos_deactivated", (id) => `UPDATE public.profiles SET account_status='deactivated' WHERE id='${id}';`),
         { state: ["sent", null], pushes: 1 });

@@ -43,17 +43,27 @@ export async function currentPushAddresses(db: SupabaseClient, userId: string): 
   return [...new Set(found.filter((t): t is string => typeof t === "string" && t.length > 0))];
 }
 
+/** The help request itself (SAFETY_ALERT_EVENT in safetyNotifications.ts; a test pins that they agree). The ALL CLEAR is a different event. */
+export const THREAD_HELP_REQUEST_EVENT = "telegraph.sos";
+
 /**
- * A help request in a conversation goes to its members. Somebody who has left
- * since the first attempt is no longer one of them. Null when the notice is not
- * such a request or the recipient is still a member; otherwise the reason.
+ * A safety signal in a conversation goes to its active members, and a help
+ * request never to a member who archived the conversation (the ALL CLEAR still
+ * does). This is the producer's own read (`user_id, archived_at` of the rows
+ * with `left_at` null, safetyNotifications.ts), asked again for one recipient,
+ * so somebody who left or archived since the first attempt is not told by a
+ * retry. Null when the notice is not such a signal or the recipient may still
+ * be told; otherwise the reason. Unreadable throws: nothing is sent, as with
+ * the block check.
  */
 export async function leftTheConversation(db: SupabaseClient, notice: RetryNotice): Promise<string | null> {
   if (notice.source_type !== THREAD_SAFETY_SOURCE || !notice.source_id) return null;
-  const { data, error } = await db.from("message_thread_members").select("user_id")
+  const { data, error } = await db.from("message_thread_members").select("user_id, archived_at")
     .eq("thread_id", notice.source_id).eq("user_id", notice.user_id).is("left_at", null);
   if (error || !Array.isArray(data)) throw new RetryCheckUnreadable("push retry: conversation membership unreadable");
-  return data.length > 0 ? null : "recipient has left the conversation";
+  if (data.length === 0) return "recipient has left the conversation";
+  const archived = (data as Array<{ archived_at?: unknown }>).some((row) => row?.archived_at != null);
+  return archived && notice.event_type === THREAD_HELP_REQUEST_EVENT ? "recipient has archived the conversation" : null;
 }
 
 /**

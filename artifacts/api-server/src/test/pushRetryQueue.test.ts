@@ -4982,6 +4982,45 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual([member.item.status, member.sends.length], ["sent", 1]);
   });
 
+  it("a help request is not retried to a member who archived the conversation since; the ALL CLEAR still is, and an unreadable roster sends nothing", async () => {
+    const { SAFETY_ALERT_EVENT } = await import("../services/telegraph/safetyNotifications.js");
+    const { THREAD_HELP_REQUEST_EVENT } = await import("../lib/pushRetrySafety.js");
+    assert.equal(THREAD_HELP_REQUEST_EVENT, SAFETY_ALERT_EVENT);
+    const row = [{ user_id: USER_ID, archived_at: "2026-12-18T10:00:01.000Z" }];
+    const notice = (event_type: string) => ({ id: NOTIF_ID, user_id: USER_ID, event_type, source_type: THREAD_SAFETY_SOURCE, source_id: "thread-1", dismissed_at: null, expires_at: null });
+
+    const help = life([], { fake: { notice: notice("telegraph.sos"), tables: { message_thread_members: () => row } }, noticeId: NOTIF_ID });
+    await help.run(60);
+    assert.deepEqual([help.item.status, help.item.last_error, help.sends.length, help.alarms.length], ["failed", "recipient has archived the conversation", 0, 0]);
+
+    const clear = life([], { fake: { notice: notice("telegraph.safety_all_clear"), tables: { message_thread_members: () => row } }, noticeId: NOTIF_ID });
+    await clear.run(60);
+    assert.deepEqual([clear.item.status, clear.sends.length], ["sent", 1], "someone who archived after the alert still learns it is over");
+
+    // Not a row list: the roster could not be read. Nothing is sent and no attempt is used.
+    const unread = life([], { fake: { notice: notice("telegraph.sos"), tables: { message_thread_members: () => null } }, noticeId: NOTIF_ID });
+    await unread.run(30);
+    assert.deepEqual([unread.item.status, unread.item.attempt_count, unread.sends.length], ["queued", 1, 0]);
+  });
+
+  it("an error after the provider was asked is a lost reply for a safety push: counted with them, held to their limit, never a refusal", async () => {
+    const thrown = () => { throw new Error("socket hang up"); };
+    const once = life([thrown as never]);
+    await once.run(600);
+    assert.deepEqual([once.item.status, once.sends.length, once.alarms.length], ["sent", 2, 0]);
+
+    // With refusals between them: three lost replies end it as unknown. Counted as refusals it would go on for the hour.
+    const l = life([thrown as never, R503, LOST, R503, thrown as never]);
+    await l.run(1_800);
+    assert.deepEqual([l.item.status, l.item.last_error, l.sends.length], ["failed", OUTCOME_UNKNOWN, 5]);
+    assert.deepEqual([(l.item.payload as { lostReplies?: number }).lostReplies, l.alarms.length, l.alarms[0]?.outcome], [2, 1, "unknown"]);
+
+    _setTestResendWhenUnknown({ safety: false, other: true });
+    const stopped = life([thrown as never]);
+    await stopped.run(600);
+    assert.deepEqual([stopped.item.status, stopped.item.last_error, stopped.sends.length], ["failed", OUTCOME_UNKNOWN, 1]);
+  });
+
   it("500, 502 and 504 are their own class: resent like a refusal today, and stopped at once when the setting says do not resend", async () => {
     const today = life([R502, R502, R502, R502]);
     await today.run(1_800);

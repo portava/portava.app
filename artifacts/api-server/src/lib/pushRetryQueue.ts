@@ -225,7 +225,7 @@ export function _setTestRetryAudience(fn: typeof _testAudienceFn): void { _testA
 const NOTICE_GONE = "notice dismissed, expired or gone before the retry";
 /** Ends that are a decision about the recipient or the notice, not a lost alert. They raise no alarm. */
 const DELIBERATE_ENDS: ReadonlySet<string> = new Set([
-  NOTICE_GONE, "recipient may no longer receive this notice", "recipient has left the conversation",
+  NOTICE_GONE, "recipient may no longer receive this notice", "recipient has left the conversation", "recipient has archived the conversation",
   "withdrawal no longer current or allowed", "the traveller has checked in since", "ALL CLEAR was posted since",
 ]);
 
@@ -659,6 +659,22 @@ export class PushRetryQueue {
         return;
       }
       logger.warn({ err, id, userId }, "push retry: unexpected error processing item");
+
+      if (safety) {
+        // The provider was asked and what it answered is not known here: that is a lost reply,
+        // not a refusal. It is counted with the lost replies and held to their limit.
+        mayBeAccepted = true;
+        const lostReplies = lostBefore + 1;
+        if (!resendWhenUnknown[retryClass] || lostReplies >= maxAttempts) {
+          await end("failed", newAttemptCount, OUTCOME_UNKNOWN);
+          return;
+        }
+        await putBack(RETRY_DELAYS_SECONDS[lostReplies - 1] ?? RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 1]!, 0, String(err), {
+          attempt_count: newAttemptCount,
+          payload: { ...payload, outcomeUnknown: true, lostReplies },
+        });
+        return;
+      }
 
       if (newAttemptCount < maxAttempts) {
         const delayIdx = newAttemptCount - 1;
