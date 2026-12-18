@@ -1,0 +1,87 @@
+# Replays the PR 827 and release-branch migration histories in different orders,
+# each on its own throwaway PostgreSQL cluster, and compares the results.
+# No secrets, no Supabase project, no shared database.
+# Evidence and method: docs/qualification/migration-crosswalk-dec18/README.md
+name: Migration crosswalk
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/rc-migration-crosswalk']
+    paths:
+      - '.github/workflows/migration-crosswalk.yml'
+      - 'docs/qualification/migration-crosswalk-dec18/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-crosswalk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PR827_SHA: 6417cb3cceb2af4a8c5bdc19c330153d2cf5c524
+  CROSSWALK: docs/qualification/migration-crosswalk-dec18
+
+jobs:
+  replay:
+    name: replay ${{ matrix.arm }} on PostgreSQL ${{ matrix.pg }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [release, pr827, pr827-first, shared-ci]
+        pg: ['16', '17']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            scripts/src
+            scripts/package.json
+            artifacts/api-server/baseline
+            artifacts/api-server/scripts/local-db
+            artifacts/api-server/src/migrations
+            docs/qualification/migration-crosswalk-dec18
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.PR827_SHA }}
+          path: pr827
+          sparse-checkout: artifacts/api-server/src/migrations
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Start an empty PostgreSQL ${{ matrix.pg }} cluster
+        shell: bash
+        env:
+          PG: ${{ matrix.pg }}
+        run: |
+          set -euo pipefail
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq "postgresql-$PG" "postgresql-$PG-postgis-3" "postgresql-$PG-cron" >/dev/null
+          bin="/usr/lib/postgresql/$PG/bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/initdb" -U postgres -D "$RUNNER_TEMP/pg" --auth=trust --locale=C.UTF-8 -E UTF8 >/dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -w start -o "-h 127.0.0.1 -p 54329 -k $RUNNER_TEMP -c shared_preload_libraries=pg_cron -c cron.database_name=crosswalk -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024 -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+          echo "LOCAL_DB_URL=postgresql://postgres@127.0.0.1:54329/crosswalk" >> "$GITHUB_ENV"
+      - name: Build the shared history, through 4043
+        shell: bash
+        env:
+          LOCAL_DB_TO: '4044'
+        run: bash artifacts/api-server/scripts/local-db/up.sh
+      - name: Replay ${{ matrix.arm }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node "$CROSSWALK/replay.mjs" "${{ matrix.arm }}" --pr827 pr827/artifacts/api-server/src/migrations --out "$RUNNER_TEMP/out"
+          pg_dump --schema-only --no-owner --exclude-schema=crosswalk -Fc -f "$RUNNER_TEMP/out/${{ matrix.arm }}/schema.dump" "$LOCAL_DB_URL"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: replay-pg${{ matrix.pg }}-${{ matrix.arm }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 30
