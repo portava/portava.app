@@ -301,6 +301,50 @@ describe('Suggestions in the conversation', () => {
     expect(show).not.toHaveBeenCalled();
     expect(view.getByText(/Reopen the conversation/)).toBeTruthy();
   });
+  describe('remote changes during continuous focus', () => {
+    beforeEach(() => { jest.useFakeTimers({doNotFake:['queueMicrotask','nextTick','setImmediate']}); });
+    afterEach(() => { jest.useRealTimers(); });
+    const minute = () => act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+
+    it('rechecks by GET without regenerating and stops after remote opt-out', async () => {
+      const fetch = jest.mocked(global.fetch);
+      const view = await render(<TelegraphSuggestionTray threadId={threadId} messageId={messageId} />);
+      expect(view.getByText(card.title)).toBeTruthy();
+      await minute();
+      expect(view.getByText(card.title)).toBeTruthy();
+      fetch.mockResolvedValueOnce(reply({suggestions:[]}));
+      await minute();
+      expect(view.queryByText(card.title)).toBeNull();
+      await minute();
+      expect(fetch.mock.calls.map(([,options]) => options?.method ?? 'GET')).toEqual(['POST','GET','GET']);
+    });
+
+    it('withdraws a pending trip picker when approval is lost, even after late selection', async () => {
+      const late = pause<string>();
+      const fetch = jest.mocked(global.fetch);
+      fetch.mockResolvedValueOnce(reply({suggestions:[{...card,action_type:'add_to_plan'}]}));
+      const abort = jest.fn();
+      const view = await render(<TelegraphSuggestionTray threadId={threadId} onAddToPlan={(_, intent) => {
+        intent.signal.addEventListener('abort', abort);
+        return late.promise;
+      }} />);
+      await fireEvent.press(view.getByText('Add to Plan'));
+      fetch.mockResolvedValueOnce({ok:false,status:403} as Response);
+      await minute();
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(view.queryByText(card.title)).toBeNull();
+      await act(async () => late.resume(tripId));
+      expect(fetch.mock.calls.filter(([,options]) => options?.method === 'POST')).toHaveLength(0);
+    });
+
+    it('discards a replaced trip destination even if the suggestion ID stays the same', async () => {
+      const view = await render(tray);
+      jest.mocked(global.fetch).mockResolvedValueOnce(reply({suggestions:[{...card,trip_id:tripId}]}));
+      await minute();
+      expect(view.queryByText(card.title)).toBeNull();
+    });
+  });
+
   it('never writes into a new session after selecting a trip', async () => {
     const late = pause<string>();
     jest.mocked(global.fetch).mockResolvedValueOnce(reply({suggestions:[{...card,action_type:'add_to_plan'}]}));
