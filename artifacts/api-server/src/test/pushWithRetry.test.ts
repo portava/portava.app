@@ -146,6 +146,16 @@ describe("sendPushWithRetry", () => {
     assert.equal((db.__inserted["push_retry_queue"] ?? []).length, 0);
   });
 
+  it("applies a provider cooldown to each recipient of a refused batch", async () => {
+    _setTestFetch(async () => new Response("", { status: 429, headers: { "Retry-After": "120" } }));
+    const db = makeFakeDb();
+    const start = Date.now();
+    await sendPushWithRetry(db, [{ userId: USER1, tokens: [TOKEN1] }, { userId: USER2, tokens: [TOKEN2] }], PAYLOAD);
+    const rows = db.__inserted["push_retry_queue"] ?? [];
+    assert.equal(rows.length, 2);
+    for (const row of rows) assert.ok(Date.parse(row.next_retry_at) >= start + 120000);
+  });
+
   it("enqueues one retry row per recipient when Expo returns a 5xx", async () => {
     _setTestFetch(fetch503());
     const db = makeFakeDb();

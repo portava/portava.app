@@ -345,22 +345,8 @@ router.post('/me/devices', async (req, res) => {
 
   if (error) { sendError(res, 'db_error', error.message); return; }
 
-  // Remove stale tokens: delete all OTHER rows for this user+platform.
-  // When the app is re-installed, a new push token is issued while the old
-  // row stays in the table. The old token triggers DeviceNotRegistered on
-  // the next push attempt, but proactively deleting it here keeps the table
-  // bounded without waiting for a failed delivery.
-  const { error: cleanupErr } = await sc
-    .from('notification_devices')
-    .delete()
-    .eq('user_id', user.id)
-    .eq('platform', parsed.data.platform)
-    .neq('push_token', parsed.data.pushToken);
-
-  if (cleanupErr) {
-    (req as any).log?.warn({ err: cleanupErr, userId: user.id }, 'devices: stale-token cleanup failed — old tokens may accumulate');
-  }
-
+  // Platform is not an installation identifier. Keep other phones registered
+  // until explicit revocation, transfer or a permanent provider rejection.
   // Claim this push token EXCLUSIVELY. An Expo/APNs token is tied to the device
   // + app install, not the account, so on a shared or re-logged-in device a
   // prior user's row for the SAME token survives — and a push aimed at that user

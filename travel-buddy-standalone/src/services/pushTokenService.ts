@@ -199,16 +199,30 @@ export async function unregisterPushDeviceOnSignOut(opts?: {
       const { unregisterDevice } = await import('./notifications.ts');
       return unregisterDevice(id);
     });
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  const budget = opts?.timeoutMs ?? 4000;
+  const deadline = Date.now() + budget;
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<'timeout'>((resolve) => {
-    timer = setTimeout(() => resolve('timeout'), opts?.timeoutMs ?? 4000);
+    timer = setTimeout(() => { expired = true; resolve('timeout'); }, budget);
   });
-  const attempt = unregister(deviceId)
-    .then((ok): 'removed' | 'failed' => (ok ? 'removed' : 'failed'))
-    .catch((): 'failed' => 'failed');
-  const outcome = await Promise.race([attempt, timeout]);
+  // One short retry while the outgoing session still owns this registration.
+  // Never schedule background work with an outgoing account's credentials.
+  const attempt = async (): Promise<'removed' | 'failed'> => {
+    for (let n = 0; n < 2; n++) {
+      if (n) {
+        if (expired || Date.now() + 200 >= deadline) break;
+        await new Promise<void>(resolve => setTimeout(resolve, 200));
+        if (expired || Date.now() >= deadline || _registeredDeviceId !== deviceId) break;
+      }
+      try { if (await unregister(deviceId)) return 'removed'; }
+      catch { /* A network failure can be transient. */ }
+    }
+    return 'failed';
+  };
+  const outcome = await Promise.race([attempt(), timeout]);
   if (timer) clearTimeout(timer);
-  if (outcome === 'removed') _registeredDeviceId = null;
+  if (outcome === 'removed' && _registeredDeviceId === deviceId) _registeredDeviceId = null;
   return outcome;
 }
 

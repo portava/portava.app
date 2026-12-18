@@ -13,7 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { sendPushNotification } from "../../lib/push.js";
+import { pushEvidence, sendPushNotification } from "../../lib/push.js";
 import { PushRetryQueue } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
@@ -78,6 +78,8 @@ function mapToCompassNotificationType(n: NotificationRow): NotificationType {
   }
   return "general";
 }
+
+class UnconfirmedPushRetry extends Error {}
 
 export class NotificationRouter {
   private readonly prefService: NotificationPreferenceService;
@@ -156,7 +158,7 @@ export class NotificationRouter {
     // Preference reads are side-effect free. An interrupted send stays recoverable
     // until the winning worker is about to start channel work.
     if (beforeDispatch && !(await beforeDispatch())) return;
-    await Promise.allSettled([
+    const results = await Promise.allSettled([
       // in_app is already persisted — just log
       this.logAttempt(notification.id, userId, 'in_app', activeChannels.includes('in_app') ? 'sent' : 'suppressed'),
       // push
@@ -174,6 +176,8 @@ export class NotificationRouter {
       // sms stub — logged for audit trail completeness; real provider out of scope
       this.logAttempt(notification.id, userId, 'sms', 'suppressed', 'sms provider not configured'),
     ]);
+    // Preserve a started claim when the push retry handoff is uncertain.
+    for (const result of results) if (result.status === 'rejected' && result.reason instanceof UnconfirmedPushRetry) throw result.reason;
   }
 
   private async sendPush(notification: NotificationRow, userId: string): Promise<void> {
@@ -359,19 +363,20 @@ export class NotificationRouter {
         // to 'sent' or 'failed' once the delivery is resolved.
         const attemptId = await this.logAttemptReturnId(
           notification.id, userId, 'push', 'pending',
-          'transient failure — queued for retry',
+          'transient failure — retry requested',
           { tokenCount: tokens.length },
         );
 
         const retryQueue = new PushRetryQueue(this.db);
-        await retryQueue.enqueue({
+        const queued = await retryQueue.enqueue({
           notificationId:     notification.id,
           userId,
           tokens:             tokens as string[],
           payload:            pushPayload,
-          deliveryAttemptId:  attemptId,
+          deliveryAttemptId:  attemptId, retryAfterMs: pushResult.retryAfterMs,
           lastError:          'transient failure on initial attempt',
         });
+        if (!queued) throw new UnconfirmedPushRetry('Push retry enqueue unconfirmed');
 
         logger.info(
           { notificationId: notification.id, userId },
@@ -425,10 +430,14 @@ export class NotificationRouter {
             : 'no address accepted the push', { tokenCount: tokens.length });
       } else {
         await this.logAttempt(notification.id, userId, 'push', 'sent', undefined, {
-          tokenCount: tokens.length,
+          tokenCount: tokens.length, ...pushEvidence(pushResult),
         });
       }
     } catch (err) {
+      if (err instanceof UnconfirmedPushRetry) {
+        logger.error({ notificationId: notification.id }, 'NotificationRouter: reconcile unconfirmed push retry');
+        throw err;
+      }
       logger.warn({ err, notificationId: notification.id }, 'NotificationRouter: push failed');
       await this.logAttempt(notification.id, userId, 'push', 'failed', String(err));
     }

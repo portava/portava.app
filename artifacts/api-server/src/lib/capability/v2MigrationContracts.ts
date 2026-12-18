@@ -145,7 +145,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4359_event_capacity_cut_offers.sql", "6286b97f2c47265fe8f557511c7f645670f14c438b07cd8ca0045e2fb49ee554", ["event_claim_offer_withdrawal_pushes()"]],
   ["4360_safe_return_start_receipts.sql", "de4dce67c3e79f0505914050834162578d03221ecb7f7afdf4fc2054d8b1a0d0", ["publish_safe_return_starts()", "start_reviewed_safe_return()"]],
   ["4361_safe_return_reviewed_start.sql", "39af888a6962d4018cf46919893826655e1405d243b894353ed4c7feb781ade0", ["start_reviewed_safe_return()"]],
-  ["4362_notification_atomic_delivery.sql", "b58b537c0bd2923839b4420f10c1f397e412523456806d3a102b2c6f0cbd9fe2", ["notification_dispatch_pending", "notification_dispatch_start()"]],
+  ["4362_notification_atomic_delivery.sql", "b58b537c0bd2923839b4420f10c1f397e412523456806d3a102b2c6f0cbd9fe2", ["notification_dispatch_pending", "notification_dispatch_start()", "notification_insert_unless_duplicate()"]],
   ["4363_roam_dispatch_withdrawal.sql", "fbfc944a9a55b8fd1c33288d23c8d61716565a4c5f8f8c1f08450acc450d32a6", ["roam_coordinate()", "roam_core_claim()", "roam_core_enqueue()", "roam_trip_action()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()"]],
   ["4364_event_offer_withdrawal_notices.sql", "27d543ff2b208014a10be92704173518ffc6af39c88079159d6652f29838103e", ["event_claim_offer_withdrawal_pushes()"]],
   ["4367_compass_memory_commit.sql", "a1ff711d53be01a45495d13a4e3b782f01bca7fb61ec1e9f6bb059bfe9f32d14", ["compass_commit_memory()"]],
@@ -163,4 +163,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4380_rab_review_release_effects.sql", "e1f93fb95ee108f8da99e844be0f5555310ac34fdb9bcdeb11239b302a6e652f", ["rab_claim_review_effects()", "rab_review_effect_due()", "rab_review_effects_backlog()", "rab_settle_review_effect()"]],
   ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", ["trail_claim_fare_capture()", "trail_claim_funded_fare()"]],
   ["4386_rab_payout_balance.sql", "50922e2bef84479e15599e7e7c53fe62416c4eb910cff27849801d0bcf37549a", ["rab_payout_balance()", "rab_payout_credits()", "rent_buddy_monthly_payouts.gross_minor", "rent_buddy_monthly_payouts.adjustment_minor", "rent_buddy_monthly_payouts.minimum_minor", "rent_buddy_monthly_payouts.resolution"]],
+  ["4387_notification_cutover.sql", "4a4b314605bebab03f392a37b032de6e9fe150ef5b78c77a6590a5878de15196", ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce"]],
 ];

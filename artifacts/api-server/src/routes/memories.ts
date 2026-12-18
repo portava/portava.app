@@ -1,3 +1,4 @@
+import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js";
 import { memoryEditBase } from '../services/memory/memoryEditBase.js';
 /**
  * Memory System routes
@@ -385,7 +386,7 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
     // `.then(()=>{}).catch(()=>{})` discarded a failed insert silently — and this
     // notification is how the tagged user learns they can approve/remove the tag.
     // Still non-fatal, but a failure is now visible in the server log.
-    const { error: notifErr } = await sc.from("notifications").insert({
+    const { error: notifErr } = await insertInAppNotice(sc, {
       user_id: taggedUserId,
       actor_id: memory.owner_id,
       event_type: "trip.memory_tagged",

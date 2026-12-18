@@ -7,15 +7,16 @@
  * Retry schedule (3 total attempts = 1 initial + 2 retries):
  *   Retry 1: +5 s after initial failure
  *   Retry 2: +15 s after retry 1 failure
- *   → total window ≈ 20–35 s
+ *   A longer provider Retry-After takes precedence at either step.
  *
  * A matching `notification_delivery_attempts` row is set to 'pending' on
  * enqueue and updated to 'sent' or 'failed' after final resolution.
  */
 
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "./logger.js";
-import { sendPushNotification, type PushPayload } from "./push.js";
+import { pushEvidence, sendPushNotification, type PushPayload } from "./push.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { isFlagEnabled } from "./featureFlags.js";
@@ -125,6 +126,7 @@ export interface EnqueueOpts {
    */
   deliveryAttemptId: string | null;
   lastError?: string;
+  retryAfterMs?: number;
 }
 
 /** Only retry original destinations with positive, unambiguous registration.
@@ -174,32 +176,31 @@ export class PushRetryQueue {
    * The initial attempt_count is 1 (the initial failure counts as attempt 1).
    * next_retry_at is set to now() + RETRY_DELAYS_SECONDS[0].
    */
-  async enqueue(opts: EnqueueOpts): Promise<void> {
+  async enqueue(opts: EnqueueOpts): Promise<boolean> {
     const nextRetryAt = new Date(
-      Date.now() + RETRY_DELAYS_SECONDS[0] * 1_000,
+      Date.now() + Math.max(RETRY_DELAYS_SECONDS[0] * 1_000, opts.retryAfterMs ?? 0),
     ).toISOString();
 
-    const { error } = await this.db.from("push_retry_queue").insert({
-      notification_id:     opts.notificationId,
-      user_id:             opts.userId,
-      tokens:              opts.tokens,
-      payload:             opts.payload,
-      attempt_count:       1,
-      max_attempts:        MAX_ATTEMPTS,
-      next_retry_at:       nextRetryAt,
-      last_error:          opts.lastError ?? null,
-      status:              "queued",
-      delivery_attempt_id: opts.deliveryAttemptId,
-    });
-
-    if (error) {
-      logger.warn({ err: error, userId: opts.userId }, "push retry: failed to enqueue");
-    } else {
-      logger.info(
-        { userId: opts.userId, notificationId: opts.notificationId, nextRetryAt },
-        "push retry: enqueued for retry",
-      );
+    try {
+      const { error } = await this.db.from("push_retry_queue").insert({
+        notification_id:     opts.notificationId,
+        user_id:             opts.userId,
+        tokens:              opts.tokens,
+        payload:             opts.payload,
+        attempt_count:       1,
+        max_attempts:        MAX_ATTEMPTS,
+        next_retry_at:       nextRetryAt,
+        last_error:          opts.lastError ?? null,
+        status:              "queued",
+        delivery_attempt_id: opts.deliveryAttemptId,
+      });
+      if (error) throw error;
+    } catch {
+      logger.error({ notificationId: opts.notificationId, deliveryAttemptId: opts.deliveryAttemptId }, "push retry: enqueue unconfirmed");
+      return false;
     }
+    logger.info({ userId: opts.userId, notificationId: opts.notificationId, nextRetryAt }, "push retry: enqueued for retry");
+    return true;
   }
 
   /**
@@ -211,7 +212,7 @@ export class PushRetryQueue {
    * 'processing' forever (the worker only selects 'queued' rows).
    */
   async recoverStaleProcessing(): Promise<void> {
-    const nowMs = Date.now();
+    const nowMs = _testNowFn ? Date.parse(getNow()) : Date.now();
     const staleThreshold = new Date(nowMs - STALE_PROCESSING_THRESHOLD_MS).toISOString();
     const now = new Date(nowMs).toISOString();
 
@@ -254,10 +255,11 @@ export class PushRetryQueue {
 
     const now = getNow();
 
+    const claim = randomUUID();
     // Claim all due items atomically
     const { data: items, error: fetchErr } = await this.db
       .from("push_retry_queue")
-      .update({ status: "processing", updated_at: now })
+      .update({ status: "processing", updated_at: now, claim_nonce: claim })
       .eq("status", "queued")
       .lte("next_retry_at", now)
       .select();
@@ -271,10 +273,10 @@ export class PushRetryQueue {
 
     logger.info({ count: items.length }, "push retry: processing items");
 
-    await Promise.allSettled(items.map((item: any) => this.processItem(item)));
+    await Promise.allSettled(items.map((item: any) => this.processItem(item, claim)));
   }
 
-  private async processItem(item: any): Promise<void> {
+  private async processItem(item: any, claim: string): Promise<void> {
     const {
       id,
       user_id:             userId,
@@ -291,13 +293,13 @@ export class PushRetryQueue {
     try {
       const sendable = await registeredDestinations(this.db, userId, tokens);
       if (!sendable.length) {
-        await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, "no current destination for this recipient");
+        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, "no current destination for this recipient");
         return;
       }
 
       if (payload?.data?.type === WITHDRAWAL_PUSH &&
           !await isCurrentWithdrawalRetry(this.db, payload.data.eventId, userId, notificationId)) {
-        await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, "withdrawal no longer current or allowed");
+        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, "withdrawal no longer current or allowed");
         return;
       }
       const doSend = _testSendPushFn ?? sendPushNotification;
@@ -331,14 +333,13 @@ export class PushRetryQueue {
 
       if (result.refusedStatus !== undefined && !result.retryable) {
         // Expo refused the whole request and will refuse it again: nobody was reached.
-        await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, `push provider refused the request (HTTP ${result.refusedStatus})`);
+        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, `push provider refused the request (HTTP ${result.refusedStatus})`);
         return;
       }
 
       if (result.sent > 0 || (!result.retryable && result.errors.length === 0)) {
         // Success (or all tokens had per-device errors — nothing to retry)
-        await this.finalise(id, "sent", deliveryAttemptId, newAttemptCount);
-        logger.info({ id, userId, attempt: newAttemptCount }, "push retry: succeeded");
+        await this.finalise(id, claim, "sent", deliveryAttemptId, newAttemptCount, undefined, pushEvidence(result));
         return;
       }
 
@@ -348,8 +349,8 @@ export class PushRetryQueue {
         const delaySec = RETRY_DELAYS_SECONDS[delayIdx] ?? RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 1];
         // Single clock read — next_retry_at and updated_at derive from the same
         // instant so they can never disagree (split-clock risk).
-        const nowMs = Date.now();
-        const nextRetryAt = new Date(nowMs + delaySec * 1_000).toISOString();
+        const nowMs = _testNowFn ? Date.parse(getNow()) : Date.now();
+        const nextRetryAt = new Date(nowMs + Math.max(delaySec * 1_000, result.retryAfterMs ?? 0)).toISOString();
 
         await this.db
           .from("push_retry_queue")
@@ -360,7 +361,7 @@ export class PushRetryQueue {
             last_error:    "retryable failure",
             updated_at:    new Date(nowMs).toISOString(),
           })
-          .eq("id", id);
+          .eq("id", id).eq("status", "processing").eq("claim_nonce", claim);
 
         logger.info(
           { id, userId, attempt: newAttemptCount, nextRetryAt },
@@ -376,7 +377,7 @@ export class PushRetryQueue {
           ? _formatDeadTokenErrors(deadErrors)
           : "non-retryable error";
 
-      await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, lastErr);
+      await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, lastErr);
       logger.warn(
         { id, userId, notificationId, attempt: newAttemptCount },
         "push retry: exhausted all attempts — delivery failed",
@@ -400,9 +401,9 @@ export class PushRetryQueue {
             last_error:    String(err),
             updated_at:    new Date(nowMs).toISOString(),
           })
-          .eq("id", id);
+          .eq("id", id).eq("status", "processing").eq("claim_nonce", claim);
       } else {
-        await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, String(err));
+        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, String(err));
       }
     }
   }
@@ -413,14 +414,16 @@ export class PushRetryQueue {
    */
   private async finalise(
     queueId: string,
+    claim: string,
     outcome: "sent" | "failed",
     deliveryAttemptId: string | null,
     attemptCount: number,
     errorMessage?: string,
+    evidence: ReturnType<typeof pushEvidence> = {},
   ): Promise<void> {
     const now = new Date().toISOString();
 
-    await this.db
+    const completion = await this.db
       .from("push_retry_queue")
       .update({
         status:        outcome,
@@ -428,7 +431,12 @@ export class PushRetryQueue {
         last_error:    errorMessage ?? null,
         updated_at:    now,
       })
-      .eq("id", queueId);
+      .eq("id", queueId).eq("status", "processing").eq("claim_nonce", claim).select("id");
+
+    if (completion.error || !completion.data?.length) {
+      logger.warn({ queueId }, "push retry: completion unconfirmed or claim superseded");
+      return;
+    }
 
     if (deliveryAttemptId) {
       const { error } = await this.db
@@ -436,7 +444,7 @@ export class PushRetryQueue {
         .update({
           status:        outcome,
           error_message: errorMessage ?? null,
-          metadata:      { retryAttempts: attemptCount },
+          metadata:      { retryAttempts: attemptCount, ...evidence },
         })
         .eq("id", deliveryAttemptId);
 

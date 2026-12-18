@@ -86,14 +86,11 @@ export async function sendPushWithRetry(
         userId: r.userId,
         tokens: r.tokens,
         payload,
-        deliveryAttemptId: null,
+        deliveryAttemptId: null, retryAfterMs: result.retryAfterMs,
         lastError: "transient failure on initial attempt",
       });
     }
-    logger.info(
-      { users: list.length },
-      "push retry: queued for retry after transient failure",
-    );
+    // Each enqueue reports its own confirmation or failure.
     return result;
   }
 
