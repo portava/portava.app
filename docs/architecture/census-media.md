@@ -48,7 +48,7 @@ The most consequential of the five: the entire Media v2 surface was un-flippable
 migration."* Behind that one flag sit the §15 action rail, the §44/§45 north-star telemetry,
 and the §32 Compass viewer affordances. Meanwhile the Media tab's mode set is seeded
 `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true` (`2037_media_tab_flags.sql:17-20`) and the
-store's default mode is `'watch'` (`src/stores/mediaStore.ts:104,145`) — a full-screen
+store's default mode is `'watch'` (`src/stores/mediaStore.ts:116,158`) — a full-screen
 vertical autoplaying video feed (`src/components/media/WatchFeed.tsx:1-8`,
 `WatchVideoCell.tsx:98#shouldPlay = isActive` `shouldPlay={isActive}`) with a Stamp/comment/save counter rail
 (`WatchItemOverlay.tsx:403-437`). §46.2 forbids exactly that, twice.
@@ -251,7 +251,7 @@ stays registered for deep-links even then. So there are exactly two reachable
 configurations, and the World shell is in neither: with the tab off there is no Media
 surface at all, and with it on the landing mode is Watch, because
 `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` is seeded **true** (`2037:17-20`) and the store's
-default is `'watch'` (`src/stores/mediaStore.ts:104,145`). Every §46.2 verdict below is
+default is `'watch'` (`src/stores/mediaStore.ts:116,158`). Every §46.2 verdict below is
 about the second configuration; none of them changes if the tab is dark, because a
 disabled surface is not a compliant one.
 
@@ -287,7 +287,7 @@ report's evidence is that *"the World shell is a dashboard … the existing Watc
 left untouched and additive, not the new primary."* Both halves are true. But §46.2 is a
 list of what **Media** must not be, not a list of what the newest shell must not be, and
 the surface a user reaches is `app/(tabs)/media.tsx:55-58` with `defaultMode = 'watch'`
-(`src/stores/mediaStore.ts:104,145`) — `WatchFeed.tsx:1-8` *"full-screen vertical video
+(`src/stores/mediaStore.ts:116,158`) — `WatchFeed.tsx:1-8` *"full-screen vertical video
 feed … renders a paging list"*, autoplaying on viewability (`WatchVideoCell.tsx:98#shouldPlay = isActive`
 `shouldPlay={isActive}`; `WatchFeedList.tsx:580` drives `isActive` from viewability
 tracking), with a Stamp / comment / save counter rail (`WatchItemOverlay.tsx:403-437`,
@@ -345,7 +345,7 @@ Every BUILT verdict cites a file I opened.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| MD1 | Media must not visually or behaviourally resemble Facebook/Instagram/TikTok/YouTube; the hierarchy is World → Experience → Place → Time → People → Media, not Creator → Post → Engagement | **W** | The hierarchy is built and correct in `src/features/media/state/lens.ts:24-31` (six lenses in §3 order) and `screens/MediaWorldShell.tsx:1-15`. It is not the product: the reachable Media surface is `app/(tabs)/media.tsx:55-58` Watch·Grid·Gems with `defaultMode='watch'` (`src/stores/mediaStore.ts:104,145`), and `2300_phantom_feature_flag_rows.sql:36-42` records that `/media-world` *"is reachable by nothing."* |
+| MD1 | Media must not visually or behaviourally resemble Facebook/Instagram/TikTok/YouTube; the hierarchy is World → Experience → Place → Time → People → Media, not Creator → Post → Engagement | **W** | The hierarchy is built and correct in `src/features/media/state/lens.ts:24-31` (six lenses in §3 order) and `screens/MediaWorldShell.tsx:1-15`. It is not the product: the reachable Media surface is `app/(tabs)/media.tsx:55-58` Watch·Grid·Gems with `defaultMode='watch'` (`src/stores/mediaStore.ts:116,158`), and `2300_phantom_feature_flag_rows.sql:36-42` records that `/media-world` *"is reachable by nothing."* |
 
 ### §1 Executive Summary — 0 requirements
 
@@ -790,7 +790,7 @@ over `travel-buddy-standalone/src`, `travel-buddy-standalone/app` and
 | MD283 | Moderation | **C** | `media_assets.moderation_status`, `post_media_moderation_ledger`, `routes/adminMedia.ts` — the same pipeline for video as for images. |
 | MD284 | Background upload | **N** | No background task, no `expo-task-manager` upload registration, no queue. `uploadMedia` runs in the foreground and dies with the screen. |
 | MD285 | Playback recovery | **C** | `WatchVideoCell.tsx:117-127#React to isActive changes` reacts to activity changes and holds a `hasHardFailed` latch so a permanently broken source stops retrying; `:217#isBuffering` distinguishes buffering from failure. |
-| MD286 | Do not make endless vertical autoplay the primary Media IA | **W** | It is the primary Media IA. `src/stores/mediaStore.ts:104,145` `defaultMode='watch'`; `2037_media_tab_flags.sql:17-20` seeds `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true`; `WatchFeedList.tsx:580` drives autoplay from viewability. The compliant alternative exists and is dark. |
+| MD286 | Do not make endless vertical autoplay the primary Media IA | **W** | It is the primary Media IA. `src/stores/mediaStore.ts:116,158` `defaultMode='watch'`; `2037_media_tab_flags.sql:17-20` seeds `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true`; `WatchFeedList.tsx:580` drives autoplay from viewability. The compliant alternative exists and is dark. |
 
 ### §38 Search
 
@@ -803,7 +803,7 @@ over `travel-buddy-standalone/src`, `travel-buddy-standalone/app` and
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| MD295 | Cache Trip media | **N** | No media cache. `AsyncStorage` in the media tree is used for the selected mode (`src/stores/mediaStore.ts:166`), the Watch feed's session state, and the contributor opt-in toggle — never for content. |
+| MD295 | Cache Trip media | **N** | No media cache. `AsyncStorage` in the media tree is used for the selected mode (`src/stores/mediaStore.ts:217#AsyncStorage.setItem(STORAGE_KEY, mode)`), the Watch feed's session state, and the contributor opt-in toggle — never for content. |
 | MD296 | Cache Saved Places | **N** | As MD295. |
 | MD297 | Cache Hidden Gems where permitted | **N** | As MD295. |
 | MD298 | Cache Event checkpoint visuals | **N** | As MD295. |
@@ -898,7 +898,7 @@ Judged by responsibility, not by name — the divergence is recorded in each row
 | MD360 | `GET /media/gems` | **N** | Not registered. The gems lens falls back to the pre-existing `GET /media/gems-feed` (`routes/mediaFeed.ts:795`), which is a ranked social feed, not a §16 gem-state projection. |
 | MD361 | `GET /media/people` | **C** | `routes/mediaWorld.ts:196` |
 | MD362 | `GET /media/me` | **C** | `routes/mediaWorld.ts:221` |
-| MD363 | `GET /media/:mediaId` | **C** | `routes/mediaFeed.ts:2049#router.get("/media/:id",` (pre-existing). |
+| MD363 | `GET /media/:mediaId` | **C** | `routes/mediaFeed.ts:2062#router.get("/media/:id",` (pre-existing). |
 | MD364 | `GET /media/:mediaId/actions` | **C** | `routes/mediaActions.ts:43` |
 | MD365 | `GET /media/map` | **C** | `routes/mediaWorld.ts:271` |
 | MD366 | `GET /media/timeline` | **C** | `routes/mediaWorld.ts:245` |
@@ -996,7 +996,7 @@ and this line dropped every one of them … the funnel simply read zero."*
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| MD419 | No TikTok-style endless vertical video feed | **W** | Built. `src/components/media/WatchFeed.tsx:1-8` + `WatchFeedList.tsx` — a full-screen vertical paging feed, the seeded default mode (`mediaStore.ts:104,145`; `2037:17-20`). |
+| MD419 | No TikTok-style endless vertical video feed | **W** | Built. `src/components/media/WatchFeed.tsx:1-8` + `WatchFeedList.tsx` — a full-screen vertical paging feed, the seeded default mode (`mediaStore.ts:116,158`; `2037:17-20`). |
 | MD420 | No Instagram-style creator-first stacked posts | **C** | The Grid mode is a masonry place/media mosaic (`GridFeed.tsx`, `MasonryGrid.tsx`), not a creator-first stack. |
 | MD421 | No YouTube thumbnail/title/channel list | **C** | No such list anywhere in the media surfaces. |
 | MD422 | No Facebook-style newsfeed cards | **C** | The newsfeed card pattern lives in the Wall, not Media; the media surfaces are feed/mosaic/mosaic. |
@@ -1136,8 +1136,8 @@ is the reachable one — `components/media/MediaMoreMenu.tsx` is imported by `Wa
 and `GemsFeed.tsx`, which are two of the three modes of the shipped Media tab, not the dark
 World shell. For a non-owner its first two rows are "Not interested" and "Hide", **above**
 "Report", and both post to the report endpoint:
-`travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:135#await hideMedia(mediaId);`
-and `travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:142#await reportMedia(mediaId, 'hide_from_feed');`,
+`travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:156#await hideMedia(id, sourceType)`
+and `travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:157#await reportMedia(id, 'hide_from_feed', undefined, { sourceType });`,
 through `travel-buddy-standalone/src/services/mediaInteractions.ts:91#export async function hideMedia`.
 
 So, before this pass:
@@ -1261,19 +1261,19 @@ behind a flag.
    `artifacts/api-server/src/lib/reportReasons.ts:119#if (VIEWER_PREFERENCE_REASONS.has(r)) return "preference";`
    classifies a reason as preference, abuse, gem-place-mismatch or unknown, and the endpoint
    dispatches on it at
-   `artifacts/api-server/src/routes/mediaFeed.ts:1298#const intent = classifyMediaReportReason(reason);`.
+   `artifacts/api-server/src/routes/mediaFeed.ts:1299#const intent = classifyMediaReportReason(reason);`.
    A preference on a post upserts `post_hides`
-   (`artifacts/api-server/src/routes/mediaFeed.ts:1351#const hidden = await hidePostForViewer(sc, user.id, id);`)
+   (`artifacts/api-server/src/routes/mediaFeed.ts:1364#const hidden = await hidePostForViewer(sc, user.id, id);`)
    and files nothing; a preference on a gem files nothing at all
-   (`artifacts/api-server/src/routes/mediaFeed.ts:1318#res.json({ ok: true, alreadyReported: false, hidden: false, store: "none" });`),
+   (`artifacts/api-server/src/routes/mediaFeed.ts:1327#res.json({ ok: true, alreadyReported: false, hidden: false, store: "none" });`),
    because production has no per-viewer gem hide store — doing nothing beats filing an
    accusation. An unknown reason is refused instead of defaulted, and `reason` is now
    required: `artifacts/api-server/src/routes/mediaFeed.ts:1289#reason: z.string().min(1).max(100),`.
 2. **A real report now carries the real contract.** Rate limit, a duplicate check that
    fails closed the way `reportGem`'s does
-   (`artifacts/api-server/src/routes/mediaFeed.ts:1371#const { data: existingReport, error: existingErr } = await sc`),
+   (`artifacts/api-server/src/routes/mediaFeed.ts:1384#const { data: existingReport, error: existingErr } = await sc`),
    and a computed severity
-   (`artifacts/api-server/src/routes/mediaFeed.ts:1400#severity: reportSeverityFor(reason),`).
+   (`artifacts/api-server/src/routes/mediaFeed.ts:1413#severity: reportSeverityFor(reason),`).
    The vocabulary is now one list, imported by both writers of the `reports` table:
    `artifacts/api-server/src/routes/reports.ts:30#import { REPORT_REASON_CODES, reportSeverityFor }`
    and `artifacts/api-server/src/routes/reports.ts:119#const severity = reportSeverityFor(reason_code);`.
@@ -1492,7 +1492,7 @@ had already put two different moderation deny-lists in two files (§9.3).
 So this section extracts `artifacts/api-server/src/lib/postHide.ts:58#{ onConflict: "user_id,post_id", ignoreDuplicates: true },`
 and routes **both** callers through it —
 `artifacts/api-server/src/routes/posts.ts:2714#const hidden = await hidePostForViewer(sc, user.id, postId);`
-and `artifacts/api-server/src/routes/mediaFeed.ts:1351#const hidden = await hidePostForViewer(sc, user.id, id);`.
+and `artifacts/api-server/src/routes/mediaFeed.ts:1364#const hidden = await hidePostForViewer(sc, user.id, id);`.
 **Two routes reach the hide, by choice; one writer, in one file.** A new case,
 `the media hide "writes through the SAME idempotency contract as POST /posts/:postId/hide"`,
 asserts the conflict target rather than only the row.
@@ -1721,7 +1721,7 @@ So `like`, `comment`, `save`, `profile_open`, `place_open`, `mode_switch`,
 producer on either side of the wire**. The §44 Stamp / Comment / Save /
 Profile-open funnels read zero by construction — the same shape §9.1 found for
 `hideRate` and `notInterestedCount` — and the reason the like handler
-(`artifacts/api-server/src/routes/mediaFeed.ts:2480#router.post("/media/:id/like", asyncHandler(async (req, res) => {`)
+(`artifacts/api-server/src/routes/mediaFeed.ts:2493#router.post("/media/:id/like", asyncHandler(async (req, res) => {`)
 and the save handler recorded nothing is simply that nobody ever added the line.
 
 **MD386, MD387, MD389, MD393 C → W.** MD209 (§26 *"People saved this place"*)
@@ -1765,8 +1765,8 @@ Three changes, all server-side, none behind a new flag, none needing a migration
    or `private` post is withheld rather than guessed at, because admitting it
    would need a membership proof this bucket does not hold.
 3. **§44 Stamp and Save emit.**
-   `artifacts/api-server/src/routes/mediaFeed.ts:2508#recordMediaEvent("like", {`
-   and `artifacts/api-server/src/routes/mediaFeed.ts:2614#recordMediaEvent("save", {`
+   `artifacts/api-server/src/routes/mediaFeed.ts:2521#recordMediaEvent("like", {`
+   and `artifacts/api-server/src/routes/mediaFeed.ts:2627#recordMediaEvent("save", {`
    — server-side, beside the `share` event that already did this, because the
    server is the only witness to whether the write succeeded. Save emits only
    AFTER the upsert, so the number counts saves that happened rather than taps
@@ -1848,7 +1848,7 @@ would read:
 
 **MD387 (Comment), MD393 (Profile open), and MD209's `place_open` half.** Media
 has no comment-CREATE endpoint —
-`artifacts/api-server/src/routes/mediaFeed.ts:2716#router.get("/media/:id/comments", asyncHandler(async (req, res) => {`
+`artifacts/api-server/src/routes/mediaFeed.ts:2729#router.get("/media/:id/comments", asyncHandler(async (req, res) => {`
 is a read, and comments are created on the posts spine. Emitting a *media*
 `comment` signal from the generic post-comment handler would attribute every
 Wall and Pulse comment to Media, which is worse than a zero. `profile_open` and
@@ -1991,7 +1991,7 @@ the demoted rows would be arithmetic dressed as measurement.
    changed `routes/mediaFeed.ts` once more, so `census-wall.md` ages again and is
    acknowledged again with a per-file argument. W7's `post_saves` anchor moved a
    THIRD time — the `save` emitter added eighteen lines above it — and was
-   repointed at `routes/mediaFeed.ts:2594#.from("post_saves")`. `check:doc-citations` found it,
+   repointed at `routes/mediaFeed.ts:2607#.from("post_saves")`. `check:doc-citations` found it,
    which is the fourth time in three sections that an anchored citation has
    earned its keep, and the only reason this section can say the repoint is
    right rather than hope so.
@@ -3424,7 +3424,7 @@ and each says which.
 
 | Row | V | Why it does not move | RED WHEN | WHO |
 | --- | --- | --- | --- | --- |
-| MD1 | **W** | The World hierarchy is built; the Media tab a user opens is Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:106#selectedMode: 'watch',`) and the World entry is behind the dark flag (`travel-buddy-standalone/app/(tabs)/media.tsx:183#isEnabled('MEDIA_WORLD_SHELL_ENABLED')`). §1: a spec about Media is not satisfied by a subsystem of it. | `MEDIA_WORLD_SHELL_ENABLED` true in production AND the tab no longer defaults to `'watch'` AND a reachability-ledger entry shows the shell reachable. | Integration owner (flag — lanes may not enable one) + owner decision to demote Watch (`travel-buddy-standalone/app/media-world/index.tsx:8#demoting the old surface (demotion is a later, deliberate step).`). |
+| MD1 | **W** | The World hierarchy is built; the Media tab a user opens is Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:116#selectedMode: 'watch',`) and the World entry is behind the dark flag (`travel-buddy-standalone/app/(tabs)/media.tsx:183#isEnabled('MEDIA_WORLD_SHELL_ENABLED')`). §1: a spec about Media is not satisfied by a subsystem of it. | `MEDIA_WORLD_SHELL_ENABLED` true in production AND the tab no longer defaults to `'watch'` AND a reachability-ledger entry shows the shell reachable. | Integration owner (flag — lanes may not enable one) + owner decision to demote Watch (`travel-buddy-standalone/app/media-world/index.tsx:8#demoting the old surface (demotion is a later, deliberate step).`). |
 | MD2 | **W** | The live ranker's boost layer is per-creator (`artifacts/api-server/src/services/ranking/MediaFeedRankingService.ts:12#activeCreatorBoost  (MEDIA_ACTIVE_CREATOR_BOOST_ENABLED)`). Not a client file. | The shipped ordering carries no creator-identity boost, or the World shell is what ships (F1). | Lane C (ranker) + integration owner. |
 | MD3 | **W** | The paging feed is the shipped default; the shell has none. | F1, as MD1. | As MD1. |
 | MD29 | **W** | The dashboard is built; it is not the default page. | F1, as MD1. | As MD1. |
@@ -3881,7 +3881,7 @@ emitted where the viewer did the thing, through `travel-buddy-standalone/src/fea
 guard included) and a non-hook sender `travel-buddy-standalone/src/services/mediaInteractions.ts:123#export async function recordMediaSignal(`: Comment only on a comment the
 server ACCEPTED, and only from the media comment sheet `travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:38#onCommentPosted={() => emitMediaSignal(mediaSignalRecorder, 'comment'`; Profile open
 `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:222#'profile_open'` and Place open `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:229#'place_open'` from the Watch overlay;
-Hidden Gem opened `travel-buddy-standalone/src/components/media/GemsFeed.tsx:211#'gem_open'`; Visual opportunity opened from the NOW lens's
+Hidden Gem opened `travel-buddy-standalone/src/components/media/GemsFeed.tsx:216#'gem_open'`; Visual opportunity opened from the NOW lens's
 three card kinds `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:129#'visual_opportunity_open', { surface: 'now_zone' }`. Tests: `src/test/mediaOutcomeSignals.test.ts`
 (15 cases, route-level where the route could be mounted) and the client suite.
 
@@ -6287,7 +6287,7 @@ Hidden Gem ids exist, including those of private posts. The byte gate and the
 
 **The fix.** A non-owner now gets exactly the missing-id answer, `not_found`,
 for a post
-(`artifacts/api-server/src/routes/mediaFeed.ts:2836#if ((postRow as any).author_id !== user.id) { sendError(res, "not_found", "Media item not found"); return; }`)
+(`artifacts/api-server/src/routes/mediaFeed.ts:2849#if ((postRow as any).author_id !== user.id) { sendError(res, "not_found", "Media item not found"); return; }`)
 and for a Hidden Gem (line 2597). Both edits are in place, and the old answer
 survives in a trailing comment, so §30.11's citation still reads. The only
 client caller (`MediaMoreMenu`) reads `result.ok` and is offered to owners
@@ -6770,7 +6770,7 @@ records it.
 **No owner-facing delete route exists for a canonical asset.**
 - The owner's delete routes take a post or a hidden-gem id and soft-delete that
   row
-  (`artifacts/api-server/src/routes/mediaFeed.ts:2817#router.delete("/media/:id", asyncHandler(async (req, res) => {`,
+  (`artifacts/api-server/src/routes/mediaFeed.ts:2830#router.delete("/media/:id", asyncHandler(async (req, res) => {`,
   `artifacts/api-server/src/routes/posts.ts:2422#router.delete("/posts/:postId", async (req, res) => {`).
 - `softDeleteMediaAsset` still has no non-test caller.
 
@@ -6918,7 +6918,7 @@ All were run from `artifacts/api-server` on the final tree.
    not)…".
 5. **The legacy owner delete still distinguishes "exists" from "not yours".** (**Fixed in §28.13.**)
    `DELETE /media/:id` answers a non-owner 403
-   (`artifacts/api-server/src/routes/mediaFeed.ts:2836#sendError(res, "forbidden", "Only the owner can delete this post"); return; }`)
+   (`artifacts/api-server/src/routes/mediaFeed.ts:2849#sendError(res, "forbidden", "Only the owner can delete this post"); return; }`)
    and a missing id 404. That lets a caller tell which post ids exist. It is
    outside MD338.
 6. **An already-queued asset still answers 202 `alreadyQueued: true` while the
@@ -7436,7 +7436,7 @@ own formulas, and the test then measured each chosen value independently.
 | Surface | Line | Chosen | Tightest pair: before → after |
 | --- | --- | --- | --- |
 | Radial menu fills, each darkened in its own hue | `travel-buddy-standalone/src/components/media/WatchRadialMenu.tsx:39#bgColor: '#8558EC',` (and the three other fills) | x0.96, x0.84, x0.76, x0.73 | white 8 px label: 2.54 → 4.52 |
-| More-menu destructive row | `travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:461#color: '#C43B23',` | #C43B23 | 3.14 → 4.99 |
+| More-menu destructive row | `travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:498#color: '#C43B23',` | #C43B23 | 3.14 → 4.99 |
 | Route It button | `travel-buddy-standalone/src/components/media/RouteItPlaceSheet.tsx:235#backgroundColor: '#C43B23',` | #C43B23 | 3.14 → 4.99 |
 | Add-gem form: `signal` text (back, required mark, field and form errors, close) | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1029#color: '#C43B23',` (and five more lines) | #C43B23 | 3.02 → 4.80 on the error tint |
 | Add-gem form: `faint` hints, placeholders and badge | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:564#placeholderTextColor={color.mute}` (and five more) | `mute` | 2.73 → 5.27 |
@@ -11664,7 +11664,7 @@ server reads the fourth through `isFlagEnabled`.
 
 **F1: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` (3340).**
 - *Unbuilt before:* the tab's opening mode was hard-coded. The store default is
-  still `travel-buddy-standalone/src/stores/mediaStore.ts:106#selectedMode: 'watch',`
+  still `travel-buddy-standalone/src/stores/mediaStore.ts:116#selectedMode: 'watch',`
   and the tab opened on the first of Watch · Grid · Gems. The World shell was
   reachable only through a pill that pushed `/media-world`.
 - *Built:*
@@ -11679,7 +11679,7 @@ server reads the fourth through `isFlagEnabled`.
   - The tab's mode switcher is drawn under the World header, through a new
     optional `headerAccessory` prop on the shell. Watch stays one tap away.
   - The tab opens on World at every launch, even over a persisted Watch:
-    `travel-buddy-standalone/src/stores/mediaStore.ts:173#const candidate = openOnDefault ? defaultMode`
+    `travel-buddy-standalone/src/stores/mediaStore.ts:184#const candidate = openOnDefault ? defaultMode`
     and `travel-buddy-standalone/app/(tabs)/media.tsx:235#openOnDefault={defaultMode === 'world'}`.
     MD427 asks for no full-screen stranger video immediately on open, and a
     restored Watch would be exactly that. With the flag off, the persisted mode
@@ -11740,11 +11740,11 @@ server reads the fourth through `isFlagEnabled`.
   It is Media's second ranker, and GET /media/feed is its only request path.
 - *Built:* with the flag on, the page the eligibility gate admitted is ordered
   by the §42 stage the World shell already uses:
-  - `artifacts/api-server/src/routes/mediaFeed.ts:1798#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`
+  - `artifacts/api-server/src/routes/mediaFeed.ts:1811#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`
     calls
     `artifacts/api-server/src/services/media/WatchStage24Ranking.ts:100#const ordered = await rankCandidatesForViewer(`.
   - The legacy ranker is not called:
-    `artifacts/api-server/src/routes/mediaFeed.ts:1781#rankedResults = watchStage24 ? [] : rankMediaFeed({`.
+    `artifacts/api-server/src/routes/mediaFeed.ts:1794#rankedResults = watchStage24 ? [] : rankMediaFeed({`.
   - Membership is untouched. The stage returns the same row objects, and
     they are mapped back by id, so none is dropped, duplicated or invented.
     The private-author guard, the limit, the cursor and hydration all run after
@@ -11901,7 +11901,7 @@ done for every row, and MD435 keeps an owner definition that no flag settles.
 | --- | --- | --- | --- |
 | MD1 | W | **W** | IMPLEMENTATION done: the World shell as the tab's own first mode (§34.2 F1), and a place-first Watch overlay (F2). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true (and `MEDIA_TAB_ENABLED` = true for a Media tab to exist at all), owner decision F1.** RED WHEN unchanged, §19.6. |
 | MD3 | W | **W** | IMPLEMENTATION done: the tab can open on a surface with no infinite feed. **ACTIVATION: as MD1, owner decision F1.** |
-| MD11 | W | **W** | IMPLEMENTATION done: the reached surface can be the outcome-ranked shell (F1), and Watch itself can be ranked by the §24 stage, which reads no watch time (`artifacts/api-server/src/routes/mediaFeed.ts:1798#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true, owner decision F1; for the Watch half, `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2.** |
+| MD11 | W | **W** | IMPLEMENTATION done: the reached surface can be the outcome-ranked shell (F1), and Watch itself can be ranked by the §24 stage, which reads no watch time (`artifacts/api-server/src/routes/mediaFeed.ts:1811#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true, owner decision F1; for the Watch half, `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2.** |
 | MD29 | W | **W** | IMPLEMENTATION done: the dashboard is the tab's opening page when F1 is on (`travel-buddy-standalone/src/features/media/screens/MediaWorldTabSurface.tsx:39#headerAccessory={modeSwitcher}`). **ACTIVATION: as MD1, owner decision F1.** |
 | MD87 | W | **W** | IMPLEMENTATION done: under F1 every open is a §14 entry context; under the F2 overlay a Watch place open goes through the entry context (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:713#void openPlaceByIdPerspectives(placeId,`). **ACTIVATION: F1 flags as MD1, and `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decisions F1 and F2.** The Grid tile's `/media-viewer/[id]` is untouched; it gains the §15 rail only with the shell flag (§19.6). |
 | MD215 | W | **W** | IMPLEMENTATION done: the watch multipliers are replaced by the §24 stage behind a flag, and the count rail is demoted behind a flag. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true AND `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
@@ -11912,8 +11912,8 @@ done for every row, and MD435 keeps an owner definition that no flag settles.
 | MD419 | W | **W** | IMPLEMENTATION done: the paging feed need not be the default mode. **ACTIVATION: F1 flags as MD1 (owner decision F1). Strict reading (no such feed at all): `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = false, existing flag, no code, owner decision F2.** |
 | MD424 | W | **W** | IMPLEMENTATION done: Stamp is neither first nor largest, and carries no count, on the context overlay. **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
 | MD425 | W | **W** | IMPLEMENTATION done: no cell plays without a tap (`travel-buddy-standalone/src/components/media/WatchFeedList.tsx:98#const [playbackState, setPlaybackState] = useState({`), and the default surface can be the shell, which has no autoplay. **ACTIVATION: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
-| MD427 | W | **W** | IMPLEMENTATION done: the tab opens context-first on every launch, even over a persisted Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:173#const candidate = openOnDefault ? defaultMode`). **ACTIVATION: F1 flags as MD1, owner decision F1.** EXTERNAL VERIFICATION: a device cold start straight into the tab while the flag fetch is in flight, §34.7. |
-| MD435 | W | **W** | IMPLEMENTATION done: with the flag on, `rankMediaFeed` has no request path (`artifacts/api-server/src/routes/mediaFeed.ts:1781#rankedResults = watchStage24 ? [] : rankMediaFeed({`). Deleting it is a follow-up that belongs after activation, because the flag-off path must survive until the owner decides; `buildPlaceAffinities` in the same file has other callers. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2. OWNER DEFINITION still open: §42 against §48, whether Media may own the §24 stage at all (§21.4).** |
+| MD427 | W | **W** | IMPLEMENTATION done: the tab opens context-first on every launch, even over a persisted Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:184#const candidate = openOnDefault ? defaultMode`). **ACTIVATION: F1 flags as MD1, owner decision F1.** EXTERNAL VERIFICATION: a device cold start straight into the tab while the flag fetch is in flight, §34.7. |
+| MD435 | W | **W** | IMPLEMENTATION done: with the flag on, `rankMediaFeed` has no request path (`artifacts/api-server/src/routes/mediaFeed.ts:1794#rankedResults = watchStage24 ? [] : rankMediaFeed({`). Deleting it is a follow-up that belongs after activation, because the flag-off path must survive until the owner decides; `buildPlaceAffinities` in the same file has other callers. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2. OWNER DEFINITION still open: §42 against §48, whether Media may own the §24 stage at all (§21.4).** |
 
 ### 34.6 Activation — for the approval request
 
@@ -15680,10 +15680,10 @@ anti-pattern list. What the tree held:
 
 | Reaction | Client | Server | Decision |
 |---|---|---|---|
-| Like (heart) | `likeMedia` / `unlikeMedia`, no caller | `POST/DELETE /media/:id/like`, a compat wrapper over Stamp "until mobile clients are migrated" (`artifacts/api-server/src/routes/mediaFeed.ts:2477#// Compat wrapper`) | **Retired from the client.** This client already stamps through `/stamps`. The server wrapper stays for older clients; MD386's `C` rests on it. |
-| "Stamp It" | `reactToMediaStampIt`, no caller | `POST /media/:id/react` → `media_stamp_reactions` (`artifacts/api-server/src/routes/mediaFeed.ts:2525#router.post("/media/:id/react"`) | **Retired from the client.** A second, separately counted stamp gesture beside Stamp is two stamps and two counts for one act, against §14's single Stamp and MD408's minimal vanity metrics. The route stays for API callers. |
+| Like (heart) | `likeMedia` / `unlikeMedia`, no caller | `POST/DELETE /media/:id/like`, a compat wrapper over Stamp "until mobile clients are migrated" (`artifacts/api-server/src/routes/mediaFeed.ts:2490#// Compat wrapper`) | **Retired from the client.** This client already stamps through `/stamps`. The server wrapper stays for older clients; MD386's `C` rests on it. |
+| "Stamp It" | `reactToMediaStampIt`, no caller | `POST /media/:id/react` → `media_stamp_reactions` (`artifacts/api-server/src/routes/mediaFeed.ts:2538#router.post("/media/:id/react"`) | **Retired from the client.** A second, separately counted stamp gesture beside Stamp is two stamps and two counts for one act, against §14's single Stamp and MD408's minimal vanity metrics. The route stays for API callers. |
 | Stamp | `StampButton` in the viewer (`travel-buddy-standalone/app/media-viewer/[id].tsx:307#<StampButton`) and `useWatchStamp` in Watch | `/stamps` | **Wired** (already). |
-| Comments | `MediaCommentSheet` (`travel-buddy-standalone/app/media-viewer/[id].tsx:787#<MediaCommentSheet`) → the post comment endpoints (`travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:34#postId={mediaId}`) | `GET /media/:id/comments` (`artifacts/api-server/src/routes/mediaFeed.ts:2716#router.get("/media/:id/comments"`) is a thinner read of the same table | **Wired through the post sheet** (threading, edit, report, block handling); the media read is not wired. |
+| Comments | `MediaCommentSheet` (`travel-buddy-standalone/app/media-viewer/[id].tsx:787#<MediaCommentSheet`) → the post comment endpoints (`travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:34#postId={mediaId}`) | `GET /media/:id/comments` (`artifacts/api-server/src/routes/mediaFeed.ts:2729#router.get("/media/:id/comments"`) is a thinner read of the same table | **Wired through the post sheet** (threading, edit, report, block handling); the media read is not wired. |
 
 The dead client functions are removed line-neutrally
 (`travel-buddy-standalone/src/services/mediaInteractions.ts:26#// ── Like — RETIRED`,
@@ -16110,7 +16110,7 @@ construction of the social layer and the compat wrapper, which §47 does not cha
   their posts. An unread hard gate names itself
   (`artifacts/api-server/src/lib/mediaEligibility.ts:258#failedSource: "blocks"`) and still fails
   closed; a soft gate that was off is reported. An unread access check answers 503, not 404
-  (`artifacts/api-server/src/routes/mediaFeed.ts:2397#if (postReadErr) return "unreadable";`); an
+  (`artifacts/api-server/src/routes/mediaFeed.ts:2410#if (postReadErr) return "unreadable";`); an
   unread follow row on a followers-only post, an unread comment permission and an unread saver
   profile are 503, never "Post not found", "Only friends can comment" or "nobody saved this". The
   friends-only check reads `.limit(1)`, so two people with a friendship row in each direction are no
@@ -16393,7 +16393,7 @@ window.
   creator lifts. An unreadable restriction state means no lift. Nothing is written, so the preference
   is kept. The code is at
   Compass's one D-24c reader, `loadBoostLiftWithheld` (the lane M copy was removed in §50.10), and is wired at
-  `artifacts/api-server/src/routes/mediaFeed.ts:1793#boostWithheldAuthors: await loadBoostLiftWithheld(`.
+  `artifacts/api-server/src/routes/mediaFeed.ts:1806#boostWithheldAuthors: await loadBoostLiftWithheld(`.
   Tested in `artifacts/api-server/src/test/mediaBoostRestrictionD24c.test.ts` (11). The trust and Compass
   censuses grade the restriction itself.
 - **Found, not changed (another lane's dependency).**
@@ -16538,7 +16538,7 @@ Lane L's `loadBoostLiftWithheld` (#641) and lane M's `loadMediaBoostLiftWithheld
 rule. They agreed: withheld on messaging, on either degraded shape, on a throw, and with no client. Two
 copies can still drift apart. The media copy and its `getRestrictionState` import are removed. The Watch
 feed now calls Compass's reader:
-`artifacts/api-server/src/routes/mediaFeed.ts:1793#boostWithheldAuthors: await loadBoostLiftWithheld(`.
+`artifacts/api-server/src/routes/mediaFeed.ts:1806#boostWithheldAuthors: await loadBoostLiftWithheld(`.
 
 `artifacts/api-server/src/test/mediaBoostRestrictionD24c.test.ts` (18 tests) now tests the shared reader. It
 also pins that the media ranker holds no second reader. Removing the degraded check from the shared reader
@@ -17888,7 +17888,7 @@ written to production or `portava-ci`, and no flag was changed. `head_commit` is
 
 ### 56.2 What was built
 
-- **The cold-start window is closed (client; next device build).** The tab mounts no Watch feed while the flags load, nor until the store has restored the saved mode (`restored`, set in the same batch as the restored mode, `travel-buddy-standalone/src/stores/mediaStore.ts:168#setRestored(true)`; verifier 2026-10-24: gating on the flags alone still mounted it, and fired its `loadFeed()`, for the length of the AsyncStorage read)
+- **The cold-start window is closed (client; next device build).** The tab mounts no Watch feed while the flags load, nor until the store has restored the saved mode (`restored`, set in the same batch as the restored mode, `travel-buddy-standalone/src/stores/mediaStore.ts:179#setRestored(true)`; verifier 2026-10-24: gating on the flags alone still mounted it, and fired its `loadFeed()`, for the length of the AsyncStorage read)
   (`travel-buddy-standalone/app/(tabs)/media.tsx:109#selectedMode === 'watch' && !flagsLoading && restored && <WatchFeed />`).
   Once they land, World opens when both flags are on, or Watch opens as before.
   - Tests: `travel-buddy-standalone/app/(tabs)/__tests__/media.coldStart.component.test.tsx:86#it('C2 flags loaded with World on: the World surface, and never the Watch feed'`

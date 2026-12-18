@@ -8,11 +8,15 @@
  * areaMode = 'near_me' and the caller provides coords.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { freshToken } from '../services/apiToken.ts';
-import { useMediaStore, type GeoAreaMode, type GemCategory } from '../stores/mediaStore.ts';
+import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
+import { trackMediaWindow } from '../services/mediaFeed.ts';
+import { useMediaStore, useVisibleMedia, type GeoAreaMode, type GemCategory } from '../stores/mediaStore.ts';
 import type { GemState, GemConfidence } from '../lib/gems/gemStateDisplay.ts';
 
-const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+function newWindow() {
+  return { sessionId: '', seenIds: new Set<string>(), issuedCursors: new Set<string>() };
+}
 
 export interface GemsFeedItem {
   id: string;
@@ -90,8 +94,9 @@ interface UseGemsFeedResult {
    * is auth-only, so a signed-out user fails here every time and needs to be
    * told to sign in — not shown a transport error.
    */
-  errorKind: 'unauthenticated' | 'other' | null;
+  errorKind: 'unauthenticated' | 'other' | 'refresh' | null;
   hasMore: boolean;
+  manual: boolean;
   refresh: () => void;
   loadMore: () => void;
 }
@@ -103,13 +108,23 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [errorKind, setErrorKind] = useState<'unauthenticated' | 'other' | null>(null);
+  const [errorKind, setErrorKind] = useState<'unauthenticated' | 'other' | 'refresh' | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(true);
+  const [manual, setManual] = useState(false);
+  const history = useRef(newWindow());
 
   const abortRef = useRef<AbortController | null>(null);
 
   const fetchPage = useCallback(async (cursor: string | null, reset: boolean) => {
+    if (reset) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      history.current = newWindow();
+      setLoadingMore(false);
+      setError(null);
+      setErrorKind(null);
+      setManual(false);
+    } else if (abortRef.current || !cursor) return;
     // Near me requires coordinates
     if (opts.areaMode === 'near_me' && (opts.userLat == null || opts.userLng == null)) {
       if (reset) {
@@ -119,8 +134,7 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
       return;
     }
 
-    // Cancel any in-flight request
-    abortRef.current?.abort();
+    const owner = captureMessagingOwnerRequest();
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -133,23 +147,24 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
       if (opts.category) params.set('category', opts.category);
       if (opts.tripId) params.set('tripId', opts.tripId);
       if (opts.city) params.set('city', opts.city);
-      if (cursor) params.set('cursor', cursor);
+      if (cursor) {
+        params.set('cursor', cursor);
+        params.set('sessionId', history.current.sessionId);
+      }
 
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
 
-      const token = await freshToken();
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (!owner?.isCurrent()) throw Object.assign(new Error('Sign in required'), { status: 401 });
 
       if (opts.areaMode === 'near_me' && opts.userLat != null && opts.userLng != null) {
         headers['X-User-Lat'] = String(opts.userLat);
         headers['X-User-Lng'] = String(opts.userLng);
       }
 
-      const resp = await fetch(`${API_BASE}/api/media/gems-feed?${params.toString()}`, {
-        headers,
-        signal: controller.signal,
+      const resp = await fetchOwnedApi(`/api/media/gems-feed?${params.toString()}`, {
+        owner, headers, signal: controller.signal, isCurrent: () => abortRef.current === controller,
       });
 
       if (!resp.ok) {
@@ -164,20 +179,40 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
         throw err;
       }
 
-      const data = await resp.json() as { items: GemsFeedItem[]; nextCursor: string | null; sessionId: string };
-      if (controller.signal.aborted || abortRef.current !== controller) return;
-      const newItems = data.items ?? [];
-
-      setItems((prev) => reset ? newItems : [...prev, ...newItems]);
-      setNextCursor(data.nextCursor ?? null);
-      setHasMore(!!data.nextCursor);
-
-      // Persist session id and cursor to store
-      setGemsModeState({ sessionId: data.sessionId, cursor: data.nextCursor });
+      const data = await resp.json() as {
+        items: GemsFeedItem[]; nextCursor: string | null; sessionId: string; failedSources?: string[];
+      };
+      if (controller.signal.aborted || abortRef.current !== controller || !owner.isCurrent()) return;
+      const window = history.current;
+      if (!data.sessionId || typeof data.sessionId !== 'string' ||
+          (cursor && data.sessionId !== window.sessionId) ||
+          (data.failedSources != null && (!Array.isArray(data.failedSources) || data.failedSources.includes('blocks')))) {
+        throw Object.assign(new Error('Could not verify Gems'), { retire: true });
+      }
+      if (!Array.isArray(data.items) || (data.nextCursor != null && typeof data.nextCursor !== 'string')) {
+        throw new Error('Could not read Gems');
+      }
+      window.sessionId = data.sessionId;
+      const page = trackMediaWindow(window, data.items, data.nextCursor);
+      setItems(prev => reset ? page.added : prev.concat(page.added));
+      setNextCursor(page.nextCursor);
+      setManual(page.manual);
+      if (page.error) {
+        setErrorKind('refresh');
+        setError('Refresh Gems to continue.');
+      }
+      setGemsModeState({ sessionId: data.sessionId, cursor: page.nextCursor });
     } catch (e: any) {
       if (e?.name === 'AbortError' || controller.signal.aborted || abortRef.current !== controller) return; // expected cancellation
       const status = (e as any)?.status as number | undefined;
-      setErrorKind(status === 401 || status === 403 ? 'unauthenticated' : 'other');
+      const denied = status === 401 || status === 403;
+      const expired = !!cursor && (status === 400 || status === 410);
+      if (denied || e?.retire) setItems([]);
+      if (denied || e?.retire || expired) {
+        setNextCursor(null);
+        setGemsModeState({ sessionId: '', cursor: null, activeItemId: null });
+      }
+      setErrorKind(denied ? 'unauthenticated' : expired ? 'refresh' : 'other');
       setError(e.message ?? 'Failed to load gems');
     } finally {
       // Only a SUPERSEDED request declines to clear the flag — a newer request
@@ -190,6 +225,7 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
       // ownership the spinner ran forever — observed stuck for over a minute on
       // an endpoint that answers 401 immediately.
       if (abortRef.current === controller) {
+        abortRef.current = null;
         reset ? setLoading(false) : setLoadingMore(false);
       }
     }
@@ -200,7 +236,6 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
   useEffect(() => {
     setItems([]);
     setNextCursor(null);
-    setHasMore(true);
     fetchPage(null, true);
     return () => { abortRef.current?.abort(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,14 +244,14 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
   const refresh = useCallback(() => {
     setItems([]);
     setNextCursor(null);
-    setHasMore(true);
     fetchPage(null, true);
   }, [fetchPage]);
 
   const loadMore = useCallback(() => {
-    if (!hasMore || loadingMore || loading) return;
+    if (!nextCursor || loadingMore || loading) return;
     fetchPage(nextCursor, false);
-  }, [hasMore, loadingMore, loading, nextCursor, fetchPage]);
+  }, [loadingMore, loading, nextCursor, fetchPage]);
 
-  return { items, loading, loadingMore, error, errorKind, hasMore, refresh, loadMore };
+  const visible = useVisibleMedia('gem', items);
+  return { items: visible, loading, loadingMore, error, errorKind, hasMore: !!nextCursor, manual, refresh, loadMore };
 }
