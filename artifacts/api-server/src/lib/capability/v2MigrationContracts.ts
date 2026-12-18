@@ -152,4 +152,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4371_trip_reservation_plan_cancellation.sql", "ce2db245ebb5d3498c194a22d7268b97f07bfe2346eefaf5f3e91801c19720a7", ["trip_cancel_reviewed_reservation()"]],
   ["4372_rab_answer_write_deadline.sql", "8827a88a335576b2c75b14f39c8e28b1a3c82ea6f024de5d17bdcedfc8585da5", ["rab_answer_open_request()", "rab_suggest_booking_changes()"]],
   ["4373_rab_quote_write_deadline.sql", "051710ad2686fb41157d129ede33f610a74bcd9106bfe32cc6634b3b3c6e2b65", ["rab_owner_action()", "rab_plan_accept()", "rab_plan_confirm()", "rab_plan_confirm_selection()", "rab_quote_action()"]],
+  ["4374_rab_outer_write_deadline.sql", "a963a42e32d5ffb8dfa358e05b3b1a1d5fa0a762d214a862a6909ad7679299b9", ["rab_accept_team_role()", "rab_answer_open_request()", "rab_owner_action()", "rab_plan_accept()", "rab_plan_confirm()", "rab_plan_confirm_selection()"]],
 ];

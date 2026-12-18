@@ -259,6 +259,8 @@ describe("v2 migration checks on the service client", () => {
       ["4372_", [["rab_answer_open_request", "accept"], ["rab_answer_open_request", "decline"], ["rab_suggest_booking_changes"]]],
       ["4373_", [["rab_quote_action", "accept"], ["rab_quote_action", "withdraw"], ["rab_quote_action", "confirm"], ["rab_quote_action"],
         ["rab_owner_action", "execute"], ["rab_plan_accept"], ["rab_plan_confirm"], ["rab_plan_confirm_selection"]]],
+      ["4374_", [["rab_owner_action", "execute"], ["rab_plan_accept"], ["rab_plan_confirm"], ["rab_plan_confirm_selection"], ["rab_accept_team_role"],
+        ["rab_answer_open_request", "accept"], ["rab_answer_open_request", "decline"]]],
     ] as [string, [string, string?][]][]) for (const mode of ["missing", "old", "current"]) {
       const sent: string[] = [];
       const guarded = withV2SchemaCapability(base, async input => {
