@@ -29,7 +29,7 @@ import { PlaceDetailSheet } from '../../src/components/discovery/PlaceDetailShee
 import { ForYouTab } from '../../src/components/discovery/ForYouTab';
 import { DiscoveryIntentModeSelector, useDiscoveryIntentModeCapability } from '../../src/components/discovery/DiscoveryIntentModeSelector';
 import { DestinationBar } from '../../src/components/discovery/DestinationBar';
-import { usePlanPicker } from '../../src/components/PlanPickerController';
+import { usePlanPicker, type PlanPickerSource } from '../../src/components/PlanPickerController';
 import { listMyTrips } from '../../src/services/trips';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
@@ -730,7 +730,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   // Map toggle is shown on all native tabs (category tabs + for_you).
   const showMapToggle = Platform.OS !== 'web';
 
-  const handleAddToPlan = useCallback((place: { id: string; name: string; category: string; address?: string | null; recommendationId?: string | null }) => {
+  const handleAddToPlan = useCallback((place: { id: string; name: string; category: string; address?: string | null; recommendationId?: string | null; rankSurface?: PlanPickerSource['rankSurface'] }) => {
     closePlace();
     openPlanPicker({
       id:           place.id,
@@ -739,7 +739,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       category:     place.category,
       locationName: place.address ?? undefined,
       // Keep Discovery's existing exposure ID. A Compass link has none here.
-      rankSurface: compassPlace?.id === place.id ? null : 'discovery',
+      rankSurface: place.rankSurface !== undefined ? place.rankSurface : compassPlace?.id === place.id ? null : 'discovery',
       rankRecommendationId: place.recommendationId ?? null,
     });
   }, [openPlanPicker, closePlace, compassPlace]);

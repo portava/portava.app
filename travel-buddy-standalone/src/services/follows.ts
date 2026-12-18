@@ -4,7 +4,7 @@
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryRequest, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
 import type { DiscoveryScope } from './discoveryViewerScope.ts';
 
 function apiBase(): string {
@@ -119,7 +119,7 @@ export async function unfollowUser(userId: string): Promise<FollowResult<FollowR
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    invalidateDiscoveryCaches(); return { ok: true, data: await res.json() };  // follower-only bylines must not outlive the follow, cached or in flight
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };

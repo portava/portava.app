@@ -427,7 +427,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           <View style={g.btnRow}>
             <PlaceQuickActions
               place={{ id: gem.id, name: gem.name, city: gem.city ?? null }}
-              sourceId={gem.id}
+              sourceId={gem.id} recommendationId={gem.recommendationId}
               variant="light"
             />
             {onAddToRoute ? (
@@ -563,7 +563,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
           </Pressable>
         ) : null}
         <Pressable style={({ pressed }) => [tpk.addBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag })}>
+          onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag, rankSurface: pick.recommendationId ? 'discovery' : null, rankRecommendationId: pick.recommendationId })}>
           <Text style={tpk.addText}>Add to Plan</Text>
         </Pressable>
         <Pressable
