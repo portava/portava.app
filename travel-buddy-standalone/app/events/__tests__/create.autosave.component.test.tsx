@@ -133,7 +133,7 @@ beforeEach(() => {
     if (pathname.startsWith('/api/events') && init?.method) {
       const next = answers.shift();
       if (next) return next();
-      return reply(200, { id: pathname.endsWith('/publish') ? 'ev-1' : 'new-draft' });
+      return reply(200, { id: pathname.endsWith('/publish') ? 'ev-1' : init.method === 'PATCH' ? pathname.split('/').pop() : 'new-draft' });
     }
     return reply(404, { error: 'not_found' });
   });
@@ -190,7 +190,7 @@ describe('typing saves the draft', () => {
     expect(writes()).toEqual([]);
   });
 
-  it('claims nothing after a failed save, and the next edit tries again', async () => {
+  it('holds an uncertain creation after a 500 until an explicit retry and then saves the latest edit', async () => {
     answers = [async () => reply(500, { message: 'down' })];
     await render(<CreateEventScreen />);
     await type(TITLE, 'Rooftop drinks');
@@ -199,7 +199,11 @@ describe('typing saves the draft', () => {
     expect(screen.queryByText(/^Draft saved /)).toBeNull();
     await type(DESCRIPTION, 'Bring a jacket');
     await wait(2600);
+    expect(calls()).toEqual(['POST /api/events/drafts']);
+    expect(screen.queryByText(/^Draft saved /)).toBeNull();
+    await pressButton('Save draft');
     expect(calls()).toEqual(['POST /api/events/drafts', 'POST /api/events/drafts']);
+    expect(writes()[1].body).toMatchObject({ description: 'Bring a jacket' });
     expect(screen.getByText(/^Draft saved /)).toBeTruthy();
   });
 
@@ -297,9 +301,14 @@ describe('leaving', () => {
     await act(async () => { mockOwner = 'owner-b'; setDiscoveryViewerFromSession(mockOwner); });
     await wait(5000);
     expect(writes()).toEqual([]);
-    await type(DESCRIPTION, 'Typed by owner-b'); // vacuity: this account can save its own edits
+    expect(screen.getByPlaceholderText(TITLE).props.value).toBe('');
+    await type(DESCRIPTION, 'Typed by owner-b');
+    await wait(2600);
+    expect(writes()).toEqual([]);
+    await type(TITLE, 'A different walk');
     await wait(2600);
     expect(calls()).toEqual(['POST /api/events/drafts']);
+    expect(writes()[0].body).toMatchObject({ title: 'A different walk', description: 'Typed by owner-b' });
   });
 
   it('drops a queued save when the account changes before its turn', async () => {
@@ -328,11 +337,31 @@ describe('a resumed draft', () => {
     expect(writes()[0].body).toEqual({ ...fields, description: 'Bring two jackets', showHeaderPublicly: true });
   });
 
+  it('retries an update on the next edit of the same known draft and preserves zero coordinates', async () => {
+    mockParams = { draftId: 'd1' };
+    draft = { ...FULL_DRAFT, locationLat: 0, locationLng: 0 };
+    answers = [async () => reply(500, { message: 'down' })];
+    await render(<CreateEventScreen />);
+    await screen.findByText('Publish event');
+    for (let i = 0; i < 8; i++) await press('Back');
+    await type(DESCRIPTION, 'First change');
+    await wait(2600);
+    expect(calls()).toEqual(['PATCH /api/events/drafts/d1']);
+    expect(screen.queryByText(/^Draft saved /)).toBeNull();
+    await type(DESCRIPTION, 'Second change');
+    await wait(2600);
+    expect(calls()).toEqual(['PATCH /api/events/drafts/d1', 'PATCH /api/events/drafts/d1']);
+    expect(writes()[1].body).toMatchObject({ description: 'Second change', locationLat: 0, locationLng: 0 });
+    expect(screen.getByText(/^Draft saved /)).toBeTruthy();
+  });
+
   it('is never overwritten by the empty form when it could not be loaded', async () => {
     mockParams = { draftId: 'd1' };
     await render(<CreateEventScreen />);
     await wait(100);
     await type(TITLE, 'Something else');
+    await pressButton('Save draft');
+    expect(screen.queryByText(/^Draft saved /)).toBeNull();
     await wait(5000);
     await press('Next');
     await wait(5000);

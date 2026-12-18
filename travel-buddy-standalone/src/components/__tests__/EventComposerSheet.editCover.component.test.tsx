@@ -82,7 +82,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockOnResult = null;
   mockUpload.mockReset();
-  mockUpdate.mockReset().mockResolvedValue({ ok: true, data: event({ coverUrl: null }) });
+  mockUpdate.mockReset().mockResolvedValue({ ok: true, data: event({ coverUrl: null, coverMediaType: null }) });
 });
 
 it.each(['image', 'video'])('removing an existing %s cover is sent, and nothing else is', async (kind) => {
@@ -104,6 +104,18 @@ it('a refused removal says so, keeps the sheet open, and can be retried', async 
   expect(onUpdated).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText('Save changes'));
   await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+  expect(mockUpdate.mock.calls[1]).toEqual(mockUpdate.mock.calls[0]);
+});
+
+it('a stale cover type is not a removal receipt even with an empty URL', async () => {
+  mockUpdate.mockResolvedValueOnce({ ok: true, data: event({ coverUrl: null, coverMediaType: 'image' }) });
+  await mountEdit();
+  await fireEvent.press(remove());
+  await save();
+  expect(await screen.findByText(/Could not confirm removal/)).toBeTruthy();
+  expect(onUpdated).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Save changes'));
+  await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ coverUrl: null, coverMediaType: null })));
   expect(mockUpdate.mock.calls[1]).toEqual(mockUpdate.mock.calls[0]);
 });
 
