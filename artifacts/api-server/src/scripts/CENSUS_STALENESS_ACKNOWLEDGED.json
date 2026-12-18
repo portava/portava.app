@@ -1020,6 +1020,7 @@
     },
     {
       "census": "census-telegraph.md",
+      "review20261218Schema": "a949561ca The attendance receipt now selects both timestamps internally and returns only the requested one. The staff actor and first-write behavior are unchanged. Event route and admission tests passed.",
       "review20261217RABPlanInventory": "Regenerated after 4374 and 4375. Of 1073 migrations, the same 64 reference messaging. Neither deadline rechecks nor post links change message visibility, sends or membership.",
       "review20261217SelectedMentions": "The shared text renderer now opens an identified place and retires outdated previews. This does not extend message visibility, forwarding or recipient rights.",
       "review20261217EventAndGemDestinations": "RichText now opens an event through its Events ID and closes the event preview on withdrawal. No recipient, send permission or message history changed. The Events picker delegates to the existing saved audience check. Event thread and participant changes are untouched. A failed access check omits the event from the suggestion list.",
@@ -1891,7 +1892,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "0712d4f22f417033c891755308eaeae8d226edd4",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "dbe42a1adff06acb864f99a4466e1873e67864aa",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
-        "artifacts/api-server/src/routes/events.ts": "4282f504b5677dec9d521c7f991cb5f095f63e36",
+        "artifacts/api-server/src/routes/events.ts": "91c791324827529ee9ca261b23e0778d6fb70af6",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f42dd44cd4954872fcc98303a298ab28e89c43be",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "cc75f4736940de37032bfff417568b58a133a08d",
@@ -5162,6 +5163,7 @@
     },
     {
       "census": "census-trust.md",
+      "review20261218Schema": "a949561ca Confirmation and no-show fields are constructed from the staff actor and decision inside the receipt helper. Trust events still follow only the first decision. Event route and admission tests passed.",
       "review20261217ProfileExits": "The shared profile now exits to the tab root when there is no previous screen. A successful block exits the same focused profile. Block authority, policy and the public identity projection are unchanged.",
       "review20261217SelectedMentions": "The feed now withholds stale links using current audience and location checks. Ranking, public review counts and trust calculations remain unchanged.",
       "review20261217EventAndGemDestinations": "The event suggestion path now shares the saved list eligibility checks for roles, blocks, group membership, verification, trust and age. It passes its existing block result. No trust threshold, signal, flag or write changed.",
@@ -5434,7 +5436,7 @@
         "travel-buddy-standalone/app/settings/index.tsx": "feafaa934f800c20a1f5d02c48facee278afa2fd",
         "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76",
-        "artifacts/api-server/src/routes/events.ts": "4282f504b5677dec9d521c7f991cb5f095f63e36",
+        "artifacts/api-server/src/routes/events.ts": "91c791324827529ee9ca261b23e0778d6fb70af6",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "8a42f76a010e3dc3c6132fdc5e3c8811af6afc05",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "be2a88143d0c0b3a433b1f27fcf552b19ee42cb9",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "5956c3d69aab6a746b6e77efe1ec9b5261ec70bf",
@@ -6128,6 +6130,7 @@
     },
     {
       "census": "census-layover.md",
+      "review20261218Schema": "a949561ca The closing count still selects snapshot_id and pages still use COHORT_COLUMNS. Both projections are now explicit. Stored cohort tests passed.",
       "review20261217SessionOwnerRead": "The offline session owner reader now checks the data and error returned inside its existing try block. The query, 100-ID batches, ownership match, missing-schema refusal and failure results are unchanged. Stored cohort checks run on a synthetic export. This does not certify historical rows or change any feasibility or deadline calculation.",
       "review20261217NotificationRelay": "The read-all route now requests an inbox refresh on other workers for changed rows. This does not change notification device capability, planner alerts, scheduling, preference checks or retry decisions.",
       "since": "4f89330b9",
@@ -6683,7 +6686,7 @@
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
-        "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "82bd8de054b66d5bcd12d8956bc12d2f26424c30",
+        "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "c0869d940dcd8c118737b901f3fa36636ffd2949",
         "artifacts/api-server/src/services/layover/LayoverDecisionStore.ts": "a8e8da83faed3da3db10ec94e28939918943c350",
         "artifacts/api-server/src/services/airport/layoverReplay.ts": "28c39916b99100b1825ba011228015ee95bb5366",
         "artifacts/api-server/src/services/airport/layoverCertification.ts": "067101ec87bdc131fd7e152ed0790455bc9c803d"
