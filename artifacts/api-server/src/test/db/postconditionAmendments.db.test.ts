@@ -230,3 +230,33 @@ describe("committed release owners through 4386", { skip: !HAVE_DB }, () => {
     });
   }
 });
+
+describe("historical owner checks after the reissues", { skip: !HAVE_DB }, () => {
+  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const plan = planPostconditionAmendments({
+    files: files.filter(f => /^(2782|3435|3477|3768|3911|3912|3913|3935|3974)_/.test(f)),
+    applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+  });
+  const changed = plan.blocks.filter(b => !sqlOf(b.file).includes(b.text));
+  it("finds all ten replacements", () => {
+    assert.deepEqual(plan.refused, []);
+    assert.equal(changed.length, 10);
+  });
+  for (const b of changed) {
+    it(b.file + ":" + b.line + " verifies the installed definition and rejects drift", () => {
+      const good = run(b.text);
+      assert.equal(good.status, 0, good.stderr);
+      const change = b.file.startsWith("34")
+        ? "ALTER FUNCTION public.rebuild_place_momentum(timestamptz) RENAME TO hidden_momentum;"
+        : b.file.startsWith("391")
+        ? "GRANT EXECUTE ON FUNCTION public.insert_memory_media_item(uuid,uuid,jsonb) TO anon;"
+        : b.file.startsWith("3935")
+          ? "ALTER FUNCTION public.telegraph_backfill_message_sequences(uuid) SET work_mem='8MB';"
+          : "ALTER FUNCTION public.trip_kernel_execute(jsonb) RENAME TO hidden_trip_kernel;";
+      assert.equal(run(change).status, 0);
+      const bad = run(change + "\n" + b.text);
+      assert.notEqual(bad.status, 0);
+      assert.equal(run(b.text).status, 0);
+    });
+  }
+});
