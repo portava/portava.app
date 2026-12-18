@@ -1031,6 +1031,7 @@
     },
     {
       "census": "census-telegraph.md",
+      "review20261218CaptureWithdrawal": "The inventory now counts 1085 migration files including 4385. No additional file references a messaging table.",
       "review20261218NotificationReadiness": "9099147d0 NotificationService only documents the residual offset paging gap when retired rows age out. Cursor and dispatch behavior are unchanged.",
       "review20261218Tray": "93b4049cb rechecks visible cards by GET after a minute, invalidates the outstanding picker and clears the scoped card IDs if the set is no longer authorized. No new generation or write path.",
       "review20261218CardActions": "98591bbb5 CompassTelegraphTray separates preview and share. The mounted tray test selects the card, shares once and checks the disabled receipt.",
@@ -1910,7 +1911,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "c3a3112f935e8b0a94fb1a03a99ea1e2688a7c3e",
+        "docs/architecture/telegraph-phase0-inventory.md": "f777685885142cea41f2b91d32690d636f22b14b",
         "travel-buddy-standalone/app/messages/[id].tsx": "5f2412810d2622436f05db6ae7f6d0c372cdcc52",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "27d537f64b5e144c590dc97961437309941c7ced",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
