@@ -26,6 +26,12 @@ export type Stop = Awaited<ReturnType<RoamWorld["stop"]>>;
 /** What a worker needs to know of a stop. Named apart from Stop, whose type is inferred from this module's own return. */
 type Dispatch = { principal: string; link: string };
 
+/**
+ * A stopping point inside a host's approval, in the test database only: reached
+ * once the approval's receipt is written, which is its last write.
+ */
+export const AFTER_APPROVAL_WRITTEN = "SELECT pg_advisory_xact_lock(4999,169)";
+
 /** Thirty seconds pass: the lease of whoever claimed this job is due. */
 const LEASE_DUE = "UPDATE public.roam_core_jobs SET due=clock_timestamp()-interval '1 second' WHERE operation=$1 AND state='queued'";
 
@@ -34,6 +40,14 @@ export async function roamWorld(w: World) {
   await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('roam_activity_enabled',true),('roam_public_live_plans_enabled',true),
     ('shared_moments_enabled',true),('external_places_enabled',true),('live_places_enabled',true),('place_days_enabled',true)
     ON CONFLICT(flag) DO UPDATE SET enabled=true`);
+
+  // The admission owner has no late lock to stop at. This trigger exists only in the throwaway copy:
+  // every approval passes it freely unless a test holds the key.
+  await w.script(`
+    CREATE FUNCTION public.test_after_approval_written() RETURNS trigger LANGUAGE plpgsql AS $seam$
+    BEGIN PERFORM pg_advisory_xact_lock_shared(4999,169); RETURN NEW; END $seam$;
+    CREATE TRIGGER test_after_approval_written AFTER INSERT ON public.roam_admission_receipts
+      FOR EACH ROW WHEN (NEW.command->>'action'='approve') EXECUTE FUNCTION public.test_after_approval_written();`);
 
   /** The owner the worker reaches over HTTP: the one call routes/roamOutings.ts makes, as the authenticated principal. */
   const pids = new Map<string, number[]>();
@@ -131,11 +145,15 @@ export async function roamWorld(w: World) {
    * database session for Core, and the production transport to the owner.
    * Used where the worker lives. A worker that dies is `killed`, below.
    */
-  async function worker(s: { principal: string }) {
+  async function worker(s: { principal: string }, opts: { claimOpen?: { reached: () => void; until: Promise<void> } } = {}) {
     const core = await w.session();
     const calls: Array<{ fn: string; args: Record<string, any>; data: any }> = [];
     const store = { rpc: async (fn: string, args: Record<string, unknown>) => {
+      // With `claimOpen` the claim's transaction stays open until the test lets it commit.
+      const open = fn === "roam_core_claim" ? opts.claimOpen : undefined;
+      if (open) await core.all("BEGIN");
       const data = await core.rpc(fn, args);
+      if (open) { open.reached(); await open.until; await core.all("COMMIT"); }
       calls.push({ fn, args, data });
       return { data, error: null };
     } };

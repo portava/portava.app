@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
-import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { AFTER_APPROVAL_WRITTEN, roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 
 type Json = Record<string, any>;
 
@@ -102,6 +102,23 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     await settled(s, (await s.durable()).jobs[0]!.receipt);
   });
 
+  it("a claim made inside another worker's open claim finds nothing and does not wait", async () => {
+    const s = await r.stop();
+    const commit = gate(), reached = gate();
+    const a = await r.worker(s, { claimOpen: { reached: reached.open, until: commit.opened } }), b = await r.worker(s);
+    const first = a.run(); first.catch(() => {});
+    await reached.opened;
+    // A holds the job row in a transaction it has not committed: nobody else can see its lease yet.
+    assert.equal(await w.root.one("SELECT lease IS NULL FROM public.roam_core_jobs WHERE operation=$1", [s.operation]), true);
+    assert.equal(await b.run(), "idle", "B's whole pass ran while A's claim was still open");
+    assert.deepEqual(b.calls.map((c) => [c.fn, c.data]), [["roam_core_claim", {}]]);
+    assert.equal(r.ownerCalls(s.link, "reserve").length, 0);
+    commit.open();
+    assert.equal(await first, "submitted");
+    assert.equal(r.ownerCalls(s.link, "execute").length, 1);
+    await settled(s, (await s.durable()).jobs[0]!.receipt);
+  });
+
   it("a lease is exclusive until it is due, and the worker that lost it cannot close the job", async () => {
     const s = await r.stop(), b = await r.worker(s);
     const dead = await r.killedAt(s, "roam_core_claim", "after");
@@ -130,7 +147,7 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     const calendar = await w.hold(guestCalendarKey, [s.guest]);
     hold.open();
     const [x, y] = await r.ownerPids(s.link, "execute", 2);
-    await w.waitingOnLock(x!); await w.waitingOnLock(y!);
+    await w.waitingTogether(x!, y!);
     assert.equal(await s.request(), null, "nothing is visible while both wait");
     await calendar.release();
     await assert.rejects(first, /requires reconciliation/);
@@ -179,10 +196,11 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     const s = await r.stop(), a = await r.worker(s);
     const calendar = await w.hold(guestCalendarKey, [s.guest]);
     const run = a.run(); run.catch(() => {});
-    await w.waitingOnLock((await r.ownerPids(s.link, "execute"))[0]!);
+    const [executing] = await r.ownerPids(s.link, "execute");
+    await w.waitingOnLock(executing!);
     const guest = await w.session();
     const revoke = guest.one<Json>("SELECT public.roam_trip_action($1,$2,'revoke','{}') v", [s.guest, s.link]);
-    await w.waitingOnLock(guest.pid);
+    await w.waitingTogether(executing!, guest.pid);
     await calendar.release();
     assert.equal(await run, "submitted");
     assert.equal((await revoke).myConsent, false);
@@ -368,10 +386,11 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     const s = await r.stop(), a = await r.worker(s), next = randomUUID();
     const calendar = await w.hold(guestCalendarKey, [s.guest]);
     const run = a.run(); run.catch(() => {});
-    await w.waitingOnLock((await r.ownerPids(s.link, "execute"))[0]!);
+    const [executing] = await r.ownerPids(s.link, "execute");
+    await w.waitingOnLock(executing!);
     const booker = await w.session();
     const replace = booker.one<Json>("SELECT public.roam_replace_trip_draft($1,$2,$3) v", [s.booker, next, JSON.stringify({ ...s.proposal([s.booker]), previous: s.link })]);
-    await w.waitingOnLock(booker.pid);
+    await w.waitingTogether(executing!, booker.pid);
     await calendar.release();
     assert.equal(await run, "submitted");
     assert.deepEqual(await replace, { error: "review_selection_again" });
@@ -398,7 +417,8 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
   });
 
   it("what the party approved ends while the reviewed dispatch is in transit: a late execute requests nothing, and undoing the change does not revive it", async () => {
-    type Change = { what: string; apply: (s: Stop) => Promise<unknown>; undo?: (s: Stop) => Promise<unknown> };
+    type Change = { what: string; refusal?: [number, string]; apply: (s: Stop) => Promise<unknown>; undo?: (s: Stop) => Promise<unknown> };
+    const stale: [number, string] = [409, "review_selection_again"], spent: [number, string] = [403, "forbidden"];
     const changes: Change[] = [
       { what: "a member is removed from the trip",
         apply: (s) => w.root.all("UPDATE public.trip_members SET status='removed' WHERE trip_id=$1 AND user_id=$2", [s.trip, s.guest]),
@@ -417,10 +437,10 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
       { what: "the host blocks a member",
         apply: (s) => w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s.host, s.guest]),
         undo: (s) => w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1 AND blocked_id=$2", [s.host, s.guest]) },
-      { what: "the booker withdraws their own approval",
+      { what: "the booker withdraws their own approval", refusal: spent,
         apply: (s) => s.action(s.booker, "revoke"),
         undo: (s) => s.action(s.booker, "consent", { checkpoint: 1 }) },
-      { what: "the booker withdraws the delegation",
+      { what: "the booker withdraws the delegation", refusal: spent,
         apply: (s) => coordinate(s, "undelegate", {}, s.booker) },
     ];
     for (const c of changes) {
@@ -433,8 +453,8 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
       const result = await run;
       const reply = r.ownerCalls(s.link, "execute").at(-1)!;
       console.log(`# roam late execute | ${c.what} | owner -> ${reply.status} ${JSON.stringify(reply.data)} | job ${result}`);
-      assert.ok(["fenced", "needs_review"].includes(result), `${c.what}: ${result}`);
-      assert.ok(reply.status === 403 || reply.status === 404 || reply.status === 409, `${c.what}: ${reply.status}`);
+      assert.equal(result, "fenced", c.what);
+      assert.deepEqual([reply.status, reply.data], [(c.refusal ?? stale)[0], { error: (c.refusal ?? stale)[1] }], c.what);
       let d = await settled(s, null);
       assert.equal(d.native[0]!.state, "fenced", c.what);
       assert.equal(d.seats, 0, c.what);
@@ -550,5 +570,111 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual(d.calendars, { booker: 0, guest: 0, outsider: 0, principal: 0 });
     assert.deepEqual(d.parties.map((p) => p.state), ["withdrawn"]);
     assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_admission_receipts WHERE outing_id=$1 AND command->>'action'='request'", [s.outing]), 1);
+  });
+
+
+  it("withdrawn and restored while the dispatch is in transit: lost approval stays lost, and a change that left no record lets the dispatch run", async () => {
+    const member = (status: string) => (s: Stop) => w.root.all("UPDATE public.trip_members SET status=$3 WHERE trip_id=$1 AND user_id=$2", [s.trip, s.guest, status]);
+    const block = (from: "guest" | "host", to: "booker" | "guest") => ({
+      apply: (s: Stop) => w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s[from], s[to]]),
+      restore: (s: Stop) => w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1 AND blocked_id=$2", [s[from], s[to]]) });
+    type Round = { what: string; apply: (s: Stop) => Promise<unknown>; restore: (s: Stop) => Promise<unknown>; runs: boolean; refusal?: [number, string] };
+    const rounds: Round[] = [
+      // Each of these removes a member's approval, and with it the delegation. Putting the member back does not put either back.
+      { what: "a member is removed from the trip and added back", apply: member("removed"), restore: member("accepted"), runs: false },
+      { what: "a member leaves the trip and rejoins",
+        apply: (s) => w.root.all("DELETE FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [s.trip, s.guest]),
+        restore: (s) => w.root.all("INSERT INTO public.trip_members(trip_id,user_id,status) VALUES ($1,$2,'accepted')", [s.trip, s.guest]), runs: false },
+      { what: "a member is removed, added back and approves again", apply: member("removed"),
+        restore: async (s) => { await member("accepted")(s); assert.equal((await s.action(s.guest, "consent", { checkpoint: 1 })).consentCount, 2); }, runs: false },
+      { what: "a guest withdraws approval and approves again", apply: (s) => s.action(s.guest, "revoke"),
+        restore: async (s) => assert.equal((await s.action(s.guest, "consent", { checkpoint: 1 })).consentCount, 2), runs: false },
+      { what: "the booker withdraws approval and approves again", apply: (s) => s.action(s.booker, "revoke"),
+        restore: async (s) => assert.equal((await s.action(s.booker, "consent", { checkpoint: 1 })).consentCount, 2), runs: false },
+      // The delegation is withdrawn and a new one given. The dispatch in transit belongs to the old one.
+      { what: "the booker withdraws the delegation and delegates again", apply: (s) => coordinate(s, "undelegate", {}, s.booker),
+        restore: async (s) => assert.equal((await s.enqueue()).state, "queued"), runs: false, refusal: [409, "party_review_required"] },
+      // CURRENT BEHAVIOUR, pinned (decision 6 in the README). These touch neither an approval nor the delegation,
+      // so once they are undone nothing shows that they happened, and the dispatch in transit makes its request.
+      { what: "the stop is removed from the plan and restored",
+        apply: (s) => w.root.all("UPDATE public.trip_plan_items SET removed_at=clock_timestamp() WHERE id=$1", [s.item]),
+        restore: (s) => w.root.all("UPDATE public.trip_plan_items SET removed_at=NULL WHERE id=$1", [s.item]), runs: true },
+      { what: "one member blocks another and unblocks", ...block("guest", "booker"), runs: true },
+      { what: "the host blocks a member and unblocks", ...block("host", "guest"), runs: true },
+    ];
+    for (const c of rounds) {
+      const s = await r.stop(), a = await r.worker(s);
+      const hold = gate(), held = r.ownerFault(s.link, "execute", { hold: hold.opened });
+      const run = a.run(); run.catch(() => {});
+      await held.arrived();
+      await c.apply(s);
+      // While the change stands the owner refuses the reviewed scope. That refusal is not recorded anywhere.
+      if (c.runs) assert.deepEqual(await coordinate(s, "reconcile", { operation: s.operation, review: (await s.durable()).jobs[0]!.review }), { error: "review_selection_again" }, c.what);
+      await c.restore(s);
+      hold.open();
+      const result = await run;
+      const reply = r.ownerCalls(s.link, "execute").at(-1)! as { status: number; data: Json };
+      console.log(`# roam restored in transit | ${c.what} | owner -> ${reply.status} ${JSON.stringify(reply.data.error ?? reply.data.state)} | job ${result}`);
+      const d = await s.durable(), old = d.jobs.find((j) => j.operation === s.operation)!;
+      if (c.runs) {
+        assert.deepEqual([result, reply.status, reply.data.state, reply.data.receipt.outcome], ["submitted", 200, "submitted", "pending"], c.what);
+        await settled(s, old.receipt);
+        assert.deepEqual([d.delegations, d.consented.length, d.seats], [1, 2, 0], c.what);
+      } else {
+        assert.deepEqual([result, reply.status, reply.data], ["fenced", ...(c.refusal ?? [403, "forbidden"]).slice(0, 1), { error: (c.refusal ?? [403, "forbidden"])[1] }], c.what);
+        assert.deepEqual([old.state, old.receipt, d.native.find((n) => n.state !== "fenced") ?? null], ["fenced", null, null], c.what);
+        await settled(s, null);
+        assert.equal(d.seats, 0, c.what);
+      }
+    }
+  });
+
+  it("a host's approval and a withdrawal that cross: the one that commits first decides, in both orders", async () => {
+    const command = (x: { one: (sql: string, args: unknown[]) => Promise<unknown> }, s: Stop, actor: string, body: Json) =>
+      x.one("SELECT public.roam_admission_command($1,$2,$3,$4) v", [s.outing, actor, randomUUID(), JSON.stringify(body)]) as Promise<Json>;
+    const approval = (s: Stop) => ({ action: "approve", checkpoint: 1, bookerId: s.booker, requestId: s.link, party: 2 });
+    const kinds = [
+      { what: "a guest withdraws consent", act: (x: any, s: Stop) => x.one("SELECT public.roam_trip_action($1,$2,'revoke','{}') v", [s.guest, s.link]) as Promise<Json>,
+        took: (v: Json) => v.myConsent === false },
+      { what: "the booker withdraws the request", act: (x: any, s: Stop) => command(x, s, s.booker, { action: "withdraw", requestId: s.link }),
+        took: (v: Json) => v.outcome === "withdrawn" },
+    ];
+    const pending = async () => { const s = await r.stop(); assert.equal(await (await r.worker(s)).run(), "submitted"); return s; };
+    const none = { booker: 0, guest: 0, outsider: 0, principal: 0 };
+    for (const [n, k] of kinds.entries()) {
+      // The withdrawal is in its transaction when the approval arrives. The approval waits, then seats nobody.
+      let s = await pending();
+      let other = await w.session(), host = await w.session();
+      await other.all("BEGIN");
+      assert.ok(k.took(await k.act(other, s)), k.what);
+      let approve = command(host, s, s.host, approval(s));
+      await w.waitingOnLock(host.pid);
+      await other.all("COMMIT");
+      assert.deepEqual(n === 0 ? await approve : (await approve).outcome, n === 0 ? { error: "party_review_required" } : "unavailable", k.what);
+      let d = await s.durable();
+      assert.deepEqual([d.parties.map((p) => p.state), d.seats, d.calendars], [[n === 0 ? "pending" : "withdrawn"], 0, none], k.what);
+
+      // The approval has made its last write when the withdrawal arrives. The withdrawal waits behind it.
+      s = await pending();
+      other = await w.session(); host = await w.session();
+      const stop = await w.hold(AFTER_APPROVAL_WRITTEN);
+      approve = command(host, s, s.host, approval(s));
+      await w.waitingOnLock(host.pid);
+      const late = k.act(other, s);
+      await w.waitingTogether(host.pid, other.pid);
+      await stop.release();
+      assert.equal((await approve).outcome, "approved", k.what);
+      assert.ok(k.took(await late), k.what);
+      d = await s.durable();
+      if (n === 1) assert.deepEqual([d.parties.map((p) => p.state), d.seats, d.calendars], [["withdrawn"], 0, none], k.what);
+      else {
+        // CURRENT BEHAVIOUR, pinned (decision 7 in the README): a member's consent withdrawn after the host approved
+        // takes the outing off every member's calendar and leaves the party's places held until the booker withdraws.
+        assert.deepEqual([d.parties.map((p) => p.state), d.seats, d.calendars, d.consented], [["approved"], 2, none, [s.booker]], k.what);
+        assert.equal((await command(r.service, s, s.booker, { action: "withdraw", requestId: s.link })).outcome, "withdrawn");
+        assert.equal((await s.durable()).seats, 0);
+      }
+      assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_admission_receipts WHERE outing_id=$1 AND command->>'action'='request'", [s.outing]), 1, k.what);
+    }
   });
 });

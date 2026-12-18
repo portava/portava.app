@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { AFTER_CONFIRM_WRITES, AFTER_OPERATION_CONFIRMED, buddyWorld, type Appointment, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
+import { AFTER_ANSWER_SCHEDULES, AFTER_CONFIRM_WRITES, AFTER_OPERATION_CONFIRMED, buddyWorld, type Appointment, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
 
 type Json = Record<string, any>;
 
@@ -25,7 +25,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
   let w: World, r: BuddyWorld;
   before(async () => { w = await bookingOwnerWorld("buddy"); r = await buddyWorld(w); });
   afterEach(async () => { await w?.sweep(); });
-  after(async () => { await w?.close(); });
+  after(async () => { await r?.stopApi(); await w?.close(); });
 
   const buddyKey = "SELECT pg_advisory_xact_lock(hashtextextended($1::text,4023))";
   /** An appointment with an attested reservation the coordinator holds. */
@@ -91,7 +91,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     const first = a.execute(op, x);
     await w.waitingOnLock(x.pid);
     const second = a.execute(op, y);
-    await w.waitingOnLock(y.pid);
+    await w.waitingTogether(x.pid, y.pid);
     assert.deepEqual((await a.durable()).operations.map((o) => o.state), ["held"], "nothing is visible while both wait");
     await key.release();
     const [one, two] = await Promise.all([first, second]);
@@ -104,15 +104,17 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     const a = await r.appointment(), first = randomUUID(), second = randomUUID();
     const other = { effect: `other-${a.booking}`, reservation: `other-hold-${a.booking}`, approval: `other-approval-${a.booking}` };
     assert.equal(await a.attest(first), "recorded");
-    const rival = await a.attest(second, r.service, other);
-    console.log(`# buddy second attestation for one appointment -> ${JSON.stringify(rival)}`);
+    // A payer may attest more than one operation for an appointment. Only one of them can be reserved.
+    assert.equal(await a.attest(second, r.service, other), "recorded");
     const x = await w.session(), y = await w.session();
     const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
     const one = a.reserve(first, x), two = a.reserve(second, y, other);
-    await w.waitingOnLock(x.pid); await w.waitingOnLock(y.pid);
+    await w.waitingOnLock(x.pid); await w.waitingTogether(x.pid, y.pid);
     await row.release();
     const results = [await one, await two];
     assert.equal(results.filter((v) => v === "held").length, 1, JSON.stringify(results));
+    // The second reservation meets the appointment's one-reservation index. The route answers 409 plan_changed for it.
+    assert.match(String((results.find((v) => v !== "held") as Json).raised), /rab_one_owner_reservation/);
     const d = await settled(a, null);
     assert.deepEqual(d.operations.map((o) => o.state), ["held"]);
     // The loser cannot execute, now or after the winner confirms.
@@ -146,7 +148,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     const execute = a.execute(op, x);
     await w.waitingOnLock(x.pid);
     const fence = a.action(op, "fence", y);
-    await w.waitingOnLock(y.pid);
+    await w.waitingTogether(x.pid, y.pid);
     await seam.release();
     const done = await execute;
     assert.equal(done.state, "confirmed", JSON.stringify(done));
@@ -179,7 +181,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     const execute = a.execute(op, x);
     await w.waitingOnLock(x.pid);
     const withdraw = a.quote(buddy, a.providers[0]!, "withdraw", 0);
-    await w.waitingOnLock(buddy.pid);
+    await w.waitingTogether(x.pid, buddy.pid);
     await seam.release();
     const done = await execute;
     assert.equal(done.state, "confirmed", JSON.stringify(done));
@@ -401,7 +403,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     const execute = a.execute(op, x);
     await w.waitingOnLock(x.pid);
     const cancel = a.cancel(traveler);
-    await w.waitingOnLock(traveler.pid);
+    await w.waitingTogether(x.pid, traveler.pid);
     await stop.release();
     const done = await execute;
     assert.equal(done.state, "confirmed", JSON.stringify(done));
@@ -427,9 +429,14 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual([d.charges, d.confirmations], [1, [done.receipt]]);
     const read = await a.reconcile(op);
     assert.deepEqual([read.receipt, read.attempts.map((x: Json) => [x.state, x.capturedMinor])], [done.receipt, [["succeeded", 4000]]]);
-    // Recorded for Task 1, not asserted: this owner's guard checks each charge's amount, not how many attempts capture it.
-    const next = await a.charge(`attempt2-${op}`, r.service, 0, 2);
-    console.log(`# buddy charge guard | a second captured attempt of the attested amount, new key and attempt number -> ${JSON.stringify(next)}`);
+    // CURRENT BEHAVIOUR at the database layer, asserted so that a change shows: the table's guards check each
+    // charge's amount, key and attempt number, not how many attempts capture the amount. A second captured attempt
+    // with a new key and attempt number is stored. Rent-a-Buddy checkout is what refuses it, before any row is
+    // written (services/payments/bookingPayments/checkout.ts, 17bb5c3d4); the confirmation is unchanged either way.
+    assert.equal(await a.charge(`attempt2-${op}`, r.service, 0, 2), "charged");
+    d = await a.durable();
+    assert.deepEqual([d.charges, d.confirmations], [2, [done.receipt]]);
+    assert.deepEqual((await a.reconcile(op)).attempts.map((x: Json) => [x.state, x.capturedMinor]), [["succeeded", 4000], ["succeeded", 4000]]);
     // A replacement cannot be offered over an unreconciled charge.
     assert.equal((await a.quote(r.service, a.providers[0]!, "release", 1)).receipt?.action, "release");
     await assert.rejects(a.offer(randomUUID(), 1, { booking: a.booking, quote: 1, generation: 2 }), /prior_payment_reconciliation_required/);
@@ -444,8 +451,8 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
       const x = await w.session(), y = await w.session();
       const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
       let reserve: Promise<unknown>, charge: Promise<unknown>;
-      if (first === "reserve") { reserve = a.reserve(op, x); await w.waitingOnLock(x.pid); charge = a.charge(`race-${op}`, y); await w.waitingOnLock(y.pid); }
-      else { charge = a.charge(`race-${op}`, y); await w.waitingOnLock(y.pid); reserve = a.reserve(op, x); await w.waitingOnLock(x.pid); }
+      if (first === "reserve") { reserve = a.reserve(op, x); await w.waitingOnLock(x.pid); charge = a.charge(`race-${op}`, y); await w.waitingTogether(x.pid, y.pid); }
+      else { charge = a.charge(`race-${op}`, y); await w.waitingOnLock(y.pid); reserve = a.reserve(op, x); await w.waitingTogether(y.pid, x.pid); }
       await row.release();
       assert.deepEqual([await reserve, await charge], ["held", { raised: "appointment_payment_review_required" }], `${first} arrives first`);
       const d = await settled(a, null);
@@ -460,7 +467,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     const execute = a.execute(op, x);
     await w.waitingOnLock(x.pid);
     const charge = a.charge(`race-${op}`, y);
-    await w.waitingOnLock(y.pid);
+    await w.waitingTogether(x.pid, y.pid);
     assert.equal((await a.durable()).charges, 0, "nothing is visible while both wait");
     await stop.release();
     const done = await execute;
@@ -475,7 +482,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     const doomed = b.execute(other, dying);
     await w.waitingOnLock(dying.pid);
     const refused = b.charge(`race-${other}`, z);
-    await w.waitingOnLock(z.pid);
+    await w.waitingTogether(dying.pid, z.pid);
     await w.kill(dying.pid);
     await stop.release();
     assert.match(String(((await doomed) as Json).raised), /terminat|Connection/i);
@@ -484,4 +491,92 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual([e.charges, e.operations.map((o) => o.state)], [0, ["held"]]);
   });
 
+
+  it("a buddy's answer to an unquoted request and the traveler's cancellation that cross: the cancellation stands, in both orders", async () => {
+    // rab_answer_open_request acts on a request the traveler stored earlier. The traveler's only withdrawal of it
+    // is the cancel route's compare-and-set update, which is the statement used here.
+    const a = await r.appointment();
+    {
+      // The cancellation is first and not yet committed: the answer waits for it, then finds nothing to answer.
+      const q = await a.unquoted(), traveler = await w.session(), buddy = await w.session();
+      await traveler.all("BEGIN");
+      assert.equal(await q.cancel(traveler), 1);
+      const answer = q.answer(buddy);
+      await w.waitingOnLock(buddy.pid);
+      assert.equal(await q.status(), "requested", "nothing is visible while the cancellation is open");
+      await traveler.all("COMMIT");
+      assert.deepEqual(await answer, { outcome: "invalid_transition", status: "cancelled_by_traveler" });
+      assert.deepEqual(await q.row(), { status: "cancelled_by_traveler", confirmed: false, cancelled: true });
+      assert.deepEqual(await q.answer(), { outcome: "invalid_transition", status: "cancelled_by_traveler" }, "and again");
+    }
+    {
+      // The answer is first and has scheduled the request, not yet committed: the cancellation waits behind it.
+      const q = await a.unquoted(), traveler = await w.session(), buddy = await w.session();
+      const key = await w.hold(AFTER_ANSWER_SCHEDULES);
+      const answer = q.answer(buddy);
+      await w.waitingOnLock(buddy.pid);
+      const cancel = q.cancel(traveler);
+      await w.waitingTogether(buddy.pid, traveler.pid);
+      assert.equal(await q.status(), "requested", "nothing is visible while both wait");
+      await key.release();
+      assert.equal(((await answer) as Json).outcome, "ok");
+      // The buddy is told the request was accepted. The cancellation then applies to the scheduled booking, as it would a minute later.
+      assert.equal(await cancel, 1);
+      assert.deepEqual(await q.row(), { status: "cancelled_by_traveler", confirmed: true, cancelled: true });
+      assert.deepEqual(await q.answer(), { outcome: "invalid_transition", status: "cancelled_by_traveler" }, "a late answer cannot bring it back");
+    }
+    // Neither request touched the appointment the coordinator holds, the trip or anyone's calendar.
+    const d = await a.durable();
+    assert.deepEqual([d.status, d.confirmations, d.entries, d.calendar, d.charges], ["requested", [], [], 0, 0]);
+  });
+
+  it("through the mounted route and one real sweeper pass: one confirmation, one trip entry, the same receipt on replay, nothing sent outside", async () => {
+    const a = await r.appointment(), op = randomUUID(), api = await r.api();
+    const path = `/rent-a-buddy/coordination/${a.booking}`;
+    const reservation = { operation: op, effect: a.terms.effect, review: a.reviewed, reservation: a.terms.reservation, approval: a.terms.approval,
+      amountMinor: a.terms.amount, currency: "USD", validUntil: a.validUntil() };
+    await a.open();
+    try {
+      // Someone who is not this traveler's coordinator gets nothing from the route.
+      assert.deepEqual(await api.post(a.providers[1]!, path, { action: "review" }), { status: 403, body: { error: "source_not_authorized" } });
+      const reviewed = await api.post(a.coordinator, path, { action: "review" });
+      assert.deepEqual([reviewed.status, reviewed.body?.review], [200, a.reviewed], "the route shows the coordinator the scope the fixture reviewed");
+      assert.deepEqual(await api.post(a.treasury, `${path}/payer-reservation`, { ...reservation, coordinator: a.coordinator, payer: a.traveler, collectionOwner: "rab_booking_payments" }),
+        { status: 200, body: "recorded" });
+      assert.deepEqual(await api.post(a.coordinator, path, { action: "reserve", ...reservation }), { status: 200, body: "held" });
+      // A sweeper pass over a held reservation writes nothing.
+      assert.equal((await api.tick()).ran, true);
+      let d = await a.durable();
+      assert.deepEqual([d.status, d.operations.map((o) => o.state), d.confirmations, d.entries, d.calendar], ["requested", ["held"], [], [], 0]);
+
+      // Execute: the route reads the operation, recomputes the proof from current inventory and asks the owner.
+      const done = await api.post(a.coordinator, path, { action: "execute", operation: op });
+      assert.deepEqual([done.status, done.body?.state, done.body?.receipt?.action], [200, "confirmed", "confirm"], JSON.stringify(done.body));
+      d = await a.durable();
+      assert.deepEqual([d.status, d.confirmations, d.operations.map((o) => o.state), d.entries], ["scheduled", [done.body!.receipt], ["confirmed"], []],
+        "confirmed, and the trip entry is the sweeper's to write");
+      const noticed = d.notices;
+
+      // The production sweeper, started and stopped as the server does. Its pass writes the trip entry.
+      const pass = await api.tick();
+      assert.deepEqual([pass.ran, pass.status.consecutiveFailures], [true, 0], JSON.stringify(pass));
+      d = await a.durable();
+      assert.deepEqual([d.entries, d.calendar, d.projections], [[{ title: "Buddy appointment", status: "confirmed" }], 1, 1]);
+
+      // Replays: the route again, the sweeper again, the owner called directly. One of everything.
+      const again = await api.post(a.coordinator, path, { action: "execute", operation: op });
+      assert.deepEqual([again.status, again.body], [200, done.body], "the replay is answered from the stored receipt");
+      assert.equal((await api.tick()).ran, true);
+      assert.equal((await a.execute(op)).receipt?.recordedAt, done.body!.receipt.recordedAt);
+      const other = await api.post(a.coordinator, path, { action: "execute", operation: randomUUID() });
+      assert.deepEqual([other.status, other.body?.state], [200, "unknown"], "an operation nobody reserved confirms nothing");
+      d = await a.durable();
+      assert.deepEqual([d.status, d.confirmations, d.entries, d.calendar, d.projections, d.notices, d.charges],
+        ["scheduled", [done.body!.receipt], [{ title: "Buddy appointment", status: "confirmed" }], 1, 1, noticed, 0]);
+
+      // The process could reach only the loopback database bridge. It tried nothing else, and no call failed or went unmodelled.
+      // The one refused call is the stranger's review above.
+      assert.deepEqual(await api.report(), { outside: [], unmodelled: [], failed: ["POST /rest/v1/rpc/rab_owner_review :: P0001 source_not_authorized"] });
+    } finally { await a.close(); }
+  });
 });
