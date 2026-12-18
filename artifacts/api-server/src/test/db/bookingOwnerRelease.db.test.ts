@@ -98,7 +98,7 @@ describe("Roam assisted-offer release recovery", { skip: !HAVE_DB }, () => {
     const one = b.release(x);
     await w.waitingOnLock(x.pid);
     const two = b.release(y);
-    await w.waitingOnLock(y.pid);
+    await w.waitingTogether(x.pid, y.pid);
     await settled(b, null);
     await second.release();
     const [first, other] = await Promise.all([one, two]);
@@ -135,7 +135,7 @@ describe("Roam assisted-offer release recovery", { skip: !HAVE_DB }, () => {
     await w.waitingOnLock(x.pid);
     // The first traveler's ticket is decided inside the release. Their withdrawal queues behind it.
     const withdrawn = b.recovery(b.travelers[0]!, "consent", { lane: "early", enabled: false }, traveler);
-    await w.waitingOnLock(traveler.pid);
+    await w.waitingTogether(x.pid, traveler.pid);
     await second.release();
     assert.deepEqual(outcomes(await release), ["approved", "approved"]);
     assert.deepEqual(await withdrawn, { enabled: false });
@@ -203,7 +203,7 @@ describe("Roam assisted-offer release recovery", { skip: !HAVE_DB }, () => {
     const release = b.release(x);
     await w.waitingOnLock(x.pid);
     const file = b.recovery(b.travelers[2]!, "file", { token: b.tokens[2] }, late);
-    await w.waitingOnLock(late.pid);
+    await w.waitingTogether(x.pid, late.pid);
     await second.release();
     assert.deepEqual(outcomes(await release), ["approved", "approved"]);
     assert.deepEqual(await file, { error: "offer_unavailable" });
