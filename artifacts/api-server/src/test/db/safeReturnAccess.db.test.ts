@@ -182,6 +182,12 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     });
   }
 
+  it("an account that is deleted while its sign-in record still exists shows nothing", async () => {
+    const s = await shared();
+    await sql(`UPDATE public.profiles SET account_status='deleted' WHERE id='${s.owner}'`);
+    withheld(await s.view(), "deleted account");
+  });
+
   it("a suspended contact is refused, and reads nothing", async () => {
     const s = await shared();
     await sql(`INSERT INTO public.user_account_states (user_id,state) VALUES ('${s.friend}','suspended')`);

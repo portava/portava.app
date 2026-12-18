@@ -425,10 +425,7 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
         });
       }
       const gate = await tripOperationalProjectionsGate(sc);
-      if (!visible) {
-        safetyPoints = unread("whose Safe Return may be shown could not be read");
-        safetyLogisticsReading = "not assembled: the trip roster or block state could not be read";
-      } else if (!gate.enabled) {
+      if (!visible) { safetyPoints = unread("whose Safe Return may be shown could not be read"); safetyLogisticsReading = "not assembled: the trip roster or block state could not be read"; } else if (!gate.enabled) {
         safetyPoints = ok(points);
         safetyLogisticsReading = `safety points only; transport endpoints not read: ${describeOperationalGate(gate)}`;
       } else {

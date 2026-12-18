@@ -221,8 +221,8 @@ router.post("/me/location-state", async (req, res) => {
   // (`coords.observedAt`) gets that instant as `last_known_at`, and a fix
   // older than the one already stored is NOT written over it: a phone that
   // was offline for an hour and replays its last fix on reconnect must not
-  // move the traveller back in time. The rest of the patch (permission,
-  // place, manual city) still applies. A client that sends no observedAt is
+  // move the traveller back in time. The rest of the patch (permission, a
+  // picked city) still applies, not its place. A client that sends no observedAt is
   // the legacy shape: the server's receipt time, exactly as before.
   let staleObservation: { observedAt: string; storedLastKnownAt: string } | null = null; let observedFix: string | null = null;
   if (lat != null) {
@@ -258,6 +258,7 @@ router.post("/me/location-state", async (req, res) => {
     if (manualCity) patch.manual_selected_at = now;
   } else if (lat != null && !staleObservation && source?.startsWith("gps")) { patch.manual_city = null; patch.manual_country = null; } // a written GPS fix replaces a manual city as the client's own state does, even from a client that does not say so: the published web bundle and the installed iPhone build send no manualCity key on a GPS save, and a surviving manual_city is restored first on every relaunch
 
+  // Conditional on no newer fix being held by now: see saveLocationPatch.
   const { error, overtakenBy } = await saveLocationPatch(sc, patch, observedFix, staleObservation !== null);
   if (overtakenBy) staleObservation = { observedAt: observedFix!, storedLastKnownAt: overtakenBy };
 
