@@ -52,17 +52,26 @@ function entryId({ provider, reference, sequence, phase }: Entry): string {
 
 function parseEntry(metadata: any): Entry {
   const { provider, reference, sequence, phase } = metadata ?? {};
-  if (typeof provider !== 'string' || typeof reference !== 'string' || !reference || !Number.isInteger(sequence) || sequence < 1
+  if (typeof provider !== 'string' || typeof reference !== 'string' || !reference || !Number.isSafeInteger(sequence) || sequence < 1
     || !['dispatched', 'accepted', 'not_performed'].includes(phase)) throw new Error('Identity redaction record is unreadable');
   return { provider, reference, sequence, phase };
 }
 
 /** The last word on each reference. An answer outranks the dispatch it answers. */
 export function redactionStates(rows: ReadonlyArray<{ metadata: unknown }>): Array<RedactionTarget & { sequence: number; state: Phase }> {
+  // Rows arrive in UUID order. Reconstruct dispatch before answer for each
+  // attempt. A later attempt requires proof that the earlier send did nothing.
   const latest = new Map<string, Entry>();
-  for (const row of rows) {
-    const entry = parseEntry(row.metadata), key = JSON.stringify([entry.provider, entry.reference]), held = latest.get(key);
-    if (!held || entry.sequence > held.sequence || (entry.sequence === held.sequence && held.phase === 'dispatched')) latest.set(key, entry);
+  const ordered = rows.map(row => parseEntry(row.metadata)).sort((a, b) =>
+    a.sequence - b.sequence || Number(b.phase === 'dispatched') - Number(a.phase === 'dispatched'));
+  for (const entry of ordered) {
+    const key = JSON.stringify([entry.provider, entry.reference]);
+    const held = latest.get(key);
+    const valid = entry.phase === 'dispatched'
+      ? (!held ? entry.sequence === 1 : held.phase === 'not_performed' && entry.sequence === held.sequence + 1)
+      : held?.phase === 'dispatched' && held.sequence === entry.sequence;
+    if (!valid) throw new Error('Identity redaction history is unreadable');
+    latest.set(key, entry);
   }
   return [...latest.values()].map(({ phase, ...entry }) => ({ ...entry, state: phase }));
 }

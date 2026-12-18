@@ -137,6 +137,22 @@ describe('identity vendor journal', () => {
     assert.throws(() => redactionStates([{ metadata: { ...target, sequence: 1, phase: 'maybe' } }]));
     assert.throws(() => redactionStates([{ metadata: null }]));
   });
+  it('refuses contradictory, incomplete or out-of-order vendor attempts before any repeat send', async () => {
+    const row = (sequence: number, phase: string) => ({
+      id: sequence + phase, target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION,
+      metadata: { ...target, sequence, phase },
+    });
+    const sent = row(1, 'dispatched'), no = row(1, 'not_performed'), yes = row(1, 'accepted');
+    const next = row(2, 'dispatched');
+    for (const rows of [[sent, no, yes], [yes, sent, no], [no], [sent, next], [yes, sent, next],
+      [sent, no, row(3, 'dispatched')], [row(Number.MAX_SAFE_INTEGER + 1, 'dispatched')]]) {
+      let calls = 0;
+      const journal = identityRedactionJournal(store({ moderation_actions: rows }).client, USER, claim);
+      await assert.rejects(journal.once(target, async () => { calls++; }), /unreadable/);
+      assert.equal(calls, 0);
+    }
+    assert.deepEqual(redactionStates([next, no, sent]), [{ ...target, sequence: 2, state: 'dispatched' }]);
+  });
   it('covers a reference whose verification row is already gone, and names only what is unresolved', async () => {
     const db = store({ identity_verifications: [{ id: '1', user_id: USER, provider: 'stripe', provider_verification_ref: 'vs_kept' }],
       moderation_actions: [{ id: '0', target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, metadata: { provider: 'stripe', reference: 'vs_gone', sequence: 1, phase: 'dispatched' } }] });
@@ -226,9 +242,10 @@ describe('deletion report', () => {
   });
   it('counts unanswered storage and vendor requests, and gives up rather than guess', async () => {
     const event = (id: string, event_type: string, path: string) => ({ id, media_asset_id: 'm', actor_user_id: USER, event_type, details: { path } });
-    const redaction = (reference: string, phase: string) => ({ id: reference, target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference, sequence: 1, phase } });
+    const redaction = (reference: string, phase: string) => ({ id: reference + phase, target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference, sequence: 1, phase } });
     const rows = { ...fence, media_asset_lifecycle_events: [event('1', 'purge_object_started', 'a'), event('2', 'purge_object_absent', 'a'), event('3', 'purge_object_started', 'b')],
-      moderation_actions: [redaction('vs_1', 'accepted'), redaction('vs_2', 'dispatched'), redaction('vs_3', 'not_performed')] };
+      moderation_actions: [redaction('vs_1', 'dispatched'), redaction('vs_1', 'accepted'), redaction('vs_2', 'dispatched'),
+        redaction('vs_3', 'dispatched'), redaction('vs_3', 'not_performed')] };
     const found = await read(world(claimed, rows));
     assert.deepEqual([found.evidence.mediaObjectsUnknown, found.evidence.identityVendor], [1, { accepted: 1, unknown: 1, notPerformed: 1 }]);
     assert.ok(['media_outcome_unknown', 'identity_vendor_outcome_unknown'].every(reason => found.reasons.includes(reason as never)));
