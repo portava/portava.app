@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { View, type ViewProps } from 'react-native';
 import { useVisibleEvent } from '../../features/eventMenu/useVisibleEvent.ts';
-import { discoveryViewKey, livePulseViewKey, isLivePulseSession, publishView } from '../../services/pendingVisibleEvidence.ts';
+import { discoveryViewKey, livePulseViewKey, isLivePulseSession, publishView, retireLivePulseView } from '../../services/pendingVisibleEvidence.ts';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
@@ -27,7 +27,9 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
     const owner = served ? captureMessagingOwnerRequest() : null;
     binding.current = owner && served ? { owner, item, token: served, session, surface } : null;
     return () => {
-      owner?.invalidate();
+      if (surface === 'live_pulse' && owner && served && session) {
+        retireLivePulseView(livePulseViewKey(item, served, session), owner);
+      } else owner?.invalidate();
       binding.current = null;
     };
   }, [item, served, session, surface, page]);

@@ -7,7 +7,9 @@
  */
 import React from 'react';
 import { AppState } from 'react-native';
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { LivePulseRail } from '../../LivePulseRail.tsx';
+import type { LivePulseItem } from '../../../services/livePulse.ts';
 import { fireRankOutcome } from '../../../hooks/useRankOutcome.ts';
 import { VisibleRecommendation } from '../VisibleRecommendation.tsx';
 import { EventMenuFlatList } from '../../../features/eventMenu/EventMenuScrollView.tsx';
@@ -34,7 +36,7 @@ jest.mock('../../../services/apiToken.ts', () => ({
 
 type Sent = { url: string; session: string | null; body: unknown };
 const sent: Sent[] = [];
-const replies: Array<(status: number) => void> = [];
+const replies: Array<(status: number, body?: unknown) => void> = [];
 const realFetch = global.fetch;
 const realBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 const realObserver = globalThis.IntersectionObserver;
@@ -66,8 +68,8 @@ beforeEach(() => {
   global.fetch = jest.fn((url: string, init: RequestInit) => {
     const headers = init.headers as Record<string, string>;
     sent.push({ url: String(url), session: sessionOf(headers.Authorization), body: init.body ? JSON.parse(String(init.body)) : null });
-    return new Promise(resolve => replies.push(status => resolve({ ok: status < 300, status, redirected: false, url: String(url),
-      headers: new Headers(), json: async () => ({}) } as unknown as Response)));
+    return new Promise(resolve => replies.push((status, body = {}) => resolve({ ok: status < 300, status, redirected: false, url: String(url),
+      headers: new Headers(), json: async () => body } as unknown as Response)));
   }) as unknown as typeof fetch;
   globalThis.IntersectionObserver = class {
     constructor(private readonly notify: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
@@ -228,4 +230,70 @@ describe('actions during a measured Discovery impression', () => {
     expect(sent).toHaveLength(1);
     await view.unmount();
   });
+});
+
+// An RSVP immediately refreshes the rail. The old observation can be in
+// flight after its card is gone, with the same event on the next poll.
+it.each(['same login', 'new login', 'refused view'])('Live Pulse refresh before visibility settles, %s', async mode => {
+  const session = 'ef032001-2111-4000-8000-000000000001';
+  const event: LivePulseItem = {
+    id: 'event:market', item_type: 'event', item_id: 'market', status_label: 'Upcoming', title: 'Market',
+    subtitle: null, city: null, starts_at: null, ends_at: null, people_count: null, user_relationship: null,
+    primary_action: { type: 'rsvp_event_going', label: 'Join market' }, secondary_action: null,
+    reason_labels: [], expires_at: null, is_joinable: true, recommendationId: A1,
+  };
+  const refresh = jest.fn();
+  const rail = (loading: boolean, next = false) => <LivePulseRail pulse={{
+    items: [next ? { ...event, recommendationId: A2 } : event], loading, error: null,
+    sessionId: next ? 'ef032001-2111-4000-8000-000000000002' : session,
+    refresh, dismiss: jest.fn(), changeContext: jest.fn(),
+  }} />;
+  const view = await render(rail(false));
+  const release = async (index: number) => {
+    expect(mockTokens).toHaveLength(index + 1);
+    await act(async () => mockTokens[index]!(observedOwnerAccessToken('traveler-a', 'a1')));
+    await flush();
+  };
+  await act(async () => readings[0]!(true));
+  await release(0);
+  await fireEvent.press(view.getByText('Join market'));
+  await release(1);
+  const claim = { surface: 'live_pulse', item_id: 'market', session_id: session, recommendation_id: A1 };
+  expect(sent).toEqual([
+    { url: 'https://api.lab.test/api/rank-events/visible', session: 'a1', body: claim },
+    { url: 'https://api.lab.test/api/events/market/rsvp', session: 'a1', body: { status: 'going' } },
+  ]);
+  await act(async () => replies[1]!(200, { status: 'going', eventId: 'market' }));
+  await flush();
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await view.rerender(rail(true));
+  await view.rerender(rail(false, true));
+  expect(mockTokens).toHaveLength(2);
+  if (mode === 'new login') { signOut(); login('traveler-a', 'a2'); }
+  await act(async () => replies[0]!(mode === 'refused view' ? 409 : 204));
+  await flush();
+  if (mode === 'same login') {
+    await release(2);
+    expect(sent.slice(2)).toEqual([{
+      url: 'https://api.lab.test/api/rank-events/outcome', session: 'a1',
+      body: { ...claim, outcome: 'rsvp', client_event_id: expect.any(String) },
+    }]);
+    await act(async () => replies[2]!(200));
+  } else {
+    expect(mockTokens).toHaveLength(2);
+    expect(sent).toHaveLength(2);
+  }
+  await view.unmount();
+});
+
+it('a Live Pulse view awaiting a token with no confirmed action retires with the card', async () => {
+  const view = await render(<EventMenuFlatList data={[A1]} keyExtractor={() => 'event'}
+    renderItem={({ item }) => <VisibleRecommendation item="market" surface="live_pulse"
+      token={item} session="ef032001-2111-4000-8000-000000000001" />} />);
+  await act(async () => readings[0]!(true));
+  expect(mockTokens).toHaveLength(1);
+  await view.unmount();
+  await act(async () => mockTokens[0]!(observedOwnerAccessToken('traveler-a', 'a1')));
+  await flush();
+  expect(sent).toHaveLength(0);
 });

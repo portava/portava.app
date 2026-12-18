@@ -141,7 +141,7 @@ export function fireRankOutcome(
       if (surface === 'live_pulse') {
         const issued = servedRecommendationId(recommendationId);
         if (!issued || !isLivePulseSession(sessionId)) return;
-        const pending = pendingFor(livePulseViewKey(itemId, issued, sessionId), owner);
+        const pending = pendingFor(livePulseViewKey(itemId, issued, sessionId), owner, 'confirmed-action');
         if (pending && (!await pending || !owner.isCurrent())) return;
       } else if (surface === 'discovery' && recommendationId && (outcome === 'save' || outcome === 'trip_add')) {
         const pending = pendingFor(discoveryViewKey(itemId, recommendationId), owner);
