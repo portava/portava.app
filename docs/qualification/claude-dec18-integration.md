@@ -50,3 +50,15 @@ Module tree bf0f030b09d6d775dd789caf52ebee0ed68b9258 matches bd31946c0. All four
 GitHub advertised 617 Claude heads. Every SHA matched the fetched refs. All ten remote heads ending in 20261218 and the 20 local dated heads are ancestors, including the later Android fixture change 473b16274 to keep local auth available. Current main 9cb623a50 is also an ancestor.
 
 Of the 617 remote tips, 242 are ancestors. Of the other 375, 356 date to August through November. The 19 December tips outside ancestry comprise 16 exact SHAs with [individual review decisions](claude-github-review-dec17.md) and the December 9 carryovers 9320f06b4, d1691fe44 and 9333bb784. Keep the [4075 and 4076 numbering conflicts](ci-ledger-dec18.md) separate from source integration. Ancestry alone cannot identify patches transferred through squash merges. The outstanding local tips also include the separate launch site and PR 827.
+
+### CI split and Layover reporting
+
+Integrated Claude aa89ed790 in 1b3a8b4a5. The four database runners select 62, 62, 62 and 61 ordinary files. The sorted union matched all 247 exactly once. Each fresh database runs the same mandatory postcondition amendment suite first. Existing zero-skip checks remain in place. The split is verified locally for selection, not yet for hosted outcomes.
+
+At 2d02b0312 the mixed-engine Layover report withholds all five decision metrics and preserves the truncation flag. The 449 focused API tests passed with the package's dummy local environment. The first run without that environment returned three configuration errors on route tests. API and mobile type checks, all eight canonical ledger tests, census integrity and freshness passed. This does not supply historical decision evidence for R-2.
+
+### Android Storage follow-up
+
+In [the 473b16274 emulator run](https://github.com/portava/portava.app/actions/runs/50258289985/job/155010816496), 3 of 6 Storage cases passed. The three parts matched all 10,542,000 bytes. Origin rejection and session replacement passed. JavaScript cancellation was not persisted, the notification tap produced an undefined abort reason, and the final case timed out despite Storage answering 200 after Home.
+
+The upload lifetime now records its first cause before dispatching abort, independent of AbortSignal.reason. The device driver checks launcher focus and additional bytes received while the app is behind Home, waits for Storage, then restores the activity for JavaScript verification. All 91 local transport and lifetime checks passed, including an abort signal without a reason. Mobile type checks passed with no change to the test diagnostic baseline. Require a new emulator run and physical device results before rollout.

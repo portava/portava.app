@@ -31,6 +31,12 @@ const storage = async (path, init = {}) => {
   return response;
 };
 const incomplete = new Set();
+const received = new Map();
+const completed = new Map();
+function requireLauncher() {
+  const focus = adb('shell', 'dumpsys', 'window').split('\n').find(line => line.includes('mCurrentFocus='));
+  if (!focus || !/launcher/i.test(focus)) throw new Error('Android launcher does not have focus');
+}
 const results = [];
 let finish;
 const finished = new Promise((resolve) => { finish = resolve; });
@@ -77,7 +83,25 @@ const harness = {
     return { aborted: incomplete.has(name) };
   },
   async 'tap-cancel'() { await tapCancel(); return {}; },
-  async home() { adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'); await sleep(1000); return {}; },
+  async home({ name }) {
+    // JS callbacks may pause behind Home. Observe the transfer from the host
+    // and return to the same activity only after Storage has responded.
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+    try {
+      await sleep(1000);
+      requireLauncher();
+      const atHome = received.get(name) ?? 0;
+      if (completed.has(name)) throw new Error('Storage already answered before Home');
+      for (let i = 0; i < 900 && !completed.has(name); i++) await sleep(100);
+      requireLauncher();
+      const bytes = received.get(name) ?? 0;
+      if (completed.get(name) !== 200 || bytes <= atHome) throw new Error('no successful transfer while behind Home');
+      log(`Home verified: ${bytes - atHome} additional bytes received before Storage HTTP 200`);
+      return {};
+    } finally {
+      adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+    }
+  },
   async result(result) { results.push(result); log(`${result.ok ? 'PASS' : 'FAIL'} ${result.name} (${result.ms} ms) ${JSON.stringify(result.detail ?? null)}`); return {}; },
   async done(summary) { finish(summary); return {}; },
 };
@@ -96,6 +120,7 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
   const name = url.pathname.split('/').pop();
   const { host: _host, ...headers } = req.headers;
   const upstream = http.request(new URL(req.url, STORAGE), { method: req.method, headers }, (answer) => {
+    completed.set(name, answer.statusCode);
     log(`storage answered ${answer.statusCode} for ${name}`);
     res.writeHead(answer.statusCode, answer.headers); answer.pipe(res);
   });
@@ -103,6 +128,7 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
   res.on('close', () => { if (!req.complete) { incomplete.add(name); upstream.destroy(); } });
   try {
     for await (const chunk of req) {
+      received.set(name, (received.get(name) ?? 0) + chunk.length);
       if (!upstream.write(chunk)) await new Promise((resolve) => { upstream.once('drain', resolve); upstream.once('close', resolve); });
       // "slow-" objects take about 25 s for 4 MiB, long enough to act on mid-transfer.
       if (name.startsWith('slow-')) await sleep(Math.ceil((chunk.length / (4 * 1024 * 1024)) * 25_000));

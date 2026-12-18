@@ -299,3 +299,22 @@ it('exhausted retries still deliver a structured failure outcome', async () => {
  await queue.resumePending();await queue.resumePending();
  assert.deepEqual(events,['upload_failed']);assert.equal((await queue.list())[0]!.stage,'failed');
 });
+
+it('retains the first cancellation cause when native AbortSignal lacks reason', async () => {
+  for (const cause of ['user', 'session', 'disposed'] as const) {
+    const { lifetime, change } = ownerFixture();
+    Object.defineProperty(lifetime.signal, 'reason', { value: undefined });
+    const { native } = nativeFixture();
+    const calls: string[] = [];
+    native.cancelOwnerAsync = async key => { calls.push('cancel:' + key); };
+    native.clearAsync = async key => { calls.push('clear:' + key); };
+    await androidUploadTasks(native, lifetime, 'https://storage.example');
+    if (cause === 'user') lifetime.cancel();
+    if (cause === 'session') change();
+    lifetime.dispose();
+    lifetime.cancel();
+    assert.equal(lifetime.signal.aborted, true);
+    assert.equal(lifetime.abortReason, cause);
+    assert.deepEqual(calls, [(cause === 'user' ? 'cancel:' : 'clear:') + lifetime.key]);
+  }
+});
