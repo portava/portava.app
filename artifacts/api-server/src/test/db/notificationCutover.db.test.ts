@@ -343,7 +343,16 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
 
   after(async () => {
     for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-    if (gateway && gateway.exitCode === null) { const gone = once(gateway, "exit"); gateway.kill("SIGTERM"); await gone; }
+    // PostgREST can remain alive after SIGTERM while draining the test pool.
+    // Reap only this suite's child, even after a signal-only exit.
+    const child = gateway;
+    if (child?.pid && child.exitCode === null && child.signalCode === null) {
+      const gone = once(child, "exit");
+      const force = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      }, 5000);
+      try { child.kill("SIGTERM"); await gone; } finally { clearTimeout(force); }
+    }
     await new Promise<void>((done) => sink ? sink.close(() => done()) : done());
     try { admin(`DROP DATABASE IF EXISTS "${CLONE}" WITH (FORCE);`); } finally { useDatabase(null); rmSync(dir, { recursive: true, force: true }); }
   });
