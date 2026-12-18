@@ -193,6 +193,26 @@ alert your host. Please contact them directly." (`NEED_HELP_NOBODY_ALERTED` in
 text and does not yet read `hostAlerted`; that client change is not in this
 branch.
 
+**L. What `acknowledged` says when nobody could be alerted.** Today the
+answer is 200 `acknowledged: true` in every case, and
+`circleNeedHelpAlertSilence.test.ts` pins that on purpose. Installed apps do
+not read `hostAlerted`: they show "Alert sent to the host" for any
+`acknowledged: true`, and "Alert not sent" with a pointer to Safe Return
+otherwise. Proposed, not built: keep status 200 and the presence row, and
+answer `acknowledged: false` in the three cases where no host could be
+alerted (the notice could not be stored, the host could not be read, no host
+is on record). Tried locally, it changes that one pinned test and no other
+older test.
+
+Two things follow from L and are also open:
+
+- The presence row (`needs_help = true`) is written before the alert, so the
+  circle sees that help is needed while the asker is told the alert was not
+  sent. If L is accepted, the message should say so.
+- When the caller is the host, the answer is `acknowledged: true`,
+  `hostAlerted: false`, with the message "We're alerting your host". That
+  wording is wrong for a host. Not changed here.
+
 **Open, not changed here (each needs one rule):**
 
 - A host who had already blocked the member before the need-help request is
