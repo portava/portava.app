@@ -1059,6 +1059,20 @@ const EXEMPT = [
   },
 
   {
+    file: 'src/test/trailPlanningFundingContract.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for the read-only planner funding view (planningFundingView). It builds the REAL ' +
+      '@supabase/supabase-js client so each read RPC is asserted as production sends it, but it CANNOT DIAL ' +
+      'SUPABASE: createClient is given an injected fetch that asserts the request and answers it in-process, ' +
+      'and that fetch is the only transport the client has. The URL is the literal loopback discard port ' +
+      '"http://127.0.0.1:1", written in the file and never read from the environment; the key is the literal ' +
+      '"fixture". It names no Supabase credential variable. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the ' +
+      'injected fetch is ever removed, or the URL ever comes from the environment, the exemption is void and ' +
+      'this file must import the guard.',
+  },
+
+  {
     file: 'src/test/trailExtendedDeparture.test.ts',
     pinnedTestEnv: true,
     reason:

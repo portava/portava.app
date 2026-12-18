@@ -1402,7 +1402,7 @@ const DIRECT_READS = [
   },
   {
     file: 'services/passport/StampAwardEngine.ts', flag: 'stamp_system_v2_enabled',
-    reason: `Read directly, error branch ${V}: catch → \`{ awarded: false, reason: "feature_disabled" }\`. Fail-closed, and documented as such in situ.`,
+    reason: `Read directly, error branch ${V}: error or catch → \`{ awarded: false, reason: "switch_unreadable" }\` (an off switch is \`feature_disabled\`). Fail-closed, and documented as such in situ.`,
   },
   {
     file: 'services/passport/StampAwardEngine.ts', flag: 'passport_stamps_enabled',

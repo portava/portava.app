@@ -1054,6 +1054,7 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   trip_return_invitations: { classification: "unapplied", note: "4328_trip_return_invitations.sql records fresh invitations following departure. Absent from the 20261109 snapshot. Verify on the target before enabling returns and the 4329 chat trigger." },
   safe_return_start_receipts: { classification: "unapplied", note: "4360_safe_return_start_receipts.sql records timer activation in the start transaction. Absent from the 20261109 snapshot. Verify the trigger, owner-only access, 4361 review and recovery on the intended target before rollout." },
   notification_dispatch_pending: { classification: "unapplied", note: "4362_notification_atomic_delivery.sql records pending delivery with the original notice. Absent from the 20261109 snapshot. Verify service-role access, atomic writes, worker recovery and a drained rollback on the intended target before switching producers." },
+  rab_review_effects: { classification: "unapplied", note: "Created by 4380_rab_review_release_effects.sql (Master v2, PR #832 RAB review release); local disposable database only, awaiting the release owner's target press before the API that reads it." },
 };
 
 /**

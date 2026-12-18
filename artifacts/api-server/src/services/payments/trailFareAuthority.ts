@@ -209,7 +209,7 @@ interface CountedLine {
 // persists processor observations and carrier releases. A read-only caller keeps
 // an unrecorded release at its full value and reports it as unrecorded.
 async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[],nativeOnly:NativeShare[],owners:TrailFareOwners|undefined,persist:boolean,
-  trace?:Trace) {
+  trace?:Trace, onCredit?:(line:CreditedFareLine)=>void) {
   const totals=new Map<string,bigint>();
   const obligations=new Map<string,bigint>();
   const lines=new Map<History|NativeShare,CountedLine>();
@@ -266,6 +266,8 @@ async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[]
       credited.add(l.line);
       selected+=value;
       counted.selected=true;
+      onCredit?.({line:l.line,source:'instruction',issuer:proof.p.issuer,booking:proof.p.booking,receipt:proof.p.receipt,
+        currency:row.currency,amount_minor:value.toString(),valid_until:proof.p.until});
       if(!row.withdrawn && row.until>Math.floor(Date.now()/1000)) pendingReceipts.delete(row);
     }
   }
@@ -288,6 +290,8 @@ async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[]
       credited.add(l.line);
       selected+=original;
       counted.selected=true;
+      onCredit?.({line:l.line,source:'native',issuer:proof.p.issuer,booking:proof.p.booking,receipt:proof.p.receipt,
+        currency:row.currency,amount_minor:original.toString(),valid_until:proof.p.until});
       pendingReceipts.delete(row);
     }
   }
@@ -303,7 +307,7 @@ const serviceEvidence=z.object({known:z.string().regex(/^\d+$/),selected:z.strin
     .min(1).optional()}).strict();
 
 export async function personalFareExposure(scope:FareScope,reviewed:{version:string;generation?:number;quote:string;currency:string;my_amount:number;
-  my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string},receiptsCurrent:boolean)=>void) {
+  my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string},receiptsCurrent:boolean)=>void, onCredit?:(line:CreditedFareLine)=>void) {
   // Load both sets in one database snapshot so a concurrent payer registration
   // cannot remove a share from one read before it appears in the other.
   const snapshot=await rpc('trail_fare_instruction',{actor:scope.actor,target:scope.target,request_id:null,op:'budget',p:{}});
@@ -311,7 +315,7 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
     await rpc('trail_service_evidence',{actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency}));
   const rows=z.array(instruction).parse(snapshot.instructions);
   const nativeOnly=z.array(nativeShare).parse(snapshot.native);
-  const {totals,obligations,selected,pendingReceipts}=await countObligations(scope,reviewed,rows,nativeOnly,owners,true);
+  const {totals,obligations,selected,pendingReceipts}=await countObligations(scope,reviewed,rows,nativeOnly,owners,!onCredit,undefined,onCredit);
   onSnapshot?.(snapshot,service,pendingReceipts.size===0);
   const amounts=[...totals].sort(([a],[b])=>a.localeCompare(b)).map(([currency,value])=>({currency,amount_minor:value.toString()}));
   // An original charge that cannot be established is never read as released.
@@ -619,6 +623,34 @@ async function fundingPass(request:TrailFundingScope&{actor:string},visits:reado
   if(!owed || !held || !exposure) return null;
   return {plan:raw,snapshot:{scope,complete:incomplete.size===0,incomplete:[...incomplete].sort(),observed,until,
     commitments:owed,reserves:held,exposure,credits,withheld}};
+}
+
+/** One funded line the exposure read credited to the selected plan: exactly once, to its own payer. */
+export interface CreditedFareLine {line:number;source:'instruction'|'native';issuer:string;booking:string;receipt:string;
+  currency:string;amount_minor:string;valid_until:number}
+
+/**
+ * Read-only funding view for the planner (Codex owns combination search and the
+ * final itinerary evaluation). For one payer and the reviewed currency it reports
+ * the payer's limit and protected reserve, the exposure already carried, holds
+ * elsewhere, the exact funded lines that the selected alternative may credit
+ * (receipt identity and how long that evidence stays current), and the remaining
+ * headroom; other private currency limits are reported separately and never
+ * offset. It is personalFareExposure's own computation: stale, ambiguous,
+ * revoked or uncertain evidence credits nothing, unrelated obligations stay
+ * charged, and a line is credited once even when an instruction and a carrier
+ * record both name it. It reads only: it never opens, holds or charges anything.
+ */
+export async function planningFundingView(scope:FareScope,reviewed:Parameters<typeof personalFareExposure>[1],owners?:TrailFareOwners) {
+  const lines:CreditedFareLine[]=[];
+  const result=await personalFareExposure(scope,reviewed,owners,undefined,l=>lines.push(l));
+  const b=result.fare_budget, facts=reviewed.my_facts;
+  if(!b || !facts) return null;
+  return {read_only:true as const,payer:scope.actor,trip:scope.target,request:scope.request_id,version:reviewed.version,
+    quote:reviewed.quote,generation:reviewed.generation??null,currency:b.currency,limit_minor:String(facts.budget_minor),
+    reserve_minor:String(facts.reserve_minor),planned_minor:String(reviewed.my_amount),existing_exposure_minor:b.known_exposure_minor,
+    party_reserved_minor:b.party_reserved_minor,selected_credit_minor:b.selected_credit_minor,remaining_minor:b.remaining_minor,
+    credited_lines:lines.sort((x,y)=>x.line-y.line),other_currencies:result.additional_fare_budgets??[]};
 }
 
 export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {

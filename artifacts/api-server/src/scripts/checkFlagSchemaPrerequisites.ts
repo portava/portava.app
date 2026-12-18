@@ -460,6 +460,7 @@ export const KNOWN: Record<string, Known> = {
       "rab_reopen_gap()",
       "rab_repair_trip_projection()",
       "rab_request_flexible_times()",
+      "rab_review_effects_backlog()",
       "rab_review_segment_correction()",
       "rab_session_agenda()",
       "rab_slot_watches",

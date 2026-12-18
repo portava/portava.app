@@ -427,13 +427,13 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | PUT | `/api/postcards/:id/event-link` | `artifacts/api-server/src/routes/postcards.ts:1225` |
 | POST | `/api/postcards/sweep-orphans` | `artifacts/api-server/src/routes/postcards.ts:1337` |
 | POST | `/api/posts/:postId/location-event` | `artifacts/api-server/src/routes/posts.ts:2203` |
-| POST | `/api/rent-a-buddy/bookings/:bookingId/change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7338` |
+| POST | `/api/rent-a-buddy/bookings/:bookingId/change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7341` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/pay-deposit` | `artifacts/api-server/src/routes/rentABuddy.ts:2151` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/pay-full` | `artifacts/api-server/src/routes/rentABuddy.ts:2161` |
 | GET | `/api/rent-a-buddy/bookings/:bookingId/refund-eligibility` | `artifacts/api-server/src/routes/rentABuddy.ts:3793` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/report-no-show` | `artifacts/api-server/src/routes/rentABuddySpec.ts:802` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/reschedule` | `artifacts/api-server/src/routes/rentABuddy.ts:3652` |
-| POST | `/api/rent-a-buddy/bookings/:bookingId/respond-change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7458` |
+| POST | `/api/rent-a-buddy/bookings/:bookingId/respond-change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7461` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/route-change/:changeId/approve` | `artifacts/api-server/src/routes/rentABuddy.ts:3307` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/route-change/:changeId/decline` | `artifacts/api-server/src/routes/rentABuddy.ts:3355` |
 | GET | `/api/rent-a-buddy/bookings/:bookingId/safety-checkins` | `artifacts/api-server/src/routes/rentABuddySpec.ts:728` |
@@ -623,14 +623,14 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/admin/venues/reported` | `artifacts/api-server/src/routes/admin.ts:438` |
 | PATCH | `/api/admin/visuals/feature-flags/:flag` | `artifacts/api-server/src/routes/adminVisuals.ts:525` |
 | POST | `/api/internal/activity-events` | `artifacts/api-server/src/routes/notifications.ts:473` |
-| POST | `/api/internal/buddy-requests/expire` | `artifacts/api-server/src/routes/rentABuddy.ts:7183` |
+| POST | `/api/internal/buddy-requests/expire` | `artifacts/api-server/src/routes/rentABuddy.ts:7186` |
 | POST | `/api/internal/deletion-requests/execute-due` | `artifacts/api-server/src/routes/profile.ts:1627` |
 | POST | `/api/internal/notifications` | `artifacts/api-server/src/routes/notifications.ts:400` |
 | POST | `/api/internal/notifications/digest` | `artifacts/api-server/src/routes/notifications.ts:454` |
 | POST | `/api/internal/notifications/expire` | `artifacts/api-server/src/routes/notifications.ts:510` |
 | POST | `/api/internal/notifications/send` | `artifacts/api-server/src/routes/notifications.ts:424` |
 | POST | `/api/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1800` |
-| GET | `/api/rent-a-buddy/admin/bookings/:bookingId/sensitive` | `artifacts/api-server/src/routes/rentABuddy.ts:6769` |
+| GET | `/api/rent-a-buddy/admin/bookings/:bookingId/sensitive` | `artifacts/api-server/src/routes/rentABuddy.ts:6772` |
 | GET | `/api/rent-a-buddy/admin/buddies/pending` | `artifacts/api-server/src/routes/rentABuddySpec.ts:991` |
 | GET | `/api/rent-a-buddy/admin/buddy-reports` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2162` |
 | GET, POST | `/api/rent-a-buddy/admin/category-status` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1739` |
@@ -648,7 +648,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/rent-a-buddy/admin/reviews` | `artifacts/api-server/src/routes/rentABuddy.ts:5342` |
 | POST | `/api/rent-a-buddy/admin/reviews/:reviewId/approve` | `artifacts/api-server/src/routes/rentABuddy.ts:5224` |
 | POST | `/api/rent-a-buddy/admin/reviews/:reviewId/reject` | `artifacts/api-server/src/routes/rentABuddy.ts:5284` |
-| POST | `/api/rent-a-buddy/admin/run-risk-scan` | `artifacts/api-server/src/routes/rentABuddy.ts:6552` |
+| POST | `/api/rent-a-buddy/admin/run-risk-scan` | `artifacts/api-server/src/routes/rentABuddy.ts:6553` |
 | GET | `/api/rent-a-buddy/admin/safety/events` | `artifacts/api-server/src/routes/rentABuddy.ts:5643` |
 | POST | `/api/rent-a-buddy/admin/users/:userId/force-full-in-app` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2689` |
 | POST | `/api/rent-a-buddy/admin/users/:userId/force-public-meetup` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2667` |

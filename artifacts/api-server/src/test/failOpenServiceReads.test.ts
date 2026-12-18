@@ -82,8 +82,8 @@ describe("StampAwardEngine — passport_stamps_enabled kill switch", () => {
     assert.equal(r.awarded, false);
     assert.equal(
       r.reason,
-      "feature_disabled",
-      "an unreadable kill switch must be treated as thrown, not as absent",
+      "switch_unreadable",
+      "an unreadable kill switch must be treated as thrown (not as absent), and reported as unreadable (not as off)",
     );
   });
 
@@ -106,6 +106,64 @@ describe("StampAwardEngine — passport_stamps_enabled kill switch", () => {
     const sc = stampClient([V2_ON, { flag: "passport_stamps_enabled", enabled: true }]);
     const r = await awardStamp(sc, { userId: USER, definitionSlug: "city_explorer" });
     assert.equal(r.reason, "definition_not_found");
+  });
+});
+
+// Off vs unreadable, per read: the same fail-closed refusal (nothing awarded),
+// reported apart so monitoring can tell an intentional switch or a missing slug
+// from an outage.
+describe("StampAwardEngine — intentional refusal vs failed read", () => {
+  const award = (sc: any, log?: any) => awardStamp(sc, { userId: USER, definitionSlug: "city_explorer" }, log);
+
+  it("stamp_system_v2_enabled explicitly false → feature_disabled", async () => {
+    const r = await award(stampClient([{ flag: "stamp_system_v2_enabled", enabled: false }]));
+    assert.deepEqual([r.awarded, r.reason], [false, "feature_disabled"]);
+  });
+
+  it("stamp_system_v2_enabled row absent → feature_disabled (absent is off, not unreadable)", async () => {
+    const r = await award(stampClient([]));
+    assert.deepEqual([r.awarded, r.reason], [false, "feature_disabled"]);
+  });
+
+  it("stamp_system_v2_enabled read error → switch_unreadable", async () => {
+    const r = await award(stampClient([V2_ON], "stamp_system_v2_enabled"));
+    assert.deepEqual([r.awarded, r.reason], [false, "switch_unreadable"]);
+  });
+
+  it("stamp_system_v2_enabled read throws → switch_unreadable", async () => {
+    const sc = { from() { throw new Error("socket hang up"); } };
+    const r = await award(sc);
+    assert.deepEqual([r.awarded, r.reason], [false, "switch_unreadable"]);
+  });
+
+  it("passport_stamps_enabled explicitly false → feature_disabled; read error → switch_unreadable", async () => {
+    const off = await award(stampClient([V2_ON, { flag: "passport_stamps_enabled", enabled: false }]));
+    assert.equal(off.reason, "feature_disabled");
+    const unread = await award(stampClient([V2_ON], "passport_stamps_enabled"));
+    assert.equal(unread.reason, "switch_unreadable");
+  });
+
+  it("slug absent from a readable catalog → definition_not_found", async () => {
+    const r = await award(stampClient([V2_ON]));
+    assert.deepEqual([r.awarded, r.reason], [false, "definition_not_found"]);
+  });
+
+  it("catalog read error → definition_unavailable, and it is warn-logged like definition_not_found", async () => {
+    const sc = makeFailClosedClient({
+      rows: { feature_flags: [V2_ON], stamp_definitions: [] },
+      failOn: (ctx) => ctx.table === "stamp_definitions" ? { message: "server closed the connection unexpectedly", code: "08006" } : null,
+    });
+    const warnings: any[] = [];
+    const r = await award(sc, { warn: (obj: any) => warnings.push(obj) });
+    assert.deepEqual([r.awarded, r.reason], [false, "definition_unavailable"]);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].reason, "definition_unavailable");
+  });
+
+  it("an unreadable switch is warn-logged as switch_unreadable", async () => {
+    const warnings: any[] = [];
+    await award(stampClient([V2_ON], "stamp_system_v2_enabled"), { warn: (obj: any) => warnings.push(obj) });
+    assert.deepEqual(warnings.map((w) => w.reason), ["switch_unreadable"]);
   });
 });
 

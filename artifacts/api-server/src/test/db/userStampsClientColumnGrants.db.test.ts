@@ -226,9 +226,11 @@ describe("3520: the columns of user_stamps a client role may read (census: datab
     // 2076's user_stamps_live_award_unique keys unrevoked rows on
     // (user_id, stamp_definition_id, source_type, source_id), so the two rows
     // below carry distinct source_ids. source_id is also a granted column, so
-    // the probes read it.
-    exec(`INSERT INTO public.stamp_definitions (id, slug, name, stamp_type, category, is_active)
-            VALUES ('${DEFN}', 'us3520-probe-${DEFN.slice(0, 8)}', 'US3520 Probe', 'location', 'probe', true);
+    // the probes read it. The probe definition is repeatable: 4381 holds a
+    // non-repeatable stamp to one live copy per person, and these two rows are
+    // one person's two copies.
+    exec(`INSERT INTO public.stamp_definitions (id, slug, name, stamp_type, category, is_active, is_repeatable)
+            VALUES ('${DEFN}', 'us3520-probe-${DEFN.slice(0, 8)}', 'US3520 Probe', 'location', 'probe', true, true);
           INSERT INTO public.user_stamps (id, user_id, stamp_definition_id, source_type, source_id, lat, lng, city, country,
                                           visibility, display_on_passport, is_revoked, metadata)
             VALUES ('${STAMP}', '${OWNER}', '${DEFN}', 'trips', '${STAMP}', ${LAT}, ${LNG}, 'London', 'United Kingdom',

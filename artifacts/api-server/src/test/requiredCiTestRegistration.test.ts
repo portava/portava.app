@@ -191,7 +191,7 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   const read = (name: string) => readFile(new URL("artifacts/api-server/scripts/local-db/" + name, root), "utf8");
   const db = await read("run-tests.sh"), race = await read("run-race-tests.sh");
   const files: Set<string> = requiredDatabaseTestFiles(scripts, workflow, db, race);
-  assert.equal(files.size, 10);
+  assert.equal(files.size, 13);
   assert.ok(files.has("src/test/db/layoverStoredCohortRoundTrip.db.test.ts"));
   assert.ok(files.has("src/test/db/tripInviteResponse.db.test.ts"));
   for (const file of files) {
@@ -206,6 +206,10 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("tripContinuity.http", "unknown"), race));
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("tripInviteResponse", "unknown"), race));
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("layoverStoredCohortRoundTrip", "unknown"), race));
+  // The RAB review-effects and stamp-uniqueness suites are database-only too: dropping either is refused.
+  for (const suite of [" src/test/db/rabReviewReleaseEffects.db.test.ts", " src/test/db/stampNonRepeatableOnce.db.test.ts", " src/test/db/rabPassportServiceReviewsParity.db.test.ts"]) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace(suite, ""), race));
+  }
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replaceAll("127.0.0.1:9", "other.invalid"), race));
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("*.db.test.ts", "trip*.db.test.ts"), race));
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db, race.replace("rabUnsubmittedRace", "other")));
