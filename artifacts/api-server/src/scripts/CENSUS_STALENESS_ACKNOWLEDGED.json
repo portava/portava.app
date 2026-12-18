@@ -4424,7 +4424,7 @@
         "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts": "cffb665479edc3fa3ad7eb5d1dbd633b1fdfd3e7",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "2925348fc73e99bb4394b681f63c3e662c265503",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "a10cabc0f3bda14be36c70b6bf1ad98b4bad7c07",
-        "artifacts/api-server/src/test/db/bookingOwnerRoamWorld.ts": "f10ca976c94ed0bb5f3ceac89b1700c4a39b5084",
+        "artifacts/api-server/src/test/db/bookingOwnerRoamWorld.ts": "ce2fcf18e15b78a30e32c1154191c7dfa6fd5e6b",
         "artifacts/api-server/src/test/db/bookingOwnerWorld.ts": "165e88851e25f6f638f488a7b1eadd69558506de",
         "artifacts/api-server/src/test/db/rabLostDisputeReconciliation.db.test.ts": "c7ece304a49f22bf68e7dfc8bc6ba1db3a95ea61",
         "artifacts/api-server/src/test/db/rabPayoutReceipts.db.test.ts": "847051e278a41fac0ea14fa137d39dbc3011d746",

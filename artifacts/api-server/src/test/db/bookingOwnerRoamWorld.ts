@@ -124,7 +124,7 @@ export async function roamWorld(w: World) {
    * for Core, and the production transport to the owner. `die` names the call
    * it stops at ("before": never sent; "after": took effect, never heard).
    */
-  async function worker(s: Stop) {
+  async function worker(s: { principal: string }) {
     const core = await w.session();
     let die: { fn: string; when: "before" | "after" } | null = null;
     const calls: Array<{ fn: string; args: Record<string, any>; data: any }> = [];
