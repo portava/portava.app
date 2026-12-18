@@ -676,8 +676,10 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
         && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
     } finally { sinkRefusalStatus = 503; }
     assert.deepEqual([pushAttempts(who.id, "pending"), pushAttempts(who.id, "sent"), deliveredTo(who.id).length], [1, 0, 0]);
-    await control(G1, "retry", { now: new Date(Date.now() + 60_000).toISOString() });
+    const now = new Date(Date.now() + 60_000).toISOString();
+    await Promise.all([control(G1, "retry", { now }), control(G2, "retry", { now })]);
     assert.deepEqual([pushAttempts(who.id, "pending"), pushAttempts(who.id, "sent"), deliveredTo(who.id).length], [0, 1, 1]);
+    assert.equal(count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`), 0);
   });
 
   it("D8 a permanent HTTP refusal fails without retrying or claiming delivery", async () => {
@@ -689,6 +691,8 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     } finally { sinkRefusalStatus = 503; }
     assert.deepEqual([pushAttempts(who.id, "failed"), pushAttempts(who.id, "sent"), deliveredTo(who.id).length,
       count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}'`)], [1, 0, 0, 0]);
+    assert.equal(scalar(`SELECT error_message FROM public.notification_delivery_attempts WHERE user_id='${who.id}' AND channel='push'`),
+      "push provider refused the request (HTTP 400)");
   });
 
   // ══ Retry after sign-out, with a second device still signed in ═════════════

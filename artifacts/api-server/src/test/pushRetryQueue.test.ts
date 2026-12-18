@@ -4275,3 +4275,65 @@ describe("_formatDeadTokenErrors() — last_error string format stability", () =
     }
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A retry the provider refused outright
+//
+// HTTP 429 declines the request for now: nothing was accepted, so the row is
+// re-queued like any other transient failure. Any other 4xx would be refused
+// again and reached nobody, so the row and its delivery attempt end as failed.
+// Before this, such a retry was finalised as 'sent'.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("PushRetryQueue.processQueue() — a retry the provider refused", () => {
+  const row = (attemptCount: number) => ({
+    id:                  QUEUE_ROW_ID,
+    user_id:             USER_ID,
+    notification_id:     NOTIF_ID,
+    tokens:              [PUSH_TOKEN],
+    payload:             BASE_PAYLOAD,
+    attempt_count:       attemptCount,
+    max_attempts:        3,
+    delivery_attempt_id: ATTEMPT_ID,
+    status:              "queued",
+    next_retry_at:       new Date(Date.now() - 1_000).toISOString(),
+  });
+  const refuse = (status: number): typeof fetch => async () => new Response("refused", { status }) as unknown as Response;
+
+  it("HTTP 429 with attempts left re-queues the row and leaves the delivery attempt alone", async () => {
+    const client = makeFakeClient([row(1)]);
+    _setTestFetch(refuse(429));
+    await new PushRetryQueue(client as never).processQueue();
+
+    const requeued = client.updateCalls.find(
+      (c) => c.table === "push_retry_queue" && c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID);
+    assert.ok(requeued, "a rate-limited retry must be queued again");
+    assert.equal(requeued.patch.attempt_count, 2);
+    assert.equal(client.updateCalls.filter((c) => c.table === "notification_delivery_attempts").length, 0);
+  });
+
+  it("HTTP 429 on the last attempt ends as failed, never sent", async () => {
+    const client = makeFakeClient([row(2)]);
+    _setTestFetch(refuse(429));
+    await new PushRetryQueue(client as never).processQueue();
+
+    const attempt = client.updateCalls.filter((c) => c.table === "notification_delivery_attempts").at(-1);
+    assert.equal(attempt?.patch.status, "failed");
+    assert.equal(attempt?.patch.error_message, "failed after 3 attempts");
+  });
+
+  it("HTTP 400 ends the row and its delivery attempt as failed at once, with the status", async () => {
+    const client = makeFakeClient([row(1)]);
+    _setTestFetch(refuse(400));
+    await new PushRetryQueue(client as never).processQueue();
+
+    const queueUpdates = client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID);
+    assert.ok(!queueUpdates.some((c) => c.patch.status === "queued"), "must not be queued again");
+    assert.ok(!queueUpdates.some((c) => c.patch.status === "sent"), "must not be finalised as sent");
+    assert.equal(queueUpdates.at(-1)?.patch.status, "failed");
+    assert.equal(queueUpdates.at(-1)?.patch.last_error, "push provider refused the request (HTTP 400)");
+
+    const attempt = client.updateCalls.filter((c) => c.table === "notification_delivery_attempts").at(-1);
+    assert.equal(attempt?.patch.status, "failed");
+    assert.equal(attempt?.patch.error_message, "push provider refused the request (HTTP 400)");
+  });
+});

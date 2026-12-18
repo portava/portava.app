@@ -415,15 +415,19 @@ export class NotificationRouter {
         );
       }
 
-      if (pushResult.sent === 0 && pushResult.errors.length > 0) {
-        await this.logAttempt(notification.id, userId, 'push', 'failed', 'provider rejected all push messages', {
+      // A request Expo refused outright, or one in which every address was
+      // rejected, reached nobody. Recording it as sent would tell an operator
+      // (and the dispatch reconciliation) that a delivery happened.
+      if (pushResult.sent === 0 && (pushResult.refusedStatus !== undefined || pushResult.errors.length > 0)) {
+        await this.logAttempt(notification.id, userId, 'push', 'failed',
+          pushResult.refusedStatus !== undefined
+            ? `push provider refused the request (HTTP ${pushResult.refusedStatus})`
+            : 'no address accepted the push', { tokenCount: tokens.length });
+      } else {
+        await this.logAttempt(notification.id, userId, 'push', 'sent', undefined, {
           tokenCount: tokens.length,
         });
-        return;
       }
-      await this.logAttempt(notification.id, userId, 'push', 'sent', undefined, {
-        tokenCount: tokens.length,
-      });
     } catch (err) {
       logger.warn({ err, notificationId: notification.id }, 'NotificationRouter: push failed');
       await this.logAttempt(notification.id, userId, 'push', 'failed', String(err));

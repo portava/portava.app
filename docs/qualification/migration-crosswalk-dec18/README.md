@@ -11,7 +11,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 - **The planner refuses three situations, and all are right.** It refuses shared CI's 66 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
 - **Each branch's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail there, and pass on PR 827 alone. At least 14 release tests fail there too, and pass on a clean release. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
-- **There is no SQL rollback for the whole set.** Nine of the 66 pending files have no rollback file, and others refuse until their writers are paused. Running the rest does not bring back the earlier state. A restore is the only complete way back. [The ordered plan is below](#rollback).
+- **There is no SQL rollback for the whole set.** Four of the 66 pending files have no rollback file, and others refuse until their writers are paused. Running the rest does not bring back the earlier state. A restore is the only complete way back. [The ordered plan is below](#rollback).
 - **The ledger check and `certify:migrations` stay red on shared CI until PR 827's files are in the tree.** Applying the 66 files does not fix either. [Details below](#what-keeps-the-ledger-check-red).
 - **Do not apply the 66 pending files to shared CI yet.** Decisions D1 to D3 below come first. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
 
@@ -41,6 +41,8 @@ Each passes on PR 827 alone and fails in `pr827-first` and `shared-ci`, the two 
 | `trailRetentionBoundaries` | the server role must not read `discovery_admin_audit_events` | 4383 grants it back | D1 |
 | `verifiedTourUse` | three tour bookings for one host on one day are accepted | `rab_active_booking_no_overlap` from 4200 and 4202 refuses the second | D6, finding N6 |
 
+The [December 18 hosted PR 827-first run](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073737) applied 237 files and reported all 11 expected test files. Its five failing tests are the ones in this table, and no others. With proposals A, C, D, E and F applied to `shared-ci`, [the same suites](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073821) fail only the two that the proposals do not address, `creatorBookingRates` and `verifiedTourUse`. Keep the mixed database release on hold.
+
 D1 belongs to whoever owns Discovery retention and creator rates. D6 belongs to the Rent a Buddy product owner. I changed none of these tests.
 
 ### Release tests that fail on a mixed database
@@ -58,6 +60,8 @@ With proposal A, two more fail because of D1: `serviceGrantRepair` and one more 
 PR 827 already changed all seven files with a cause above. With its versions, and its four entries in `postconditionAmendments.ts` added to release's list, every one of those 14 tests passes on a mixed database, with two limits. `discoveryRlsExplicitPolicies` needs a hand merge, because PR 827's version does not know release's 4355. The entry for 3376 is right only if PR 827's limits stand (D1).
 
 The other 17 suite files that both sides changed need the API packages and have not run on a mixed database, so the list in [known-suite-failures.csv](known-suite-failures.csv) may grow.
+
+### How each order is replayed
 
 Each order starts from its own new cluster, and the job stops if the starting points differ. The repository's planner decides what is pending, in which order, and writes each receipt. After every file the job fingerprints tables, columns, constraints, indexes, functions, triggers and whether each is enabled, policies, row security, views, enums and all grants. It records rows and ledger entries separately.
 
@@ -292,7 +296,7 @@ It accepts proposal G: 4383 recorded as `backfill` counts as left out, not as ap
 
 ## Rollback
 
-**There is no working SQL rollback for this set.** With writers paused and the 4337 rollback included, 58 of the 66 rollback steps ran locally. Eight have no file. Afterwards 268 catalog facts still differed from the earlier state and 47 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+**There is no working SQL rollback for this set.** With writers paused, 62 of the 66 rollback steps ran locally. Four have no file (4075, 4076, 4320 and 4383). Afterwards 259 catalog facts still differed from the earlier state and 45 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
 
 The only complete way back is to restore a backup. On the disposable copy of shared CI, the restored backup matched in all 25,505 catalog facts, all 35 populated tables and all 1,072 receipts including the 3974 backfill.
 
@@ -339,7 +343,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 1. Switch the feature's flag off.
 2. Deploy a corrected merged server.
 3. Write a new forward migration, and replay it here first.
-4. Use a single file from `db/rollback/` only if [rollback.csv](evidence/rollback.csv) shows that it ran, that every fact returned and that it drops nothing, and only for the newest applied file. Then look at the receipt column. If the receipt stays, the planner will not apply that file again. If the script removes it, as 18 of them do, the next planner run applies the file again and undoes the rollback. Hold every apply run, including "CI (live DB)", for as long as the rollback must last. The verifier prints STOP for a partly recorded history until then.
+4. Use a single file from `db/rollback/` only if [rollback.csv](evidence/rollback.csv) shows that it ran, that every fact returned and that it drops nothing, and only for the newest applied file. Then look at the receipt column. If the receipt stays, the planner will not apply that file again. If the script removes it, as 21 of them do, the next planner run applies the file again and undoes the rollback. Hold every apply run, including "CI (live DB)", for as long as the rollback must last. The verifier prints STOP for a partly recorded history until then.
 5. Stop all writers and restore. Everything written since the backup is lost, so deal with three things by hand:
    - **Money.** A restore does not undo what already happened at the payment provider. Compare every payment, refund, payout and dispute since the backup with the provider before payment workers start again.
    - **Erased accounts.** They come back with the backup. Before the restore, export the list of accounts erased since then, and erase them again before opening access.
