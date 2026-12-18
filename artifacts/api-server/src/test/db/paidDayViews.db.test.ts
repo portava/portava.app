@@ -152,8 +152,31 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     const apply = (file: string) => w.db.query(readFileSync(new URL(`./proposals/${file}`, import.meta.url), "utf8"));
     await apply("rab_lost_dispute_receipt.sql"); await apply("rab_lost_dispute_receipt.sql");
     assert.deepEqual(await says(), [0, "returned_by_issuer", "decision_required"], "Finance still has to decide the service");
+    // It says so only while that is settled. Each of these is undone before the next.
+    const unsettled = async (sql: string) => {
+      await w.db.query("BEGIN; SET LOCAL session_replication_role=replica");
+      try { await w.db.query(sql); return await w.one<Record<string, unknown>>("SELECT public.rab_party_segment_balances($1)", [maya.booking]); } finally { await w.db.query("ROLLBACK"); }
+    };
+    const payment = `booking_id='${maya.booking}'`, entry = `ARRAY['${d.disputeRef}']`;
+    const shows = async (sql: string) => { const r = await unsettled(sql); return [r["currentCardNetMinor"], r["currentPaymentState"]]; };
+    assert.deepEqual({
+      notBooked: await shows("UPDATE public.payment_transactions SET scope='elsewhere' WHERE kind='chargeback'"),
+      otherAmount: await shows(`UPDATE public.rent_buddy_booking_payments SET disputes=jsonb_set(disputes, ${entry}||ARRAY['accepted','amountMinor'], '4000') WHERE ${payment}`),
+      contradicted: await shows(`UPDATE public.rent_buddy_booking_payments SET disputes=jsonb_set(disputes, ${entry}||ARRAY['reconcile'], '{"state":"won","amountMinor":4400,"currency":"USD","updatedAt":"2026-12-16T09:00:00Z","reason":"outcome_changed"}') WHERE ${payment}`),
+      anotherOpen: await shows(`UPDATE public.rent_buddy_booking_payments SET disputes=disputes||'{"dp_other":{"accepted":{"state":"needs_response","amountMinor":1,"currency":"USD","updatedAt":"2026-12-16T09:00:00Z"},"reconcile":null}}' WHERE ${payment}`),
+      noEvidence: await shows(`ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_dispute_state; UPDATE public.rent_buddy_booking_payments SET disputes='{}' WHERE ${payment}`),
+    }, { notBooked: [4400, "issuer_dispute"], otherAmount: [0, "issuer_dispute"], contradicted: [0, "issuer_dispute"], anotherOpen: [0, "issuer_dispute"], noEvidence: [0, "issuer_dispute"] });
+    assert.deepEqual(await says(), [0, "returned_by_issuer", "decision_required"]);
+
     await apply("rab_lost_dispute_receipt.rollback.sql");
     assert.deepEqual([await body(), await says()], [original, was]);
+    // Neither file replaces a definition it does not know.
+    const later = "DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('public.rab_party_segment_balances(uuid)'::regprocedure), E'\\nBEGIN\\n', E'\\nBEGIN\\n -- a later change\\n'); END $x$";
+    await w.db.query(later);
+    for (const [file, why] of [["rab_lost_dispute_receipt.sql", /is not the definition this replaces/], ["rab_lost_dispute_receipt.rollback.sql", /ROLLBACK REFUSED/]] as const) {
+      await assert.rejects(apply(file), why);
+      await w.db.query("ROLLBACK");
+    }
   });
 
   it("E6 after a replacement each Buddy reads their own booking, and nobody else reads either", async () => {

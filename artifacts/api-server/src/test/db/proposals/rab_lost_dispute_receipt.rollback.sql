@@ -1,4 +1,13 @@
--- Restores public.rab_party_segment_balances as it was before rab_lost_dispute_receipt.sql.
+-- Restores public.rab_party_segment_balances as it was before rab_lost_dispute_receipt.sql. Only what a receipt reads
+-- changes, so no stored state stops it. It refuses to replace a definition other than that file's or the one it restores.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+DO $guard$
+BEGIN
+  IF coalesce((SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=to_regprocedure('public.rab_party_segment_balances(uuid)')),'')
+    <> ALL (ARRAY['4c265b9343c7a2d3dedba7f7c22118443175bf4a4d519eff01b206d2c42dc47b','7f82a46901a71a345370fbe9d10a477978cdaa1c95bb5c86459d814493717526']) THEN
+    RAISE EXCEPTION 'ROLLBACK REFUSED (rab_lost_dispute_receipt): rab_party_segment_balances was redefined since'; END IF;
+END $guard$;
 CREATE OR REPLACE FUNCTION public.rab_party_segment_balances(p_booking uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -22,3 +31,4 @@ BEGIN
     WHEN statement->>'state'='reconciled' AND (statement->>'cardNetMinor')::bigint<>card.net THEN 'payment_changed'
     ELSE 'current' END);
 END $function$;
+COMMIT;

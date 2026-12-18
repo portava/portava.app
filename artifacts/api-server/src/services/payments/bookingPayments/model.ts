@@ -280,6 +280,11 @@ export interface BookingPaymentStore {
    */
   updatePaymentIfUnchanged(id: string, held: PaymentCasKey, patch: Partial<BookingPaymentRecord>): Promise<Write>;
   /**
+   * Let go of every payment that is still in this payout, in one statement. One that is already in another payout is
+   * not touched, and finding none is not a failure.
+   */
+  releasePayoutPayments(payoutId: string, updatedAt: string): Promise<Write>;
+  /**
    * The dispute evidence held on one payment (4344). Read by the dispute path
    * alone, so a worker running ahead of 4344 fails disputes closed and nothing
    * else. A payment with no disputes holds `{}`; a missing row is a failed read.

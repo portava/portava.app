@@ -22,6 +22,9 @@
  * and every step re-runs; steps 4–5 are idempotent, so a re-run converges. The
  * ledger is booked BEFORE the state changes: a booking never reads as paid on
  * money the books do not hold (`09` §2: the ledger is the source of truth).
+ * Disputes (4344) and payouts go the other way round: the provider's fact is
+ * recorded first, because the books may have to refuse it, and the posting it
+ * owes is asserted again on every later delivery until they take it.
  *
  * ── WHAT EACH ANSWER MEANS TO THE PROVIDER ──────────────────────────────────
  *   200  processed (applied / duplicate / stale / ignored) — do not retry
@@ -47,12 +50,11 @@ import { decideDispute, heldDispute, stateWithDisputes } from "./disputeEvidence
 import {
   planChargebackPosting,
   planPaymentPostings,
-  planPayoutPaidPosting,
   planProviderFeePosting,
-  planPayoutReturnedPosting,
   type LedgerPosting,
 } from "./ledgerPostings.js";
 import type { BookingPaymentRecord, MonthlyPayoutState, WebhookEventOutcome } from "./model.js";
+import { payoutEnded, settlePayout } from "./payoutSettlement.js";
 
 const RETRY = (why: string): SliceOutcome => outcome(503, { error: "retry_later", detail: why });
 
@@ -264,11 +266,11 @@ const PAYOUT_STATE: Record<PayoutSnapshot["state"], MonthlyPayoutState> = {
   failed: "failed", returned: "returned", canceled: "canceled", reversed: "canceled",
 };
 
+/** A payout report, in any order: record it when it is the newest, then settle what the recorded payout owes. */
 async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: PaymentWebhookEvent): Promise<WebhookEventOutcome | string> {
   if (snap.reference?.kind !== "rab_monthly_payout" || typeof snap.reference.id !== "string" || snap.reference.id.length === 0) return "ignored";
   if (event.provider !== deps.provider.id || event.endpoint !== "connect" || event.accountRef !== snap.recipientRef ||
     snap.kind !== "payout" || snap.livemode !== event.livemode) return "payout event binding mismatch";
-  const occurredAt = event.occurredAt;
   const found = await deps.store.findPayoutByRef(deps.provider.id, snap.payoutRef);
   if (!found.ok) return "store unreadable";
   const referenced = found.value ? found : await deps.store.getPayout(snap.reference.id);
@@ -286,32 +288,21 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
     if (!bound.ok) return bound.conflict ? "payout changed concurrently" : "payout reference write failed";
     payout = { ...payout, state: "requested", payoutRef: snap.payoutRef };
   }
-  if (!isNewer(payoutBody(payout.lastSnapshot), { kind: "payout", payout: snap }, bodyTime)) return "stale";
-  const wasPaid = payout.lastSnapshot?.state === "paid";
-  if (snap.state === "paid" && !wasPaid) {
-    const f = await postAll(deps, [planPayoutPaidPosting(payout, occurredAt)]);
-    if (f) return f;
+  const newer = isNewer(payoutBody(payout.lastSnapshot), { kind: "payout", payout: snap }, bodyTime);
+  if (newer) {
+    const state = PAYOUT_STATE[snap.state];
+    // Its charges were let go and may be in another payout by now: money reported to have left after all is for Finance
+    // to reconcile, not for this row to take back. The unprocessed event keeps the provider's word.
+    if (payoutEnded(payout.state) && !payoutEnded(state)) return `payout reported ${snap.state} after it was recorded ${payout.state}`;
+    const w = await deps.store.transitionPayout(payout.id, [payout.state], {
+      state,
+      failureCode: snap.failureCode,
+      lastSnapshot: snap,
+      updatedAt: deps.now().toISOString(),
+    });
+    if (!w.ok) return w.conflict ? "payout changed concurrently" : "payout write failed";
   }
-  if (snap.state === "returned") {
-    // A return only reverses money that was booked as paid. Book "paid" first if this is the first we hear of it.
-    const f = await postAll(deps, [planPayoutPaidPosting(payout, occurredAt), planPayoutReturnedPosting(payout, occurredAt)]);
-    if (f) return f;
-  }
-  const w = await deps.store.transitionPayout(payout.id, [payout.state], {
-    state: PAYOUT_STATE[snap.state],
-    failureCode: snap.failureCode,
-    lastSnapshot: snap,
-    updatedAt: deps.now().toISOString(),
-  });
-  if (!w.ok) return w.conflict ? "payout changed concurrently" : "payout write failed";
-  // A failed or returned payout releases its payments for the next run: nothing was paid out after all.
-  if (snap.state === "failed" || snap.state === "returned" || snap.state === "canceled" || snap.state === "reversed") {
-    for (const id of payout.bookingPaymentIds) {
-      const u = await deps.store.updatePayment(id, { payoutId: null, updatedAt: deps.now().toISOString() });
-      if (!u.ok) return "payment release write failed";
-    }
-  }
-  return "applied";
+  return (await settlePayout(deps, payout.id)) ?? (newer ? "applied" : "stale");
 }
 
 /**
