@@ -6,7 +6,7 @@
  *   a fix that says when it was observed is stored at that instant;
  *   a fix observed BEFORE the stored one is not written over it, and the
  *   client is told (observation: stale_ignored, TRIP_PRESENCE_STALE);
- *   the rest of that request (permission, place) still applies;
+ *   the rest of that request (permission, a hand-picked city) still applies, but not the place named from that fix;
  *   a fix with no observedAt is the legacy shape: the server's receipt time;
  *   an observedAt in the future beyond clock skew is not believed.
  *
@@ -70,13 +70,13 @@ describe("TR351 — newest valid observation, never last-write-wins", () => {
     const c = makeClient({ user_id: USER_ID, lat: 1, lng: 1, last_known_at: STORED });
     _setTestClient(c as any, true);
     const earlier = "2026-09-11T11:00:00.000Z";
-    const r = await put({ source: "gps", coords: { lat: 41.15, lng: -8.61, accuracyMeters: 10, observedAt: earlier }, place: { city: "Porto" } });
+    const r = await put({ source: "gps", coords: { lat: 41.15, lng: -8.61, accuracyMeters: 10, observedAt: earlier }, permissionStatus: "granted", place: { city: "Porto" } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.observation, "stale_ignored"); assert.equal(r.body.reasonCode, "TRIP_PRESENCE_STALE");
     assert.equal(r.body.observedAt, earlier); assert.equal(r.body.storedLastKnownAt, STORED);
     const w = c.state.writes[0]!;
     assert.equal("lat" in w, false, "the stale coordinate was not written"); assert.equal("last_known_at" in w, false);
-    assert.equal(w.city, "Porto", "the rest of the patch still applied");
+    assert.equal("city" in w, false, "the place was named from the stale fix and goes with it"); assert.equal(w.permission_status, "granted", "the rest of the patch still applied");
     assert.equal(c.state.row!.lat, 1, "the stored fix stands");
   });
   it("no stored fix yet: any observed fix is written; no observedAt: the legacy receipt time", async () => {

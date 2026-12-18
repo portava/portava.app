@@ -8,7 +8,7 @@ import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, ScrollView,
 } from 'react-native';
 import { MapPin, Clock, MessageCircle, RefreshCw } from 'lucide-react-native';
-import { classifyRecipientResponse, type RecipientOutcome } from '../../lib/liveShareRecipient.ts';
+import { areaAgeCopy, classifyRecipientResponse, type RecipientOutcome } from '../../lib/liveShareRecipient.ts';
 import { fetchOwnedApi, type OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
@@ -176,6 +176,7 @@ function RecipientView({ shareId, onMessage }: Props) {
   }
 
   const share = outcome.share;
+  const age = areaAgeCopy(share, Date.now());
   return (
     <ScrollView contentContainerStyle={styles.root} testID="live-share-view">
       <View style={styles.card}>
@@ -190,6 +191,7 @@ function RecipientView({ shareId, onMessage }: Props) {
           <MapPin size={14} color={color.mute} />
           <Text style={styles.areaText}>{share.approximateArea}</Text>
         </View>
+        {age && <Text style={styles.label} testID="live-share-area-age">{age}</Text>}
 
         <View style={styles.countdownRow}>
           <Clock size={14} color={color.deep} />
