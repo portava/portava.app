@@ -16467,7 +16467,7 @@ Nine mutations were run, and each one turned a test red.
 
 **MD269 (a), the other post writers.** The same hold now gates two more writers:
 - `POST /events/:id/posts`
-  (`artifacts/api-server/src/routes/events.ts:6152#postMediaHoldRefusal(await postMediaModerationHold(sc, parsed.data.mediaUrls))`);
+  (`artifacts/api-server/src/routes/events.ts:6153#postMediaHoldRefusal(await postMediaModerationHold(sc, parsed.data.mediaUrls))`);
 - `POST` and `PATCH /admin/portava/posts`
   (`artifacts/api-server/src/routes/adminPortavaPosts.ts:120#postMediaHoldRefusal(await postMediaModerationHold(sc, p.mediaUrls ?? []))`).
 
@@ -17346,7 +17346,7 @@ verdict does not move: the migration it needs is written and applied nowhere, so
   The flag is seeded FALSE
   (`artifacts/api-server/src/migrations/3999_memory_items_source_post.sql:150#('memory_from_own_media_enabled', false,`).
 - **The action.** `POST /memories/:id/items/from-post`
-  (`artifacts/api-server/src/routes/memories.ts:3859#router.post("/memories/:id/items/from-post"`). The server checks,
+  (`artifacts/api-server/src/routes/memories.ts:3860#router.post("/memories/:id/items/from-post"`). The server checks,
   in order: the flag, then the column by name (the schema-marker probe), so absent storage is refused and never
   written around (`artifacts/api-server/src/services/memory/memoryFromOwnMedia.ts:49#export async function gateMemoryFromOwnMedia(`);
   that the Memory is the caller's; and that the post is the caller's own live post. Someone else's post, a missing
@@ -17354,7 +17354,7 @@ verdict does not move: the migration it needs is written and applied nowhere, so
   (`artifacts/api-server/src/services/memory/memoryFromOwnMedia.ts:94#if (!post || post.author_id !== input.viewerId)`).
   The media is picked by index from the post's own `media_urls`. The client never supplies a URL, and the body is
   `.strict()`. The current local candidate sends `source_post_id` into the existing command writer
-  (`artifacts/api-server/src/routes/memories.ts:3909#write: { memory_id: id`). The shared SQL writer validates and
+  (`artifacts/api-server/src/routes/memories.ts:3910#write: { memory_id: id`). The shared SQL writer validates and
   inserts the source link atomically; the former route-side link-and-compensate path is retired.
   Incomplete deployments fail closed under either kernel flag. Integration and rollout remain pending.
 - **The §44 producer.** `memory_create` is recorded at the moment the item is written, keyed by the post id, as
