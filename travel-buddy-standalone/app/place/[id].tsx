@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { getMentionPlace } from '../../src/services/tagging.ts';
 import { loadSavedPlaces } from '../../src/services/savedPlaces.ts';
 import { savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
 import { NavigationRouteContext } from '@react-navigation/native';
@@ -325,38 +326,48 @@ function capitalize(s: string) {
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function PlaceDetailScreen() {
-  const params = useLocalSearchParams<{ id: string; placeJson?: string; city?: string; savedPlaceId?: string }>();
+  const params = useLocalSearchParams<{ id: string; placeJson?: string; city?: string; savedPlaceId?: string; mention?: string }>();
+  if (params.mention !== undefined) {
+    if (params.mention !== '1' || typeof params.id !== 'string' || !params.id ||
+        params.savedPlaceId !== undefined || params.placeJson !== undefined) return <PlaceUnavailable />;
+    return <ScopedPlaceDetail id={params.id} source="mention" />;
+  }
   if (params.savedPlaceId !== undefined) {
     // A library link conveys identifiers only. Never fall back to map JSON
     // after a failed or refused read, even if the link supplies both.
     const { id, savedPlaceId } = params;
     if (typeof id !== 'string' || typeof savedPlaceId !== 'string' || !id || !savedPlaceId) return <PlaceUnavailable />;
-    return <SavedPlaceDetail id={id} raw={savedPlaceId} />;
+    return <ScopedPlaceDetail id={id} source="library" raw={savedPlaceId} />;
   }
   return <PlacePage params={params} />;
 }
 
-function SavedPlaceDetail(props: { id: string; raw: string }) {
+type ScopedPlace = { id: string; source: 'mention'; raw?: never } | { id: string; source: 'library'; raw: string };
+
+function ScopedPlaceDetail(props: ScopedPlace) {
+  const [attempt, setAttempt] = useState(0);
   const scope = usePrivateSurfaceKey();
   const { isAuthed, userId } = useSession();
   if (!isAuthed || !userId) return <PlaceUnavailable />;
-  return <SavedPlaceRead key={JSON.stringify([scope, userId, props.id, props.raw])} {...props} />;
+  return <ScopedPlaceRead key={JSON.stringify([scope, userId, props.source, props.id, props.raw, attempt])} retry={() => setAttempt(n => n + 1)} {...props} />;
 }
 
-function SavedPlaceRead({ id, raw }: { id: string; raw: string }) {
+function ScopedPlaceRead({ id, raw, source, retry }: ScopedPlace & { retry: () => void }) {
   const [place, setPlace] = useState<DiscoveryPlace | null>();
   usePrivateFocusEffect(useCallback(() => {
-    let current = true;
+    const controller = new AbortController();
     setPlace(undefined);
-    void loadSavedPlaces().then(result => {
-      if (current) setPlace(savedPlacePreview(id, raw, result.places));
-    }).catch(() => { if (current) setPlace(null); });
-    return () => { current = false; setPlace(undefined); };
-  }, [id, raw]));
-  if (place === null) return <PlaceUnavailable />;
+    const read = source === 'mention' ? getMentionPlace(id, controller.signal) :
+      loadSavedPlaces().then(result => savedPlacePreview(id, raw, result.places));
+    void read.catch(() => null).then(result => {
+      if (!controller.signal.aborted) setPlace(result);
+    });
+    return () => { controller.abort(); setPlace(undefined); };
+  }, [id, raw, source]));
+  if (place === null) return <PlaceUnavailable retry={source === 'mention' ? retry : undefined} />;
   return (
     <>
-      <Stack.Screen options={{ title: 'Saved place' }} />
+      <Stack.Screen options={{ title: source === 'mention' ? 'Place' : 'Saved place' }} />
       {place ? <DiscoveryFallback place={place} savedPreview /> : <View style={ps.centered}><ActivityIndicator /></View>}
     </>
   );
@@ -539,7 +550,7 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
   return <PlaceUnavailable />;
 }
 
-function PlaceUnavailable() {
+function PlaceUnavailable({ retry }: { retry?: () => void }) {
   return (
     <>
       <Stack.Screen options={{ title: 'Place' }} />
@@ -548,6 +559,9 @@ function PlaceUnavailable() {
         <Text style={ps.notAvailableSub}>
           This place can't be shown right now.
         </Text>
+        {retry ? <Pressable onPress={retry} accessibilityRole="button" accessibilityLabel="Try again" hitSlop={12}>
+          <Text style={t.bodyStrong}>Try again</Text>
+        </Pressable> : null}
       </View>
     </>
   );

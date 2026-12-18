@@ -77,6 +77,8 @@ export interface MentionInputProps extends Omit<TextInputProps, 'value' | 'onCha
     loading: boolean,
     trigger: ActiveTrigger | null,
   ) => void;
+  /** Selected positions when mounting a restored draft. */
+  initialTags?: TagSpan[];
   /** Fired whenever the confirmed tag spans in the draft change. */
   onTagsChange?: (tags: TagSpan[]) => void;
   surface?: MentionSurface;
@@ -103,10 +105,7 @@ function detectTrigger(text: string, cursor: number): ActiveTrigger | null {
   return null;
 }
 
-/** Remove tags whose display text is no longer present in text. */
-function reconcileTags(tags: TagSpan[], text: string): TagSpan[] {
-  return tags.filter((tag) => text.includes(tag.displayText));
-}
+import { editedMentions, mentionEdit } from './mentionPositions.ts';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -116,6 +115,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
       value,
       onChangeText,
       onSuggestionsChange,
+      initialTags,
       onTagsChange,
       surface = 'post',
       hashtagCap,
@@ -129,7 +129,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
     const inputRef = useRef<TextInput>(null);
     const cursorRef = useRef<number>(value.length);
     const activeTriggerRef = useRef<ActiveTrigger | null>(null);
-    const insertedTagsRef = useRef<TagSpan[]>([]);
+    const insertedTagsRef = useRef<TagSpan[]>(initialTags ?? []);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     // §33 request cancellation: the in-flight suggestion fetch is aborted when a
     // newer keystroke lands (or the trigger is dismissed), so an older response
@@ -148,12 +148,18 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
 
         const displayText = buildDisplayText(suggestion);
         const before = value.slice(0, trigger.startIndex);
-        const after = value.slice(cursorRef.current);
+        const end = trigger.startIndex + trigger.query.length + 1;
+        if (value.slice(trigger.startIndex, end) !== trigger.char + trigger.query) return;
+        const after = value.slice(end);
         const newText = `${before}${displayText} ${after}`;
 
-        const newTag: TagSpan = { type: suggestion.type, id: suggestion.id, displayText };
-        const merged = [...insertedTagsRef.current, newTag];
-        const reconciled = reconcileTags(merged, newText);
+        const newTag: TagSpan = { type: suggestion.type, id: suggestion.id, displayText,
+          startChar: before.length, endChar: before.length + displayText.length };
+        const reconciled = editedMentions(insertedTagsRef.current, newText, {
+          start: before.length, end, delta: newText.length - value.length,
+        });
+        reconciled.push(newTag);
+        cursorRef.current = newTag.endChar + 1;
         insertedTagsRef.current = reconciled;
         onTagsChange?.(reconciled);
 
@@ -217,12 +223,14 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
     function handleChangeText(text: string) {
       onChangeText(text);
 
-      const cursor = cursorRef.current;
+      const edit = mentionEdit(value, text, cursorRef.current);
+      const cursor = edit.end + edit.delta;
+      cursorRef.current = cursor;
       const trigger = detectTrigger(text, cursor);
       activeTriggerRef.current = trigger;
 
-      const reconciled = reconcileTags(insertedTagsRef.current, text);
-      if (reconciled.length !== insertedTagsRef.current.length) {
+      const reconciled = editedMentions(insertedTagsRef.current, text, edit);
+      if (reconciled.length !== insertedTagsRef.current.length || reconciled.some((t, i) => t !== insertedTagsRef.current[i])) {
         insertedTagsRef.current = reconciled;
         onTagsChange?.(reconciled);
       }

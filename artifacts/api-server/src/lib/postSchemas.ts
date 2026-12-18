@@ -222,6 +222,10 @@ function releasedPlaceEnded(row: any): any {
 export const createPostSchema = z
   .object({
     content: z.string().max(5000).optional().default(""),
+    entityMentions: z.array(z.object({
+      type: z.enum(['event', 'place']), id: z.string().uuid(),
+      startChar: z.number().int().min(0).max(4999), endChar: z.number().int().min(1).max(5000),
+    }).strict()).max(10).optional(),
     mediaUrls,
     tripId: uuid.nullish(),
     visibility: postVisibility.optional().default("public"),

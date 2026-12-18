@@ -689,3 +689,22 @@ router.get('/me/tags/pending', async (req, res) => {
 });
 
 export default router;
+
+import { currentMentionPlaces } from './postEntityMentions.js';
+
+// Resolve a community mention by the same ID and audience as its picker.
+// A canonical place or Gem with the same UUID cannot substitute for it.
+router.get('/tags/places/:id', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const id = req.params.id;
+  if (!isUuid(id)) { sendError(res, 'invalid_payload', 'Invalid place ID'); return; }
+  try {
+    const [place] = await currentMentionPlaces(auth.client, [id]);
+    if (!place || place.id !== id) { sendError(res, 'not_found', 'Place unavailable'); return; }
+    res.json({ id, name: place.name, city: place.city ?? null, placeType: place.place_type ?? null });
+  } catch {
+    sendError(res, 'degraded_unavailable', 'Could not check this place. Try again.');
+  }
+});

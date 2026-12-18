@@ -68,7 +68,7 @@ export interface PulsePost {
   canLike: boolean;
   canComment: boolean;
   canShare: boolean;
-  spanTags: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number }>;
+  spanTags: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number }>;
   spanHashtags: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number }>;
   /** Whether the authenticated viewer has bookmarked this post. */
   savedByMe: boolean;

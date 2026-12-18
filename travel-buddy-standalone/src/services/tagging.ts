@@ -116,6 +116,8 @@ export interface TagSpan {
   type: string;
   id: string;
   displayText: string;
+  startChar: number;
+  endChar: number;
 }
 
 // ── API calls ─────────────────────────────────────────────────────────────────
@@ -304,4 +306,19 @@ export function pendingTagLine(t: PendingTag): string {
   const who = t.taggerHandle ? `@${t.taggerHandle}` : 'Someone';
   const where = t.sourceType === 'comment' ? 'a comment' : t.sourceType === 'message' ? 'a message' : 'a post';
   return `${who} tagged you in ${where}`;
+}
+
+
+/** A community mention has no trusted map payload or saved-place snapshot. */
+export async function getMentionPlace(id: string, signal: AbortSignal): Promise<import('./discovery.ts').DiscoveryPlace | null> {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return null;
+  const result = await apiGet<{ id: string; name: string; city: string | null; placeType: string | null }>(
+    '/api/tags/places/' + id, signal);
+  const row = result.data;
+  if (signal.aborted || !result.ok || row?.id !== id || typeof row.name !== 'string' || !row.name.trim()) return null;
+  return {
+    id, name: row.name, category: 'for_you', type: typeof row.placeType === 'string' ? row.placeType : null,
+    address: typeof row.city === 'string' ? row.city : null, tags: [], description: null, lat: null, lng: null,
+    distanceKm: null, website: null, phone: null, openingHours: null, rating: null, isOpenNow: null,
+  };
 }

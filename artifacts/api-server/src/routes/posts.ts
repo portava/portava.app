@@ -634,6 +634,13 @@ router.post("/posts", async (req, res) => {
 
   // SERVER-OWNED location verification. Client verification flags are never
   // trusted (they aren't accepted by the schema). We compute the result here.
+  const linked = await checkPostMentions(client, req, user.id, parsed.data);
+  if (linked !== 'ok') {
+    if (linked === 'invalid') sendError(res, 'conflict', 'A selected event or place changed. Select it again or remove the mention.');
+    else if (linked === 'disabled') sendError(res, 'feature_disabled', 'Tagging is currently disabled.');
+    else sendError(res, 'degraded_unavailable', 'Could not check these mentions. Try again.');
+    return;
+  }
   const verdict = verifyLocation({
     locationLat: locationLat ?? null,
     locationLng: locationLng ?? null,
@@ -895,6 +902,13 @@ router.post("/posts", async (req, res) => {
     }
   }
 
+  const refs = parsed.data.entityMentions;
+  let entityMentionsSaved: boolean | undefined;
+  if (refs?.length) {
+    entityMentionsSaved = await savePostMentions(client, (data as any).id, refs).catch(() => false);
+    if (!entityMentionsSaved) req.log.warn('Post published without selected links');
+  }
+
   // Write-time tagging: extract @mentions, enforce all permission/rate-limit rules,
   // write tag + hashtag_usage rows, then dispatch user_tagged notifications via
   // NotificationService (privacy guard + dedup) + NotificationRouter (push channels).
@@ -908,7 +922,7 @@ router.post("/posts", async (req, res) => {
           authorId: user.id,
           sourceType: 'post',
           sourceId: (data as any).id,
-          content: content ?? '',
+          content: userTagText(content, refs),
           city: locationCity ?? null,
           country: locationCountry ?? null,
           logger: req.log,
@@ -981,7 +995,7 @@ router.post("/posts", async (req, res) => {
     }
   }
 
-  res.status(201).json({ ...(await withPostMediaOne(getServiceClient() ?? client, data)), postcard }); // 2026-10-24: the created post carries its media (#3585's shape-B rule, now that uploads are rows)
+  res.status(201).json({ ...(await withPostMediaOne(getServiceClient() ?? client, data)), postcard, entityMentionsSaved }); // 2026-10-24: the created post carries its media (#3585's shape-B rule, now that uploads are rows)
 
   // Fire-and-forget: resolve the post's tagged location to a canonical venue-level
   // place record. Fail-soft — a resolution failure must never affect the post.
@@ -1328,7 +1342,7 @@ router.get("/posts", async (req, res) => {
 
     // Step 5: enrich with positioned @mention + #hashtag spans.
     const followingSpansMap = posts.length > 0
-      ? await enrichSpans(sc, 'post', posts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+      ? await enrichPostSpans(sc, req, posts, user.id)
       : {};
 
     // Step 5.5: batch-fetch structured media for posts that carry video/images.
@@ -1511,7 +1525,7 @@ router.get("/posts", async (req, res) => {
 
   // Enrich with positioned @mention + #hashtag spans
   const globalSpansMap = globalPosts.length > 0
-    ? await enrichSpans(svc, 'post', globalPosts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+    ? await enrichPostSpans(svc, req, globalPosts, user.id)
     : {};
 
   // Batch-fetch structured media for global feed posts (fail-open)
@@ -1704,7 +1718,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
 
   // Enrich with positioned @mention + #hashtag spans
   const tripSpansMap = (tripSvc && tripPosts.length > 0)
-    ? await enrichSpans(tripSvc, 'post', tripPosts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+    ? await enrichPostSpans(tripSvc, req, tripPosts, user.id)
     : {};
 
   // Batch-fetch structured media for trip posts (fail-open)
@@ -2040,6 +2054,7 @@ router.get("/posts/:postId", async (req, res) => {
 
   res.status(200).json({
     ...base,
+    ...(await enrichPostSpans(sc, req, [post], user.id))[post.id],
     author,
     // likeCount derives from content_stamps so it stays consistent with compat
     // like writes — posts.like_count is no longer updated in this write path.
@@ -3879,3 +3894,5 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
   }
   return false;
 }
+
+import { checkPostMentions, enrichPostSpans, savePostMentions, userTagText } from './postEntityMentions.js';
