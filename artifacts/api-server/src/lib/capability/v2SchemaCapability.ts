@@ -253,7 +253,30 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
 
 // Flag closures share operations. Keep the original narrow probes (especially
 // the fee writer) independent of the additional v2 request checks.
+const entityMentions = [
+  "post_entity_mentions",
+  "post_entity_mentions.end_char",
+  "post_entity_mentions.event_id",
+  "post_entity_mentions.place_id",
+  "post_entity_mentions.post_id",
+  "post_entity_mentions.start_char",
+] as const;
+const buddyQuoteColumns = [
+  "rent_buddy_bookings.rab_accepted_version",
+  "rent_buddy_bookings.rab_quote_retired",
+  "rent_buddy_bookings.rab_quote_version",
+  "rent_buddy_bookings.rab_starts_at",
+] as const;
 const dependencies: Record<string, readonly string[]> = {
+  COMPASS_ENABLED: ["compass_commit_memory()", ...entityMentions],
+  DISCOVERY_DIVERSITY_ENABLED: entityMentions,
+  PORTAVA_PUBLISHER_BOOST_ENABLED: entityMentions,
+  discovery_trend_rediscovery_retest_enabled: ["rank_events.first_visible_at"],
+  find_your_circle_enabled: buddyQuoteColumns,
+  media_neighborhood_only_mode_enabled: entityMentions,
+  media_perspective_vantage_enabled: entityMentions,
+  memory_public_feed_projection_enabled: ["memory_public_feed_scoped()"],
+  safe_return_enabled: [...buddyQuoteColumns, "start_reviewed_safe_return()"],
   airport_mode_enabled: [
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
@@ -262,6 +285,7 @@ const dependencies: Record<string, readonly string[]> = {
     "claim_native_trips_detail()",
   ],
   hidden_gems_enabled: [
+    ...buddyQuoteColumns,
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
   ],
@@ -292,6 +316,7 @@ const dependencies: Record<string, readonly string[]> = {
   ],
   rent_buddy_enabled: [
     "rab_accept_team_role()",
+    "rab_answer_open_request()",
     "rab_appointment_notices",
     "rab_appointment_notices.id",
     "rab_appointment_notices.lease",
@@ -362,6 +387,7 @@ const dependencies: Record<string, readonly string[]> = {
     "rab_slot_watches.starts_at",
     "rab_slot_watches.viewer_id",
     "rab_studio_edit()",
+    "rab_suggest_booking_changes()",
     "rab_watch_slot()",
     "rent_buddy_bookings.rab_agenda_revision",
     "rent_buddy_bookings.rab_assignment_ended_at",
@@ -373,6 +399,7 @@ const dependencies: Record<string, readonly string[]> = {
   ],
   trip_operational_projections_enabled: [
     "event_menu_kernel_add()",
+    "trip_cancel_reviewed_reservation()",
     "trip_invitation_response_once()",
   ],
 };

@@ -3828,7 +3828,7 @@ their own FIRST: `trip_operational_projections_enabled`
 (`domain/trips/policies/tripOperationalProjections.ts:29#TRIP_OPERATIONAL_PROJECTIONS_FLAG`,
 definition `:31#TRIP_OPERATIONAL_PROJECTIONS`, gate
 `:72#tripOperationalProjectionsGate`, registered at
-`lib/capability/registry.ts:294#...v2Capabilities(RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS, TELEGRAPH_MEDIA_RETENTION),`), seeded
+`lib/capability/registry.ts:294#...v2Capabilities(RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS, TELEGRAPH_MEDIA_RETENTION, COMPASS_CONVERSATION_PHASE1),`), seeded
 FALSE by `2778_trip_operational_projections_flag.sql`. The gate is a pure
 helper in the ratchet's sense, so the builders that call it first
 (`domain/trips/projections/TripFreedomProjection.ts:158#tripOperationalProjectionsGate`)
@@ -4259,7 +4259,7 @@ scenario or replay test existed.
   worker replay, and `up.sh` refuses to finish unless they are present.
 - `src/test/db/localDb.ts` — `psql` over a child process, the convention
   `scripts/src/saved-places-truncate-guard.test.ts` set; nothing added to the
-  lockfile. `scripts/local-db/run-tests.sh:90#a skipped database test verified nothing` refuses a vacuous pass:
+  lockfile. `scripts/local-db/run-tests.sh:97#a skipped database test verified nothing` refuses a vacuous pass:
   `skipped` must be 0.
 - `src/test/db/tripKernelPipeline.db.test.ts` on the REAL functions: one event
   at the next aggregate version and one receipt per command; a replay by key is

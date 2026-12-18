@@ -67,7 +67,7 @@ export async function readLayoverMetricsReport(sc: SupabaseClient, options: { no
   );
 
   const persistenceOn = await isFlagEnabled(sc, "layover_decision_persistence_enabled");
-  let decisionsState: "read" | "persistence_off" = "persistence_off";
+  let decisionsState: "read" | "persistence_off" | "other_engine_version" = "persistence_off";
   let decisionsTruncated = false;
   let decisions: Parameters<typeof computeLayoverMetrics>[0]["decisions"] = [];
   // census L217: null = no replay pass ran (persistence OFF), never an empty pass.
@@ -75,12 +75,12 @@ export async function readLayoverMetricsReport(sc: SupabaseClient, options: { no
   let replayTruncated = false;
   if (persistenceOn) {
     const read = await decisionsInWindow(sc, fromIso, toIso);
-    if (!read.ok) {
+    if (!read.ok && read.reason !== "other_version") {
       return { ok:false as const, message:"layover_certified_computations could not be read, so no metric is reported." };
     }
-    decisionsState = "read";
-    decisions = read.value.records;
-    decisionsTruncated = read.value.truncated;
+    decisionsState = read.ok ? "read" : "other_engine_version";
+    decisions = read.ok ? read.value.records : [];
+    decisionsTruncated = read.ok && read.value.truncated;
     // The rows AS WRITTEN, replayed against their own inputs. `decisions` above
     // cannot be the replay's input: `decisionsInWindow` rebuilds each record BY
     // replaying it, so it would compare a recomputation with a recomputation.
@@ -105,7 +105,7 @@ export async function readLayoverMetricsReport(sc: SupabaseClient, options: { no
   const safeReturns = persistenceOn
     ? await readSafeReturnMetricWindow(sc, events, eventsTruncated, fromIso, toIso)
     : { available:false as const, reason:'layover_decision_persistence_enabled is OFF; layover_outcomes (2992) measurements are unavailable.' };
-  const metrics = computeLayoverMetrics({ events, decisions, replay, contract, replans:{rows:events,truncated:eventsTruncated}, safeReturns });
+  const metrics = computeLayoverMetrics({ events, decisions, replay, contract, replans:{rows:events,truncated:eventsTruncated}, safeReturns }); if (decisionsState === "other_engine_version") withholdDecisionMetrics(metrics);
   // A bounded/truncated sample is not the requested window. Expose the reason,
   // but never export its partial value as if the window were complete.
   for (const metric of metrics) {
@@ -169,3 +169,17 @@ function replayAggregate(r: ReplaySummary) {
   };
 }
 
+/**
+ * The window's rows were read, and some were certified by another engine or
+ * record version, so `decisionsInWindow` refuses the window whole. Every window
+ * looks like that after an engine upgrade, so it is not an outage: the metrics
+ * folded over decisions are withheld by name and the rest still answers.
+ */
+function withholdDecisionMetrics(metrics: ReturnType<typeof computeLayoverMetrics>): void {
+  for (const metric of metrics) {
+    if (!["layover_sessions_evaluated", "critical_unknown_rate", "landside_eligible_rate", "return_warning_rate", "stale_fallback_rate"].includes(metric.name)) continue;
+    metric.status = "UNPRODUCIBLE";
+    metric.value = null;
+    metric.blockedBy = "the window holds decisions certified by another engine or record version; this engine does not recompute them, and a value over the rest would not be the window.";
+  }
+}

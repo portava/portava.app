@@ -3268,7 +3268,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
   }
 
   // Guard: reject expired requests — buddy cannot accept after the 48-hour window
-  if (!answerWindowOpen(booking as any, new Date().getTime())) { // lib/rentBuddyAnswerWindow.ts: closed at the deadline itself (the quoted path's SQL rule) and once the service date has ended everywhere
+  if (!answerWindowOpen(booking as any, Date.now())) { // lib/rentBuddyAnswerWindow.ts: closed at the deadline itself (the quoted path's SQL rule) and once the service date has ended everywhere
     return res.status(422).json({
       error: "request_expired",
       message: "This booking request has expired and can no longer be accepted.",

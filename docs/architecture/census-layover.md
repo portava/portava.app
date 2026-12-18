@@ -11024,7 +11024,7 @@ Merged `main` `95935612d` (#715) first. The acknowledgement file was merged with
      only the check and the card key (`artifacts/api-server/src/test/layoverRecommendationContract.test.ts:340#logs ONE line per violating generation`). The monitor's child logger is
      exported for this test only, on its own line.
    - **Truncation (V9).** One row over each read's bound makes that read report `truncated`; exactly at the bound,
-     neither does (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:368#one generation event and one stored row over each bound`, `artifacts/api-server/src/test/adminLayoverMetrics.test.ts:384#CONTROL: exactly at each bound is not truncated`).
+     neither does (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:377#one generation event and one stored row over each bound`, `artifacts/api-server/src/test/adminLayoverMetrics.test.ts:393#CONTROL: exactly at each bound is not truncated`).
    - **The guard proof (V10).**
      - `storedComputationsInWindow` now bounds with its own `STORED_COMPUTATION_READ_LIMIT`.
      - Its `check:scheduler-relative-windows` entry requires `.limit(STORED_COMPUTATION_READ_LIMIT)`.

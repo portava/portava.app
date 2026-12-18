@@ -173,15 +173,28 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "b430b646de7410b0958ca3206f25fb853b896c0ac1501828e2752435a0c8aeec") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "8306f0210ad6bbebaba6a0ad06a7298cdf62ab1a9b9aa1eb06674cb6e6f23707") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
 }
 import { createHash } from "node:crypto";
 
+/** The suites are split over the job matrix, so the matrix must list every share
+ * 1..n exactly once and the runner must be told the same n. Independent of the
+ * pins: re-pinning a job that dropped a share still fails here. */
+export function requireEveryShard(workflow) {
+  const job = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).find(part => part.startsWith("  api-server-local-db:\n")) ?? "";
+  const shares = /^    strategy: \{ fail-fast: false, matrix: \{ shard: \[([0-9, ]+)\] \} \}/m.exec(job)?.[1].split(",").map(Number) ?? [];
+  const total = Number(/^          LOCAL_DB_SHARD: \$\{\{ matrix\.shard \}\}\/([0-9]+)$/m.exec(job)?.[1]);
+  if (!shares.length || shares.length !== total || shares.some((share, i) => share !== i + 1)) {
+    throw new Error("Required SQL shards must cover 1.." + (total || "n") + " exactly once");
+  }
+}
+
 function requiredSQLJob(workflow) {
   const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter(job => job.startsWith("  api-server-local-db:\n"));
-  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "08934d8f7343c6880bdbe67706ae322c02257533e33bdb3feede8b8bb85a4a8c") throw new Error("Required SQL job changed; review unconditional fixture execution");
+  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "45e900f91cb4c680bd6da70282b19d6f7cd5181db121fd7c62337265a863b7c9") throw new Error("Required SQL job changed; review unconditional fixture execution");
   return jobs[0];
 }
 

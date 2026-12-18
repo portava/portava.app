@@ -230,7 +230,9 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   }
 });
 
+import { spawnSync } from "node:child_process";
 import { readdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 describe("the existing required SQL job registers its actual file discovery without another test run", () => {
   const fixture = async () => {
     const { scripts, workflow } = await load();
@@ -264,6 +266,27 @@ describe("the existing required SQL job registers its actual file discovery with
   ] as const) it(`refuses ${label}`, async () => {
     const f=await fixture();const changed=change(f.runner);assert.notEqual(changed,f.runner);
     assert.throws(()=>f.requiredLocalDatabaseTestFiles(f.scripts,f.workflow,changed,f.files),/Required SQL runner/);
+  });
+  it("refuses a matrix that drops, repeats or miscounts a share, whatever the pins say", async () => {
+    const { requireEveryShard } = await import(new URL("../../scripts/required-ci-test-registration.mjs", import.meta.url).href) as { requireEveryShard: (workflow: string) => void };
+    const { workflow } = await load();
+    requireEveryShard(workflow);
+    for (const [from, to] of [["shard: [1, 2, 3, 4]", "shard: [1, 2, 3]"], ["shard: [1, 2, 3, 4]", "shard: [1, 2, 3, 3]"], ["matrix.shard }}/4\n", "matrix.shard }}/5\n"], ["          LOCAL_DB_SHARD: ", "          OTHER: "]] as const) {
+      const changed = workflow.replace(from, to);
+      assert.notEqual(changed, workflow);
+      assert.throws(() => requireEveryShard(changed), /shards must cover/);
+    }
+  });
+  it("the shares together are the whole list, once each, and a bad or empty share fails", async () => {
+    const f = await fixture();
+    const script = fileURLToPath(new URL("artifacts/api-server/scripts/local-db/shard.sh", root));
+    const share = (spec: string, files: string[]) => spawnSync("bash", [script, spec], { input: files.map(name => name + "\n").join(""), encoding: "utf8" });
+    const all = [1, 2, 3, 4].map(k => share(k + "/4", f.files)).map(r => { assert.equal(r.status, 0, r.stderr); return r.stdout.trim().split("\n"); });
+    assert.deepEqual(all.flat().sort(), [...f.files].sort());
+    assert.ok(Math.max(...all.map(a => a.length)) - Math.min(...all.map(a => a.length)) <= 1);
+    assert.deepEqual(share("1/1", f.files).stdout.trim().split("\n"), f.files);
+    for (const bad of ["", "0/4", "5/4", "1", "a/4", "1/4; true"]) assert.equal(share(bad, f.files).status, 2, bad);
+    assert.notEqual(share("3/4", ["one", "two"]).status, 0);
   });
   it("refuses a focused script or an unrelated file inventory", async()=>{
     const f=await fixture();assert.throws(()=>f.requiredLocalDatabaseTestFiles({...f.scripts,"test:db-local":"true"},f.workflow,f.runner,f.files),/Required SQL command/);
