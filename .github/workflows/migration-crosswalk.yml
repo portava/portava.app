@@ -124,6 +124,8 @@ jobs:
             port=$((port + 1))
           done
           exit $rc
+      - name: Verify retired switches and private booking sequences on the disposable mixed database
+        run: LOCAL_DB_URL=postgresql://postgres@127.0.0.1:54333/crosswalk node "$CROSSWALK/check-successors.mjs" pr827
       - name: Compare the results with each other and with the committed evidence
         if: ${{ !cancelled() }}
         shell: bash

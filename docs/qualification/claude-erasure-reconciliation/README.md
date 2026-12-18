@@ -8,19 +8,19 @@ An interrupted deletion can now be replayed, by the same worker or a competing o
 
 Releasing a claim that never reported back is still **blocked**. Nothing stored proves the worker that took it has stopped.
 
-**The release branch already has the first version of this work** (`df58b37ca`, integrated in `7b0f09d58`). Two reviews then found faults in it, and this branch fixes them. Until it is merged:
+**The code is already on the release branch.** Codex merged a first version in `7b0f09d58` and the corrected one in `522635a7c` and `18673bcab`. Do not release or test deletions from a commit between them. The first version still had these faults:
 
-- The last three cases in the table below still leave an account stuck, with its content erased, on the release branch. So do a subgroup-only plan and an approved caption in the person's own moment.
-- A request to the identity vendor that could not be recorded loses the only row that names its reference.
-- The interruption suite cannot run on CI. It does not accept `localhost`, the host CI uses, so all 44 of its cases are cancelled.
+- The last three cases in the table below left an account stuck, with its content erased. So did a subgroup-only plan and an approved caption in the person's own moment.
+- A request to the identity vendor that could not be recorded lost the only row that names its reference.
+- The interruption suite could not run on CI. It did not accept `localhost`, the host CI uses, so all 44 of its cases were cancelled.
 
 Three things need an answer before release: the [decisions](#decisions-for-the-owner), the [records this service cannot read](#what-the-service-cannot-check), and the [Storage reply](#storage-says-an-object-is-gone-in-a-way-the-code-does-not-accept) that may stop every deletion with a canonical photo.
 
 ## What was wrong
 
-[before-after.test.mts](before-after.test.mts) runs the same eleven cases on any version. The code before this work passes none, the release branch with the first version (`746b29612`) passes 8, and this branch passes all 11. "Before" describes the code before any of this work, at `6b60c992b`.
+[before-after.test.mts](before-after.test.mts) runs the same eleven cases on any version. The code before this work passes none, the first version (`746b29612`) passes 8, and the corrected one passes all 11. "Before" describes the code before any of this work, at `6b60c992b`.
 
-| Case | Before | This branch |
+| Case | Before | Now |
 |---|---|---|
 | A step fails after the identity vendor accepted, then a retry | Vendor asked to erase twice | Asked once |
 | The vendor's answer is lost, then a retry | Completes with no warning | Completes, reference named, receipt marked |
@@ -149,7 +149,7 @@ Record one real reply for a missing key from a sandbox bucket before relying on 
 
 ## Rollback
 
-Revert the branch. There is no schema to undo. The vendor records stay in the admin audit table, older code ignores them, and they go with the profile.
+Revert the changes to the files under `src/services/accountDeletion`, `providerErasure.ts` and the report route. The release merges also carry other work, so do not revert those whole. There is no schema to undo. The vendor records stay in the admin audit table, older code ignores them, and they go with the profile.
 
 Two protections stop with it, so do not retry a failed deletion on the older worker until a person has read its report:
 
@@ -170,22 +170,21 @@ node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
 | `accountDeletionTargetCheck.db.test.ts` | 8 pass |
 | `accountDeletionRecovery.db.test.ts` and `accountRecovery.db.test.ts` | 81 and 58 pass |
 | `accountDeletionReconciliation.test.ts` | 32 pass |
-| Other deletion, media, identity and admin unit files | 27 files, 451 pass |
-| 186 test files that scan the source | 185 clean; the other is listed below |
+| Those 32, the other deletion, media, identity and admin unit files, and two citation scans | 30 files, 559 pass |
+| 186 test files that scan the source | Pass. `schemaColumnProductionScan` failed on payments names until `18673bcab`; its failing case was run again there and passes |
 | Source typecheck | Clean |
 | Test typecheck | 867 errors, none in these files |
-| `before-after.test.mts` | 0 of 11 at `6b60c992b`, 8 of 11 at `746b29612`, 11 of 11 here |
+| `before-after.test.mts` | 0 of 11 at `6b60c992b`, 8 of 11 at `746b29612`, 11 of 11 now |
 
 To check that the tests can fail, the code behind a protection was removed in a throwaway copy. Each of 33 removals made the test for that protection fail, 14 of them on the final code.
 
-Failing now, and not caused by this branch:
+58 of 61 repository guards pass. The other three are not caused by this work:
 
-- `schemaColumnProductionScan.test.ts`: names from payments migration 4386 are not ledgered. The release branch also fails on seven deletion names, which this branch ledgers.
 - `check:telegraph-inventory`: its migration count is one short since 4386.
 - `check:silent-supabase-writes`: its baseline still counts a write in `routes/events.ts` that has been fixed.
 - `check:layover-stored-replay` needs an argument, so it was not run.
 
-**For Codex.** `check:census-freshness` wants `census-trips.md` acknowledged again for `accountDeletionInterruption.db.test.ts` and `accountDeletionTargetCheck.db.test.ts`. The acknowledgement file and the CI test registration are left alone.
+**For Codex.** The release branch already has the census acknowledgement for the two database suites. Nothing else is owed for this change.
 
 **Changes to existing tests.** Seven older fakes gained one `.is()` builder method. Two ordering assertions now say exactly what may come before the first erasure: reading the receipt and the holds. One warning list in `accountDeletionRecovery.db.test.ts` is fuller. The fake in `mediaEventPrivacy.test.ts` also answers the second hold read. `routesIndexMounting.test.ts` counts the report route. The two schema scans have a ceiling for the new `erasureHolds.ts` file; no existing ceiling moved.
 

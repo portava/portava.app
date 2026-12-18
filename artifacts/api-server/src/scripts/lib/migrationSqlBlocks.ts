@@ -809,11 +809,23 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
   },
   "2973_security_definer_execute_boundary.sql": {
     lines: [419], hash: "bca8cc7ec445d9916470015bd658ef35ce97b729f43e7b137ab257dadf1767d7",
-    successor: "4385_trail_capture_withdrawal_fence.sql", successorHash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
+    successor: "3992_memory_import_batches.sql", successorHash: "538b45c9bd078a3b4e537185a0411b6380c401994b7847d776a5a4c84f685cbb",
   },
   "2782_trip_transport_segments.sql": {
     lines: [249], hash: "8e0023d8c4da16e4970d9160ed1ae52f95a851c7c0333bbb9a85b68aab68e6c8",
     successor: "3826_trip_kernel_flight_segments.sql", successorHash: "4aabf3ef4838f2a91c7c9c11d50a94df8b25e93562f2d928401aa61962e6f8f4",
+  },
+  "3363_place_copies_client_column_grants.sql": {
+    lines: [179], hash: "8189a754d60ff8d0ae833726344d572c3531c75c5ff6152a2a22128e4a7cedd9",
+    successor: "4047_post_media_owner_descriptions.sql", successorHash: "81acf3f0401c3fc4038fa369ee88ae8aaeb9659638c9e1bee8edfb8f2c8e89cd",
+  },
+  "3365_post_media_write_boundary.sql": {
+    lines: [195], hash: "0fc0f3f7260630cc5fa2566b2d8bd91a612b7a6088757c2b8a3484865592fea5",
+    successor: "4047_post_media_owner_descriptions.sql", successorHash: "81acf3f0401c3fc4038fa369ee88ae8aaeb9659638c9e1bee8edfb8f2c8e89cd",
+  },
+  "3376_discovery_recommendations_per_request.sql": {
+    lines: [298], hash: "c26eea61329496eb613b4c7313760ce2f4b5a605f150387ef178e9999f732d5c",
+    successor: "4059_discovery_request_event_retention.sql", successorHash: "9bcf1841ce9ff78492806df08dd102fe1760102a37f257432820020d364e77f3",
   },
   "3435_place_momentum_feature_version.sql": {
     lines: [203], hash: "ea4620ab120b5746110a1ad01551061e946efdbf297a51754713982ecb97b2ad",
@@ -822,6 +834,18 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
   "3477_discovery_trend_v2_rebuild.sql": {
     lines: [642], hash: "d79f421ce89ab7362191f147e45d27e501b9cd0981abc56ad66143cc10cdc2e3",
     successor: "3988_discovery_trend_protected_contributions.sql", successorHash: "02ccb4403304c634f5905447db194f75eacbb39a0c3cd19baa4ad646322aa070",
+  },
+  "3468_tag_permission_approval_required.sql": {
+    lines: [64], hash: "165ea05842562100e0567251fe77d342bf349246bdb7ad2a087c09efddd1299d",
+    successor: "4057_retire_tag_consent_copy_switch.sql", successorHash: "a0e6d825038aea3156b2c32c7ac66ba934186653a4f07a7139e19b2676135a6e",
+  },
+  "3503_client_sequence_privilege_boundary.sql": {
+    lines: [113], hash: "78326cfe1b0c98f1a4d234cfe0937b0233aeea73ef967370c2605286a55d05b8",
+    successor: "4072_booking_referral_provenance.sql", successorHash: "5115be2e7aa45aa1d662f6235dec90e04997228b2859773c842c18246829d079",
+  },
+  "3922_ranking_debug_samples_purge_flag.sql": {
+    lines: [45], hash: "4c65b70e8a0bce92059ea7d4f6ad9f45c127d347bc0334044552358fe1ebe515",
+    successor: "4054_discovery_ranking_debug_incidents.sql", successorHash: "57b502eb3af141bc6630418fd33666eafa1299bbd2b79b41708315880e187c6f",
   },
   "3768_trips_current_stage_and_home_timezone.sql": {
     lines: [214], hash: "8c4d5787a12264e407b227b9d3339463d907732ee357927c10c150c88ecb34e8",
@@ -858,6 +882,13 @@ const privateHelpers = [
   ["3992_memory_import_batches.sql", "538b45c9bd078a3b4e537185a0411b6380c401994b7847d776a5a4c84f685cbb", [
     "public.memory_import_batches_enabled()",
     "public.memory_import_batches_reject_command(jsonb,text)",
+  ]],
+  ["4059_discovery_request_event_retention.sql", "9bcf1841ce9ff78492806df08dd102fe1760102a37f257432820020d364e77f3", [
+    "public.purge_discovery_requests_by_creation_time(integer)",
+  ]],
+  ["4079_verified_booking_commission.sql", "6692d5044d282140d98683833d200f298e35fd38c35a78aa6ed3a47d972897ad", [
+    "public.post_verified_booking_commission(uuid)",
+    "public.reconcile_verified_booking_commission(uuid)",
   ]],
   ["4241_roam_delivery_sources.sql", "1ad7eb0e04092527cb72650ca9e95f8b3c4b969944b672bf589e853b851f8758", [
     "public.roam_unscoped_delivery_step(text,uuid,uuid,text)",
@@ -907,9 +938,16 @@ function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlo
       ) THEN RAISE EXCEPTION '2994: expected memory ownership trigger missing or changed'; END IF;
   -- Catch the DROP/CREATE`).replace("AND (p.proname LIKE 'memory",
         "AND p.oid <> 'public.memory_relations_owner_matches_source()'::regprocedure AND (p.proname LIKE 'memory");
-    case "4385": {
+    case "3992": {
+      // The histories share the first two owners. Each branch adds its
+      // own helpers. A partial branch must never relax the original check.
+      const hasBooking = applied.has("4079_verified_booking_commission.sql");
+      const hasFence = applied.has("4385_trail_capture_withdrawal_fence.sql");
+      if (!hasBooking && !hasFence) return;
       const signatures: string[] = [];
       for (const [name, hash, functions] of privateHelpers) {
+        if (name.startsWith("40") && !hasBooking) continue;
+        if (name >= "4200" && !hasFence) continue;
         if (!applied.has(name) || digest(sqlOf(name) ?? "") !== hash) return;
         signatures.push(...functions);
       }
@@ -947,6 +985,67 @@ function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlo
       // The protected-zone version applies only while zones are active.
       return block.text.replace("c_feature    CONSTANT text := ''discovery-row-activity-v2''",
         "c_feature    CONSTANT text := CASE WHEN EXISTS (SELECT 1 FROM public.protected_zones z WHERE z.active) THEN ''discovery-row-activity-v2+protected-contributions-v1'' ELSE ''discovery-row-activity-v2'' END");
+    case "4047":
+      if (block.firstLine === 179) {
+        // Only authenticated readers gain the two description fields.
+        const description = "(t = 'post_media' AND r = 'authenticated' AND a.attname IN ('caption','alt_text'))";
+        return block.text
+          .replace("a.attname::text <> ALL (granted)", `a.attname::text <> ALL (granted) AND NOT ${description}`)
+          .replace("a.attname::text = ANY (granted)", `(a.attname::text = ANY (granted) OR ${description})`);
+      }
+      return block.text.replace("  -- anon: no write of any kind.", `  ins_ok := array_remove(array_remove(array_remove(ins_ok, 'duration_seconds'), 'width'), 'height');
+  upd_ok := ARRAY['caption','alt_text'];
+  IF NOT (has_column_privilege('authenticated',rel,'caption','UPDATE')
+      AND has_column_privilege('authenticated',rel,'alt_text','UPDATE')) THEN
+    RAISE EXCEPTION '4047: media description writes missing';
+  END IF;`);
+    case "4059":
+      // 4059 separately rejects direct reads. Preserve the writer requirement
+      // and validate read access via its bounded view, even on a partial run.
+      return block.text.replace("AND has_table_privilege('service_role', 'public.recommendations', 'SELECT'))",
+        "AND has_table_privilege('service_role', 'public.recommendations_visible', 'SELECT'))")
+        .replace("cannot INSERT and SELECT recommendations.", "cannot insert recommendations and read recommendations_visible.");
+    case "4057":
+      return block.text.replace(
+        "flag IN ('tag_permission_approval_required_enabled', 'tag_permission_consent_copy_enabled')) <> 2",
+        `flag = 'tag_permission_approval_required_enabled') <> 1
+     OR EXISTS (SELECT FROM public.feature_flags WHERE flag = 'tag_permission_consent_copy_enabled')`)
+        .replace("expected both flags present", "expected approval flag and no retired consent copy flag");
+    case "4054":
+      return block.text.replace("IF NOT EXISTS (SELECT 1 FROM public.feature_flags",
+        "IF EXISTS (SELECT 1 FROM public.feature_flags")
+        .replace("purge_enabled is absent.", "purge_enabled was reinstated.")
+        .replace("END $post$;", `  IF NOT EXISTS (SELECT FROM public.feature_flags
+        WHERE flag='ranking_debug_incident_capture_enabled'
+          AND (enabled IS FALSE OR (enabled IS TRUE AND EXISTS (
+            SELECT FROM public.ranking_debug_incidents WHERE closed_at IS NULL
+              AND capture_until > statement_timestamp()))))
+      OR NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid='public.purge_ranking_incident_samples()'::regprocedure
+        AND has_function_privilege('service_role',p.oid,'EXECUTE')
+        AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+        AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')) THEN
+    RAISE EXCEPTION '4054: expected incident-scoped capture and service-only purge';
+  END IF;
+END $post$;`);
+    case "4072": {
+      // These identity sequences are reserved to their database owners.
+      // Keep the original client and default ACL checks for every sequence.
+      const restricted = ["public.discovery_booking_referral_taps_id_seq"];
+      const commission = "4079_verified_booking_commission.sql";
+      if (applied.has(commission)) {
+        if (digest(sqlOf(commission) ?? "") !== "6692d5044d282140d98683833d200f298e35fd38c35a78aa6ed3a47d972897ad") return;
+        restricted.push("public.rent_buddy_commission_proofs_seq_seq");
+      }
+      const ids = restricted.map(name => `'${name}'::regclass`).join(", ");
+      return block.text.replace("AND CASE WHEN c.relkind = 'S' THEN NOT has_sequence_privilege",
+        `AND c.oid NOT IN (${ids})
+     AND CASE WHEN c.relkind = 'S' THEN NOT has_sequence_privilege`)
+        .replace("IF v_svc IS NOT NULL THEN", `IF EXISTS (SELECT FROM unnest(ARRAY[${ids}]) AS private_seq(id)
+      WHERE has_sequence_privilege('service_role', id, 'USAGE,SELECT,UPDATE')) THEN
+    RAISE EXCEPTION '3503: private booking sequence accessible to service_role';
+  END IF;
+  IF v_svc IS NOT NULL THEN`);
+    }
     case "4041":
       return block.text.replace("position('(v_write->>''source_post_id'')::uuid' IN def) = 0",
         `position('public.insert_memory_media_item(v_actor,v_memory_id,v_write)' IN def) = 0

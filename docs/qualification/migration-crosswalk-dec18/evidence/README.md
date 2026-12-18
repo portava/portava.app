@@ -120,3 +120,21 @@ I ran these on local PostgreSQL 17.11 servers through 4386, with the release mig
 | `shared-ci` with proposals A, C, D, E and F | 75 | 16 |
 
 I then ran the same eight suites with PR 827's version of every suite and helper file it changed, and both branches' lists of replaced checks together. Only `postconditionAmendments.db.test.ts` stayed release's. All 14 tests pass then. Three others fail on both mixed orders. Two are D1 again: PR 827's entry for 3376, and its check that the server role cannot read `discovery_shadow_serves`, do not hold once 4383 has run. The third shows why `discoveryRlsExplicitPolicies` needs a merge by hand: PR 827's version saves a place in a way that release's 4355 refuses.
+
+## Recheck after integrating the mixed history
+
+The updated [final checks](final-checks.csv) use PostgreSQL 16.15 with the reference data from `047fbd3dc`, the release migrations through 4387 and PR 827 at `6417cb3cc`. The CSV records each branch's failures on its own database. Mixed rows show only failures of checks that passed on at least one single-branch database. A mixed entry of `none` therefore excludes the 3675 failure common to both datasets.
+
+| Replay order | Release list, failed / checked | Last apply, failed / checked |
+| --- | --- | --- |
+| `release` | 1 / 867 | 0 / 29 |
+| `pr827` | 2 / 840 | 0 / 3 |
+| `pr827-first` | 3 / 870 | 0 / 29 |
+| `shared-ci` | 3 / 870 | 0 / 29 |
+| `release-first` | 1 / 870 | 0 / 3 |
+| `merged` | 3 / 870 | 0 / 28 |
+| `shared-ci-g` | 1 / 870 | 0 / 29 |
+
+PR 827 alone has 73 trip commands where the release expects 74. Its own list detects only the extra legacy relation. The three orders ending with the release grants still fail the 4059 and 4075 access checks. The release-first order and proposal G each leave only the extra relation. All seven last applies had zero failures and zero refusals.
+
+The [18 drift controls](../check-successors.mjs) passed on a disposable PR 827-first database. Each transaction changed one grant or switch, ran the specific assertion that should reject it, rolled back and verified the restored state. The generated target verifier and the rollback CSV matched their checked-in versions. The backup restore matched 25,507 catalog facts, 36 populated tables and 1,072 receipts. No shared database was used.

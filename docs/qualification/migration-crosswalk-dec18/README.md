@@ -79,7 +79,7 @@ The shared CI order comes from CI logs only: 4200 to 4317 were recorded on Decem
 
 Counts are catalog facts: one column, one grant or one function definition each.
 
-The common base holds 20,794 facts on PostgreSQL 16. Through 4384, release alone adds, changes or removes 4,265 facts there, and PR 827 alone 1,083. 4385 adds seven more on the release side. The hosted PostgreSQL 17 replay through 4385 gives 20,792, 4,272 and 1,083. Almost all of them are additions. Through 4386, 4,290 facts differ only on release, 1,082 only on PR 827 and two on both sides. Both sides change column order in `rent_buddy_bookings` and `rent_buddy_monthly_payouts`.
+The seeded common base holds 20,796 facts on PostgreSQL 16.15. The earlier structure-only replay held 20,794. Through 4384, release alone adds, changes or removes 4,265 facts there, and PR 827 alone 1,083. 4385 adds seven more on the release side. The hosted PostgreSQL 17 replay through 4385 gives 20,792, 4,272 and 1,083. Almost all of them are additions. Through 4386, 4,290 facts differ only on release, 1,082 only on PR 827 and two on both sides. Both sides change column order in `rent_buddy_bookings` and `rent_buddy_monthly_payouts`.
 
 Compared with a clean release, a mixed database has:
 
@@ -268,26 +268,15 @@ The merged server has to go live together with the release files. Four of them (
 
 Step 2 above is the way forward: add the 53 files from `6417cb3cc` with the same names and bytes. Their recorded checksums already match that commit. Do not delete, edit or re-mark the 53 receipts, and do not relax the check.
 
-The files alone are not enough for `certify:migrations --all-ledger`. Its fourth stage runs every migration's final check again, and each branch lists the checks that a later migration of its own replaced. I ran all of them on every order with each list, and ignored checks that already fail on a clean order:
+The current release planner checks the exact successor SQL and its receipt before changing a historical assertion. Migration 4047 limits authenticated media updates to captions and alt text. Migration 4059 moves reads to the bounded view. The checks for 4054 and 4057 require the old switches to be absent. The booking sequences introduced by 4072 and 4079 must remain private, as must the three internal functions in 4059 and 4079. The [drift tests](check-successors.mjs) run against a disposable mixed database. They do not change production grants.
 
-| List used | Checks that fail only on a mixed database |
+| History with synthetic rows | Whole-history failures with the release list |
 | --- | --- |
-| Release's | 3363 and 3365, because of 4047. Also 4059 and 4075 where 4383 ran last, or 3376 where it ran first or was left out |
-| PR 827's | 2401, 2402 and the Trip command count, because of release's later files. Also 4059 and 4075 where 4383 ran last |
-| Both together | Only 4059 and 4075, where 4383 ran last. That is D1. None in `release-first` or with proposal G |
+| Release alone | 3675 detects the deliberately unmatched memory relation. The [separate clean replay](evidence/README.md#historical-assertions-with-baseline-reference-data) passed all 867 checks. |
+| Release first or proposal G | The same 3675 fixture failure. |
+| PR 827 first, shared CI simulation or merged filename order | The same 3675 fixture failure plus 4059 and 4075. Migration 4383 restored raw reads after PR 827 restricted them. This is decision D1. |
 
-That table leaves out every check that already fails on one of the clean orders. Four of those matter for a merge. They fail with every list:
-
-| Check | Fails on | Why | What settles it |
-| --- | --- | --- | --- |
-| 3468, line 64 | every database with PR 827's files | 4057 deletes the tag consent copy flag | A new list entry that drops this part, because 4057 replaced it, and checks 4057's state instead |
-| 3503, line 113 | every database with PR 827's files | 4072 and 4079 close two sequences to the server role on purpose | A new list entry that drops the sequence part, and the matching change to the static list test |
-| 3922, line 45 | every database with PR 827's files | 4054 deletes the purge flag | It has a single assertion, so an entry cannot narrow it. Proposal B, or a later migration that supersedes it |
-| 3768, line 214 | the clean release and every mixed order | It looks for text in the trip command function, which later release files changed | Not caused by the merge. It needs its own answer on the release branch |
-
-One more, 3935, fails with release's list on the clean release as well. PR 827's entry for it settles that.
-
-So `certify:migrations --all-ledger` is not green on these replays even with both lists. After an ordinary apply, certification covers only the files just applied, and the list hardly matters. For the 68 files it runs 29 checks, and all pass on every order.
+Using PR 827's list alone on a mixed database also fails 2401, 2402 and the trip command count because that list predates the release changes. The ordinary last-apply check on the 68 pending shared CI files passes all 29 assertions. This does not clear the full ledger or authorize an apply.
 
 That is new. Until 8b49c0fd2 nine of the 29 failed, in eight of release's own files, with or without PR 827. Certification now checks the installed functions, triggers and index instead, and only for the exact bytes of those eight files. So keep those files unchanged. If a later migration replaces the one function checked for 4323, 4364, 4373 or 4376 and keeps its grants, add its digest as the first entry for that file in `laterOwners` in `migrationSqlBlocks.ts`, in the same change. One digest stands for the whole file, so this does not work for 4336, 4341, 4374 or 4384, or when a grant changes. The later migration must then name the old file in a `-- certify:supersedes-postconditions` line and bring its own check of everything the old one covered (N18).
 
@@ -305,7 +294,7 @@ That is new. Until 8b49c0fd2 nine of the 29 failed, in eight of release's own fi
 
 B is the alternative to A and G. Each SQL proposal ran twice in a transaction that was rolled back, followed by every behaviour check. A and G need more than that. The merged server must first read Trail audit rows through PR 827's reader (`services/trails/trailAdmin.ts`). That reader refuses everyone until a database administrator adds a row with an expiry date to `trail_audit_staff_assignments` for each admin and Trail. PR 827's changes to `auditMigrationsVsLive.ts`, `auditShadowAppendOnly.ts` and `reportDiscoveryDivergence.ts` must come too, or `audit:schema` reports the removed privileges as missing. `serviceGrantRepair.db.test.ts` expects the four privileges to be present, so it has to change as well.
 
-C is part of release migration 4387, so it needs no number. The rollback of 4362 takes back both files together, and only the planner may put them back ([procedure](../rc-notification-cutover/README.md)).
+Release 4387 implements proposal C. On all four mixed orders a withheld notice returned `duplicate` with no id and no stored row. The dispatching overload also returned `duplicate` and an allowed notice returned `created`. Restore 4362 and 4387 together after rollback. See the [cutover procedure](../rc-notification-cutover/README.md).
 
 F gets no number before D3 is decided. PR 827's suites also ran with A, C, D, E and F applied, with the result [given above](#pr-827-tests-that-fail-on-a-mixed-database). The release suites on that order have not finished in GitHub Actions.
 
@@ -426,7 +415,7 @@ This plan and the rest of this report were reviewed before publication. Four AI 
 - The live state of any shared target. Grants, triggers, function bodies and row counts there must be read with the verifier by someone with access.
 - Who applied the 53 files to shared CI, and whether servers from both branches run against one database.
 - Behaviour with real data. The rows here are synthetic and few.
-- Two shared files could not run here: 3982 needs the `vector` extension and 2970 needs rows the base lacks. On PostgreSQL 16, 2490 could not run either, because it names the MAINTAIN privilege, which that version does not have. It ran on PostgreSQL 17.
+- With the local baseline reference rows, 2970 now runs in order. PostgreSQL 16.15 still lacks the PostgreSQL 17 MAINTAIN privilege required by 2490. The CI image lacks the vector extension for 3982.
 - Merge results for the 236 server and app files both sides changed. Statements about a merge come from reading both versions.
 - Mobile screens and devices. Nothing here was tested on a phone.
 
