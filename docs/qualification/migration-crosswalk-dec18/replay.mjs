@@ -220,6 +220,11 @@ for (const [i, stage] of ARMS[arm].entries()) {
   // As the planner does before it applies anything: a left-out file gets a 'backfill' receipt.
   for (const o of inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
   for (const filename of plan.pending) {
+    if (arm === 'shared-ci' && filename === '4383_restore_service_grants.sql') {
+      const before = psql(readFileSync(resolve(HERE, '../../../db/rollback/2026-12-18-4383-service-grants-before.sql'), 'utf8'));
+      if (!before.trim()) die('4383 pre-apply ACL snapshot missing');
+      writeFileSync(join(OUT, 'before-4383.json'), before);
+    }
     const t0 = Date.now();
     const counters = dmlCounters();
     const [outcome] = await runPlan([filename], (f) => byName.get(f), async (f, sql) => { psql(`SET crosswalk.file = ${quote(f)};\n${sql}`); }, { appliedBy: 'ci', notes: `disposable crosswalk replay ${arm} ${label}` });

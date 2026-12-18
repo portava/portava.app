@@ -256,7 +256,11 @@ It accepts proposal G: 4383 recorded as `backfill` counts as left out, not as ap
 
 ## Rollback
 
-**There is no working SQL rollback for this set.** With writers paused, 63 of the 67 rollback steps ran locally. Four have no file (4075, 4076, 4320 and 4383). Afterwards 259 catalog facts still differed from the earlier state and 45 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+**There is no working SQL rollback for this set.** With writers paused, 65 of the 67 rollback steps ran locally. Two have no file (4075 and 4076). Afterwards 230 catalog facts still differed from the earlier state and 43 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+
+[4320](../../../db/rollback/2026-12-18-4320-trail-fare-disputes-rollback.sql) can be undone only on an empty fare installation. Drain workers, retain queued webhooks and remove 4385 and 4347 first. A linked intent or a dispute stops the rollback. Never discard either to make it pass.
+
+For an authorized 4383 installation, retain the single JSON row from the [pre-apply query](../../../db/rollback/2026-12-18-4383-service-grants-before.sql) with the backup before applying that file. The [rollback](../../../db/rollback/2026-12-18-4383-service-grants-rollback.sql) requires that trusted record, the same cluster and database, the real receipt and matching table identities. It removes only new grants. A skip receipt cannot authorize it. The [mixed-history hold](../ci-ledger-dec18.md#release-hold-for-4383-on-mixed-histories) still applies.
 
 The only complete way back is to restore a backup. On the disposable copy of shared CI, the restored backup matched in all 25,505 catalog facts, all 35 populated tables and all 1,072 receipts including the 3974 backfill.
 
@@ -265,7 +269,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 1. Disable the workflow "CI (live DB)" (`live-db.yml`) before the merged tree reaches `main`. A push to `main`, the daily run at 06:17 UTC and a manual run on `main` each apply every pending file to shared CI, with no backup and with writers running. Enable it again only after step 9 passes. After a restore, keep it disabled until the cause is fixed.
 2. Name the person who may stop the work and the person who may restore. Agree how long writers can stay stopped.
 3. Run the verifier. Continue only if every STOP and REVIEW line is explained. Save its output.
-4. Settle Trail payments that are on their way, as [DRAIN.md](../rc-capture-withdrawal/DRAIN.md) describes. 4385 refuses to apply while one is open, and it is the last file, so finding out then leaves the other files applied.
+4. Settle Trail payments that are on their way, as [DRAIN.md](../rc-capture-withdrawal/DRAIN.md) describes. 4385 refuses to apply while one is open, and it is near the end of the batch, so finding out then leaves the other files applied.
 5. Stop the API server, the workers and the scheduler. Also disable every other CI workflow that uses this database, block direct client access (Data API and sign-up), and pause the pg_cron job `intelligence-system-monitor-hourly`. Check `pg_stat_activity` for remaining writers. Payments, notifications and account deletion matter most.
 6. With writers stopped, run the verifier and [catalog.sql](catalog.sql) (`psql -X -At -v full=true`), and save both. Take a backup that covers every schema, the ledger, owners and grants. Save roles separately if the backup tool leaves them out. Note the time. Restore it to a separate database with pg_cron jobs off and run both there. Continue only if they match, apart from the `target` line and the counts that depend on the current time.
 

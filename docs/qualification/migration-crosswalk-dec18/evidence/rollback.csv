@@ -2,7 +2,7 @@ order,migration,rollback file,result,facts it changed that did not return,receip
 1,4386_rab_payout_balance.sql,2026-12-18-4386-rab-payout-balance-rollback.sql,ran,0,no,column resolution column gross_minor column minimum_minor column adjustment_minor
 2,4385_trail_capture_withdrawal_fence.sql,2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql,ran,3,no,
 3,4384_roam_refused_review_retry.sql,2026-12-18-4384-roam-refused-review-retry-rollback.sql,ran,1,yes,
-4,4383_restore_service_grants.sql,none,no rollback file,4,yes,
+4,4383_restore_service_grants.sql,2026-12-18-4383-service-grants-rollback.sql,ran,0,no,
 5,4382_rab_passport_service_reviews_auto_approved.sql,2026-12-16-4382-rab-passport-service-reviews-auto-approved-rollback.sql,ran,0,yes,
 6,4381_stamp_non_repeatable_once.sql,2026-12-16-4381-stamp-non-repeatable-once-rollback.sql,ran,0,yes,
 7,4380_rab_review_release_effects.sql,2026-12-16-4380-rab-review-release-effects-rollback.sql,ran,0,yes,table public.rab_review_effects
@@ -36,7 +36,7 @@ order,migration,rollback file,result,facts it changed that did not return,receip
 35,4350_roam_inbox_receipts.sql,2026-12-16-4350-roam-inbox-receipts-rollback.sql,ran,0,yes,
 36,4349_trail_title_history.sql,2026-12-16-4349-trail-title-history-rollback.sql,ran,0,no,
 37,4348_trail_host_admission.sql,2026-12-16-4348-trail-host-admission-rollback.sql,ran,3,no,
-38,4347_trail_fare_chargeback_recovery.sql,2026-12-16-4347-trail-fare-chargeback-recovery-rollback.sql,ran,1,no,
+38,4347_trail_fare_chargeback_recovery.sql,2026-12-16-4347-trail-fare-chargeback-recovery-rollback.sql,ran,0,no,
 39,4346_roam_draft_party.sql,2026-12-16-4346-roam-draft-party-rollback.sql,ran,0,yes,
 40,4345_compass_visible_withdrawal.sql,2026-12-16-4345-compass-visible-withdrawal-rollback.sql,ran,0,yes,
 41,4344_rab_payment_dispute_evidence.sql,2026-12-16-4344-rab-payment-dispute-evidence-rollback.sql,ran,3,no,
@@ -61,7 +61,7 @@ order,migration,rollback file,result,facts it changed that did not return,receip
 60,4325_trip_invitation_responses.sql,2026-12-16-4325-trip-invitation-responses-rollback.sql,ran,0,yes,
 61,4324_telegraph_live_reference_visibility.sql,2026-12-15-4324-telegraph-live-reference-visibility-rollback.sql,ran,0,yes,
 62,4323_roam_coordinator_expiry.sql,2026-12-15-4323-roam-coordinator-expiry-rollback.sql,ran,0,yes,
-63,4320_trail_fare_disputes.sql,none,no rollback file,25,yes,
+63,4320_trail_fare_disputes.sql,2026-12-18-4320-trail-fare-disputes-rollback.sql,ran,0,no,table public.trail_fare_disputes
 64,4319_trip_opportunity_access.sql,2026-12-15-4319-trip-opportunity-access-rollback.sql,ran,0,yes,column share_access
 65,4318_trail_replacement_identity.sql,2026-12-15-4318-trail-replacement-identity-rollback.sql,ran,0,no,
 66,4076_place_contributor_stamp_tiers.sql,none,no rollback file,0,yes,
