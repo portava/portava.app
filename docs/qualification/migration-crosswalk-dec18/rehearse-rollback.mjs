@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // rehearse-rollback.mjs --out <crosswalk-out>      (LOCAL_DB_URL: the finished shared-ci replay)
-// Runs the repository's own rollback files for the 65 files still pending on shared
+// Runs the repository's own rollback files for the files still pending on shared
 // CI, newest first, on the disposable replay, and reports what does not return to
 // the state before them. It writes no new rollback and never touches a shared database.
 import { spawnSync } from 'node:child_process';
@@ -32,5 +32,7 @@ const receipts = new Set(psql('SELECT filename FROM public.schema_migration_ledg
 const report = { ran: steps.filter((s) => s.outcome === 'ran').length, refused: steps.filter((s) => s.rollback && s.outcome !== 'ran'), noScript: steps.filter((s) => !s.rollback).map((s) => s.file), receiptsLeft: pending.filter((f) => receipts.has(f)).length, factsThatDidNotReturn: left.sort() };
 writeFileSync(join(OUT, 'rollback-rehearsal.json'), JSON.stringify(report, null, 1));
 console.log(`rollback rehearsal: ${report.ran} ran, ${report.refused.length} refused, ${report.noScript.length} have no script, ${report.receiptsLeft} receipts left, ${left.length} facts did not return`);
+// Refusals are results. No script running at all means the rehearsal tested nothing.
+if (!report.ran) { console.error('::error::no rollback file ran'); process.exitCode = 1; }
 for (const s of report.refused) console.log(`refused\t${s.file}\t${s.outcome}`);
 for (const l of left.slice(0, 80)) console.log(l);

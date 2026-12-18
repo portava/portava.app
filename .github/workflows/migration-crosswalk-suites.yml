@@ -3,6 +3,7 @@
 # Evidence and method: docs/qualification/migration-crosswalk-dec18/README.md
 name: Migration crosswalk suites
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: ['claude/rc-migration-crosswalk']

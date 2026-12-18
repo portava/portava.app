@@ -83,6 +83,31 @@ const tr = touching('release'), tp = touching('pr827');
 const sharedTables = [...tr.keys()].filter((t) => tp.has(t)).sort();
 const fmt = (m) => [...m].map(([k, s]) => `${k}: ${[...s].sort().join(' ')}`).join('; ');
 
+// Tables only one side changes while the other side's SQL or server code uses them. A
+// list of shared objects misses these: a new trigger can refuse the other server's write.
+const treeDirs = { release: opt('release', null), pr827: opt('pr827', null) };
+const indirect = [];
+if (treeDirs.release && treeDirs.pr827) {
+  const walk = (d) => readdirSync(d, { withFileTypes: true, recursive: true }).filter((e) => e.isFile() && /\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)).map((e) => join(e.parentPath, e.name));
+  const uses = (tree, arm) => {
+    const src = resolve(treeDirs[tree], 'artifacts/api-server/src');
+    const sql = files[arm].map(({ filename }) => [filename.slice(0, 4), readFileSync(join(src, 'migrations', filename), 'utf8').replace(/--[^\n]*/g, '')]);
+    const writes = new Map();
+    for (const f of ['routes', 'services', 'lib'].flatMap((d) => walk(join(src, d)))) for (const m of readFileSync(f, 'utf8').matchAll(/\.from\(\s*["'`](\w+)["'`]\s*\)\s*\.(insert|update|upsert|delete)\(/g)) writes.set(m[1], (writes.get(m[1]) ?? new Set()).add(m[2]));
+    return { sql, writes };
+  };
+  const other = { release: uses('pr827', 'pr827'), pr827: uses('release', 'release') };
+  for (const [side, mine, theirs] of [['release', tr, tp], ['pr827', tp, tr]]) for (const [t, m] of mine) {
+    if (theirs.has(t) || !base.has(`table\t${t}`)) continue;
+    const name = t.split('.')[1];
+    const sql = t.startsWith('public.') ? other[side].sql.filter(([, s]) => new RegExp(`\\b${name}\\b`).test(s)).map(([n]) => n) : [];
+    const writes = t.startsWith('public.') ? [...(other[side].writes.get(name) ?? [])].sort() : [];
+    if (sql.length || writes.length) indirect.push([t, side === 'pr827' ? 'PR 827' : 'release', fmt(m), sql.sort().join(' '), writes.join(' ')]);
+  }
+  indirect.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  writeFileSync(join(OUT, 'indirect-tables.csv'), csv([['table', 'definition changed only by', 'what it changes (kind: files)', "the other side's migrations that name it", "what the other side's server writes to it"], ...indirect]));
+}
+
 const data = {};
 const portless = (d) => Object.fromEntries(Object.entries(d).map(([t, r]) => [t, t === 'cron.job' ? r.map((x) => x.replace(/"nodeport":\d+/, '"nodeport":0')) : r]));
 const rowsOf = (arm) => portless(json(arm, `data-${last[arm]}.json`));
@@ -128,8 +153,29 @@ writeFileSync(join(OUT, 'shared-tables.csv'), csv([['table', 'PR 827 changes (ki
 writeFileSync(join(OUT, 'data.json'), JSON.stringify(dataDiffs, null, 1));
 const perFile = (arm) => files[arm].map((f) => [f.filename, f.status, f.changes.filter((c) => c.op === 'add').length, f.changes.filter((c) => c.op === 'change').length, f.changes.filter((c) => c.op === 'remove').length, f.changes.filter((c) => c.op !== 'add' && !/^(column-order|comment)$/.test(c.kind)).map((c) => `${c.op} ${c.kind} ${c.key}`).join('; '), f.dml.map((d) => `${d.table} +${d.ins} ~${d.upd} -${d.del}`).join('; ')]);
 for (const a of ['release', 'pr827']) writeFileSync(join(OUT, `files-${a}.csv`), csv([['file', 'status', 'facts added', 'facts changed', 'facts removed', 'changes to existing objects', 'rows written (inserted ~updated -deleted)'], ...perFile(a)]));
-console.log(JSON.stringify({ summary, completed: Object.fromEntries(ARMS.map((a) => [a, result[a].completed])), overlaps: real.length, columnOrder: cosmetic.length, sharedTables: sharedTables.length, dataTables: dataDiffs.length }, null, 1));
+console.log(JSON.stringify({ summary, completed: Object.fromEntries(ARMS.map((a) => [a, result[a].completed])), overlaps: real.length, columnOrder: cosmetic.length, sharedTables: sharedTables.length, indirectTables: indirect.length, dataTables: dataDiffs.length }, null, 1));
 for (const d of real) console.log(`${d.arm}\t${d.verdict}\t${d.kind}\t${d.key}\trelease=${d.release.map((f) => f.slice(0, 4))}\tpr827=${d.pr827.map((f) => f.slice(0, 4))}`);
 for (const r of [...probeRows, ...checkRows]) console.log(r.join('\t'));
 for (const d of dataDiffs) console.log(`data\t${d.arm}\t${d.table}\tlost=${d.missing.length}\tresurrected=${d.resurrected.length}\textra=${d.extraVsRelease}\tabsent=${d.missingVsRelease}`);
 for (const r of betweenOrders) console.log(`between orders\t${r.join('\t')}`);
+
+// Findings are results. These are not: each means the run proved less than it claims.
+const problems = [];
+for (const a of ARMS) {
+  if (!result[a].completed) problems.push(`${a} stopped before the end: ${JSON.stringify(result[a].stages.at(-1)?.stoppedAt ?? result[a].stages.at(-1)?.refused)}`);
+  for (const s of result[a].stages) if (s.applied !== s.pending.length || s.drifted.length || (s.alteredReceipts ?? []).length) problems.push(`${a} stage ${s.stage}: applied ${s.applied} of ${s.pending.length}, ${s.drifted.length} drifted, ${(s.alteredReceipts ?? []).length} receipts altered`);
+  if (result[a].fixtureRefused?.length) problems.push(`${a}: ${result[a].fixtureRefused.length} fixture rows were refused`);
+  if (!existsSync(join(IN, a, 'scenarios.json'))) problems.push(`${a}: the behaviour checks did not run`);
+}
+for (const a of HYBRIDS) { const p = existsSync(join(IN, a, 'proposals.json')) ? json(a, 'proposals.json') : {}; if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
+// The committed evidence is the record. A rerun that disagrees, or a file nobody recorded, fails.
+const recorded = opt('recorded', null);
+if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'files-release.csv', 'files-pr827.csv']) {
+  const was = existsSync(join(recorded, f)) ? readFileSync(join(recorded, f), 'utf8').split('\n') : null;
+  const now = readFileSync(join(OUT, f), 'utf8').split('\n');
+  if (!was) { problems.push(`evidence/${f} is not recorded`); continue; }
+  for (const l of now.filter((l) => !was.includes(l))) problems.push(`evidence/${f}, new: ${l.slice(0, 400)}`);
+  for (const l of was.filter((l) => !now.includes(l))) problems.push(`evidence/${f}, gone: ${l.slice(0, 400)}`);
+}
+for (const p of problems) console.log(`::error::${p}`);
+process.exitCode = problems.length ? 1 : 0;

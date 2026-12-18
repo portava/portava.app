@@ -38,8 +38,8 @@ echo "$tree suites on $arm: $(( ${#files[@]} + $([ -n "$first" ] && echo 1 || ec
 [[ "$shards" =~ ^[1-9][0-9]*$ && ${#files[@]} -gt 0 ]] || exit 2
 # Capture the expected files before launching any workers. A missing shard can
 # otherwise disappear from all three histories without changing their totals.
-printf '%s\n' "${files[@]}" > "$out/expected.txt"
-if [ -n "$first" ]; then printf '%s\n' "$first" >> "$out/expected.txt"; fi
+printf '%s\n' "${files[@]}" > "$out/expected-files.txt"
+if [ -n "$first" ]; then printf '%s\n' "$first" >> "$out/expected-files.txt"; fi
 pids=()
 for ((s = 0; s < shards; s++)); do
   (
@@ -52,7 +52,10 @@ for ((s = 0; s < shards; s++)); do
     status=0
     run() {
       # Keep collecting other shards, but propagate the exit and missing output.
-      node --import tsx/esm --test --test-concurrency=1 --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$1" "${@:2}" || status=1
+      local code=0
+      node --import tsx/esm --test --test-concurrency=1 --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$1" "${@:2}" || code=$?
+      echo "$code" > "${1%.jsonl}.exit"
+      [[ "$code" == 0 ]] || status=1
       [[ -s "$1" ]] || status=1
     }
     if [ "$s" = 0 ] && [ -n "$first" ]; then run "$out/first.jsonl" "src/test/db/$first"; fi
@@ -62,5 +65,5 @@ for ((s = 0; s < shards; s++)); do
   ) > "$out/shard-$s.log" 2>&1 & pids+=($!)
 done
 rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
-cat "$out"/*.jsonl | node -e 'const t=require("fs").readFileSync(0,"utf8").trim().split("\n").map(JSON.parse).filter(x=>x.kind!=="suite");const c={};for(const x of t)c[x.status]=(c[x.status]??0)+1;console.log(JSON.stringify(c))'
+node "$here/check-suites.mjs" --dir "$out" --tree "$tree" --order "$arm" --required "$root/artifacts/api-server/scripts/local-db/run-tests.sh" || rc=1
 exit $rc

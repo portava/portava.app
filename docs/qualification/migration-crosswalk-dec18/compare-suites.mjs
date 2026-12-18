@@ -12,7 +12,7 @@ const load = (tree, arm) => {
     problems.push(`${tree}/${arm}: missing results`);
     return new Map();
   }
-  const manifest = join(dir, 'expected.txt');
+  const manifest = join(dir, 'expected-files.txt');
   const expected = existsSync(manifest) ? readFileSync(manifest, 'utf8').split('\n').filter(Boolean) : [];
   const missing = new Set(expected);
   if (!expected.length || missing.size !== expected.length) problems.push(`${tree}/${arm}: invalid or missing inventory`);

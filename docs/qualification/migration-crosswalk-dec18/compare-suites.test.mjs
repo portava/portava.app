@@ -26,7 +26,7 @@ for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'l
       const dir = join(root, 'suites', tree, arm);
       mkdirSync(dir, { recursive: true });
       if (!(target && scenario === 'missing inventory')) {
-        writeFileSync(join(dir, 'expected.txt'), file + '\n' + (scenario === 'lost shard everywhere' ? 'lost.db.test.ts\n' : ''));
+        writeFileSync(join(dir, 'expected-files.txt'), file + '\n' + (scenario === 'lost shard everywhere' ? 'lost.db.test.ts\n' : ''));
       }
       const rows = structuredClone(records);
       if ((target && scenario === 'lost duplicate on hybrid') ||
