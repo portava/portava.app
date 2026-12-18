@@ -82,3 +82,7 @@ Crosswalk through 9c2835c2d matched all 236 migration checksums against Git (53 
 At c98066ebf an offset walk started on an older API can continue after an entirely retired middle page on the newer API. The fixture reproduced a premature null cursor before the fix. It now verifies omission of the cursor on the empty middle page, an accessible last row and a terminal null cursor. All 45 notification and census canonical-form tests passed and the committed tree passed census freshness. This is a simulated PostgREST response. The grace period remains off by default.
 
 The [credentialed checks on 6b60c992b](https://github.com/portava/portava.app/actions/runs/50261960904/job/155026800237) failed write-path columns, missing live columns (15 across 10 tables) and the authorization contract. The live authenticated post_media role has no INSERT columns and can update only alt_text and caption. Resolve the intended contract before changing grants.
+
+### Independent Roam package (roadmap 388)
+
+Integrated e2b7985b1 unchanged at 8d040e8eb. Manifest SHA-256 d7248d08cf571f6c59743e7fb135c50b272a01a1a6cd47ed360444c3472044d0. Independent shasum verification matched 160 files. The package verifier regenerated 138 identical files. The self-test passed with the locked offline dependencies and detected a planted model defect. This verifies only the evaluation tools. No product results have been collected. Commit the adapter and mapping before first execution and preserve this package as frozen input.
