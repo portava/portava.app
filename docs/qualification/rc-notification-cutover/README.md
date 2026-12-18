@@ -178,7 +178,8 @@ policy ("never suppress"), now with a number on it.
 | Provider refuses once; phone signs out before the retry | Retry goes to the tablet only, once | S1 |
 | Same, but the retry is run by `main`'s retry worker | Goes to the signed-out phone too | S3 |
 | Provider accepts, reply lost | Retried: the device got it twice | S2 |
-| Provider refuses with 429 | Recorded as `sent`, never retried, nobody reached | D7 |
+| Provider refuses with 429 | Pending, then sent once after the retry succeeds | D7 |
+| Provider refuses with 400 | Failed, no retry or delivery | D8 |
 
 The two D4 rows look identical in Rumazi's tables. Only the sink tells them
 apart. That is the reconciliation problem in one line: Rumazi does not store
@@ -351,12 +352,11 @@ the provider's ticket. That trade is listed under decisions, not taken.
     Related, and covered by D6: the router records a pending attempt before
     it enqueues the retry, and a failed enqueue is only logged. That push is
     never sent and nothing reports it.
-15. **A refused push recorded as sent (D7).** When the provider answers 4xx,
-    for example 429, the router writes a `sent` attempt and queues no retry.
-    The behaviour is older than this work. What is new is that the
-    reconciliation query reads those rows, so `recorded` means "Rumazi stored
-    an outcome" and never "the provider accepted it". Fix the router, or keep
-    the limit in mind when retiring claims.
+15. **Provider refusal (D7 and D8).** The original worker marked HTTP 429
+    as sent. The release candidate queues that refusal for retry and records
+    a permanent HTTP 400 as failed. Older records can still include false
+    successes. Treat a recorded outcome as local evidence only when
+    reconciling older claims. It cannot confirm delivery to a device.
 16. **A missing receipt fails quietly (V1).** With 4362's functions present
     and its receipt absent or mismatched, a producer gets 201 and the person
     gets nothing. Nothing alerts. Either alert on rows in

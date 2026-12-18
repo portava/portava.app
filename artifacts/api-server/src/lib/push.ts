@@ -67,7 +67,7 @@ export interface PushResult {
   errors: Array<{ token: string; error: string; message?: string }>;
   /**
    * True when the failure was caused by a transient condition (network error
-   * or a 5xx response from Expo) and the caller should retry.
+   * or an HTTP 429 or 5xx response from Expo) and the caller should retry.
    * False (or absent) for per-token errors such as DeviceNotRegistered.
    */
   retryable?: boolean;
@@ -138,7 +138,10 @@ export async function sendPushNotification(
 
     if (!res.ok) {
       logger.warn({ status: res.status }, "expo push: non-2xx response");
-      return { sent: 0, errors: [], retryable: res.status >= 500 };
+      if (res.status === 429 || res.status >= 500) {
+        return { sent: 0, errors: [], retryable: true };
+      }
+      return { sent: 0, errors: valid.map(token => ({ token, error: `HTTP_${res.status}` })), retryable: false };
     }
 
     let tickets: PushTicket[] = [];

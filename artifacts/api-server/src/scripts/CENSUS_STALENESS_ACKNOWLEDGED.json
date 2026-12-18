@@ -3615,6 +3615,7 @@
       "review20261218ReplacementTests": "Three replacement suites and the notification cutover suite now run exclusively in mandatory PostgreSQL CI. Only test registration changed in package.json. Discovery behavior is unchanged.",
       "review20261218ErasureTests": "Two new isolated deletion suites cover worker interruption, simulated provider responses and read-only target checks. Neither changes Trips runtime behavior or establishes which operator can release an abandoned claim.",
       "census": "census-trips.md",
+      "review20261218RetryWorker": "Mixed-version notification tests cover the historical retry worker, offset duplicates, rollback visibility and provider refusals. D7 and D8 check retry and failure accounting. No Trips grade changes.",
       "review20261218DisputeFollowup": "33b3b78be extends the Trips fixtures for worker loss, duplicate payouts, reversals and two concurrent fare deliveries. The proposed receipt and rollback remain test-only and now bind a chargeback to the specific booking. The E4 fixture follows the exact plan ID and checks unrelated payouts for changes. No Trips migration was added.",
       "review20261218RefundReplay": "650f0e6f4 checks that retrying a fully settled refund returns the recorded success with HTTP 200, a replay marker and no additional processor request. Only a database test expectation changed.",
       "review20261218BookingFixtureTypes": "17d6e35b2 names worker inputs and accepts string appointment IDs in the two test helpers. No database calls, production types or booking decisions changed.",
@@ -4532,8 +4533,8 @@
         "artifacts/api-server/src/routes/pulse.ts": "1832b8f4c99c2d35b7ec65b2003be281a6a6723e",
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "144405b85bb7422f08fe28d48cae8de08023533e",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "9f704451b49ac555a55dde249f21103794a0d099",
-        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "2f51dfe0d413a60aca6747dc5ee36b4c7d0195a5",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "32a9d9cff56b191da820b177776412c2fa3008b4",
+        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "ca802ebc8c020bc2988bb4de8313a408cd30f351",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "4d4e7a9813d03c4b80e1662e9b286cd7c8cae8ea"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
