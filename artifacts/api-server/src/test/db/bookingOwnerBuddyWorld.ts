@@ -107,7 +107,7 @@ export async function buddyWorld(w: World) {
     const terms = { effect: `effect-${booking}`, reservation: `hold-${booking}`, approval: `approval-${booking}`, amount: 4000 };
     const until = (seconds = 3600) => new Date(Date.now() + seconds * 1000).toISOString();
     let validUntil = until();
-    const review = async (s: Session = service, id = booking) => (await call<Json>(s, "SELECT public.rab_owner_review($1,$2) v", [coordinator, id])) as Json;
+    const review = async (s: Session = service, id: string = booking) => (await call<Json>(s, "SELECT public.rab_owner_review($1,$2) v", [coordinator, id])) as Json;
     const reviewed = (await review()).review as string;
     assert.match(reviewed, /^[0-9a-f]{64}$/);
 
@@ -121,11 +121,11 @@ export async function buddyWorld(w: World) {
       reserve: (op: string, over: Terms = {}) => ["SELECT public.rab_owner_reserve($1,$2,$3,$4,$5,$6,$7,$8,'USD',$9)",
         [coordinator, op, over.booking ?? booking, over.effect ?? terms.effect, over.review ?? reviewed, over.reservation ?? terms.reservation,
           over.approval ?? terms.approval, over.amount ?? terms.amount, over.until ?? validUntil]] as [string, unknown[]],
-      action: (op: string, action: "read" | "execute" | "fence", withProof: Json | null = null, id = booking) =>
+      action: (op: string, action: "read" | "execute" | "fence", withProof: Json | null = null, id: string = booking) =>
         ["SELECT public.rab_owner_action($1,$2,$3,$4,$5)", [coordinator, id, op, action, withProof === null ? null : JSON.stringify(withProof)]] as [string, unknown[]],
       project: () => ["SELECT public.rab_repair_trip_projection($1)", [booking]] as [string, unknown[]],
       /** A captured charge for this appointment, as Payments writes one (rabAppointmentBridge.db.test.ts uses the same row). */
-      charge: (key: string, tip = 0, attempt = 1, id = booking) => [`INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,
+      charge: (key: string, tip = 0, attempt = 1, id: string = booking) => [`INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,
           recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,
           commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
         SELECT gen_random_uuid(),$1,$2,'stripe',$3,'fixture',p.id,'direct','succeeded','USD',$4,$5,0,$6,0,$7,0,0,1000,'fixture','none','PT','PT',$5
@@ -136,7 +136,7 @@ export async function buddyWorld(w: World) {
       /** The central payer records the exclusive reservation the coordinator will name. */
       attest: (op: string, s: Session = service, over: Terms = {}) => call<string>(s, ...statement.attest(op, over)),
       reserve: (op: string, s: Session = service, over: Terms = {}) => call<string>(s, ...statement.reserve(op, over)),
-      action: (op: string, action: "read" | "execute" | "fence", s: Session = service, withProof: Json | null = null, id = booking) =>
+      action: (op: string, action: "read" | "execute" | "fence", s: Session = service, withProof: Json | null = null, id: string = booking) =>
         call<Json>(s, ...statement.action(op, action, withProof, id)) as Promise<Json>,
       /** POST /rent-a-buddy/coordination/:id {action:"execute"}: review, read, and only a held operation is given a proof and executed. */
       async execute(op: string, s: Session = service, on: { booking?: string; buddy?: number } = {}) {
@@ -146,7 +146,7 @@ export async function buddyWorld(w: World) {
         if (current.raised || current.state !== "held") return current;
         return calls.action(op, "execute", s, await proof(s, on.buddy), on.booking);
       },
-      reconcile: (op: string, s: Session = service, id = booking) => call<Json>(s, "SELECT public.rab_reconcile_owner_operation($1,$2,$3) v", [coordinator, id, op]) as Promise<Json>,
+      reconcile: (op: string, s: Session = service, id: string = booking) => call<Json>(s, "SELECT public.rab_reconcile_owner_operation($1,$2,$3) v", [coordinator, id, op]) as Promise<Json>,
       withdrawUnsubmitted: (op: string, s: Session = service) =>
         call<Json>(s, "SELECT public.rab_withdraw_unsubmitted($1,$2,$3,$4,$5) v", [treasury, booking, op, terms.approval, reviewed]) as Promise<Json>,
       /** The traveler's calendar is written by the projection sweep, never by the owner. */
@@ -159,7 +159,7 @@ export async function buddyWorld(w: World) {
     };
 
     /** Everything durable about this appointment: what a caller who lost a reply would find. */
-    async function durable(id = booking) {
+    async function durable(id: string = booking) {
       const row = (await w.root.all<Json>(`SELECT b.status::text status, b.rab_generation generation, b.payment_status::text payment,
         (SELECT jsonb_agg(jsonb_build_object('id',o.id,'state',o.state,'receipt',o.receipt) ORDER BY o.id) FROM public.rab_owner_operations o WHERE o.booking_id=b.id) operations,
         (SELECT count(*)::int FROM public.rab_payer_reservations r WHERE r.booking_id=b.id) attestations,
