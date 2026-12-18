@@ -452,7 +452,7 @@ export async function getOutgoingRequestStatus(
 ): Promise<MsgResult<{ pending: boolean; requestId: string | null }>> {
   const owner = captureMessagingOwnerRequest();
   if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  return apiGet(`/api/users/${encodeURIComponent(userId)}/outgoing-request`, owner);
+  return deadlineRequest(`/api/users/${encodeURIComponent(userId)}/outgoing-request`, owner, 'GET'); // TG-03 W4: bounded, see deadlineRequest
 }
 
 type RequestReceipt = { requestId: string; status: string };
@@ -460,7 +460,7 @@ type RequestReceipt = { requestId: string; status: string };
 async function respondToRequest<T extends RequestReceipt>(id: string, action: 'accept' | 'decline' | 'cancel'): Promise<MsgResult<T>> {
   const owner = captureMessagingOwnerRequest();
   if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  return apiPost(`/api/message-requests/${encodeURIComponent(id)}/${action}`, undefined, owner);
+  return action === 'cancel' ? deadlineRequest(`/api/message-requests/${encodeURIComponent(id)}/cancel`, owner, 'POST') : apiPost(`/api/message-requests/${encodeURIComponent(id)}/${action}`, undefined, owner); // TG-03 W4: only the cancellation is bounded
 }
 
 export function acceptMessageRequest(requestId: string) {
@@ -1206,4 +1206,39 @@ export async function getPendingThreadMessages(threadId: string): Promise<Messag
   const owner = captureMessagingOwnerRequest();
   if (!owner) return [];
   return (await messageOutbox.pending(owner, threadId)).map(pendingMessage);
+}
+
+// ── TG-03 W4: the outgoing-request read and its cancellation end ──────────────
+//
+// apiGet/apiPost wait without limit for the token, the response and its body, so
+// a stalled cancellation, or the status reread after it, kept the sender's Cancel
+// control spinning. These two calls go through fetchOwnedApi instead: its one
+// default deadline covers all three phases, the initiating session is checked at
+// each step, and a token or answer that arrives after the deadline is not used.
+// The rest is apiGet/apiPost's, unchanged: the unconfigured answers, the error
+// mapping with Retry-After, the connection outcome and the GET's network share.
+// A write that times out has an unknown outcome. It is reported as a failure,
+// never as a cancellation; CancelRequestButton then rereads the status and never
+// sends the cancellation again by itself.
+async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, method: 'GET' | 'POST'): Promise<MsgResult<T>> {
+  if (!isSupabaseConfigured || !apiBase()) return method === 'GET' ? { ok: true, data: null } : { ok: false, data: null, errorKind: 'config_error' };
+  const signedOut: MsgResult<T> = { ok: false, data: null, errorKind: 'unauthenticated' };
+  const startedAt = Date.now();
+  try {
+    const res = await fetchOwnedApi(path, { owner, method, ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' } } : {}) });
+    if (!owner.isCurrent()) return signedOut;
+    const outcome = res.status >= 500 ? 'server' : 'ok';
+    if (method === 'GET') noteTelegraphRequest(outcome, networkDurationMs(Date.now() - startedAt, res.headers?.get?.('server-timing') ?? null));
+    else noteTelegraphRequest(outcome);
+    if (!res.ok) {
+      const result = mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
+      return owner.isCurrent() ? result : signedOut;
+    }
+    const data = await res.json() as T;
+    return owner.isCurrent() ? { ok: true, data } : signedOut;
+  } catch (e) {
+    if (!owner.isCurrent()) return signedOut;
+    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  }
 }
