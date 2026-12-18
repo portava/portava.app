@@ -44,3 +44,9 @@ PG_BIN=/opt/homebrew/opt/postgresql@16/bin python3 docs/qualification/telegraph/
 At aaf522e5e the [production build](https://github.com/portava/portava.app/actions/runs/50252275845/job/154990284573) ran assembleRelease and verified the service manifest entry, bridge in DEX and native libraries for both architectures. The [emulator job](https://github.com/portava/portava.app/actions/runs/50252275845/job/155002572020) recorded six passing instrumentation tests before the separate JS-to-Storage failure. The isolated tests exclude the Expo bridge. The stale notification test sends both an untagged Cancel and the previous notification's action after rebinding, requires HTTP 200 for the new upload and checks that only the previous owner is cancelled.
 
 Module tree bf0f030b09d6d775dd789caf52ebee0ed68b9258 matches bd31946c0. All four fixture source hashes match the release checkout. Physical devices and end-to-end transport remain unverified. Keep background transport off.
+
+### Remote refresh at 5b4427cef
+
+GitHub advertised 617 Claude heads. Every SHA matched the fetched refs. All ten remote heads ending in 20261218 and the 20 local dated heads are ancestors, including the later Android fixture change 473b16274 to keep local auth available. Current main 9cb623a50 is also an ancestor.
+
+Of the 617 remote tips, 242 are ancestors. Of the other 375, 356 date to August through November. The 19 December tips outside ancestry comprise 16 exact SHAs with [individual review decisions](claude-github-review-dec17.md) and the December 9 carryovers 9320f06b4, d1691fe44 and 9333bb784. Keep the [4075 and 4076 numbering conflicts](ci-ledger-dec18.md) separate from source integration. Ancestry alone cannot identify patches transferred through squash merges. The outstanding local tips also include the separate launch site and PR 827.
