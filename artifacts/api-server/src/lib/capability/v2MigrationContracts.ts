@@ -150,4 +150,6 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4368_trail_confirmed_generation.sql", "1d8128c41036df89874a57f30ced4ded7450cab457abc1fe4825f5d8c787f6e6", ["roam_coordinate()", "roam_trip_action()", "trail_departure_facts()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()", "trail_mixed_status()"]],
   ["4369_trail_retired_replacement.sql", "1178181d280d63329afc7dd5578da41bd5ada2ce4dd1a989f3bc6580d3c0cc90", ["trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_register()", "trail_mixed_status()"]],
   ["4371_trip_reservation_plan_cancellation.sql", "ce2db245ebb5d3498c194a22d7268b97f07bfe2346eefaf5f3e91801c19720a7", ["trip_cancel_reviewed_reservation()"]],
+  ["4372_rab_answer_write_deadline.sql", "8827a88a335576b2c75b14f39c8e28b1a3c82ea6f024de5d17bdcedfc8585da5", ["rab_answer_open_request()", "rab_suggest_booking_changes()"]],
+  ["4373_rab_quote_write_deadline.sql", "051710ad2686fb41157d129ede33f610a74bcd9106bfe32cc6634b3b3c6e2b65", ["rab_owner_action()", "rab_plan_accept()", "rab_plan_confirm()", "rab_plan_confirm_selection()", "rab_quote_action()"]],
 ];

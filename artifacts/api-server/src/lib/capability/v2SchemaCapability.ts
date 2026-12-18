@@ -40,6 +40,13 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
   if (path.startsWith("rpc/")) {
     if (path === "rpc/trip_kernel_execute" && outsideInvitations(body)) return files;
     need(path.slice(4) + "()");
+    // 4373 decides when an answer is too late. Ending an assignment, or reading or
+    // fencing a coordinator operation, must not wait for it.
+    if ((path === "rpc/rab_quote_action" || path === "rpc/rab_owner_action") && typeof body === "string") {
+      try {
+        if (["release", "read", "fence"].includes(JSON.parse(body)?.p_action)) files.delete("4373_rab_quote_write_deadline.sql");
+      } catch { /* Keep the full check for unrecognized commands. */ }
+    }
     // The manager must always be authorized by 4358. Only a Going decision
     // needs the additional seat guards. Keep removals available during rollout.
     if (path === "rpc/event_manage_rsvp" && typeof body === "string") {
@@ -210,6 +217,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
     const inspectBody = fields.has(path) || menuPublishers.has(path) || path === "rpc/roam_admission_command"
       || path === "rpc/roam_recovery_action" || path === "rpc/event_manage_rsvp"
+      || path === "rpc/rab_quote_action" || path === "rpc/rab_owner_action"
       || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);

@@ -3535,6 +3535,7 @@
     },
     {
       "census": "census-trips.md",
+      "review20261217pulseBuddyRequest": "RAB-05 changes only the labels and secondary actions of Buddy request cards in routes/pulse.ts. No Trips context, trust read or access rule in that file changed, and no cited line moved. The one file added here is a Rent-a-Buddy quote deadline suite under src/test/db, in scope only by directory. NO ROW MOVES.",
       "review20261209": "2026-12-09 #826 CI repair: names memoryKernelTransactionLive.test.ts. Test-only change: every edit command in that live suite now carries the `expected` field bases 4042 (#826) requires, read from the canonical row, and the concurrent-writers case asserts one same-base winner with MEMORY_FIELD_CONFLICT for the rest. No production code changed and no trip path is touched, so it cannot move a verdict in this census. NO ROW MOVES in this pass.",
       "review20261217TripPanels": "TR5 retains the Map consumer and its refusal before drawing stale or incompatible projections. TR153 still reads the same proposal fields. Only simultaneous reads of a single trip panel in the same observed session join. Subsequent edits and refreshes read again. There are no changes to proposal writes, projection generation, stored access rules or deployment gates.",
       "review20261217reservation": "TR297 and TR298 retain W. New tests exercise the linked plan, version conflict and missing receipt. An unlinked DELETE still hard-deletes with the flag off. Compensation remains separately gated.",
@@ -3578,6 +3579,7 @@
         "artifacts/api-server/src/lib/mediaPipeline.ts",
         "artifacts/api-server/src/lib/placeIdBridge.ts",
         "artifacts/api-server/src/routes/compass.ts",
+        "artifacts/api-server/src/test/db/rabQuoteWriteDeadline.db.test.ts",
         "artifacts/api-server/src/routes/pulse.ts",
         "artifacts/api-server/src/routes/safeReturn.ts",
         "artifacts/api-server/src/routes/tripCrewLocation.ts",
@@ -4319,7 +4321,7 @@
         "artifacts/api-server/src/test/db/trailRetiredReplacement.db.test.ts": "84ccd23310e38efa2a861bec6fbace107fe4c8cd",
         "artifacts/api-server/src/test/db/trailServiceEvidence.db.test.ts": "4aa9c4efe82dca78072ec1ea5cb5459a524ec62d",
         "travel-buddy-standalone/src/components/__tests__/TripReadinessCard.component.test.tsx": "1313b764dac31d31bf5177847f3cb2cedfc677ef",
-        "artifacts/api-server/src/routes/pulse.ts": "a170c640b14047e7d743dedf233a7f31d603e7a3"
+        "artifacts/api-server/src/routes/pulse.ts": "372017e4fabbfbe8728f7f7ee9cadfce557519d9"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -5083,6 +5085,7 @@
     },
     {
       "census": "census-trust.md",
+      "review20261217pulseBuddyRequest": "RAB-05 changes only the labels and secondary actions of Buddy request cards in routes/pulse.ts. No Trips context, trust read or access rule in that file changed, and no cited line moved. NO ROW MOVES.",
       "review20261217MergeMain": "Merging origin/main into PR #832 brought main's account-recovery wording to Settings: reactivation within one year of deactivating, and a 90-day self-recovery window after deletion, read from the server's selfRecoverableUntil. The TV-7c Privacy entry anchor holds. No identity-check, verification or trust decision changes.",
       "since": "a97bfdac0",
       "acknowledgedAt": "2026-10-19",
@@ -5360,7 +5363,7 @@
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "200a08a406d965d7c878651b970e127aaa863e91",
-        "artifacts/api-server/src/routes/pulse.ts": "a170c640b14047e7d743dedf233a7f31d603e7a3"
+        "artifacts/api-server/src/routes/pulse.ts": "372017e4fabbfbe8728f7f7ee9cadfce557519d9"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
       "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC.",

@@ -254,6 +254,29 @@ describe("v2 migration checks on the service client", () => {
         assert.equal((await guarded(url + "rpc/roam_recovery_action", {method:"POST", body:JSON.stringify({op})})).status, 200);
     }
   });
+  it("holds every Buddy answer behind its write-deadline owner without stranding a release or a fence", async () => {
+    for (const [prefix, answers] of [
+      ["4372_", [["rab_answer_open_request", "accept"], ["rab_answer_open_request", "decline"], ["rab_suggest_booking_changes"]]],
+      ["4373_", [["rab_quote_action", "accept"], ["rab_quote_action", "withdraw"], ["rab_quote_action", "confirm"], ["rab_quote_action"],
+        ["rab_owner_action", "execute"], ["rab_plan_accept"], ["rab_plan_confirm"], ["rab_plan_confirm_selection"]]],
+    ] as [string, [string, string?][]][]) for (const mode of ["missing", "old", "current"]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix) && mode !== "current"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        sent.push(input instanceof Request ? input.url : String(input));
+        return Response.json({});
+      });
+      const post = (name: string, p_action?: string) =>
+        guarded(new Request(url + "rpc/" + name, { method: "POST", body: JSON.stringify({ p_action }) }));
+      for (const [name, action] of answers)
+        assert.equal((await post(name, action)).status, mode === "current" ? 200 : 503, `${prefix} ${mode} ${name} ${action}`);
+      assert.equal(sent.length, mode === "current" ? answers.length : 0, "a refused answer never reaches the database");
+      for (const [name, action] of [["rab_quote_action", "release"], ["rab_owner_action", "read"], ["rab_owner_action", "fence"], ["rab_replay_quote_action", "accept"]] as const)
+        assert.equal((await post(name, action)).status, 200, `${name} ${action}`);
+    }
+  });
   it("holds delivery behind the inbox receipt migration without blocking Roam admission", async () => {
     for (const mode of ["missing", "mismatch", "current"]) {
       const sent: string[] = [];

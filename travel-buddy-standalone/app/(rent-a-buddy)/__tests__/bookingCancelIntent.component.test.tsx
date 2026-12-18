@@ -79,7 +79,7 @@ async function open(status: string) {
   return view;
 }
 
-it.each(['requested', 'scheduled'])('opens the cancel confirmation for a %s booking, and cancels only on confirm', async (status) => {
+it.each(['requested', 'scheduled', 'pending'])('opens the cancel confirmation for a %s booking, and cancels only on confirm', async (status) => {
   mockParams = { id: 'bk-1', intent: 'cancel' };
   await open(status);
   expect(screen.getByText('Cancel booking?')).toBeTruthy();
@@ -104,7 +104,7 @@ it('does not open the confirmation without intent=cancel', async () => {
   expect(alert).not.toHaveBeenCalled();
 });
 
-it.each(['pending', 'completed'])('says a %s booking cannot be cancelled instead of opening nothing', async (status) => {
+it.each(['completed', 'declined'])('says a %s booking cannot be cancelled instead of opening nothing', async (status) => {
   mockParams = { id: 'bk-1', intent: 'cancel' };
   await open(status);
   expect(screen.queryByText('Cancel booking?')).toBeNull();
