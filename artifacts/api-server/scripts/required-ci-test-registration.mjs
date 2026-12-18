@@ -173,7 +173,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "386c0d246cab00880e19e4b1b7d3c12badaba4a3eac8a4e4ba377ec515044c18") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "50e07bd2646f29aea7ba354e004f807d6c73b7cb32e413bbc9644274b714a92d") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -236,6 +236,7 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/accountDeletionTargetCheck.db.test.ts",
     "src/test/db/bookingOwnerBuddy.db.test.ts",
     "src/test/db/bookingOwnerLegacyGrants.db.test.ts",
+    "src/test/db/bookingOwnerRelease.db.test.ts",
     "src/test/db/bookingOwnerRoam.db.test.ts",
     "src/test/db/notificationCutover.db.test.ts",
     "src/test/db/rabLostDisputeReconciliation.db.test.ts",
