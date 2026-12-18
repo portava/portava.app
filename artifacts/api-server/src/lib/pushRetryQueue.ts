@@ -329,6 +329,12 @@ export class PushRetryQueue {
         }
       }
 
+      if (result.refusedStatus !== undefined && !result.retryable) {
+        // Expo refused the whole request and will refuse it again: nobody was reached.
+        await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, `push provider refused the request (HTTP ${result.refusedStatus})`);
+        return;
+      }
+
       if (result.sent > 0 || (!result.retryable && result.errors.length === 0)) {
         // Success (or all tokens had per-device errors — nothing to retry)
         await this.finalise(id, "sent", deliveryAttemptId, newAttemptCount);

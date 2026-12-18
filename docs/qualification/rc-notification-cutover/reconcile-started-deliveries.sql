@@ -7,9 +7,10 @@
 --   recorded   claimed, and the push channel has a stored outcome (sent,
 --              delivered, suppressed or failed). The send finished and only the
 --              cleanup was lost. Retire the claim. "sent" is what Rumazi wrote
---              down, not proof of delivery: the router also writes "sent" when
---              the provider answered 4xx (for example 429) and nothing went
---              out. That push is not retried either way.
+--              down, not proof of delivery: Rumazi stores no provider ticket.
+--              Rows written before the refused-push fix can say "sent" for a
+--              request the provider refused with 4xx; since that fix a refused
+--              request is "failed", or retried when the status was 429.
 --   retrying   claimed, the push attempt is pending, AND push_retry_queue
 --              holds a live row for it (queued or processing). The retry
 --              queue owns it from here. Retire the claim.

@@ -1065,3 +1065,89 @@ describe("NotificationRouter — call.incoming push priority", () => {
     );
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A request the provider refused outright
+//
+// Expo answering the whole request with a non-2xx status accepted none of its
+// messages. 429 declines the request for now, so it is retried through the
+// queue; any other 4xx would be refused again, so it is recorded as failed.
+// Neither may ever be recorded as sent.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("sendPushNotification — a request the provider refused", () => {
+  for (const [status, retryable] of [[429, true], [400, false], [413, false], [503, true]] as const) {
+    it(`HTTP ${status} reports nothing sent, refusedStatus ${status}, retryable ${retryable}`, async () => {
+      _setTestFetch(async () => new Response("refused", { status }));
+      const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+      assert.deepEqual(result, { sent: 0, errors: [], retryable, refusedStatus: status });
+    });
+  }
+
+  it("an accepted request carries no refusedStatus", async () => {
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "r" }] }), { status: 200 }));
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    assert.deepEqual(result, { sent: 1, errors: [] });
+  });
+});
+
+describe("NotificationRouter — a push that reached nobody is never recorded as sent", () => {
+  function refusedState(): FakeState {
+    return {
+      profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+      notificationDevices: [{ id: "dev-a", user_id: USER_ID, push_token: "ExponentPushToken[devA]", platform: "expo" }],
+      notificationPreferences: basePrefs(),
+      notificationCategoryPreferences: [],
+      notificationDeliveryAttempts: [],
+      locationPreferences: [],
+      featureFlags: { notifications_enabled: true, push_notifications_enabled: true },
+    };
+  }
+  const pushAttempts = (client: ReturnType<typeof makeFakeClient>) =>
+    ((client.__inserted["notification_delivery_attempts"] ?? []) as any[]).filter((a) => a.channel === "push");
+
+  it("HTTP 429 leaves a pending attempt and one retry row", async () => {
+    _setTestFetch(async () => new Response("Too Many Requests", { status: 429 }));
+    const client = makeFakeClient(refusedState());
+    await new NotificationRouter(client).route(makeNotification() as any);
+
+    assert.deepEqual(pushAttempts(client).map((a) => a.status), ["pending"]);
+    const retries = (client.__inserted["push_retry_queue"] ?? []) as any[];
+    assert.equal(retries.length, 1, "the rate-limited push must be handed to the existing retry queue");
+    assert.deepEqual(retries[0].tokens, ["ExponentPushToken[devA]"]);
+  });
+
+  it("HTTP 400 is recorded as failed, with the status, and is not retried", async () => {
+    _setTestFetch(async () => new Response("Bad Request", { status: 400 }));
+    const client = makeFakeClient(refusedState());
+    await new NotificationRouter(client).route(makeNotification() as any);
+
+    const attempts = pushAttempts(client);
+    assert.deepEqual(attempts.map((a) => a.status), ["failed"]);
+    assert.equal(attempts[0].error_message, "push provider refused the request (HTTP 400)");
+    assert.equal((client.__inserted["push_retry_queue"] ?? []).length, 0, "a request that would be refused again is not queued");
+  });
+
+  it("a request in which every address was rejected is recorded as failed, in words the token sweeper does not match", async () => {
+    _setTestFetch(async (_url, init) => {
+      const messages = JSON.parse((init?.body as string) ?? "[]") as unknown[];
+      return new Response(JSON.stringify({
+        data: messages.map(() => ({ status: "error", message: "Not registered", details: { error: "DeviceNotRegistered" } })),
+      }), { status: 200 });
+    });
+    const client = makeFakeClient(refusedState());
+    await new NotificationRouter(client).route(makeNotification() as any);
+
+    const attempts = pushAttempts(client);
+    assert.deepEqual(attempts.map((a) => a.status), ["failed"]);
+    // ZombieTokenSweeper removes every device of a user with repeated failed
+    // attempts that name DeviceNotRegistered. This row must not feed it.
+    assert.doesNotMatch(String(attempts[0].error_message), /DeviceNotRegistered/i);
+  });
+
+  it("a request with one address accepted is still recorded as sent", async () => {
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "r" }] }), { status: 200 }));
+    const client = makeFakeClient(refusedState());
+    await new NotificationRouter(client).route(makeNotification() as any);
+    assert.deepEqual(pushAttempts(client).map((a) => a.status), ["sent"]);
+  });
+});

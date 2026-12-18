@@ -666,16 +666,31 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id='${left!.notification_id}' AND claim_id='${left!.claim_id}';`);
   });
 
-  it("D7 a push the provider refused with 429 is recorded as sent, is never retried, and reached nobody", async () => {
-    const who = person("refused");
-    sinkRefusals = 1; sinkRefusalStatus = 429;
+  // This case first recorded the defect: a 429 was written as 'sent' with no retry, and nobody was reached
+  // (expected [sent 1, delivered 0, retry rows 0]). The router now retries a 429 through the existing queue and
+  // records any other refused request as failed, so the expectation changed with the behaviour.
+  it("D7 a push the provider refused with 429 is retried and delivered once; one refused with 400 is recorded as failed", async () => {
+    const limited = person("ratelimited"), refused = person("refused");
+    const retryRows = (id: string, status: string) =>
+      count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${id}' AND status='${status}'`);
     try {
-      assert.equal((await send(G1, notice(who.id))).status, 201);
-      await until("the refused push to be recorded", () => queued(who.id) === 0 && pushAttempts(who.id) === 1);
+      sinkRefusals = 1; sinkRefusalStatus = 429;
+      assert.equal((await send(G1, notice(limited.id))).status, 201);
+      await until("the rate-limited push to be queued for retry", () => queued(limited.id) === 0 && retryRows(limited.id, "queued") === 1);
+      assert.deepEqual([pushAttempts(limited.id, "pending"), pushAttempts(limited.id, "sent"), deliveredTo(limited.id).length], [1, 0, 0]);
+      const later = new Date(Date.now() + 60_000).toISOString();
+      await Promise.all([control(G1, "retry", { now: later }), control(G2, "retry", { now: later })]);
+      assert.deepEqual([pushAttempts(limited.id, "sent"), pushAttempts(limited.id, "pending"), deliveredTo(limited.id).length,
+        retryRows(limited.id, "queued")], [1, 0, 1, 0], "two retry workers, one delivery");
+
+      sinkRefusals = 1; sinkRefusalStatus = 400;
+      assert.equal((await send(G1, notice(refused.id))).status, 201);
+      await until("the refused push to be recorded", () => queued(refused.id) === 0 && pushAttempts(refused.id) === 1);
     } finally { sinkRefusalStatus = 503; }
-    // Why 'recorded' in the reconciliation query means "Rumazi stored an outcome", never "the provider accepted it".
-    assert.deepEqual([pushAttempts(who.id, "sent"), deliveredTo(who.id).length,
-      count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}'`)], [1, 0, 0]);
+    assert.deepEqual([pushAttempts(refused.id, "failed"), pushAttempts(refused.id, "sent"), deliveredTo(refused.id).length,
+      count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${refused.id}'`)], [1, 0, 0, 0]);
+    assert.equal(scalar(`SELECT error_message FROM public.notification_delivery_attempts WHERE user_id='${refused.id}' AND channel='push'`),
+      "push provider refused the request (HTTP 400)");
   });
 
   // ══ Retry after sign-out, with a second device still signed in ═════════════
