@@ -12,7 +12,7 @@
 
 /** Optional details a host can empty in the edit form; PATCH takes null for each. */
 const CLEARABLE_ON_EDIT = new Set([
-  'description', 'locationName', 'city', 'country', 'category',
+  'description', 'locationName', 'city', 'country', 'category', 'coverUrl',
   'maxAttendees', 'ageMin', 'ageMax', 'trustScoreMin',
 ]);
 
@@ -36,6 +36,13 @@ export function changedFields(
       continue;
     }
     if (JSON.stringify(v) !== JSON.stringify(before)) out[k] = v;
+  }
+  // A summary may omit dimensions. Clear stale preview metadata when the cover
+  // changes, while leaving all cover columns alone on unrelated edits.
+  if ('coverUrl' in out) {
+    for (const field of ['coverMediaType', 'coverImageWidth', 'coverImageHeight']) {
+      out[field] = out.coverUrl === null ? null : next[field] ?? null;
+    }
   }
   return out;
 }
