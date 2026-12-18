@@ -67,7 +67,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   // §17/§53 — canonical binding captured when the destination is re-picked.
   const [destBinding, setDestBinding] = useState<CanonicalPlaceBinding | null>(null); const storedHasPoint = useRef(false); // lib/tripDestinationGeo.ts
   const [startDate, setStartDate] = useState<string | null>(null);
-  const [endDate, setEndDate] = useState<string | null>(null);
+  const [endDate, setEndDate] = useState<string | null>(null); const datesSent = useRef(false); // an unacknowledged save may have landed, so a retry states the dates again
   const [visibility, setVisibility] = useState<TripVisibility>('private');
   const [tripNotes, setTripNotes] = useState('');
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
@@ -239,9 +239,10 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       const original = opened.current;
       const trip = original?.trip;
       if (!original || original.viewer !== userId || trip?.id !== id) { setError('Reopen this trip to edit it.'); return; }
+      const sendDates = datesSent.current || startDate !== (trip.startDate ?? null) || endDate !== (trip.endDate ?? null);
       const renameOnly = title.trim() !== trip.title
         && place === original.destination && !destBinding
-        && startDate === trip.startDate && endDate === trip.endDate && visibility === trip.visibility
+        && !sendDates && visibility === trip.visibility
         && tripNotes === (trip.tripNotes ?? '') && coverUrl === trip.coverUrl
         && coverMediaType === trip.coverMediaType && !coverImageDims
         && showHeaderPublicly === (trip.showHeaderPublicly ?? false)
@@ -249,14 +250,15 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       const dest = !renameOnly && prepareTripDestinationForSave(place).needsResolution
         ? await resolveCanonicalPlace(place) : place;
       if (!active.current) return;
+      if (sendDates) datesSent.current = true;
       const updated = await updateTrip(id, renameOnly ? { title: title.trim() } : {
         title: title.trim(),
         // Prefer the canonical binding's spelling when the destination was
         // re-picked (§53), else the resolved place's fields.
         destinationCity: destBinding?.city ?? dest.city ?? dest.name,
         destinationCountry: destBinding?.country ?? dest.country ?? undefined,
-        startDate: startDate ?? undefined,
-        endDate: endDate ?? undefined,
+        // A changed schedule goes as the pair on screen (null clears); an untouched one is left out, not overwritten.
+        ...(sendDates ? { startDate, endDate } : {}),
         visibility,
         tripNotes: tripNotes.trim() || null,
         // Pass null explicitly when cover was removed so the API clears cover_url.
@@ -337,6 +339,10 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
 
   const startD = startDate ? fromISODate(startDate) : null;
   const endD = endDate ? fromISODate(endDate) : null;
+  const datesText = startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
+    : startD ? `From ${formatDisplayDate(startD)}`
+    : endD ? `Until ${formatDisplayDate(endD)}`
+    : 'Add start & end dates';
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
@@ -383,37 +389,31 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
               />
             )
           ) : (
-            <Pressable style={styles.pickerField} onPress={() => setPlaceOpen(true)}>
-              <MapPin size={15} color={place ? color.signal : color.faint} />
-              <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
-                {place ? place.displayName : 'Choose a city…'}
-              </Text>
-              {place && (
-                <Pressable hitSlop={8} onPress={() => { setPlace(null); setDestBinding(null); }}>
-                  <X size={14} color={color.mute} />
-                </Pressable>
-              )}
-            </Pressable>
+            <View style={styles.pickerField}>
+              <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={`Destination: ${place ? place.displayName : 'Choose a city…'}`}>
+                <MapPin size={15} color={place ? color.signal : color.faint} />
+                <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
+                  {place ? place.displayName : 'Choose a city…'}
+                </Text>
+              </Pressable>
+              {place && <Pressable style={styles.pickerClear} onPress={() => { setPlace(null); setDestBinding(null); }} accessibilityRole="button" accessibilityLabel="Clear destination">
+                <X size={14} color={color.mute} />
+              </Pressable>}
+            </View>
           )}
         </View>
 
         <View>
           <Text style={styles.label}>Trip dates (optional)</Text>
-          <Pressable style={styles.pickerField} onPress={() => setCalOpen(true)}>
-            <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
-            <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>
-              {startD && endD
-                ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
-                : startD
-                ? `From ${formatDisplayDate(startD)}`
-                : 'Add start & end dates'}
-            </Text>
-            {(startDate || endDate) && (
-              <Pressable hitSlop={8} onPress={() => { setStartDate(null); setEndDate(null); }}>
-                <X size={14} color={color.mute} />
-              </Pressable>
-            )}
-          </Pressable>
+          <View style={styles.pickerField}>
+            <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={`Trip dates: ${datesText}`}>
+              <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
+              <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>{datesText}</Text>
+            </Pressable>
+            {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel="Clear trip dates">
+              <X size={14} color={color.mute} />
+            </Pressable>}
+          </View>
         </View>
 
         <View>
@@ -609,11 +609,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
   },
   pickerField: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
+    flexDirection: 'row', alignItems: 'center',
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-    borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
-    minHeight: 50,
+    borderRadius: radius.md, minHeight: 50,
   },
+  // Open and clear are siblings: each is its own 48pt target, and clearing never opens the picker.
+  pickerOpen: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm,
+    paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48,
+  },
+  pickerClear: { width: 48, minHeight: 48, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   pickerText: { flex: 1, ...t.body, color: color.ink },
   pickerPlaceholder: { color: color.faint },
   notesInput: { height: 100, paddingTop: space.md },

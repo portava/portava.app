@@ -8,9 +8,14 @@
  * ("This trip does not accept join requests"). The owner now sees both,
  * loaded with their current values, and saving sends them.
  *
+ * Also pinned: a cleared or replaced schedule is sent as explicit values, an
+ * untouched one is never sent, and the date and destination pickers open and
+ * clear through separate named controls.
+ *
  * Run with: npx jest app/trip/__tests__/tripEdit.joinAndDiscovery.component.test.tsx
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, act, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -22,7 +27,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { canGoBack: jest.fn(() => false), push: jest.fn(), back: jest.fn(), replace: jest.fn() },
-  useLocalSearchParams: () => ({ id: 'trip-1' }),
+  useLocalSearchParams: () => ({ id: mockTripId }),
   useNavigation: () => ({
     isFocused: () => mockEditorFocused,
     getState: () => ({
@@ -34,6 +39,7 @@ jest.mock('expo-router', () => ({
 
 let mockPreviousRoute: {name:string;params:{id:string}} | undefined;
 let mockEditorFocused = true;
+let mockTripId = 'trip-1';
 let mockRevision = 0;
 let mockUserId = 'owner-1';
 // NOTE: intentional stub — who is signed in is the case under test.
@@ -65,10 +71,17 @@ jest.mock('../../../src/lib/location/resolveCanonical', () => ({
   resolveCanonicalPlace: (p: unknown) => mockResolvePlace(p),
 }));
 
-// NOTE: intentionally exhaustive — the pickers are full modals, closed throughout.
-jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({ GlobalCalendarPicker: () => null }));
-// NOTE: intentionally exhaustive — the pickers are full modals, closed throughout.
-jest.mock('../../../src/components/selectors/GlobalPlacePicker', () => ({ GlobalPlacePicker: () => null }));
+type Range = { start: string | null; end: string | null };
+let mockCalendar: { visible: boolean; value: Range; onConfirm: (range: Range) => void };
+let mockPlacePicker: { visible: boolean };
+// NOTE: intentionally exhaustive — the pickers are full modals; these record what the screen hands them.
+jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({
+  GlobalCalendarPicker: (props: typeof mockCalendar) => { mockCalendar = props; return null; },
+}));
+// NOTE: intentionally exhaustive — the pickers are full modals; these record what the screen hands them.
+jest.mock('../../../src/components/selectors/GlobalPlacePicker', () => ({
+  GlobalPlacePicker: (props: typeof mockPlacePicker) => { mockPlacePicker = props; return null; },
+}));
 
 import { router } from 'expo-router';
 import EditTrip from '../edit.tsx';
@@ -253,5 +266,155 @@ describe('Edit trip — join requests and discovery', () => {
     const sent = mockUpdateTrip.mock.calls[0]![1] as Record<string, unknown>;
     expect('allowJoinRequests' in sent).toBe(false);
     expect('showInDiscovery' in sent).toBe(false);
+  });
+});
+
+describe('Edit trip — the saved dates', () => {
+  const DATED = { ...TRIP, startDate: '2027-01-10', endDate: '2027-01-13' };
+  beforeEach(() => {
+    mockRevision = 0;
+    mockPreviousRoute = undefined;
+    mockEditorFocused = true;
+    mockUserId = 'owner-1';
+    jest.clearAllMocks();
+    mockResolvePlace.mockReset().mockImplementation(async (place: unknown) => place);
+    mockGetTrip.mockReset().mockResolvedValue(DATED);
+    mockUpdateTrip.mockReset().mockResolvedValue({ ...TRIP });
+  });
+
+  const clearDates = () => act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Clear trip dates' })); });
+  const choose = (start: string | null, end: string | null) => act(async () => { mockCalendar.onConfirm({ start, end }); });
+  const save = () => act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+  // As the request body carries it: JSON drops undefined and keeps null.
+  const sent = (call = 0) => JSON.parse(JSON.stringify(mockUpdateTrip.mock.calls[call]![1])) as Record<string, unknown>;
+  const datesSent = (call = 0) => { const { startDate, endDate } = sent(call); return { startDate, endDate }; };
+
+  it('clearing sends an explicit null for both dates', async () => {
+    await renderLoaded();
+    await clearDates();
+    expect(screen.getByText('Add start & end dates')).toBeTruthy();
+    await save();
+    expect(datesSent()).toStrictEqual({ startDate: null, endDate: null });
+    expect(router.replace).toHaveBeenCalledWith('/trip/trip-1');
+  });
+
+  it('dropping only the end date keeps the start and clears the end', async () => {
+    await renderLoaded();
+    await choose('2027-01-10', null);
+    await save();
+    expect(datesSent()).toStrictEqual({ startDate: '2027-01-10', endDate: null });
+  });
+
+  it('a replacement range chosen after clearing is what is sent', async () => {
+    await renderLoaded();
+    await clearDates();
+    expect(mockCalendar.value).toEqual({ start: null, end: null });
+    await choose('2027-03-01', '2027-03-04');
+    await save();
+    expect(datesSent()).toStrictEqual({ startDate: '2027-03-01', endDate: '2027-03-04' });
+  });
+
+  it('an undated trip offers nothing to clear, sends no dates, and takes new ones', async () => {
+    mockGetTrip.mockResolvedValue(TRIP);
+    mockUpdateTrip.mockResolvedValueOnce(null);
+    await renderLoaded();
+    expect(screen.queryByRole('button', { name: 'Clear trip dates' })).toBeNull();
+    await save();
+    expect('startDate' in sent() || 'endDate' in sent()).toBe(false);
+    await choose('2027-03-01', '2027-03-04');
+    await save();
+    expect(datesSent(1)).toStrictEqual({ startDate: '2027-03-01', endDate: '2027-03-04' });
+  });
+
+  it.each(['untouched', 'cleared and put back'])('an edit to the notes leaves a schedule that was %s out of the request', async how => {
+    await renderLoaded();
+    if (how !== 'untouched') { await clearDates(); await choose(DATED.startDate, DATED.endDate); }
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(/Add notes/), 'Bring a coat'); });
+    await save();
+    expect(sent()).toMatchObject({ tripNotes: 'Bring a coat' });
+    expect('startDate' in sent() || 'endDate' in sent()).toBe(false);
+  });
+
+  it('a rename together with a clear sends both', async () => {
+    await renderLoaded();
+    await act(async () => { fireEvent.changeText(screen.getByDisplayValue(TRIP.title), 'Someday'); });
+    await clearDates();
+    await save();
+    expect(sent()).toMatchObject({ title: 'Someday', startDate: null, endDate: null });
+  });
+
+  it.each(['refused', 'failed'])('a %s save keeps the cleared dates on screen and the retry sends them again', async how => {
+    if (how === 'refused') mockUpdateTrip.mockResolvedValueOnce(null);
+    else mockUpdateTrip.mockRejectedValueOnce(new Error('Network request failed'));
+    await renderLoaded();
+    await clearDates();
+    await save();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screen.getByText(how === 'refused' ? 'Could not save changes. Try again.' : 'Network request failed')).toBeTruthy();
+    expect(screen.getByText('Add start & end dates')).toBeTruthy();
+    await save();
+    expect(datesSent(1)).toStrictEqual({ startDate: null, endDate: null });
+    expect(router.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('putting the dates back after a clear whose reply was lost states them, because the clear may have landed', async () => {
+    mockUpdateTrip.mockRejectedValueOnce(new Error('Network request failed'));
+    await renderLoaded();
+    await clearDates();
+    await save();
+    await choose(DATED.startDate, DATED.endDate);
+    await act(async () => { fireEvent.changeText(screen.getByDisplayValue(TRIP.title), 'Renamed'); });
+    await save();
+    expect(sent(1)).toMatchObject({ title: 'Renamed', startDate: DATED.startDate, endDate: DATED.endDate });
+  });
+
+  it.each(['viewer', 'trip'])('a late reply to a clear does not navigate or alter the editor after the %s changes', async what => {
+    let finish!: (row: unknown) => void;
+    mockUpdateTrip.mockImplementationOnce(() => new Promise(done => { finish = done; }));
+    await renderLoaded();
+    await clearDates();
+    await save();
+    expect(router.replace).not.toHaveBeenCalled();
+    const { isCurrent } = mockUpdateTrip.mock.calls[0]![2] as { isCurrent: () => boolean };
+    expect(isCurrent()).toBe(true);
+    if (what === 'viewer') { mockUserId = 'owner-2'; mockGetTrip.mockResolvedValue({ ...DATED, ownerId: 'owner-2' }); }
+    else { mockTripId = 'trip-2'; mockGetTrip.mockResolvedValue({ ...DATED, id: 'trip-2' }); }
+    try {
+      await screen.rerender(<EditTrip />);
+      await act(async () => { finish({ ...TRIP }); });
+      expect(isCurrent()).toBe(false);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Clear trip dates' })).toBeTruthy();
+    } finally { mockTripId = 'trip-1'; }
+  });
+
+  it('opens and clears each picker through its own named control, and clearing opens neither', async () => {
+    await renderLoaded();
+    const open = screen.getByRole('button', { name: /^Trip dates: .*2027/ });
+    const clear = screen.getByRole('button', { name: 'Clear trip dates' });
+    const openPlace = screen.getByRole('button', { name: 'Destination: Lisbon, Portugal' });
+    const clearPlace = screen.getByRole('button', { name: 'Clear destination' });
+    for (const [outer, inner] of [[open, clear], [openPlace, clearPlace]] as const) {
+      for (let node = inner.parent; node; node = node.parent) expect(node).not.toBe(outer);
+      expect(StyleSheet.flatten(outer.props.style).minHeight).toBeGreaterThanOrEqual(48);
+      expect(StyleSheet.flatten(inner.props.style)).toMatchObject({ width: 48, minHeight: 48 });
+    }
+    await clearDates();
+    await act(async () => { fireEvent.press(clearPlace); });
+    expect(mockCalendar.visible).toBe(false);
+    expect(mockPlacePicker.visible).toBe(false);
+    await save();
+    expect(screen.getByText('Destination is required.')).toBeTruthy();
+    expect(mockUpdateTrip).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Trip dates: Add start & end dates' })); });
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Destination: Choose a city…' })); });
+    expect(mockCalendar.visible).toBe(true);
+    expect(mockPlacePicker.visible).toBe(true);
+  });
+
+  it('a trip with only an end date says so rather than asking for dates', async () => {
+    mockGetTrip.mockResolvedValue({ ...TRIP, endDate: '2027-01-13' });
+    await renderLoaded();
+    expect(screen.getByRole('button', { name: /^Trip dates: Until .*2027/ })).toBeTruthy();
   });
 });

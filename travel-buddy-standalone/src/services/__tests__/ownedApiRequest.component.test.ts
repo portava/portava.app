@@ -85,6 +85,24 @@ it('sends only the changed title and requires an acknowledgement for the edited 
   expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ title:'Lisboa' });
   expect(await updateTrip('trip-a', { title:'Lisboa' }, target)).toBeNull();
 });
+it.each<[Parameters<typeof updateTrip>[1], string]>([
+  [{ startDate: null, endDate: null }, '{"startDate":null,"endDate":null}'],
+  [{ startDate: '2027-01-10', endDate: null }, '{"startDate":"2027-01-10","endDate":null}'],
+  [{ title: 'Lisboa' }, '{"title":"Lisboa"}'],
+])('an editor save puts cleared trip dates on the wire as null and omits untouched ones: %j', async (patch, wire) => {
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 'trip-a', title: 'Lisboa', owner_id: 'owner-a', start_date: patch.startDate ?? null, end_date: null }) });
+  const saved = await updateTrip('trip-a', patch, { viewerId: 'owner-a' });
+  expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'PATCH', body: wire });
+  expect(saved).toMatchObject({ startDate: patch.startDate ?? null, endDate: null });
+});
+it('a refused clear is not reported as saved, and the retry sends the same nulls', async () => {
+  const clear = { startDate: null, endDate: null };
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 'trip-a', owner_id: 'owner-a', start_date: null, end_date: null }) });
+  expect(await updateTrip('trip-a', clear, { viewerId: 'owner-a' })).toBeNull();
+  expect((await updateTrip('trip-a', clear, { viewerId: 'owner-a' }))?.id).toBe('trip-a');
+  expect(fetchMock.mock.calls.map(call => JSON.parse(call[1].body))).toEqual([clear, clear]);
+});
 it('refuses editor saves for a different viewer or retired form, including changes during refresh', async () => {
   const patch = { title:'Owner draft' };
   await expect(updateTrip('trip-a', patch, { viewerId:'owner-b' })).resolves.toBeNull();
