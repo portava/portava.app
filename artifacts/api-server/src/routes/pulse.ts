@@ -1570,7 +1570,7 @@ router.get("/pulse/live", async (req, res) => {
         people_count:      null,
         user_relationship: 'pending',
         primary_action:    { label: 'View Request', type: 'navigate_buddy_booking' },
-        secondary_action:  bk.status === 'requested' ? { label: 'Cancel', type: 'cancel_buddy_booking' } : null,
+        secondary_action:  { label: 'Cancel', type: 'cancel_buddy_booking' }, // both awaiting statuses are cancellable (CANCELLABLE_STATUSES)
         reason_labels:     ['Awaiting response'],
         expires_at:        buddyCardExpiry(bk),
         is_joinable:       false,
@@ -1601,10 +1601,10 @@ router.get("/pulse/live", async (req, res) => {
           ends_at:           null,
           people_count:      null,
           user_relationship: 'pending',
-          // The dashboard can only answer current requests. Keep the
-          // booking detail destination for historical pending records.
-          primary_action:    { label: bk.status === 'requested' ? 'Respond' : 'View Request', type: 'navigate_buddy_booking' },
-          secondary_action:  bk.status === 'requested' ? { label: 'Decline', type: 'decline_buddy_booking' } : null,
+          // "pending" is live (rebook still writes it) and the accept and decline
+          // routes answer both statuses, so both get the dashboard's actions.
+          primary_action:    { label: 'Respond', type: 'navigate_buddy_booking' },
+          secondary_action:  { label: 'Decline', type: 'decline_buddy_booking' },
           reason_labels:     ['Action needed'],
           expires_at:        buddyCardExpiry(bk),
           is_joinable:       false,

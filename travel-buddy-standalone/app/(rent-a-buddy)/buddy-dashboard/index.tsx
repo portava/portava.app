@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Switch, RefreshControl, Alert,
+  View, Text, ScrollView, Pressable, StyleSheet, Switch, RefreshControl, Alert, AppState,
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -141,6 +141,14 @@ export default function BuddyDashboard() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Resume: the request count and previews were read before the app went to the
+  // background; a request may have closed meanwhile (the server only counts and
+  // lists what the Buddy can still answer). Re-read silently when active again.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') void load(true); });
+    return () => sub.remove();
+  }, [load]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

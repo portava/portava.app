@@ -141,7 +141,7 @@ export interface BuddyBooking {
   buddyAccepted?: boolean;
   viewerIsTraveler?: boolean;
   quoteRetired?: boolean;
-  quoteExpiresAt?:string;
+  quoteExpiresAt?:string; answerBy?: string | null; // server: when an answer stops being possible (deadline or service date); waiting requests only
   requestId?: string;
   meetingPlace?: string;
   timeZone?: string;

@@ -48,7 +48,7 @@ import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
   isOneOf,
-} from "../lib/rentBuddyBookingStatus.js";
+} from "../lib/rentBuddyBookingStatus.js"; import { ANSWER_WINDOW_COLUMNS, answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { readSlotFit, type SlotFit } from "../domain/trips/services/TripFreedomConsumers.js";
@@ -737,7 +737,7 @@ function mapBooking(row: any) {
     cashBalanceUsd: Number(row.cash_balance_usd ?? 0),
     cashBalanceConfirmedByBuddy: row.cash_balance_confirmed_by_buddy,
     cashBalanceConfirmedByTraveler: row.cash_balance_confirmed_by_traveler,
-    status: row.status,
+    status: row.status, ...(isOneOf(AWAITING_BUDDY_STATUSES, row.status) ? { answerBy: answerWindowClosesAt(row) } : {}), // when an answer stops being possible (lib/rentBuddyAnswerWindow.ts); a client rechecks a displayed request against it
     safetyStatus: row.safety_status,
     cancelledAt: row.cancelled_at,
     confirmedAt: row.confirmed_at,
@@ -3237,7 +3237,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
   }
 
   // Guard: reject expired requests — buddy cannot accept after the 48-hour window
-  if ((booking as any).expires_at && new Date((booking as any).expires_at) < new Date()) {
+  if (!answerWindowOpen(booking as any, new Date().getTime())) { // lib/rentBuddyAnswerWindow.ts: closed at the deadline itself (the quoted path's SQL rule) and once the service date has ended everywhere
     return res.status(422).json({
       error: "request_expired",
       message: "This booking request has expired and can no longer be accepted.",
@@ -3269,7 +3269,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
     });
   }
 
-  const now = new Date().toISOString();
+  const now = new Date().toISOString(); if (!answerWindowOpen(booking as any, Date.parse(now))) return res.status(422).json({ error: "request_expired", message: "This booking request has expired and can no longer be accepted." }); // rechecked after the KYC, party and calendar reads above
   // Compare-and-set. Same rule as /cancel and /complete: the required source
   // status rides in the SAME statement as the write, and `.select("id")` makes
   // it RETURNING so a zero-row match is visible. Checking the status in JS and
@@ -3284,7 +3284,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
     .from("rent_buddy_bookings")
     .update({ status: "scheduled", confirmed_at: now, updated_at: now })
     .eq("id", bookingId)
-    .in("status", ["pending", "requested"])
+    .in("status", ["pending", "requested"]).or(`expires_at.is.null,expires_at.gt."${now}"`) // the deadline rides in the write too: an accept that outlasts it matches nothing
     .select("id");
 
   if (acceptErr?.code === "23P01") {
@@ -3294,7 +3294,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
     req.log?.error?.({ err: acceptErr, bookingId }, "accept: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be accepted." });
   }
-  if (affectedRows(acceptedRows) === 0) {
+  if (affectedRows(acceptedRows) === 0) { const { data: after } = await serviceClient.from("rent_buddy_bookings").select(ANSWER_WINDOW_COLUMNS).eq("id", bookingId).maybeSingle(); if (after && isOneOf(AWAITING_BUDDY_STATUSES, (after as any).status) && !answerWindowOpen(after as any, Date.parse(now))) return res.status(422).json({ error: "request_expired", message: "This booking request has expired and can no longer be accepted." });
     return res.status(409).json({
       error: "invalid_transition",
       message: "The booking changed state before this acceptance was applied. Refresh and try again.",
@@ -3377,12 +3377,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/decline", async (req, res) => {
 
   if (!bp) return res.status(403).json({ error: "forbidden" });
 
-  const now = new Date().toISOString();
+  let now = new Date().toISOString();
   // created_at is selected for the responsiveness signal below — a decline is
   // just as much an answer to the traveller's request as an accept is.
   const { data: booking, error: bookingError } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, status, traveler_id, created_at, rab_quote_version")
+    .select("id, traveler_id, created_at, " + ANSWER_WINDOW_COLUMNS)
     .eq("id", req.params.bookingId)
     .eq("buddy_id", (bp as any).id)
     .maybeSingle();
@@ -3398,7 +3398,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/decline", async (req, res) => {
     });
   }
 
-  const { decline_reason } = req.body ?? {};
+  const { decline_reason } = req.body ?? {}; now = new Date().toISOString(); if (!answerWindowOpen(booking as any, Date.parse(now))) return res.status(422).json({ error: "request_expired", message: "This booking request has expired and can no longer be declined." }); // same window as accept and the quoted path's withdraw; after it the sweeper's expiry is the outcome
   // Compare-and-set. Same rule as /cancel and /complete: the required source
   // status rides in the SAME statement as the write, and `.select("id")` makes
   // it RETURNING so a zero-row match is visible. Checking the status in JS and
@@ -3409,14 +3409,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/decline", async (req, res) => {
     .from("rent_buddy_bookings")
     .update({ status: "declined", decline_reason: decline_reason ?? null, updated_at: now })
     .eq("id", req.params.bookingId)
-    .in("status", ["pending", "requested"])
+    .in("status", ["pending", "requested"]).or(`expires_at.is.null,expires_at.gt."${now}"`)
     .select("id");
 
   if (declineErr) {
     req.log?.error?.({ err: declineErr, bookingId: req.params.bookingId }, "decline: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be declined." });
   }
-  if (affectedRows(declinedRows) === 0) {
+  if (affectedRows(declinedRows) === 0) { const { data: after } = await serviceClient.from("rent_buddy_bookings").select(ANSWER_WINDOW_COLUMNS).eq("id", req.params.bookingId).maybeSingle(); if (after && isOneOf(AWAITING_BUDDY_STATUSES, (after as any).status) && !answerWindowOpen(after as any, Date.parse(now))) return res.status(422).json({ error: "request_expired", message: "This booking request has expired and can no longer be declined." });
     return res.status(409).json({
       error: "invalid_transition",
       message: "The booking changed state before this decline was applied. Refresh and try again.",
@@ -3464,13 +3464,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, status, booking_date, start_time, duration_h")
+    .select("id, traveler_id, buddy_id, start_time, duration_h, " + ANSWER_WINDOW_COLUMNS)
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
-  if (!party) return;
+  if (!party) return; if (isOneOf(AWAITING_BUDDY_STATUSES, (booking as any).status) && !answerWindowOpen(booking as any, Date.now())) return res.status(422).json({ error: "request_expired", message: "This booking request has expired; changes can no longer be suggested." }); // a suggestion is an answer too: same window as accept and decline (lib/rentBuddyAnswerWindow.ts)
 
   const suggestAllowedStatuses = ["pending", "requested", "confirmed", "scheduled"];
   if (!suggestAllowedStatuses.includes((booking as any).status)) {
@@ -5853,12 +5853,12 @@ router.get("/rent-a-buddy/dashboard", async (req, res) => {
     return res.json({ profile: null, upcomingBookings: 0, pendingRequests: 0, totalEarningsUsd: 0, averageRating: null, reviewCount: 0 });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const nowDate = new Date(), nowMs = nowDate.getTime(), today = nowDate.toISOString().slice(0, 10);
   const [upcomingRes, pendingRes, earningsRes] = await Promise.all([
     // .eq("status","confirmed") pinned this counter at 0 — nothing writes "confirmed".
     serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("buddy_id", (profile as any).id).in("status", ACCEPTED_STATUSES as unknown as string[]).gte("booking_date", today),
     // "pending" alone dropped every booking made through the canonical route.
-    serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("buddy_id", (profile as any).id).in("status", AWAITING_BUDDY_STATUSES as unknown as string[]),
+    serviceClient.from("rent_buddy_bookings").select("id, " + ANSWER_WINDOW_COLUMNS).eq("buddy_id", (profile as any).id).in("status", AWAITING_BUDDY_STATUSES as unknown as string[]), // counted below: only what the request list lets the Buddy answer now
     serviceClient.from("rent_buddy_bookings").select("total_usd").eq("buddy_id", (profile as any).id).eq("status", "completed"),
   ]);
 
@@ -5867,7 +5867,7 @@ router.get("/rent-a-buddy/dashboard", async (req, res) => {
   return res.json({
     profile: mapProfile(profile),
     upcomingBookings: upcomingRes.count ?? 0,
-    pendingRequests: pendingRes.count ?? 0,
+    pendingRequests: (pendingRes.data ?? []).filter((r: any) => awaitingBuddyAnswer(r, nowMs)).length,
     totalEarningsUsd: totalEarnings,
     averageRating: (profile as any).average_rating ? Number((profile as any).average_rating) : null,
     reviewCount: (profile as any).review_count ?? 0,
@@ -5892,7 +5892,7 @@ router.get("/rent-a-buddy/dashboard/requests", async (req, res) => {
     .in("status", AWAITING_BUDDY_STATUSES as unknown as string[])
     .order("created_at", { ascending: false });
 
-  return res.json({ requests: (data ?? []).map(mapBooking) });
+  const nowMs = Date.now(); return res.json({ requests: (data ?? []).filter((row: any) => answerWindowOpen(row, nowMs)).map(mapBooking) }); // withhold a request whose window has closed, before the sweeper changes its status (lib/rentBuddyAnswerWindow.ts)
 });
 
 router.patch("/rent-a-buddy/dashboard/offer", async (req, res) => {
@@ -9169,7 +9169,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
       total_usd: totalUsd,
       deposit_usd: rebookSplit.depositUsd,
       cash_balance_usd: rebookSplit.cashBalanceUsd,
-      payment_mode: "full_in_app",
+      payment_mode: "full_in_app", expires_at: new Date(new Date().getTime() + 48 * 3600 * 1000).toISOString(), // the canonical route's 48 h answer window; without it the sweeper never expires an unanswered rebook (no-arg new Date: this handler already reads that clock; splitClockGuard)
       status: "pending",
       safety_status: "normal",
       route_plan: [],
