@@ -36,19 +36,21 @@ function useTripRead<T>(
   const scope = useMemo(() => ({
     owner: enabled ? captureMessagingOwnerRequest() : null, focused: false, sequence: 0,
   }), [viewer, enabled, tripId]);
-  const [saved, setSaved] = useState<{ scope: typeof scope; data?: T; error?: string }>();
-  const reload = useCallback(async () => {
+  const [saved, setSaved] = useState<{ scope: typeof scope; revision?: number; data?: T; error?: string }>();
+  const refresh = useCallback(async (background: boolean) => {
     if (!enabled || !scope.focused || !scope.owner?.isCurrent()) return;
     const ticket = ++scope.sequence;
     const current = () => scope.focused && scope.sequence === ticket && !!scope.owner?.isCurrent();
-    setSaved(undefined);
+    if (!background) setSaved(undefined);
     try {
       const data = await read({ owner: scope.owner, isCurrent: current });
-      if (current()) setSaved({ scope, data });
+      if (current()) setSaved({ scope, data, revision: ticket });
     } catch {
       if (current()) setSaved({ scope, error: 'Could not load trip information.' });
     }
   }, [enabled, scope, read]);
+
+  const reload = useCallback(() => refresh(false), [refresh]);
 
   // A saved notice can outlive membership. Withdraw the old result before
   // returning to this route, even if the account and trip ID did not change.
@@ -69,7 +71,17 @@ function useTripRead<T>(
 
   const authorized = !!scope.owner?.isCurrent();
   const visible = authorized && scope.focused && saved?.scope === scope ? saved : undefined;
+  // Retained screens can stay focused across a removal. Recheck only
+  // populated views and schedule the next read after the previous settles.
+  useEffect(() => {
+    if (!visible?.data || (Array.isArray(visible.data) && !visible.data.length)) return;
+    const timer = setTimeout(() => {
+      if (scope.sequence === visible.revision) void refresh(true);
+    }, 60_000);
+    return () => clearTimeout(timer);
+  }, [visible, scope, refresh]);
   return {
+    accessRevision: visible?.revision,
     data: visible?.data,
     loading: authorized && !visible,
     error: enabled && !authorized ? 'Reopen your trip after signing in.' : visible?.error ?? null,

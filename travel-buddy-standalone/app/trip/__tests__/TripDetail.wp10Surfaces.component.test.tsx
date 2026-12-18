@@ -90,12 +90,13 @@ const deliverTripRead = () => act(async () => { mockTripReaders.forEach(notify =
 jest.mock('../../../src/hooks/useBackend', () => ({
   useTrip: () => {
     const { useEffect, useReducer } = require('react');
-    const [, notify] = useReducer((n: number) => n + 1, 0);
+    const [accessRevision, notify] = useReducer((n: number) => n + 1, 0);
     useEffect(() => {
       mockTripReaders.add(notify);
       return () => { mockTripReaders.delete(notify); };
     }, []);
     return {
+      accessRevision,
       data: mockTripRead !== 'visible' ? null : {
         id: 'trip-abc',
         title: 'Remind Me Test Trip',
@@ -270,6 +271,22 @@ describe('Trip Detail — WP-10 surfaces', () => {
     await render(<TripDetail />);
     await act(async () => {});
     expect(props('wp10-join').tripId).toBe('trip-abc');
+  });
+
+  it('withdraws co-host actions while a continuously visible trip rechecks the same viewer', async () => {
+    mockSessionValue = { isAuthed: true, configured: true, userId: 'someone-else' };
+    let finish!: (role: string) => void;
+    const next = new Promise<string>(resolve => { finish = resolve; });
+    mockGetTripMemberRole.mockResolvedValueOnce('co_host').mockReturnValueOnce(next);
+    await render(<TripDetail />);
+    expect(props('wp10-join').tripId).toBe('trip-abc');
+    await deliverTripRead();
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    expect(props('wp10-shared').isHost).toBe(false);
+    await act(async () => { finish('member'); });
+    expect(props('wp10-geofence').isMember).toBe(true);
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    expect(mockGetTripMemberRole).toHaveBeenCalledTimes(2);
   });
 
   it('withholds a removed co-host’s controls during a recheck, in the private preview and after a member-only return', async () => {
