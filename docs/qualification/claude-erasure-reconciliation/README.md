@@ -191,3 +191,11 @@ To check that the tests can fail, the code behind a protection was removed in a 
 **MSW was not added.** It is not installed, and CI installs from a frozen lockfile. Every worker process installs the same local handlers before it loads the service, and any other host is refused.
 
 **Not run.** `telegraphLinkPreviews.db`, `accountDeletionMediaBoundary.native` and `memoryLifecycleLive`. No real provider, shared database, device or deployment was used.
+
+## Buddy deletion preflight on December 18
+
+The [read-only target check](target-check.sql) used to say `clear` for an open deletion held by a Buddy with no rescue replies. The [worker](../../../artifacts/api-server/src/services/accountDeletion/erasureHolds.ts) still has to read the Buddy reference column to establish that there are no replies. On the release schema, 4306 withholds that read.
+
+The report now counts distinct affected owners under `buddy_owners_with_uncheckable_rescue_hold`. A positive count requires receipt review. Retired objects and failed protocol checks still take precedence. The check requires schema usage, effective read permission on the Buddy column and, when row security is enabled, a role able to bypass it. It leaves a pre-feature database alone. A zero count does not establish that the worker can handle future requests or that an identity provider completed an erasure.
+
+The new regression reproduced the false clear on a disposable PostgreSQL 16.15 copy through 4390. All ten [target tests](../../../artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts) passed after the correction. The tests cover no replies, a different column grant, the exact column grant, an absent table, open versus closed requests and a simultaneous retired scheduler marker. All simulated grants were rolled back. This change grants no access and does not run a deletion.
