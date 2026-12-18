@@ -136,3 +136,9 @@ The capture fence at 8dda17b4c and the drain and rollback procedure at 2fdb84388
 On fresh PostgreSQL 16, 800 migrations applied with the three previously recorded replay exceptions. Both I7 cases passed. Withdrawing before a capture claim prevented collection. A worker stalled after claiming could still collect the synthetic USD 12.00, but the payer was never told the payment had been withdrawn. I8 preserved the successful booking and its receipt when the other owner failed. On mobile, 7cf49db14 distinguishes a successful privacy withdrawal from a pending charge. All 41 review component tests and mobile typechecking passed.
 
 Before d2a0049f1, removing the required payment owner made preflight print STOP and then ready with exit 0. The repaired check exits 3. The installation rehearsal refused the missing owner and missing service execution grant, accepted the repaired state, refused a second installation and a second rollback, and allowed reinstallation. Only the retained timestamp column and comment survived the schema round trip. No target deployment, live settlement, or dispatcher drain was performed.
+
+### Booking recovery and charge retries
+
+At 0235c362f, all 55 booking owner cases passed without skips against the PostgreSQL 16 release replay through 4385. They cover 20 Roam cases, 18 Buddy cases, 12 assisted releases and five legacy grant cases. See [booking recovery](booking-recovery/README.md#decisions-not-taken-here) for behaviors these tests deliberately preserve.
+
+Three synthetic cases exposed new attempts after contradictory payment records or confirmation while another capture was visible. At 17bb5c3d4, all 198 cases passed with `node --import tsx/esm --test src/test/rentBuddyPaymentSlice.test.ts` in the API package. Production typechecking passed and test diagnostics stayed at the baseline of 859 across 112 files. Direct database writes and a capture arriving after the read still require separate treatment.
