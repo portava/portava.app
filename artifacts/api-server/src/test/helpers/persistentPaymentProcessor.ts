@@ -27,6 +27,8 @@ export interface ProcessorCall {
 /** One request to take money, as the processor received it. */
 export interface CaptureAttempt { readonly n: number; readonly key: string; readonly intent: string; readonly outcome: string; readonly effect: boolean }
 
+/** A call that left an optional argument out is repeated without it: in a file it would come back as null. */
+const given = (args: readonly unknown[]): readonly unknown[] => args.length > 0 && args[args.length - 1] === undefined ? given(args.slice(0, -1)) : args;
 const plain = (v: unknown) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 
 export function persistentPaymentProcessor(path: string) {
@@ -40,7 +42,7 @@ export function persistentPaymentProcessor(path: string) {
     return { own, on: names.reduce((o: any, name) => o[name], provider) };
   };
   const record = (call: string, args: readonly unknown[], before: number, after: number, answer: unknown) => {
-    writeSync(file, JSON.stringify({ n: ++count, call, args: plain(args), answer: plain(answer), clock: [before, after] }) + "\n");
+    writeSync(file, JSON.stringify({ n: ++count, call, args: plain(given(args)), answer: plain(answer), clock: [before, after] }) + "\n");
     fsyncSync(file);
   };
   /** One call against the running provider. The fake never waits inside an operation, so its effect is complete when the call returns. */

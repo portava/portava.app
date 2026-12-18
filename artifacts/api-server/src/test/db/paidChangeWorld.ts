@@ -413,11 +413,14 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
   }
 
   /** Review, authorize and hold one payer's share through a worker. */
-  async function hold(w: Worker, b: Booking, who: Person, line = b.locator.line) {
+  async function authorize(w: Worker, b: Booking, who: Person, line = b.locator.line) {
     const scope = b.scope(who), offer = (await w.call("review", scope)).offers.find((o: Json) => o.line === line);
-    const { instruction } = await w.call("decide", scope, { action: "authorize", line: offer.line, token: offer.token });
-    assert.deepEqual(await w.call("decide", scope, { action: "place_hold", instruction }), { state: "held" });
-    return instruction as string;
+    return (await w.call("decide", scope, { action: "authorize", line: offer.line, token: offer.token })).instruction as string;
+  }
+  async function hold(w: Worker, b: Booking, who: Person, line = b.locator.line) {
+    const instruction = await authorize(w, b, who, line);
+    assert.deepEqual(await w.call("decide", b.scope(who), { action: "place_hold", instruction }), { state: "held" });
+    return instruction;
   }
   /** Hold, capture and book one payer's share. */
   async function buy(w: Worker, b: Booking, who: Person, line?: number) {
@@ -542,7 +545,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
   /** Another session on this world's own database. Whoever opens it ends it. */
   const session = async () => { const c = new pg.Client({ connectionString: urlFor(name) }); await c.connect(); return c; };
 
-  return { id, trip: shared, newTrip, session, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
+  return { id, trip: shared, newTrip, session, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, authorize, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
     distort: (f: typeof distorted) => { distorted = f; },
     /**
@@ -557,7 +560,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
       stalled = mine;
       return { arrived: left, release, cancel: () => { if (stalled === mine) stalled = null; } };
     },
-    loseReply: (method: string, when: "before" | "after") => { lost = { method, when }; },
+    /** Returns a way to take it back, for a `method` that was never called. Says whether it still had to be. */
+    loseReply: (method: string, when: "before" | "after") => { const mine = { method, when }; lost = mine; return () => { const unused = lost === mine; if (unused) lost = null; return unused; }; },
     async close() {
       for (const w of workers) if (w.child.exitCode === null && w.child.signalCode === null) await w.stop();
       await db.end();

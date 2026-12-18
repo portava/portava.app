@@ -12,6 +12,8 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import pg from "pg";
 
+import { migrationContracts } from "../../lib/capability/v2MigrationContracts.ts";
+import { withV2SchemaCapability } from "../../lib/capability/v2SchemaCapability.ts";
 import { fakePaymentProviderPermitted } from "../../lib/paymentsMode.ts";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { createFakePaymentProvider, FAKE_CAPABILITIES } from "../../services/payments/FakePaymentProvider.ts";
@@ -84,6 +86,16 @@ if (process.env["PAID_CHANGE_CLAIMS_UNNAMED"]) {
     const { purpose: _, ...p } = args.p;
     return send(fn, { ...args, p }, ...rest);
   }) as typeof bridge.client.rpc;
+}
+// This revision's worker on a database whose ledger has no 4385: the real gate answers before the database does.
+if (process.env["PAID_CHANGE_LEDGER_WITHOUT_4385"]) {
+  const base = "https://paid-change.invalid", send = bridge.client.rpc.bind(bridge.client);
+  const gate = withV2SchemaCapability(base, async (input) => Response.json(String(input).includes("/schema_migration_ledger")
+    ? migrationContracts.filter(([name]) => !name.startsWith("4385_")).map(([filename, checksum]) => ({ filename, checksum })) : {}));
+  bridge.client.rpc = (async (fn: string, args: unknown, ...rest: []) => {
+    const r = await gate(`${base}/rest/v1/rpc/${fn}`, { method: "POST", body: JSON.stringify(args ?? {}) });
+    return r.ok ? send(fn, args as never, ...rest) : { data: null, error: await r.json(), status: r.status };
+  }) as unknown as typeof bridge.client.rpc;
 }
 _setTestServiceClient(bridge.client);
 

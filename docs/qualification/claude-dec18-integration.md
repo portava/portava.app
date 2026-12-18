@@ -139,7 +139,7 @@ Before d2a0049f1, removing the required payment owner made preflight print STOP 
 
 ### Booking recovery and charge retries
 
-At 0235c362f, all 55 booking owner cases passed without skips against the PostgreSQL 16 release replay through 4385. They cover 20 Roam cases, 18 Buddy cases, 12 assisted releases and five legacy grant cases. See [booking recovery](booking-recovery/README.md#decisions-not-taken-here) for behaviors these tests deliberately preserve.
+At 0235c362f, all 55 booking owner cases passed without skips against the PostgreSQL 16 release replay through 4385. They cover 20 Roam cases, 18 Buddy cases, 12 assisted releases and five legacy grant cases. See [booking recovery](booking-recovery/README.md#decisions) for behaviors these tests deliberately preserve.
 
 Three synthetic cases exposed new attempts after contradictory payment records or confirmation while another capture was visible. At 17bb5c3d4, all 198 cases passed with `node --import tsx/esm --test src/test/rentBuddyPaymentSlice.test.ts` in the API package. Production typechecking passed and test diagnostics stayed at the baseline of 859 across 112 files. Direct database writes and a capture arriving after the read still require separate treatment.
 
@@ -168,3 +168,13 @@ The release now includes migration 4386 and the [operator command](../../artifac
 The isolated PostgreSQL 16.15 run through 4386 passed all 110 cases across ten payment files. The migration rolled back to the original catalog and reapplication restored the upgraded catalog. A second pass on the updated fixture and booking recovery merge passed 69 cases, including the nine repeated dispute checks. The first 60 booking recovery cases also passed independently through 4385. These counts overlap.
 
 At 29d37d3ed all 423 focused API, capability, and documentation tests passed. Seven cases run the actual command as a child process against a local HTTP server. They cover paid and failed decisions, exact retries, opposite outcomes, simultaneous administrators, interrupted release, invalid arguments, missing configuration, mismatched confirmations, non-admin refusal and the boundary from one millisecond early to exactly 23 hours. The four payout fields and two new RPCs require a matching 4386 receipt. No real provider or remote ledger was used.
+
+At fd957e6ee the same focused suite passed 425 cases. Nine invoke the executable. The additional cases confirm that a redirect or a lost response leads to one request and an unconfirmed result, and that a second administrator cannot replace the original provider reference. The API production type check, census freshness, documentation citations, 10 fare component tests and 11 migration crosswalk tests passed locally.
+
+The [temporary payout pause](migration-crosswalk-dec18/payout-pause.sql) was rehearsed twice in one transaction on each of four disposable mixed databases through 4386. Both dispatch paths stopped, an existing receipt could settle, and the original first claim worked after removing the pause. Each transaction rolled back. No pause is installed on a shared database. D3 still requires a single sender and draining previous workers.
+
+### Booking recovery follow-up
+
+At 5ca0c1d07 the PostgreSQL 16 replay through 4386 passed all 45 Buddy and Roam cases. The mounted confirmation route attempted one push to a synthetic device. The test process stopped it before it left the machine. Only one retry was queued after replays. The Roam tests also reproduce two harms. Removing a block lets pending dispatch use earlier consent. An approved guest who revokes consent can remain committed and blocked from another outing.
+
+[Decisions 6 and 7](booking-recovery/README.md#decisions) were recorded at e311aad94. When the new owner code lands, replace those two regression expectations with the required outcomes. Verify withdrawal during a block, permanent cancellation of unused permission, immediate guest release, a bounded hold on remaining places, and notices to both host and booker. The hold duration is undecided.

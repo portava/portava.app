@@ -17,11 +17,15 @@ on:
         default: '120'
         type: string
   push:
-    branches: ['claude/rc-capture-withdrawal']
+    branches: ['claude/rc-capture-withdrawal', 'rumazi/master-v2-upgrade']
     paths:
       - '.github/workflows/rc-capture-withdrawal.yml'
       - 'artifacts/api-server/src/migrations/4385_*'
+      - 'artifacts/api-server/src/lib/capability/v2MigrationContracts.ts'
+      - 'artifacts/api-server/src/lib/capability/v2SchemaCapability.ts'
+      - 'artifacts/api-server/src/lib/masterRanking/wholeTrail.ts'
       - 'artifacts/api-server/src/services/payments/trailFareAuthority.ts'
+      - 'artifacts/api-server/src/services/payments/FakePaymentProvider.ts'
       - 'artifacts/api-server/src/test/db/**'
       - 'artifacts/api-server/src/test/helpers/**'
       - 'db/rollback/*4385*'

@@ -289,6 +289,40 @@ describe("resolve-payout executable through the mounted API", () => {
       }
     } finally { mock.close(); }
   });
+  it("does not follow redirects or resend after losing the response", async () => {
+    const paths: string[] = [];
+    const mock = http.createServer((req, res) => {
+      paths.push(req.url ?? "");
+      req.resume();
+      req.on("end", () => {
+        if (paths.length === 1) res.writeHead(307, { Location: "/redirected" }).end();
+        else res.destroy();
+      });
+    });
+    await new Promise<void>(resolve => mock.listen(0, "127.0.0.1", resolve));
+    try {
+      const addr = mock.address();
+      assert.ok(addr && typeof addr !== "string");
+      const path = "/api/admin/rent-a-buddy/payouts/" + id + "/resolve-payout";
+      for (let count = 1; count <= 2; count++) {
+        const result = await invoke(args("paid"), "dummy", `http://127.0.0.1:${addr.port}/api`);
+        assert.equal(result.exit, 1);
+        assert.equal(result.stdout, "");
+        assert.match(result.stderr, /Verify payout status before retrying/);
+        assert.deepEqual(paths, Array(count).fill(path));
+      }
+    } finally { mock.close(); }
+  });
+  it("a second reference cannot replace a confirmed payment", async () => {
+    seed(windowMs);
+    assert.equal((await invoke(args("paid"))).exit, 0);
+    const changed = args("paid").map(v => v === "po_verified" ? "po_other" : v);
+    const result = await invoke(changed, "t-second");
+    assert.equal(result.exit, 1);
+    assert.match(result.stderr, /HTTP 409/);
+    assert.equal(store.payouts.get(id)?.resolution?.reference, "po_verified");
+    assert.equal([...ledger.postings.values()].filter(p => p.kind === "payout").length, 1);
+  });
   it("rejects invalid arguments and missing configuration before sending", async () => {
     for (const argv of [args("unknown"), ["-".repeat(36), ...args("paid").slice(1)],
       [id, "--outcome", "paid", "--reason", reason, "--reason", reason],
