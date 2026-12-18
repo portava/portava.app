@@ -2,11 +2,11 @@
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 184 that exist only in the release branch (`c88363d32`, files 4075, 4076 and 4200 to 4385). Both trees share the same 901 migrations through 4043 and the same `ORDER_OVERRIDES.json`, byte for byte.
 
-Everything ran on disposable PostgreSQL clusters in GitHub Actions with synthetic rows. No shared or production database was read or written. The SQL under `proposals/` is not a migration, claims no number and has been applied to nothing.
+Replays use disposable PostgreSQL clusters and synthetic rows, locally and in GitHub Actions. The runs table distinguishes the tested revisions. No shared or production database was read or written. The SQL under `proposals/` is not a migration, claims no number and has been applied to nothing.
 
 ## Result
 
-- **The two histories apply together.** Every file applied without an error in every order tested, on PostgreSQL 16 and 17.
+- **The two histories apply together.** The six original orders applied through 4384 on PostgreSQL 16 and 17. All six also applied through 4385 locally on PostgreSQL 16. The seventh order separately tests the planner’s handling of 4383.
 - **One real schema conflict.** Release 4383 gives the server role back four privileges that PR 827 removes on purpose. Which side wins depends only on whether 4383 runs after the PR 827 files. On shared CI it would, so PR 827's protection would be lost. The release branch's planner now refuses that, using this comparison's first results.
 - **The planner refuses three situations, and all are right.** It refuses shared CI's 66 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
 - **PR 827's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail in `pr827-first` and `shared-ci`, and pass on PR 827 alone. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
@@ -349,6 +349,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `compare.mjs`, `plan-merged-tree.mjs` | Three-way comparison, and the planner's answer for a merged tree |
 | `run-suites.sh`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
 | `make-verifier.mjs`, `verify-target.sql` | Generate the target check. CI fails if the committed copy is stale |
+| `payout-clock-check.sql` | Test proposal F |
 | `rehearse-rollback.mjs`, `data-snapshot.mjs` | Run the repository's rollback files on a disposable replay, then restore a backup and compare it |
 
 ## Runs
