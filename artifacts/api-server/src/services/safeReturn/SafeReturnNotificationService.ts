@@ -522,7 +522,7 @@ export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId:
   let timerEndAt: string | null = null;
   try {
     const { data, error } = await db.from("safe_return_sessions").select("user_id, trip_id, timer_end_at").eq("id", sessionId).maybeSingle();
-    if (!error && data) { travellerId = (data as any).user_id ?? null; tripId = (data as any).trip_id ?? null; timerEndAt = (data as any).timer_end_at ?? null; }
+    if (!error && data) { travellerId = (data as any).user_id ?? null; tripId = (data as any).trip_id ?? null; timerEndAt = (data as any).timer_end_at ?? null; } else if (error) logger.warn({ err: error, sessionId }, "safeReturnAlertWithoutPlace: session unreadable, the place is left out");
   } catch { /* hidden below */ }
   if (travellerId && await placeStillAllowed(db, sessionId, travellerId, tripId, recipientId)) return null;
   const { renderTemplate } = await import("../notifications/NotificationTemplateService.js");
@@ -545,11 +545,15 @@ export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId:
  * fails answers false: the alert goes out without the place.
  */
 async function placeStillAllowed(db: SupabaseClient, sessionId: string, travellerId: string, tripId: string | null, recipientId: string): Promise<boolean> {
+  // Outside the try on purpose: fetchBlockedSet answers null when it cannot read, and null hides the place.
+  const blocked = await fetchBlockedSet(db, travellerId);
+  if (!blocked || blocked.has(recipientId)) return false;
   try {
-    const blocked = await fetchBlockedSet(db, travellerId);
-    if (!blocked || blocked.has(recipientId)) return false;
     const contact = await db.from("safe_return_contacts").select("id").eq("session_id", sessionId).eq("contact_user_id", recipientId).limit(1);
-    if (contact.error || !Array.isArray(contact.data)) return false;
+    if (contact.error || !Array.isArray(contact.data)) {
+      logger.warn({ err: contact.error, sessionId }, "safeReturnAlertWithoutPlace: contacts unreadable, the place is left out");
+      return false;
+    }
     if (contact.data.length > 0) return true;
     if (!tripId) return false;
     const [traveller, recipient] = await Promise.all([

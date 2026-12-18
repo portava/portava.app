@@ -15,7 +15,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { isExpoPushAddress, pushEvidence, pushRetryClass, sendPushNotification } from "../../lib/push.js";
 import { PushRetryQueue, acceptedAddresses } from "../../lib/pushRetryQueue.js";
-import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { TEMPLATES } from "./NotificationTemplateService.js";
 import type { NotificationRow } from "./NotificationService.js"; import { iosTimeSensitiveRolloutEnabled, returnActionIsEssential, returnWarningActionOf, returnWarningPushDelivery } from "../airport/LayoverReturnEscalation.js"; import { timeSensitiveCapableTokens } from "../../lib/pushDeviceCapability.js";
@@ -669,15 +669,11 @@ export class NotificationRouter {
 
 /**
  * The push switch in three states. `isFlagEnabled` answers false both for "off" and for "could
- * not be read"; when it says false the row is read once more, directly, to tell the two apart.
+ * not be read"; the shared three-state reader tells the two apart.
  */
 async function pushSwitchState(db: SupabaseClient): Promise<"on" | "off" | "unreadable"> {
-  if (await isFlagEnabled(db, "push_notifications_enabled")) return "on";
-  try {
-    const { data, error } = await db.from("feature_flags").select("enabled").eq("flag", "push_notifications_enabled").maybeSingle();
-    if (error) return "unreadable";
-    return (data as { enabled?: unknown } | null)?.enabled ? "on" : "off";
-  } catch { return "unreadable"; }
+  const state = await readFlagState(db, "push_notifications_enabled");
+  return state === "unknown" ? "unreadable" : state;
 }
 
 const SWITCH_UNREADABLE = "push switch unreadable";
