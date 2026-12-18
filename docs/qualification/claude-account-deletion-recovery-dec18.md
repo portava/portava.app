@@ -75,9 +75,7 @@ Two existing test files changed. The cascade test now expects the receipt read t
 - The process stop is simulated: every later call from that worker fails. No process was killed.
 - Auth and Storage are in-memory fakes. Real provider error shapes and timing are unverified.
 - The database was PostgreSQL 17 with the chain from 2093 onward, 795 of 797 files applied. 2970 and 3982 are the known unreplayable files. `pg_cron` was a stub schema, and the chain was applied by a scratch copy of the harness.
-- A scratch loader replaced `pressedPostgres.ts` with a direct connection to that database. The suites have not run through the unmodified CI harness.
-- `accountRecovery.db.test.ts` ran on the base only. Free disk fell below the 1 GB stop line before its rerun with this change.
-- After the last database run, the shared helper gained one return type and nothing else.
+- The integrator reran the committed code through the repository's own `pressedPostgres.ts` on a fresh copy of that database: `accountDeletionRecovery.db.test.ts` 81 of 81 and `accountRecovery.db.test.ts` 58 of 58, none skipped. It has not run in CI. The proposal's test used a scratch loader that connected directly and was not rerun.
 - Settlement needs the profile row to go with the Auth identity. The chain has that cascade; a target without it would never settle. Check this on the target.
 - If a claim commits after the service has already looked for it, the request still stays held.
 - After a lost claim is released, the account owner still cannot cancel, although nothing was erased. The recovery owner refuses any request whose execution has started.
