@@ -669,7 +669,15 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       // Stripe answers a repeated key only for a day. A charge with money already gone back may hold THIS refund: look before asking.
       let made: Obj | null = null;
       const lookedAt = isoFromUnix(Math.floor(nowMs() / 1000));
-      if (before.value.amountRefundedMinor > 0) {
+      // Stripe v1 can forget keys after 24 hours. Use the release's conservative
+      // 23-hour send window, measured from creation, never from a retry's write.
+      // An old or uncertain clock allows lookup only, even for a stale charge read.
+      const lookupOnly = () => {
+        if (req.retryOfCreatedAt === undefined) return false;
+        const age = nowMs() - Date.parse(req.retryOfCreatedAt);
+        return !(age >= 0 && age < 23 * 3_600_000);
+      };
+      if (before.value.amountRefundedMinor > 0 || lookupOnly()) {
         const list = await send("GET", "/v1/refunds", { query: [["payment_intent", req.intent.intentRef], ["limit", "100"]], account: req.intent.recipientRef });
         if (!list.ok) return list.refusal;
         made = (Array.isArray(list.body["data"]) ? (list.body["data"] as unknown[]) : []).filter(isObj)
@@ -677,6 +685,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         if (!made && list.body["has_more"] === true) return paymentFailed(id, "provider_error", "this charge has more refunds than can be searched for the original request");
         if (made && req.amountMinor !== "full" && int(made["amount"]) !== req.amountMinor) return paymentFailed(id, "idempotency_conflict", "this request already made a refund of another amount");
       }
+      // Repeat the check after I/O, immediately before a possible write.
+      if (!made && lookupOnly()) return paymentUnavailable(id, "provider_unreachable", "refund retry window closed without a matching provider receipt", true);
       const r: Call = made ? { ok: true, body: made } : await send("POST", "/v1/refunds", { form, account: req.intent.recipientRef, idempotencyKey: req.idempotencyKey });
       if (!r.ok) return r.refusal;
       // The fee refunded by THIS refund is what the platform's application fee says now, less what it said before.

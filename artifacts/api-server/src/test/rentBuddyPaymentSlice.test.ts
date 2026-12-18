@@ -1879,6 +1879,55 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     });
   }
 
+  for (const delay of [23, 72, -1]) {
+    it(`an uncertain refund after ${delay} hours cannot issue a second POST, even when the charge shows no refund`, async () => {
+      await finalisedPayment();
+      const s = await stripeCharge();
+      let posts = 0;
+      s.hear((request, real) => {
+        if (request.method === "POST" && request.path === "/v1/refunds") {
+          posts++;
+          return Promise.resolve({ status: 503, body: null });
+        }
+        return real();
+      });
+      assert.equal((await part()).body["unresolved"], "refund_outcome_unknown");
+      hoursPass(delay);
+      const again = await part();
+      assert.deepEqual([again.httpStatus, again.body["unresolved"], posts], [503, "refund_outcome_unknown", 1]);
+      await blocked();
+    });
+  }
+
+  it("at the retry cutoff the original refund is still discoverable without a second POST", async () => {
+    await finalisedPayment();
+    const s = await stripeCharge();
+    s.sim.control.loseReplyTo("/v1/refunds");
+    assert.equal((await part()).body["unresolved"], "refund_outcome_unknown");
+    hoursPass(72);
+    assert.equal((await part()).body["state"], "succeeded");
+    assert.equal(s.refunds(), 1);
+  });
+
+  it("trying again inside the window cannot move the original refund cutoff", async () => {
+    await finalisedPayment();
+    const s = await stripeCharge();
+    let posts = 0;
+    s.hear((request, real) => {
+      if (request.method !== "POST" || request.path !== "/v1/refunds") return real();
+      posts++;
+      return Promise.resolve({ status: 503, body: null });
+    });
+    await part();
+    hoursPass(22);
+    await part();
+    assert.equal(posts, 2);
+    hoursPass(1);
+    await part();
+    assert.equal(posts, 2);
+    await blocked();
+  });
+
   it("a refund whose answer was lost and whose retry is refused for the API key may have been made: no payout until that is known", async () => {
     await finalisedPayment();
     const s = await stripeCharge();

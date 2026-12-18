@@ -538,9 +538,9 @@ function currentAttempt(rows: readonly RefundRecord[], base: string): { readonly
 /** Reasons that are given before a refund is sent. A lost answer is never one of them. */
 const NOT_SENT: ReadonlySet<string> = new Set<UnavailableReason>(["rate_limited", "payments_disabled", "provider_not_registered", "provider_not_certified", "key_absent", "unknown_key_prefix", "live_key_not_allowed"]);
 
-/** The refund may have been made: it stays `pending`, under the key that cannot refund twice. */
+/** The refund may have been made: it stays `pending`, with its original key for reconciliation. */
 const unconfirmed = (httpStatus: number, reason: string): SliceOutcome =>
-  refusal(httpStatus, "refund_failed", "The payment provider has not confirmed this refund. Asking again cannot refund it twice. Support has the details.", { reason, unresolved: "refund_outcome_unknown" });
+  refusal(httpStatus, "refund_failed", "The payment provider has not confirmed this refund. The request remains open for reconciliation. Support has the details.", { reason, unresolved: "refund_outcome_unknown" });
 
 /**
  * Ask the provider for a recorded refund, then for the rest of the approved fee. Safe to repeat for the same record.
@@ -554,6 +554,7 @@ const unconfirmed = (httpStatus: number, reason: string): SliceOutcome =>
 async function sendRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord, record: RefundRecord, approved: number | null, first: boolean): Promise<SliceOutcome> {
   const r = await deps.provider.refundPayment({
     idempotencyKey: record.idempotencyKey,
+    ...(!first && { retryOfCreatedAt: record.createdAt }),
     intent: { intentRef: payment.intentRef as string, chargeModel: payment.chargeModel, recipientRef: payment.recipientRef },
     amountMinor: record.amountMinor ?? "full",
     reason: record.reason,

@@ -281,6 +281,27 @@ describe("SC1 — what is sent to Stripe", () => {
     assert.deepEqual([replaces(found, "pending", at(65)), replaces(found, "failed", at(10_801))], [false, true], "an event from before the look-up, delivered late, is old");
   });
 
+  it("a refund lookup that crosses the send cutoff cannot start another refund", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "cutoff");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "cutoff-charge", recipientRef: rec })), "create");
+    const intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "cutoff-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const original = { intent, amountMinor: 100, reason: "support_decision" as const, refundPlatformFee: false, reverseTransfer: false };
+    okValue(await provider.refundPayment({ ...original, idempotencyKey: "other" }), "existing refund");
+    for (const created of [new Date(T0).toISOString(), "invalid"]) {
+      let now = T0 + 23 * 3_600_000 - 1;
+      const p = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => now, transport: async r => {
+        if (r.method === "GET" && r.path === "/v1/refunds" && created !== "invalid") now++;
+        return sim.transport(r);
+      } });
+      const result = await p.refundPayment({ ...original, idempotencyKey: "unanswered", retryOfCreatedAt: created });
+      assert.equal(result.status, "unavailable");
+    }
+    assert.equal(sim.requests.filter(r => r.method === "POST" && r.path === "/v1/refunds").length, 1);
+  });
+
   it("once a refund was made, nothing read afterwards can call it refused", async () => {
     const { sim, provider } = world();
     const rec = await onboard(provider, sim, "r9");

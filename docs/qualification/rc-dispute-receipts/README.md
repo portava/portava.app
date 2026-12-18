@@ -187,7 +187,15 @@ The release has changed some of these cases since. The same suites and fixtures 
 
 `POST /admin/rent-a-buddy/payouts/execute` answers with an `unresolved` field when it knows something is open: `payout_outcome_unknown`, `payout_paid_not_booked` or `payout_not_settled`. Running an ended payout again finishes what can be finished and sends nothing.
 
-A refund request answers 503 with `unresolved: refund_outcome_unknown` when the refund may have been made. Asking again is safe: it goes out under the same key. The provider's signed event settles it too. The report names it after an hour.
+### Refund retry window
+
+An uncertain refund stays pending with `unresolved: refund_outcome_unknown`. The report names it after an hour measured from creation, even if someone has just retried it. Its charge stays out of payouts. The provider's signed event can settle it.
+
+[Stripe API v1](https://docs.stripe.com/api/idempotent_requests) may remove a key once it is at least 24 hours old. A reused key can then start a new operation. For a Buddy refund already marked pending without a provider reference, the release uses a conservative 23-hour window from the immutable refund creation time. A retry never restarts that clock. This is the release's safety margin, not a provider setting.
+
+At or after the cutoff, or with an invalid or backwards clock, the Stripe adapter can still find a matching receipt by the original request key. If none is visible it returns an unresolved result without sending another refund. A late or incomplete lookup is not evidence of refusal. Do not issue a replacement under a different key. Reconcile through the provider event or escalate for verification. A fresh request that was definitively refused before sending can still be reconsidered under the existing eligibility checks.
+
+Local simulator coverage includes the exact cutoff, 72 hours, clock reversal, invalid time, a lookup crossing the cutoff, late recovery of a real simulated receipt and a retry at hour 22 followed by one at hour 23. No live credentials or provider calls were used.
 
 ## Rollback
 
