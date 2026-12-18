@@ -109,9 +109,13 @@ const passport = (user: string) => JSON.parse(scalar(`SELECT rab_passport_servic
 const isPublic = (reviewId: string) => scalar(`SELECT is_public FROM rent_buddy_reviews WHERE id='${reviewId}'`) === "t";
 
 describe("RAB released review effects", { skip }, () => {
+  // The full baseline can already contain the inactive definition. Exercise
+  // both policies on the disposable database and leave its original state intact.
+  let originalActive: string | null;
   before(() => {
+    originalActive = scalar("SELECT is_active FROM stamp_definitions WHERE slug='top_rated_buddy'");
     exec(`INSERT INTO stamp_definitions(slug,name,stamp_type,category,rarity,is_active,is_repeatable)
-      VALUES('top_rated_buddy','Top Rated Buddy','rent_buddy','rent_buddy','rare',true,false) ON CONFLICT (slug) DO NOTHING`);
+      VALUES('top_rated_buddy','Top Rated Buddy','rent_buddy','rent_buddy','rare',true,false) ON CONFLICT (slug) DO UPDATE SET is_active = true`);
   });
   after(() => {
     const users = worlds.flatMap((w) => w.users).map((u) => `'${u}'`).join(",") || "NULL";
@@ -127,7 +131,27 @@ describe("RAB released review effects", { skip }, () => {
       DELETE FROM rent_buddy_profiles WHERE user_id IN (${users});
       DELETE FROM rab_review_policies WHERE market IN (${worlds.map((w) => `'${w.market}'`).join(",") || "NULL"});
       DELETE FROM profiles WHERE id IN (${users});
-      DELETE FROM auth.users WHERE id IN (${users});`, { single: true });
+      DELETE FROM auth.users WHERE id IN (${users});
+      ${originalActive === null
+        ? "DELETE FROM stamp_definitions WHERE slug='top_rated_buddy'"
+        : "UPDATE stamp_definitions SET is_active=" + (originalActive === "t" ? "true" : "false") + " WHERE slug='top_rated_buddy'"};`, { single: true });
+  });
+
+  it("an inactive definition with three published reviews earns no stamp but preserves reviewer credit", async () => {
+    const db = client(), w = world();
+    exec("UPDATE stamp_definitions SET is_active=false WHERE slug='top_rated_buddy'");
+    try {
+      const reviews = Array.from({ length: 3 }, () => served(w, { travelerRating: 5 }).travelerReview);
+      for (const id of reviews) due(id);
+      for (let i = 0; i < reviews.length; i++) await tick(db);
+      assert.equal(passport(w.buddyUser).asBuddy, 3);
+      for (const id of reviews) assert.equal(trust(id).length, 1);
+      assert.equal(stamps(w.buddyUser), 0);
+      assert.equal(scalar(`SELECT count(*) FROM rab_review_effects WHERE review_id IN
+        (${reviews.map(lit).join(",")}) AND last_outcome='passport_definition_inactive' AND completed_at IS NOT NULL`), "3");
+    } finally {
+      exec("UPDATE stamp_definitions SET is_active=true WHERE slug='top_rated_buddy'");
+    }
   });
 
   it("timer publication credits the reviewer and the stamp threshold exactly as moderation does", async () => {
