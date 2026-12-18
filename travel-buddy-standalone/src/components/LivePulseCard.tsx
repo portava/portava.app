@@ -120,7 +120,7 @@ async function handleAction(
     // Route paths match actual Expo Router file structure:
     //   app/event/[id].tsx, app/trip/[id].tsx, app/gems/[id].tsx,
     //   app/(rent-a-buddy)/booking/[id].tsx, app/(rent-a-buddy)/buddy/[id].tsx
-    //   app/circle.tsx  (no ID in path — context passed as query param)
+    //   app/circle-presence.tsx  (no ID in path — context passed as query param)
     case 'navigate_event':
       router.push(`/event/${item.item_id}` as any);
       break;
@@ -146,10 +146,24 @@ async function handleAction(
     case 'navigate_gem':
       router.push(`/gems/${item.item_id}` as any);
       break;
-    case 'navigate_circle':
-      // Circle lives in /circle; pass trip context as query param
-      router.push({ pathname: '/circle', params: { contextType: 'trip', contextId: item.item_id } } as any);
+    case 'navigate_circle': {
+      // The live gathering's Circle is /circle-presence for the selected trip
+      // (the same destination CircleCompassSuggestions uses); /circle is the
+      // viewer's personal Circle and reads no trip. Only the canonical item_id
+      // is passed, never the composite `circle:<id>` key. No host flag and no
+      // sharing consent travel with it: the destination applies its own checks.
+      // A missing or inconsistent id opens nothing rather than another trip.
+      const tripId = item.item_id;
+      if (!tripId || (item.id && item.id !== `circle:${tripId}`)) {
+        Alert.alert('Unavailable', "This circle can't be opened right now.");
+        break;
+      }
+      router.push({
+        pathname: '/circle-presence',
+        params: { contextType: 'trip', contextId: tripId, contextLabel: item.title },
+      } as any);
       break;
+    }
 
     // ── Buddy booking actions ─────────────────────────────────────────────────
     // Neither cancels or declines from the card: each opens that screen's own
