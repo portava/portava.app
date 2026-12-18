@@ -27,7 +27,8 @@ try {
       ON CONFLICT(id) DO UPDATE SET handle=excluded.handle,is_private=false`,[id,handle]);
     return {id,handle};
   }
-  const host = await person(), cohost = await person(), guest = await person();
+  const host = await person(), cohost = await person(), guest = await person(), other = await person();
+  assert.equal(await world.root.one("SELECT has_function_privilege('authenticated','public.roam_upcoming_panel(uuid,text,integer,uuid)','EXECUTE')"), false);
   const at = minutes => new Date(Date.now()+minutes*60_000).toISOString();
   for (const started of [true,false]) {
     const place = randomUUID(), post = randomUUID(), outing = randomUUID();
@@ -54,9 +55,46 @@ try {
     const panel = await rpc('roam_ranked_city_panel',{actor:guest.id,city_key:'Probe City',
       qty:2,place_key:place,prefer_available:false});
     assert.ok(Array.isArray(panel.cards));
-    const selected = panel.cards.find(c=>c.id===outing && c.party===2 && c.checkpoint===1);
-    const result = await act(guest.id,'request',{party:2,...(selected ? {card:selected.card} : {})});
+    const live = panel.cards.find(c=>c.id===outing);
+    const upcoming = async (actor,qty=2) => (await rpc('roam_upcoming_panel',{
+      actor,city_key:'Probe City',qty,place_key:place})).cards;
+    const scheduled = (await upcoming(guest.id)).find(c=>c.id===outing);
+    assert.equal(Boolean(live),started,'live results remain started-only');
+    assert.equal(Boolean(scheduled),!started,'upcoming results remain pre-start only');
+    const selected = started ? live : scheduled;
+    assert.ok(selected?.card && selected.party===2 && selected.checkpoint===1);
+    if (!started) {
+      assert.equal(selected.upcoming,true);
+      assert.equal(selected.waitlist,false);
+      assert.equal(Date.parse(selected.requestUntil),Date.parse(terms.requestUntil));
+      assert.deepEqual(await upcoming(cohost.id),[]);
+      assert.deepEqual(await upcoming(guest.id,5),[]);
+      const wrong = async (actor,party) => act(actor,'request',{party,card:selected.card});
+      assert.equal((await wrong(other.id,2)).error,'review_selection_again');
+      assert.equal((await wrong(guest.id,1)).error,'review_selection_again');
+      assert.equal((await act(guest.id,'request',{party:2})).error,'review_selection_again');
+      assert.equal(await world.root.one('SELECT count(*)::int FROM public.roam_parties WHERE outing_id=$1',[outing]),0);
+    }
+    const request = {p_outing:outing,p_actor:guest.id,p_key:randomUUID(),
+      p_command:{action:'request',checkpoint:1,party:2,card:selected.card}};
+    const result = await rpc('roam_admission_command',request);
+    assert.equal(result.outcome,'pending');
+    assert.deepEqual(await rpc('roam_admission_command',request),result);
+    if (!started) {
+      assert.deepEqual(await upcoming(guest.id),[]);
+      assert.equal((await act(guest.id,'request',{party:2,card:selected.card})).error,'review_selection_again');
+      const approved = await act(host.id,'approve',{bookerId:guest.id,requestId:request.p_key,party:2});
+      assert.equal(approved.outcome,'approved');
+      const [expired,waiting] = [(await upcoming(other.id,3))[0],(await upcoming(other.id,3))[0]];
+      assert.equal(waiting.waitlist,true);
+      assert.equal(waiting.remaining,2);
+      await all("UPDATE public.roam_reviewed_cards SET expires_at=clock_timestamp() WHERE token=$1",[expired.card]);
+      assert.equal((await act(other.id,'waitlist',{party:3,card:expired.card})).error,'review_selection_again');
+      assert.equal((await act(other.id,'waitlist',{party:3,card:waiting.card})).outcome,'waitlisted');
+      assert.equal(Number(await world.root.one('SELECT public.roam_seats_used($1,clock_timestamp())',[outing])),2);
+    }
     evidence.cases.push({started,canRequest:view.canRequest,matchingCard:Boolean(selected?.card),
+      source:started ? "live" : "upcoming",
       outcome:result.outcome ?? null,error:result.error ?? null});
     if (started) {
       assert.ok(selected?.card,'started control must issue a reviewed card');

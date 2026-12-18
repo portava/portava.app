@@ -191,6 +191,9 @@ export const resolveRoamAction = (viewer: string, outing: string) =>
   );
 
 export interface LivePlanCard {
+  upcoming?: boolean;
+  waitlist?: boolean;
+  startsAt?: string;
   id: string;
   card: string;
   checkpoint: number;
@@ -202,6 +205,10 @@ export interface LivePlanCard {
   requestUntil: string;
   remaining: number;
 }
+export const openUpcomingPlans = (city: string, party: number, placeId?: string) =>
+  call<{ cards: LivePlanCard[] }>("/api/roam/upcoming-plans", {
+    opened: true, city, party, placeId,
+  });
 export const openLivePlans = (
   city: string,
   party: number,

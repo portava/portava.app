@@ -24,6 +24,7 @@ import {
   actOnOuting,
   myLivePlans,
   openLivePlans,
+  openUpcomingPlans,
   publishLivePlan,
   type LivePlanCard,
   type RoamOuting,
@@ -131,6 +132,18 @@ function Panel({ assisted }: { assisted: boolean }) {
       );
     });
   }
+  const invalidSelection = busy || !city.trim() || !Number.isSafeInteger(Number(qty)) || Number(qty) < 1;
+  function showPlans(upcoming: boolean) {
+    void run(async () => {
+      const stamp = ++revision.current;
+      setCards(null);
+      const venueId = place.trim() || undefined;
+      const panel = upcoming
+        ? await openUpcomingPlans(city, Number(qty), venueId)
+        : await openLivePlans(city, Number(qty), venueId, prefer);
+      if (isCurrent() && stamp === revision.current) setCards(panel.cards);
+    });
+  }
   function publish(terms: DatedOuting) {
     void run(async () => {
       await publishLivePlan(
@@ -179,27 +192,16 @@ function Panel({ assisted }: { assisted: boolean }) {
       />
       <Button
         label="Show outings happening now"
-        disabled={
-          busy ||
-          !city.trim() ||
-          !Number.isSafeInteger(Number(qty)) ||
-          Number(qty) < 1
-        }
-        run={() =>
-          void run(async () => {
-            const stamp = revision.current;
-            const panel = await openLivePlans(
-              city,
-              Number(qty),
-              place.trim() || undefined,
-              prefer,
-            );
-            if (isCurrent() && stamp === revision.current) setCards(panel.cards);
-          })
-        }
+        disabled={invalidSelection}
+        run={() => showPlans(false)}
+      />
+      <Button
+        label="Show upcoming outings"
+        disabled={invalidSelection}
+        run={() => showPlans(true)}
       />
       {cards?.length === 0 && (
-        <Text>No current outing fits this selection.</Text>
+        <Text>No outing fits this selection.</Text>
       )}
       {cards?.map((c) => (
         <View key={c.card}>
@@ -207,6 +209,7 @@ function Panel({ assisted }: { assisted: boolean }) {
             {c.activity} · {c.place}
           </Text>
           <Text>
+            {c.upcoming && c.startsAt ? `Starts ${new Date(c.startsAt).toLocaleString()}. ` : ""}
             {c.remaining} places available. Meet at {c.meeting} before{" "}
             {new Date(c.meetUntil).toLocaleString()}.
           </Text>
@@ -216,12 +219,12 @@ function Panel({ assisted }: { assisted: boolean }) {
             run={() => router.push(("/roam/recap/" + c.id) as any)}
           />
           <DeadlineButton
-            label={`Request ${c.party} places`}
+            label={c.waitlist ? `Join waitlist for ${c.party}` : `Request ${c.party} places`}
             closedLabel="Requests closed"
             until={Math.min(Date.parse(c.requestUntil), Date.parse(c.meetUntil))}
             busy={busy}
             run={() =>
-              submit(c, { action: "request", party: c.party, card: c.card })
+              submit(c, { action: c.waitlist ? "waitlist" : "request", party: c.party, card: c.card })
             }
           />
         </View>

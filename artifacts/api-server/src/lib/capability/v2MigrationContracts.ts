@@ -164,4 +164,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", ["trail_claim_fare_capture()", "trail_claim_funded_fare()"]],
   ["4386_rab_payout_balance.sql", "50922e2bef84479e15599e7e7c53fe62416c4eb910cff27849801d0bcf37549a", ["rab_payout_balance()", "rab_payout_credits()", "rent_buddy_monthly_payouts.gross_minor", "rent_buddy_monthly_payouts.adjustment_minor", "rent_buddy_monthly_payouts.minimum_minor", "rent_buddy_monthly_payouts.resolution"]],
   ["4387_notification_cutover.sql", "4a4b314605bebab03f392a37b032de6e9fe150ef5b78c77a6590a5878de15196", ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce"]],
+  ["4388_roam_upcoming_cards.sql", "0bebd9e70a27796c7165254cf894e5fcb74ba46e9613106beda1f5a2980cb343", ["roam_upcoming_panel()"]],
 ];

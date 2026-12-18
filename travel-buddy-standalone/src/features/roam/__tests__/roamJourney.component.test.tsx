@@ -24,6 +24,7 @@ import {
   cohostInvites,
   searchRoamMedia,
   openLivePlans,
+  openUpcomingPlans,
   myLivePlans,
   tripOutingPanel,
   tripPartyAction,
@@ -66,6 +67,7 @@ jest.mock("../../../services/roamOutings.ts", () => ({
   groupRecap: jest.fn(),
   ownedRoamSources: jest.fn(),
   openLivePlans: jest.fn(),
+  openUpcomingPlans: jest.fn(),
   cohostInvites: jest.fn(),
   updateCohost: jest.fn(),
   findRoamVenues: jest.fn(),
@@ -148,6 +150,30 @@ it("rechecks a Direct match before opening a withdrawn source", async () => {
   expect(router.push).not.toHaveBeenCalled();
   expect(screen.queryByText("Museum chapter")).toBeNull();
 });
+it.each([false, true])("requires an explicit review before an upcoming action (waitlist %s)", async (waitlist) => {
+  const card = {
+    id: "future", place: "Park", activity: "Walk", meeting: "Gate", checkpoint: 3, upcoming: true,
+    waitlist, remaining: waitlist ? 1 : 4, party: 2, card: "scheduled-token",
+    startsAt: "2040-06-01T10:00:00Z", meetUntil: "2040-06-01T10:15:00Z", requestUntil: "2040-06-01T09:50:00Z",
+  };
+  jest.mocked(openUpcomingPlans).mockResolvedValueOnce({ cards: [card] });
+  jest.mocked(myLivePlans).mockResolvedValue({ outings: [] });
+  jest.mocked(actOnOuting).mockResolvedValue({ outcome: waitlist ? "waitlisted" : "pending", party: 2 });
+  await render(<LivePlans />);
+  await edit("City", "Lisbon");
+  await edit("Party size", "2");
+  expect(openUpcomingPlans).not.toHaveBeenCalled();
+  await tap("Show upcoming outings");
+  expect(openUpcomingPlans).toHaveBeenCalledWith("Lisbon", 2, undefined);
+  expect(openLivePlans).not.toHaveBeenCalled();
+  expect(actOnOuting).not.toHaveBeenCalled();
+  expect(screen.getByText(/Starts .*places available/)).toBeTruthy();
+  await tap(waitlist ? "Join waitlist for 2" : "Request 2 places");
+  expect(actOnOuting).toHaveBeenCalledWith(card, {
+    action: waitlist ? "waitlist" : "request", party: 2, card: card.card,
+  });
+});
+
 it("clears a public card on party edit and requires a second tap on a newly reviewed selection", async () => {
   const card = {
     id: "public",

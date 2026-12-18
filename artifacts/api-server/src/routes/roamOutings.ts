@@ -404,6 +404,23 @@ router.post(
   }),
 );
 router.post(
+  "/roam/upcoming-plans",
+  asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const ctx = await session(req, res);
+    if (!ctx) return;
+    const parsed = picker.omit({ preferAvailable: true }).safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    const { city, party, placeId } = parsed.data;
+    respond(res, await ctx.client.rpc("roam_upcoming_panel", {
+      actor: ctx.actor, city_key: city, qty: party, place_key: placeId ?? null,
+    }));
+  }),
+);
+router.post(
   "/roam/live-plans",
   asyncHandler(async (req, res) => {
     const ctx = await session(req, res);
