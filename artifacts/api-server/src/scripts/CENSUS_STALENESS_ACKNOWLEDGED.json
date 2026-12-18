@@ -4593,7 +4593,7 @@
         "artifacts/api-server/src/test/db/historicalPostMediaGrants.ts": "91ab7940191b974ca05c5caf394400ef82d63196",
         "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "8df58bef01e6825607db93372722853618a285fd",
         "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "aa36c1b292278df5d5711f49923e2810f7783605",
-        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "4910163f249064384568b7b232021f1802e4a2ed",
+        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "005884f1693daaa802a4fc1dd634b8a95ca3a21e",
         "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "3512fd7da10ab813e1d2a8501e524d91bb1bdfa7",
         "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "e67f3d875007ed5228cff2dab3699fa3c4acafce",
         "artifacts/api-server/src/test/db/proposals/pr827_4053_trail_audit_minimization.sql": "b5f2f214a8872897a35d8952f1115eb4791c3ec3",
@@ -4696,7 +4696,7 @@
       "review20261218TrailHold": "5459702da and 343b89e3f exercise changed splits, interrupted capture and cancellation, and hide unavailable hold and capture actions. The reviewed test changes cover synthetic processor behavior and mounted controls. No deployment or census regrade.",
       "review20261218RefundAnswers": "82c8c40e1 adds lost and conflicting provider replies to the refund and payout worker tests. The owner report ages unresolved requests from creation. The two counted files exercise these behaviors with disposable payment records. No Trips regrade or deployment.",
       "review20261218BuddyPreflight": "b95617e8c adds two rollback-only database tests for the read-only deletion report. They distinguish a missing rescue response read from an empty result. No trip reservation, worker, retention rule or deployed grant changes.",
-      "review20261218CiRepairs": "Repairs to tests that could not run in the disposable PostgreSQL job; no server, worker or migration changes. The Buddy API test process accepts localhost as loopback, its teardown no longer waits for a process that already ended, and its push status uses 4387's wording. trailCompetingFunds C4 queues the withdrawal ahead of the claim, because 4385 makes both wait for one lock. The Roam withdrawal and Discovery report proposal suites move to src/test/db so the job runs them; the Roam suite steps back 4390-4388 inside its rolled-back transaction because its proposal predates 4388. The three PR 827 SQL copies are renamed with unchanged bytes."
+      "review20261218CiRepairs": "Repairs to tests that could not run in the disposable PostgreSQL job; no server, worker or migration changes. The Buddy API test process accepts localhost as loopback, its teardown no longer waits for a process that already ended, and its push status uses 4387's wording. trailCompetingFunds C4 queues the withdrawal ahead of the claim, because 4385 makes both wait for one lock. The Roam withdrawal and Discovery report proposal suites move to src/test/db so the job runs them; the Roam suite steps back 4390-4388 inside its rolled-back transaction because its proposal predates 4388. The three PR 827 SQL copies are renamed with unchanged bytes. The 3932 flag test in postconditionAmendments moves inside a describe with its assertions unchanged, so the node job without a database no longer counts it as a skipped test."
     },
     {
       "census": "census-map.md",
