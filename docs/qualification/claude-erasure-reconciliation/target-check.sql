@@ -3,9 +3,10 @@
 -- Read-only, and the transaction enforces it. It prints one JSON object of
 -- counts and object names: no person, request, token, path or vendor reference.
 -- Run it as the database owner. Any other role needs BYPASSRLS, USAGE on schema
--- auth, EXECUTE on both account_deletion_terminal_ready functions, and SELECT on
--- user_deletion_requests, collections, any migration ledger, trip_reservations,
--- rent_buddy_profiles, media_assets, post_media and the tables under
+-- auth, EXECUTE on both account_deletion_terminal_ready functions and on
+-- media_permanent_purge_paths, and SELECT on user_deletion_requests, collections,
+-- any migration ledger, trip_reservations, rent_buddy_profiles, media_assets,
+-- media_asset_lifecycle_events, post_media and the tables under
 -- `open_deletions_with_unread_records`.
 -- A role without one of them gets an error, never a count of nothing:
 --   psql "$TARGET_URL" -X -At -v ON_ERROR_STOP=1 -f target-check.sql
@@ -15,8 +16,9 @@
 --                      remove its profile. Do not run a deletion.
 -- `review_receipts`    the schema is right, and at least one receipt needs a person.
 --                      Open each in GET /admin/deletion-requests/:id/reconciliation.
---                       Includes Buddy owners whose rescue hold cannot be checked,
---                      and rows that name a file whose path is not their person's.
+--                      Includes Buddy owners whose rescue hold cannot be checked,
+--                      media records with a file that would stop the deletion of
+--                      their person, and posts with a file it would leave behind.
 -- `clear`              neither. Check that `receipts` is the number you expect.
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL row_security = off;
@@ -99,19 +101,30 @@ WITH retired AS (
   -- Already dispatched, and refused by the default Saved collection (0071).
   SELECT count(*) AS n FROM receipt r WHERE r.status='executing' AND r.j->>'execution_subject_id' IS NOT NULL
     AND EXISTS(SELECT 1 FROM public.collections c WHERE c.owner_id::text=r.j->>'execution_subject_id' AND c.is_default)
-), named_file AS (
-  -- The worker removes a file only if its path carries the person's own id
-  -- (accountFiles.ts). A media record that names any other holds that account, for
-  -- its owner and its uploader alike. A post_media row only keeps the file.
-  SELECT 'media_records' AS kind, m.id, p.person, f.path, f.path LIKE '\_recovered/'||m.id||'/%' AS with_its_record
-  FROM public.media_assets m CROSS JOIN LATERAL (SELECT m.owner_user_id AS person UNION SELECT m.uploader_user_id) p
-    CROSS JOIN LATERAL (VALUES (m.storage_path),(m.thumbnail_path)) f(path)
-  UNION ALL
-  SELECT 'post_media_rows', m.id, m.user_id, f.path, f.path LIKE '\_recovered/%'
+), media_record AS (
+  -- The worker asks the database for every object of a media record (4041) and holds
+  -- the account, for its owner and its uploader alike, over one entry it may not
+  -- take: an empty one, a malformed one, or one that carries neither the person's id
+  -- nor the key of that record (purgePaths.ts). An older database has no such list.
+  SELECT (xpath('/row/n/text()',query_to_xml(format($list$SELECT count(DISTINCT m.id) AS n
+      FROM public.media_assets m CROSS JOIN LATERAL (SELECT m.owner_user_id AS person UNION SELECT m.uploader_user_id) p CROSS JOIN LATERAL %s AS f(path)
+      WHERE p.person IS NOT NULL AND (f.path IS NULL OR char_length(f.path)>2048 OR f.path ~ '[\\[:cntrl:]]' OR f.path ~ '(^|/)([.][.]?)?(/|$)'
+        OR (lower(split_part(f.path,'/',CASE WHEN split_part(f.path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END))<>p.person::text
+          AND f.path !~ ('^(_recovered/'||m.id||'/[0-9a-f-]{36}/(original[.][a-z0-9]+|objects/[0-9a-f]{64})|_retained/'||m.id||'/[0-9a-f-]{36}/original|manual-captions/'||m.id||'/v[1-9][0-9]*-[0-9a-f]{64}[.]json)$')))$list$,
+    CASE WHEN to_regprocedure('public.media_permanent_purge_paths(uuid)') IS NULL THEN '(SELECT m.storage_path UNION ALL SELECT m.thumbnail_path WHERE m.thumbnail_path IS NOT NULL)'
+      ELSE 'public.media_permanent_purge_paths(m.id)' END),false,true,'')))[1]::text::bigint AS n
+), post_file AS (
+  -- A post's row holds nobody by itself. Its file is kept, and the receipt says so
+  -- where the path does not name the person: a restored file names its record only.
+  SELECT count(DISTINCT m.id) AS n
   FROM public.post_media m CROSS JOIN LATERAL (VALUES (NULLIF(m.storage_path,'')),(NULLIF(m.thumbnail_storage_path,'')),(NULLIF(m.feed_storage_path,''))) f(path)
+  WHERE m.user_id IS NOT NULL AND f.path IS NOT NULL AND CASE
+    WHEN f.path ~ '^_recovered/[0-9a-f-]{36}/[0-9a-f-]{36}/(original[.][a-z0-9]+|objects/[0-9a-f]{64})$' THEN EXISTS(SELECT 1 FROM public.media_assets a
+      WHERE a.id::text=split_part(f.path,'/',2) AND a.owner_user_id IS DISTINCT FROM m.user_id AND a.uploader_user_id IS DISTINCT FROM m.user_id)
+    ELSE f.path ~ '(^|/)[.][.]?(/|$)'
+      OR split_part(f.path,'/',CASE WHEN split_part(f.path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END)<>m.user_id::text END
 ), foreign_file AS (
-  SELECT kind, count(DISTINCT id) AS n FROM named_file WHERE path IS NOT NULL AND person IS NOT NULL AND NOT with_its_record AND (path ~ '(^|/)[.][.]?(/|$)'
-    OR split_part(path,'/',CASE WHEN split_part(path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END)<>person::text) GROUP BY kind
+  SELECT 'media_records' AS kind, n FROM media_record WHERE n>0 UNION ALL SELECT 'post_media_rows', n FROM post_file WHERE n>0
 )
 SELECT jsonb_build_object(
   'verdict', CASE WHEN EXISTS(SELECT 1 FROM retired) OR NOT (SELECT ready AND profile_follows FROM protocol) THEN 'blocked'

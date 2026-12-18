@@ -1,4 +1,4 @@
-import { mediaObjectPurgeFixture } from './mediaObjectPurgeFixture.js';
+import { mediaObjectPurgeFixture, purgePathsFixture } from './mediaObjectPurgeFixture.js';
 import { accountDeletionAuthorizationFixture } from './accountDeletionAuthorizationFixture.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decodeTranslationArtifact, translationArtifactPath } from '../../lib/media/captions/translationArtifactStore.js';
@@ -126,6 +126,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
       const intercepted = await state.before(operation);
       if (intercepted) return intercepted;
       if (name === 'advance_media_object_purge') return state.after(operation, purge(values));
+      if (name === 'media_permanent_purge_paths') return state.after(operation, purgePathsFixture(rows.media_assets, values));
       if (name === 'remove_account_media_asset') return removeClaimedAssetFixture(query, values);
       const receipt = authorization(name, values);
       if (receipt) return state.after(operation, receipt);
@@ -227,6 +228,7 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
       const operation: Operation = { table: functionName, action: 'rpc', values: parameters, filters: [] };
       operations.push(operation); await state.before(operation);
       try {
+        if (functionName === 'media_permanent_purge_paths') return { data: JSON.parse(await executeSql(`SET ROLE service_role; SELECT COALESCE(json_agg(listed.path),'[]'::json) FROM public.media_permanent_purge_paths(${quote(parameters.p_asset)}) AS listed(path);`)), error: null };
         const data = JSON.parse(await executeSql(`SET ROLE service_role; SELECT to_jsonb(public.${name(functionName)}(${Object.entries(parameters).map(([key, value]) => `${name(key)} => ${quote(value)}`).join(',')}));`) || 'null');
         return { data, error: null };
       } catch (error) { return { data: null, error }; }

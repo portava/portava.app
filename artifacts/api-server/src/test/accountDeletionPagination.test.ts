@@ -1,4 +1,4 @@
-import { mediaObjectPurgeFixture } from './helpers/mediaObjectPurgeFixture.js';
+import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js';
 /**
  * Account deletion — the storage collectors must PAGE
  *
@@ -216,6 +216,7 @@ function makeClient(opts: {
       if (fn === 'postcard_canonical_lifecycle_ready') return {data:true,error:null};
       if (fn === 'remove_account_media_asset') return removeClaimedAssetFixture(builder, args);
       if (fn === 'advance_media_object_purge') return purge(args);
+      if (fn === 'media_permanent_purge_paths') return purgePathsFixture(rows.media_assets, args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;
       ops.push({ table: `rpc:${fn}`, op: "rpc" });

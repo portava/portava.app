@@ -4,7 +4,7 @@
  * authority to do anything. The receipt is read again at the end, so an answer
  * never mixes two states. What cannot be read is `unknown`, never zero. Tokens,
  * the person's id, storage paths and vendor references stay out of the answer. */
-import { bookingsUnderway, ERASURE_HOLD_FORBIDDEN, openReportsAgainst, ownedIds, readErasureHolds, uncheckedRecords, type ERASURE_HOLD_UNREADABLE, type ErasureHold, type UncheckedRecord } from './erasureHolds.js';
+import { bookingsUnderway, ERASURE_HOLD_FORBIDDEN, MEDIA_REFUSALS, openReportsAgainst, ownedIds, readErasureHolds, uncheckedRecords, type ERASURE_HOLD_UNREADABLE, type ErasureHold, type UncheckedRecord } from './erasureHolds.js';
 import { readRedactionRows, redactionStates } from './identityRedactionJournal.js';
 import { earlierCounts, outcomesNotRecorded, readReceiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 
@@ -53,7 +53,6 @@ const DECISIONS = {
   unchecked: 'The record types under notChecked may hold open fares, trip funding, outings or reservation links. They would disappear with the account, or stay behind without it, and this service cannot read them. Somebody with database access has to look first. The owner has to decide what happens to them.',
   bookings: 'This person has Buddy bookings that are agreed, under way or waiting for their confirmation. They would disappear with the account, for the Buddy as well. Look at them first. The owner has to decide whether such a booking should stop a deletion.',
   reports: 'Reports about this person are still open. They would stay, and lead to nobody once the account is gone. Review them first. The owner has to decide whether an open report should stop a deletion.',
-  foreignFile: 'A media record of theirs names a file that is not known to be theirs. The record can only go after that file, so somebody with database access has to find out whose file it is and correct the record first.',
   unanswered: 'The removal of a stored object was recorded as started, and its absence was never confirmed. Whether it was sent, refused or lost is unknown. Another attempt finishes only if that object is gone, and never asks again. If it is still stored, the owner has to decide whether an operator may ask again.',
   vendor: 'The identity provider may have been asked to erase its copy, and never confirmed it. Another attempt erases what is left here, does not ask again, and keeps the sign-in identity, because the only record that names that copy would go with it. The owner has to decide who checks with the provider, how the answer is recorded, and whether a deletion may finish without one.',
   vendorUnrecorded: 'An earlier attempt may have asked the identity provider to erase its copy, and kept no record of it. Another attempt does not ask again. The owner has to decide who checks with the provider before the deletion finishes.',
@@ -224,7 +223,7 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
         case 'pending': case 'failed':
           if (identity === 'unknown') return ['wait_then_refresh', null];
           if (identity === 'absent') return ['hold_for_decision', DECISIONS.unexplained];
-          if (held || unread) return [held || unread === ERASURE_HOLD_FORBIDDEN ? 'resolve_hold_then_review' : 'wait_then_refresh', all(held && DECISIONS.held, reasons.has('held_foreign_media_file') && DECISIONS.foreignFile, cannotRead)];
+          if (held || unread) return [held || unread === ERASURE_HOLD_FORBIDDEN ? 'resolve_hold_then_review' : 'wait_then_refresh', all(held && DECISIONS.held, ...MEDIA_REFUSALS.map(([hold, text]) => reasons.has(`held_${hold}`) && text), cannotRead)];
           if (reasons.has('evidence_unreadable')) return ['wait_then_refresh', DECISIONS.unread];
           // Safe whatever is still open: it repeats nothing, and erases what an
           // earlier attempt left behind or what was added since.

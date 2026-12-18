@@ -937,16 +937,100 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const before = await snapshot(s), record = (await db.query<Row>(mediaRecord(s.user, theirs)))[0];
     for (const outcome of await replay(s)) {
       assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_held:foreign_media_file']);
-      assert.match(erasureHoldRefusal(outcome)!, /names a file that is not known to be theirs\..* has to be corrected first/);
+      assert.match(erasureHoldRefusal(outcome)!, /names a file that is not known to be theirs.*never taken down or restored/);
     }
     const found = await report(s);
     assert.deepEqual([found.nextAction, found.reasons, found.evidence.erasureBegan], ['resolve_hold_then_review', ['held_foreign_media_file', 'records_not_checked'], false]);
-    assert.match(found.decisionNeeded!, /find out whose file it is and correct the record/);
+    assert.match(found.decisionNeeded!, /names a file that is not known to be theirs.*never taken down or restored/);
     assert.deepEqual([await snapshot(s), (await db.query<Row>(mediaRecord(s.user, theirs)))[0], providers.objectsUnder(other).length, providers.objectsUnder(s.user).length >= 3], [before, record, 3, true]);
     // The correction: the record belongs to whoever the file belongs to.
     await db.exec(`UPDATE media_assets SET owner_user_id='${other}',uploader_user_id='${other}' WHERE storage_path='${theirs.replace('post-media/', '')}'`);
     assert.equal(ok(await replay(s)), 1);
     assert.deepEqual([providers.objectsUnder(s.user), providers.objectsUnder(other).length, (await db.query<Row>(mediaRecord(other, theirs))).length], [[], 3, 1]);
+  });
+  // The removal takes everything 4041 lists for a record and refuses the whole list
+  // over one entry. Such rows are older than the triggers that refuse them, so
+  // `unguarded` writes around those.
+  const pathOf = (file: string) => file.replace('post-media/', ''), copyOf = (file: string, kind: string) => pathOf(file).replace('.jpg', `.${kind}.jpg`);
+  const unguarded = (sql: string) => db.exec(`BEGIN; SET LOCAL session_replication_role=replica; ${sql}; COMMIT`);
+  /** A post of this person that shows the file, with whatever it says about copies. */
+  async function shows(user: string, file: string, more: Record<string, string> = {}) {
+    const post = randomUUID(), media = randomUUID(), columns = { storage_path: pathOf(file), processing_status: 'ready', moderation_status: 'approved', ...more };
+    await unguarded(`INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${post}','${user}','SYNTHETIC','private','active');
+      INSERT INTO post_media(id,post_id,user_id,media_type,mime_type,${Object.keys(columns)}) VALUES('${media}','${post}','${user}','image','image/jpeg',${Object.values(columns).map(value => `'${value}'`)})`);
+    return { post, media };
+  }
+  const record = (id: string, owner: string, uploader: string, storage_path: string) => `INSERT INTO media_assets(id,owner_user_id,uploader_user_id,storage_bucket,storage_path,media_type,mime_type,size_bytes,width,height,moderation_status,processing_status)
+    VALUES('${id}','${owner}','${uploader}','post-media','${storage_path}','image','image/jpeg',100,10,10,'approved','ready')`;
+  /** A record that was taken down and restored, with the journal 4041 keeps of it. */
+  async function restoredRecord(user: string, first: string): Promise<string> {
+    const [id, generation, prepared, copied, reservation] = Array.from({ length: 5 }, () => randomUUID()), retained = `_retained/${id}/${generation}/original`, restored = `_recovered/${id}/${reservation}/original.jpg`;
+    const event = (at: string, type: string, details: Row) => `('${at}','${id}','${user}','${type}','${JSON.stringify({ generation, ...details })}')`;
+    await unguarded(`${record(id!, user, user, restored)}; INSERT INTO media_asset_lifecycle_events(id,media_asset_id,actor_user_id,event_type,details) VALUES
+      ${event(prepared!, 'retention_original_prepared', { bucket: 'post-media', sourcePath: first, retainedPath: retained })},
+      ${event(copied!, 'retention_original_copied', { preparationId: prepared })},
+      ${event(randomUUID(), 'retention_original_removed', { preparationId: prepared, copyId: copied, sourceAbsent: true })},
+      ${event(reservation!, 'restoration_prepared', { bucket: 'post-media', sourcePath: retained, retainedPath: retained, destinationPath: restored, dependencies: [] })},
+      ${event(randomUUID(), 'restoration_activated', { reservationId: reservation })}`);
+    return providers.put(`post-media/${restored}`), `post-media/${restored}`;
+  }
+  const DOUBTS: Record<string, { hold: string; make: (s: Subject, other: string) => Promise<unknown> }> = {
+    'an old post of somebody else that shows their registered photo': { hold: 'media_post_conflict', make: async (s, other) => { const mine = upload(s.user); await keep(s.user, mine); await shows(other, mine); } },
+    'their own post, naming a copy of somebody else for a registered photo': { hold: 'media_post_conflict', make: async (s, other) => { const mine = upload(s.user); await keep(s.user, mine); await shows(s.user, mine, { feed_storage_path: copyOf(upload(other), 'feed') }); } },
+    'a photo they sent in for somebody else, whose post names copies of that person': { hold: 'media_post_conflict', make: async (s, other) => { const mine = upload(s.user), theirs = upload(other);
+      await unguarded(record(randomUUID(), other, s.user, pathOf(mine))); await shows(other, mine, { thumbnail_storage_path: copyOf(theirs, 'thumb'), feed_storage_path: copyOf(theirs, 'feed') }); } },
+    'a path of their own with an empty part': { hold: 'foreign_media_file', make: s => unguarded(record(randomUUID(), s.user, s.user, `${s.user}//1700000000000.jpg`)) },
+    'a path of their own with a backslash': { hold: 'foreign_media_file', make: s => unguarded(record(randomUUID(), s.user, s.user, `${s.user}\\1700000000000.jpg`)) },
+    'a path that leaves the folder of its restored record': { hold: 'foreign_media_file', make: s => { const id = randomUUID(); return unguarded(record(id, s.user, s.user, `_recovered/${id}/../../${s.user}/1700000000000.jpg`)); } },
+    'a post they took down, with a copy whose place was never stored': { hold: 'unlocated_media_copy', make: async s => { const mine = upload(s.user); await keep(s.user, mine);
+      const { post, media } = await shows(s.user, mine, { thumbnail_url: mine.replace('.jpg', '.thumb.jpg') });
+      assert.equal((await db.query<Row>(`SELECT withdraw_postcard_media('${s.user}','${post}','${media}','approved') AS done`))[0]!.done, true); } },
+    'a restored record whose first file was the one of somebody else': { hold: 'foreign_media_file', make: (s, other) => restoredRecord(s.user, pathOf(upload(other))) },
+  };
+  for (const [what, { hold, make }] of Object.entries(DOUBTS)) it(`${what} stops the deletion while it can still be undone`, async () => {
+    const s = await subject(), other = await stranger(); await make(s, other);
+    const before = await snapshot(s), theirs = providers.objectsUnder(other);
+    for (const outcome of await replay(s)) {
+      assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, `erasure_held:${hold}`]);
+      assert.match(erasureHoldRefusal(outcome)!, /no correction exists, and the owner has to decide/i);
+    }
+    const found = await report(s);
+    assert.deepEqual([found.nextAction, found.reasons, found.evidence.erasureBegan, found.recoveryOpen], ['resolve_hold_then_review', [`held_${hold}`, 'records_not_checked'], false, true]);
+    assert.match(found.decisionNeeded!, /no correction exists, and the owner has to decide/i);
+    assert.deepEqual([await snapshot(s), providers.objectsUnder(other)], [before, theirs]);
+  });
+  it('once the other account is gone, so is its old post, and each deletion takes its own files', async () => {
+    const s = await subject(), other = await subject(), mine = upload(s.user); await keep(s.user, mine); await shows(other.user, mine);
+    assert.deepEqual((await replay(s)).map(outcome => outcome.steps[0]!.error), Array(2).fill('erasure_held:media_post_conflict'));
+    assert.equal(ok(await replay(other)), 1);
+    assert.deepEqual([providers.objectsUnder(other.user), providers.objectsUnder(s.user).filter(path => path.startsWith(mine.slice(0, -4))).length], [[], 3]);
+    assert.equal(ok(await replay(s)), 1);
+    assert.deepEqual(providers.objectsUnder(s.user), []);
+  });
+  it('once their own post no longer names it, the copy of somebody else stays and the deletion goes through', async () => {
+    const s = await subject(), other = await stranger(), mine = upload(s.user); await keep(s.user, mine);
+    const { media } = await shows(s.user, mine, { feed_storage_path: copyOf(upload(other), 'feed') });
+    assert.deepEqual((await replay(s)).map(outcome => outcome.steps[0]!.error), Array(2).fill('erasure_held:media_post_conflict'));
+    await db.exec(`UPDATE post_media SET feed_storage_path='${copyOf(mine, 'feed')}' WHERE id='${media}'`);
+    assert.equal(ok(await replay(s)), 1);
+    assert.deepEqual([providers.objectsUnder(s.user), providers.objectsUnder(other).length], [[], 3]);
+  });
+  it('a post that is still up with such a copy, and a restored record of their own, hold nothing', async () => {
+    const s = await subject(), mine = upload(s.user), first = upload(s.user); await keep(s.user, mine);
+    await shows(s.user, mine, { thumbnail_url: mine.replace('.jpg', '.thumb.jpg') });
+    const restored = await restoredRecord(s.user, pathOf(first)), before = await report(s); await shows(s.user, restored);
+    assert.deepEqual([before.nextAction, before.reasons], ['review_and_execute', ['records_not_checked']]);
+    const outcomes = await replay(s), done = outcomes.find(outcome => outcome.ok)!;
+    assert.equal(ok(outcomes), 1, JSON.stringify(outcomes.map(outcome => outcome.steps.filter(step => !step.ok))));
+    assert.deepEqual([providers.objectsUnder(s.user), providers.objectsUnder(restored.split('/')[2]!), done.warnings.filter(text => /restored/.test(text))], [[], [], []]);
+    assert.equal((await receipt(s)).worker_version, DELETION_WORKER_VERSION, 'nothing is in doubt');
+  });
+  it('a restored file that belongs to the record of somebody else is kept, and the receipt says so', async () => {
+    const s = await subject(), other = await stranger(), restored = await restoredRecord(other, pathOf(upload(other))), asset = restored.split('/')[2]!; await shows(s.user, restored);
+    const outcomes = await replay(s), done = outcomes.find(outcome => outcome.ok)!;
+    assert.deepEqual([ok(outcomes), done.warnings.filter(text => /restored/.test(text))], [1, ['1 restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage']]);
+    assert.equal((await receipt(s)).worker_version, `${DELETION_WORKER_VERSION}+storage-unconfirmed`);
+    assert.deepEqual([providers.objectsUnder(asset), (await db.query<Row>(`SELECT owner_user_id FROM media_assets WHERE id='${asset}'`))[0]?.owner_user_id], [[restored], other]);
   });
   it('a post that names the file of somebody else loses its own files only', async () => {
     const s = await subject(), other = await stranger(), path = (file: string) => file.replace('post-media/', ''), theirs = upload(other), mine = upload(s.user), post = randomUUID();

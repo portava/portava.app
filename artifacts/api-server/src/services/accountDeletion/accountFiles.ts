@@ -6,6 +6,7 @@
  * account, fails there until it is listed here or given a reason. */
 import { ownerFromPath } from '../../lib/mediaAccess.js';
 import { posterPathFor } from '../../lib/mediaPosterPath.js';
+import { purgePathOf } from '../../lib/media/purgePaths.js';
 
 const GENERAL_UPLOAD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9]{10,16})\.([a-z0-9]{2,5})$/i;
 const COPY = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{10,16})\.(?:thumb|feed|(mp4|mov|webm)\.poster)\.jpg$/i;
@@ -59,14 +60,14 @@ export function objectsOf(path: string, userId: string, bucket: string): string[
   return [path, ...(decoded !== path && ownerOf(decoded) === userId ? [decoded] : []), ...(bucket === 'post-media' ? uploadSiblings(path, userId) : [])];
 }
 
-/** A restored file lives under its media asset and names no person (4041). It goes
- * with that asset, never through another row that names it. */
-export const isRestored = (path: string, assetId?: string): boolean => path.startsWith(assetId ? `_recovered/${assetId}/` : '_recovered/');
+/** Whether a media asset may take this object with it: it carries this person's id,
+ * or is a key of that very asset, which names no person (4041). */
+export const goesWithAsset = (path: unknown, assetId: string, userId: string): boolean => ['person', 'record'].includes(purgePathOf(path, assetId, userId));
 
 /** A media asset can only be let go once its files are gone (4041), so one that
  * names a file not known to be theirs can be neither skipped nor erased. */
-export const namesOwnFiles = (asset: { id: string; storage_path: string; thumbnail_path?: string | null; storage_bucket?: string }, userId: string): boolean =>
-  [asset.storage_path, asset.thumbnail_path].every(path => path == null || isRestored(path, asset.id) || Array.isArray(objectsOf(path, userId, asset.storage_bucket ?? 'post-media')));
+export const namesOwnFiles = (asset: { id: string; storage_path: string; thumbnail_path?: string | null }, userId: string): boolean =>
+  [asset.storage_path, asset.thumbnail_path].every(path => path == null || goesWithAsset(path, asset.id, userId));
 
 /** The relay, the resized-image address and a leading slash, written the way
  * lib/storagePath reads a reference. Anything else is returned as it is. */
@@ -82,9 +83,10 @@ export const looksLikeTheirs = (value: string, userId: string): boolean => {
 };
 
 /** What to remove, and what was seen and left: rows of theirs that name a file of
- * somebody else, and names that look like theirs and lead to no object. */
-export type FileTargets = Array<{ bucket: string; path: string }> & { others: number; unclear: number };
-export const fileTargets = (): FileTargets => Object.assign([], { others: 0, unclear: 0 });
+ * somebody else, names that look like theirs and lead to no object, and the media
+ * records of the restored files they name. */
+export type FileTargets = Array<{ bucket: string; path: string }> & { others: number; unclear: number; restored: string[] };
+export const fileTargets = (): FileTargets => Object.assign([], { others: 0, unclear: 0, restored: [] });
 
 type FileSource = { table: string; by: string; read: (sc: any) => any; order?: string; bare?: string; only?: readonly [column: string, values: readonly string[]] };
 /** Columns that can name a file, in rows that go with the sign-in identity.

@@ -188,6 +188,34 @@ test("bounded retry removes synthetic bytes and completes only a returned CAS ro
   await assert.rejects(readFile(join(input.root, "post-media", source().storage_path)), { code: "ENOENT" });
 }));
 
+// A record can carry one person's name and the path of another's file. Everything
+// this purge may remove has to belong to the record's owner or to the record.
+const strangerId = "99999999-9999-4999-8999-999999999999", operation = "88888888-8888-4888-8888-888888888888";
+for (const [what, changes, completes] of [
+  ["the original of another account", { storage_path: `${strangerId}/original.mp4` }, false],
+  ["the thumbnail of another account", { thumbnail_path: `${strangerId}/thumb.jpg` }, false],
+  ["a story of another account", { storage_path: `stories/${strangerId}/original.mp4` }, false],
+  ["a path that leaves its folder", { storage_path: `_recovered/${assetId}/../../${strangerId}/original.mp4` }, false],
+  ["a path with an empty part", { storage_path: `${ownerId}//original.mp4` }, false],
+  ["the thumbnail of another record", { thumbnail_path: `_recovered/${strangerId}/${operation}/original.jpg` }, false],
+  ["its own restored file", { storage_path: `_recovered/${assetId}/${operation}/original.mp4` }, true],
+  ["a generated cover", { storage_path: "generated-visuals/event/1/hero.webp" }, true],
+  ["its own file, with a copy of its owner in a post,", { listed_too: [`${ownerId}/feed.jpg`] }, true],
+  ["its own file, with a copy of another account in a post,", { listed_too: [`${strangerId}/feed.jpg`] }, false],
+  ["its own file, with a copy of nobody in a post,", { listed_too: ["generated-visuals/event/1/feed.jpg"] }, false],
+] as const) test(`a purge of a record that names ${what} ${completes ? "goes through" : "removes nothing"}`, async () => withFixture(async input => {
+  input.state.schema = false;
+  const asset = Object.assign(input.state.assets[0], changes);
+  for (const path of [String(asset.storage_path), String(asset.thumbnail_path ?? asset.storage_path), `${ownerId}/original.mp4`, ...("listed_too" in changes ? changes.listed_too : [])]) {
+    await mkdir(join(input.root, "post-media", path, ".."), { recursive: true });
+    await writeFile(join(input.root, "post-media", path), "synthetic original");
+  }
+  const result = await lifecycle.retryFailedMediaPurges(input.sc, { limit: 1, env: {} });
+  assert.deepEqual([result.completed, result.failed, asset.purge_status], completes ? [1, 0, "completed"] : [0, 1, "failed"]);
+  assert.deepEqual(input.state.removed.length > 0, completes);
+  assert.equal(input.state.audits.some(event => event.event_type === "purge_object_started"), completes);
+}));
+
 test("failed retry stays withdrawn, cools down, and resumes retained dubbing", async () => withFixture(async input => {
   await retained(input);
   const result = await lifecycle.retryFailedMediaPurges(input.sc, { limit: 1, env: {} });

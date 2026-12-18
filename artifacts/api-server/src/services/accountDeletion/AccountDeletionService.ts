@@ -112,9 +112,9 @@ import { enumerateSensingRevocationReach, type SensingRevocationReachOutcome } f
 import { pruneMemoryLineageAfterErasure, recomputeSnapshotsAfterErasure } from "./sensingErasureRecompute.js";
 import { presenceFusion } from "../../presence/fusion/store.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
-import { fileTargets, isRestored, looksLikeTheirs, objectsOf, plainReference, unnamedOriginals, type FileTargets } from "./accountFiles.js";
+import { fileTargets, looksLikeTheirs, objectsOf, plainReference, unnamedOriginals, type FileTargets } from "./accountFiles.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
-import { assertAccountMediaEmpty, eraseAccountMedia, FOREIGN_MEDIA_FILE } from "./accountMediaDeletion.js";
+import { restoredRecordOf } from "../../lib/media/purgePaths.js"; import { assertAccountMediaEmpty, eraseAccountMedia, FOREIGN_MEDIA_FILE } from "./accountMediaDeletion.js";
 
 const logger = rootLogger.child({ service: "AccountDeletionService" });
 
@@ -574,7 +574,7 @@ async function executeAccountDeletionSteps(
       onVerified: removed => { deletedCounts.media_assets = removed; }, // set on each verified removal, so a failed attempt still reports them
     }));
   if (!mediaOk) {
-    warnings.push(steps.at(-1)?.error === FOREIGN_MEDIA_FILE ? `${FOREIGN_MEDIA_FILE}. Another attempt stops in the same place until the record is corrected` : "Media cleanup unconfirmed — the account deletion is unfinished; retry is safe");
+    warnings.push(steps.at(-1)?.error === FOREIGN_MEDIA_FILE ? `${FOREIGN_MEDIA_FILE}. Another attempt stops in the same place until that is settled` : "Media cleanup unconfirmed — the account deletion is unfinished; retry is safe");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -881,7 +881,7 @@ async function executeAccountDeletionSteps(
   );
 
   // ── 2. Delete the storage objects ─────────────────────────────────────────
-  finishCollection(userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
+  await finishCollection(sc, userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
     const byBucket = new Map<string, string[]>(); const seenTargets = new Set<string>(); // 2026-10-24: one object named twice (a post_media row and a media_urls entry for the same upload, mid-#795) is removed once
     for (const t of storageTargets) {
       if (!byBucket.has(t.bucket)) byBucket.set(t.bucket, []);
@@ -1943,7 +1943,10 @@ async function identityNotYetRemoved(sc: any, requestId: string): Promise<string
  * from post texts and checked nothing, so a row of theirs can name somebody else's
  * photo. Only a path that carries their own id is removed. */
 function collectRowPath(bucket: string, path: string, userId: string, targets: FileTargets): void {
-  if (isRestored(path)) return; // removed with its media asset, before this step
+  // A restored file names its media record and no person (4041). It went with that
+  // record before this step, if the record was theirs.
+  const record = restoredRecordOf(path);
+  if (record) { targets.restored.push(record); return; }
   const objects = objectsOf(path, userId, bucket);
   if (objects === 'other') targets.others += 1;
   else if (objects === 'unclear') targets.unclear += 1;
@@ -1953,11 +1956,29 @@ function collectRowPath(bucket: string, path: string, userId: string, targets: F
 /** What only all the names together can tell. A file of somebody else is kept, and
  * that is all there is to say. A name that looks like theirs and leads nowhere may
  * leave an object behind, so the receipt carries the mark of a refused removal. */
-function finishCollection(userId: string, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): void {
+async function finishCollection(sc: any, userId: string, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): Promise<void> {
   const uploads = targets.filter(({ bucket }) => bucket === POST_MEDIA_BUCKET).map(({ path }) => path);
   for (const path of unnamedOriginals(uploads, userId)) targets.push({ bucket: POST_MEDIA_BUCKET, path });
   if (targets.others > 0) warnings.push(`${targets.others} post media name(s) lead to a file of somebody else. Those files were kept`);
+  await reportKeptRestorations(sc, steps, warnings, targets.restored);
   if (targets.unclear === 0) return;
   steps.push({ step: 'collect_unclear_paths', ok: false, error: `${targets.unclear} stored file name(s) lead to no object` });
   warnings.push(`${targets.unclear} stored file name(s) could not be followed — those objects may remain in storage`);
+}
+
+/** By now every media record of theirs is gone, and its files with it. One that is
+ * still there belongs to another account, and so does the restored file a row of
+ * theirs names. It is kept. Its path does not say whose photo it is, so this run
+ * cannot vouch that nothing of theirs stayed, and the receipt says so. */
+async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warnings: string[], records: readonly string[]): Promise<void> {
+  const kept = new Set<string>();
+  const known = records.length === 0 || await step(steps, 'check_restored_files', async () => {
+    for (let at = 0; at < records.length; at += 100) {
+      const { data } = must<{ data?: unknown; error?: any }>(await sc.from('media_assets').select('id').in('id', records.slice(at, at + 100)), 'restored files');
+      if (!Array.isArray(data)) throw new Error('restored files: no rows');
+      for (const { id } of data) kept.add(id);
+    }
+  });
+  if (!known) warnings.push('Whose restored files some posts name could not be read — those objects may remain in storage');
+  if (kept.size > 0) warnings.push(`${kept.size} restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage`);
 }

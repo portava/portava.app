@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { AccountMediaClaim } from './mediaEvents.js';
-import { namesOwnFiles, unnamedOriginals, uploadSiblings } from './accountFiles.js';
+import { goesWithAsset, namesOwnFiles, unnamedOriginals, uploadSiblings } from './accountFiles.js';
 import { validAssetId } from '../../lib/media/adaptive/types.js';
 import { decodeTranslationArtifact } from '../../lib/media/captions/translationArtifactStore.js';
 import { derivativeSchemaStatus } from '../media/DerivedMediaLifecycleService.js';
@@ -118,14 +118,25 @@ function identityFilter<Builder extends { eq(column: string, value: string | num
 
 /** The upload wrote objects this row does not name. They go while it still names
  * one of them, so an attempt that stops here finds them again. */
-async function removeUnnamedCopies(sc: SupabaseClient, userId: string, source: Source): Promise<void> {
-  const copies = [...uploadSiblings(source.storage_path, userId), ...unnamedOriginals([source.storage_path], userId)].filter(copy => copy !== source.storage_path && copy !== source.thumbnail_path);
+async function removeUnnamedCopies(sc: SupabaseClient, userId: string, source: Source, listed: string[]): Promise<void> {
+  const copies = [...new Set([...listed.flatMap(path => uploadSiblings(path, userId)), ...unnamedOriginals(listed, userId)])].filter(copy => !listed.includes(copy));
   if (source.storage_bucket !== 'post-media' || copies.length === 0) return;
   const removed = await sc.storage.from(source.storage_bucket).remove(copies);
   if (removed.error) unavailable();
 }
 
+/** Every object the database lists for this record (4041): its own two, what a post
+ * says about copies, and where it lay before it was taken down or restored. The
+ * purge refuses the whole list over one entry, so look before the record changes. */
+async function listedPaths(sc: SupabaseClient, userId: string, source: Source): Promise<string[]> {
+  const listed = await sc.rpc('media_permanent_purge_paths', { p_asset: source.id });
+  if (listed.error || !Array.isArray(listed.data) || !listed.data.includes(source.storage_path)) return unavailable();
+  if (listed.data.some(path => !goesWithAsset(path, source.id, userId))) throw new Error(FOREIGN_MEDIA_FILE);
+  return listed.data;
+}
+
 async function eraseSource(sc: SupabaseClient, userId: string, source: Source, tables: string[], options: Options, progress?: AccountMediaClaim): Promise<void> {
+  const listed = await listedPaths(sc, userId, source);
   let claim = source;
   if (source.purge_status !== 'completed') {
     const now = new Date().toISOString();
@@ -138,8 +149,8 @@ async function eraseSource(sc: SupabaseClient, userId: string, source: Source, t
       || claim.processing_status !== 'removed' || claim.purge_status !== 'pending') unavailable();
   }
   await sourceBarrier(sc, claim, tables);
-  await removeUnnamedCopies(sc, userId, claim);
-  await purgeWithdrawnAccountMedia(sc, claim.id, claim.owner_user_id, { ...options, expectedVersion: claim.version });
+  await removeUnnamedCopies(sc, userId, claim, listed);
+  await purgeWithdrawnAccountMedia(sc, claim.id, claim.owner_user_id, { ...options, expectedVersion: claim.version, leavingUserId: userId });
   const read = await sc.from('media_assets').select(SOURCE_COLUMNS).eq('id', claim.id).maybeSingle();
   if (read.error) unavailable();
   const completed = scopedSource(read.data, userId);

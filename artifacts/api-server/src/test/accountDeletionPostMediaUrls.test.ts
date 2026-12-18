@@ -350,9 +350,18 @@ describe("account deletion — whose file a name leads to", () => {
     }
   });
 
-  it("says nothing about a restored file: it went with its media record", async () => {
-    const { c, out } = await run({ post_media: [{ storage_bucket: POST_MEDIA_BUCKET, storage_path: "_recovered/a/b/original.jpg" }] });
-    assert.deepEqual([removedPaths(c), out.warnings], [[], []]);
+  const RECORD = "33333333-3333-4333-8333-333333333333", restored = `_recovered/${RECORD}/44444444-4444-4444-8444-444444444444/original.jpg`;
+  const naming = (path: string) => ({ post_media: [{ storage_bucket: POST_MEDIA_BUCKET, storage_path: path }] });
+  it("says nothing about a restored file that went with its media record", async () => {
+    const { c, out } = await run(naming(restored));
+    assert.deepEqual([removedPaths(c), out.warnings, stepOf(out, "check_restored_files").ok], [[], [], true]);
+  });
+
+  it("marks a path that only looks restored", async () => {
+    for (const path of ["_recovered/a/b/original.jpg", `_recovered/${RECORD}/../../${THEIRS}`]) {
+      const { c, out } = await run(naming(path));
+      assert.deepEqual([removedPaths(c), stepOf(out, "collect_unclear_paths").ok], [[], false], path);
+    }
   });
 
   it("follows every way our own links are written, and never to another person's file", async () => {

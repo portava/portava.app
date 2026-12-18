@@ -163,7 +163,8 @@ describe('interrupted account deletion', { skip: PRESSED_SKIP_REASON }, () => {
     assert.deepEqual(await h.content(s.user), world);
     const held = await h.receiptOf(s.generation);
     assert.deepEqual([held.status, held.execution_token], [mode === 'lost' ? 'failed' : 'pending', null]);
-    assert.deepEqual(calls.filter(c => !c.startsWith('GET')), ['rpc/account_deletion_terminal_ready', 'rpc/claim_account_permanent_deletion',
+    // Their one media record is asked for its list of files, which is a read, before the claim.
+    assert.deepEqual(calls.filter(c => !c.startsWith('GET')), ['rpc/account_deletion_terminal_ready', 'rpc/media_permanent_purge_paths', 'rpc/claim_account_permanent_deletion',
       ...(mode === 'lost' ? ['rpc/finish_account_deletion_attempt'] : [])]);
     assert.equal(held.deletion_request_id, prior.deletion_request_id);
     const retry = await run(s);

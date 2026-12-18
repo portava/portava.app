@@ -17,8 +17,10 @@
  * traveller's booking without a word, and the other party's case with it. Nobody
  * has ruled on that, and it cannot be undone, so it stops the deletion too.
  *
- * One is a record in error. A media record of theirs that names somebody else's
- * file can only go after that file (4041), so it has to be corrected first.
+ * Three are about files. A media record goes only after every object the database
+ * lists for it (4041), and the removal refuses the whole list over one entry that
+ * is not known to be theirs. Asking for the same list here, by the same rule, stops
+ * such a deletion while the account can still be recovered.
  *
  * test/db/accountDeletionInterruption.db.test.ts compares this list with the live
  * catalog: foreign keys that refuse, columns set to null under a check, a unique
@@ -27,7 +29,7 @@
 import { logger } from '../../lib/logger.js';
 import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
-import { LASTING_REMOVALS, namesOwnFiles } from './accountFiles.js';
+import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles } from './accountFiles.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
 
 export const ERASURE_HELD = 'erasure_held';
@@ -42,7 +44,10 @@ export const LASTING_RECORDS = 'lasting_records_remain';
 /** Not a hold either: the claim was made, its reply was lost, and it was given back. */
 export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
-  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'foreign_media_file';
+  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | MediaHold;
+/** The record names a file that is not known to be theirs. A post names the same file
+ * and disagrees about whose it is. Nothing says where a copy of the file is. */
+export type MediaHold = 'foreign_media_file' | 'media_post_conflict' | 'unlocated_media_copy';
 
 const OWN_LEDGERS = ['creator_attributions', 'creator_earning_entries', 'rent_buddy_earnings_entries'] as const;
 
@@ -178,13 +183,31 @@ export async function openReportsAgainst(sc: any, userId: string): Promise<numbe
   return found;
 }
 
-/** Whether a media record of theirs names a file that is not known to be theirs. */
-async function foreignMediaFile(sc: any, userId: string): Promise<boolean> {
+const PATH_LIST = 'media_permanent_purge_paths', LISTS_AT_ONCE = 10;
+/** Why the files of their media records could not be removed, asked the way the
+ * removal asks. An empty entry in the list means the database cannot say what
+ * belongs there: somebody else's post names the file, or a post that was taken down
+ * showed a copy whose place was never stored. */
+async function mediaHolds(sc: any, userId: string, hold: (found: MediaHold) => void): Promise<void> {
+  const look = async (asset: any) => {
+    if (!namesOwnFiles(asset, userId)) return hold('foreign_media_file');
+    const { data: paths, error } = await sc.rpc('media_permanent_purge_paths', { p_asset: asset.id });
+    // Before 4041 there is no such list. Only the report comes this far then: the
+    // readiness check stops a deletion first.
+    if (['PGRST202', '42883'].includes(error?.code)) return;
+    if (error || !Array.isArray(paths)) throw unreadable(PATH_LIST, error);
+    const doubtful = paths.filter(path => !goesWithAsset(path, asset.id, userId));
+    if (doubtful.length === 0) return;
+    const posts = await rowsOf('post_media', sc.from('post_media').select('user_id, thumbnail_storage_path, feed_storage_path')
+      .eq('storage_bucket', asset.storage_bucket).eq('storage_path', asset.storage_path));
+    const stranger = posts.some(post => post.user_id !== asset.owner_user_id), copies = posts.flatMap(post => [post.thumbnail_storage_path, post.feed_storage_path]);
+    for (const path of doubtful) hold(path === null ? (stranger ? 'media_post_conflict' : 'unlocated_media_copy') : copies.includes(path) ? 'media_post_conflict' : 'foreign_media_file');
+  };
   for (const by of ['owner_user_id', 'uploader_user_id']) for await (const ids of ownedIds(sc, 'media_assets', by, userId)) {
-    const assets = await rowsOf('media_assets', sc.from('media_assets').select('id, storage_bucket, storage_path, thumbnail_path').in('id', ids));
-    if (assets.some(asset => !namesOwnFiles(asset, userId))) return true;
+    const found = await rowsOf('media_assets', sc.from('media_assets').select('id, owner_user_id, storage_bucket, storage_path, thumbnail_path').in('id', ids));
+    const assets = by === 'owner_user_id' ? found : found.filter(asset => asset.owner_user_id !== userId); // the others were asked about already
+    for (let at = 0; at < assets.length; at += LISTS_AT_ONCE) await Promise.all(assets.slice(at, at + LISTS_AT_ONCE).map(look));
   }
-  return false;
 }
 
 /** Every hold that was found, and whether any could not be read. */
@@ -201,7 +224,7 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
   for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
   await check('moment_contributions', () => contributionsCollide(sc, userId));
   await check('open_dispute', () => disputeOpen(sc, userId));
-  await check('foreign_media_file', () => foreignMediaFile(sc, userId));
+  await check('foreign_media_file', async () => { await mediaHolds(sc, userId, found => holds.add(found)); return false; });
   if (failures.length > 0) logger.warn({ unread: failures.map(({ table, sqlstate }) => ({ table, sqlstate })) }, 'account deletion holds could not be read');
   return { holds: [...holds].sort(), unread: failures.length === 0 ? null : failures.every(({ sqlstate }) => sqlstate === '42501') ? ERASURE_HOLD_FORBIDDEN : ERASURE_HOLD_UNREADABLE };
 }
@@ -236,8 +259,16 @@ const REFUSALS: Record<string, string> = {
   [UNSTARTED_CLAIM_RELEASED]: 'The reply that authorizes this attempt was lost. The request is ready for another reviewed attempt.',
   [CLAIM_UNCONFIRMED]: 'The reply that authorizes this attempt was lost. The request may be held, and if it is, the account can no longer be recovered. Read the reconciliation report before another attempt.',
 };
+/** What each one means, and whether anybody can put it right today. The database
+ * fixes whose record or post it is once the record was taken down or restored, and
+ * for every post (4041), so only what can still be corrected is called that. */
+export const MEDIA_REFUSALS: ReadonlyArray<readonly [hold: MediaHold, text: string]> = [
+  ['foreign_media_file', 'A media record of theirs names a file that is not known to be theirs, or names it in a way the removal does not accept. Deleting the record would delete that file. Somebody with database access can correct the record as long as it was never taken down or restored. Otherwise, and for a generated cover, no correction exists, and the owner has to decide.'],
+  ['media_post_conflict', 'A post names the same file as a media record of theirs, and the two disagree about whose files these are. If the post is somebody else\'s, no correction exists, and the owner has to decide. If it is their own and still up, somebody with database access can correct where it says the copy is.'],
+  ['unlocated_media_copy', 'A post that was taken down showed a smaller copy of their file, and where that copy is stored was never recorded. No correction exists, and the owner has to decide.'],
+];
 const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)
-  ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}.${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. A reported no-show counts as one until it is settled. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}${error.includes('foreign_media_file') ? ' A media record of theirs names a file that is not known to be theirs. Deleting the record would delete that file, so the record has to be corrected first.' : ''}` : REFUSALS[error] ?? null);
+  ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}.${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. A reported no-show counts as one until it is settled. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}${MEDIA_REFUSALS.map(([hold, text]) => (error.includes(hold) ? ` ${text}` : '')).join('')}` : REFUSALS[error] ?? null);
 const vendorHolds = (error: string) => (!error.startsWith(`${IDENTITY_COPY_UNSETTLED}:`) ? 'Whether the identity provider accepted the request to erase its copy could not be read. Try again later.' : [
   error.includes('unanswered') && 'The identity provider may have been asked to erase its copy, and never confirmed it. Another attempt does not ask again: the owner has to decide who checks with the provider, and how the answer is recorded.',
   error.includes('not_erased') && 'The identity provider was not asked to erase its copy, or refused. Check that it is available and configured, then start another reviewed attempt, which asks again.',

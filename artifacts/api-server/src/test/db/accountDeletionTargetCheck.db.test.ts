@@ -132,6 +132,36 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     [[`${theirs}/1.jpg`], [`${mine}/1.jpg`, `${theirs}/1.thumb.jpg`, `${theirs}/1.feed.jpg`], [`${mine}/2.jpg`, undefined, `stories/${theirs}/2.jpg`], [`${mine}/3.jpg`]]),
     ['review_receipts', { media_records: 7, post_media_rows: 3 }]);
   });
+  it('counts a media record whose whole list of files the worker would refuse', () => {
+    const mine = randomUUID(), theirs = randomUUID(), asset = randomUUID(), post = randomUUID(), at = `${asset}/${post}`;
+    const person = (id: string) => `INSERT INTO auth.users(id,email) VALUES('${id}','${id}@synthetic.invalid'); INSERT INTO profiles(id,handle,name) VALUES('${id}','synth_${id.slice(0, 8)}','SYNTHETIC') ON CONFLICT (id) DO NOTHING;`;
+    const record = (path: string, owner = mine) => `INSERT INTO media_assets(id,owner_user_id,uploader_user_id,storage_bucket,storage_path,media_type,mime_type,width,height) VALUES('${asset}','${owner}','${owner}','post-media','${path}','image','image/jpeg',10,10);`;
+    const shown = (user: string, path: string, columns = '', values = '') => `INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${post}','${user}','SYNTHETIC','private','active');
+      INSERT INTO post_media(post_id,user_id,media_type,mime_type,storage_path${columns}) VALUES('${post}','${user}','image','image/jpeg','${path}'${values});`;
+    const was = (sourcePath: string) => `INSERT INTO media_asset_lifecycle_events(media_asset_id,actor_user_id,event_type,details) VALUES('${asset}','${mine}','retention_original_prepared','${JSON.stringify({ bucket: 'post-media', sourcePath, retainedPath: `_retained/${at}/original` })}');`;
+    const rows = (world: string) => { const found = check(`${person(mine)} ${person(theirs)} SET LOCAL session_replication_role=replica; ${world}`); return [found.verdict, found.rows_naming_a_file_not_known_to_be_theirs]; };
+    const clear = ['clear', {}], records = ['review_receipts', { media_records: 1 }], both = ['review_receipts', { media_records: 1, post_media_rows: 1 }], posts = ['review_receipts', { post_media_rows: 1 }];
+    const foreignCopy = record(`${mine}/1.jpg`) + shown(mine, `${mine}/1.jpg`, ',feed_storage_path', `,'${theirs}/1.feed.jpg'`);
+    const stranger = record(`${mine}/1.jpg`) + shown(theirs, `${mine}/1.jpg`);
+    for (const [what, world, expected] of [
+      ['a post of somebody else', stranger, both],
+      ['a copy of somebody else', foreignCopy, both],
+      ['a copy nobody can place', record(`${mine}/1.jpg`) + shown(mine, `${mine}/1.jpg`, ',recovery_snapshot', `,'{"thumbnail_url":"x"}'`), records],
+      ['a copy that has its place', record(`${mine}/1.jpg`) + shown(mine, `${mine}/1.jpg`, ',thumbnail_storage_path,recovery_snapshot', `,'${mine}/1.thumb.jpg','{"thumbnail_url":"x"}'`), clear],
+      ['a first file of somebody else', record(`_recovered/${at}/original.jpg`) + was(`${theirs}/1.jpg`), records],
+      ['a first file of their own', record(`_recovered/${at}/original.jpg`) + was(`${mine}/1.jpg`), clear],
+      ['a path with an empty part', record(`${mine}//1.jpg`), records],
+      ['a path with a backslash', record(`${mine}/a\\1.jpg`), records],
+      ['a path that leaves its folder', record(`_recovered/${asset}/../../${mine}/1.jpg`), records],
+      ['a restored file of their own', record(`_recovered/${at}/original.jpg`) + shown(mine, `_recovered/${at}/original.jpg`), clear],
+      ['a restored file of somebody else', record(`_recovered/${at}/original.jpg`, theirs) + shown(mine, `_recovered/${at}/original.jpg`), ['review_receipts', { media_records: 1, post_media_rows: 1 }]],
+      ['a restored file whose record is gone', shown(mine, `_recovered/${at}/original.jpg`), clear],
+      ['a path that only looks restored', shown(mine, `_recovered/${asset}/original.jpg`), posts],
+    ] as Array<[string, string, unknown]>) assert.deepEqual(rows(world), expected, what);
+    // A database before 4041 has no list. The record's own two paths still count.
+    const before = 'DROP FUNCTION public.media_permanent_purge_paths(uuid) CASCADE;';
+    for (const [world, expected] of [[record(`${theirs}/1.jpg`), records], [record(`${mine}/1.jpg`), clear], [stranger, posts]] as const) assert.deepEqual(rows(world + before), expected);
+  });
   it('finds a dispatched deletion that a Saved collection refuses', () => {
     const found = check(`${row('executing', { ...claimed("'infinity'"), execution_subject_id: "'$id'", failure_code: "'auth_delete_dispatched'" })}
       INSERT INTO collections(owner_id,name,is_default) SELECT user_id,'Saved',true FROM user_deletion_requests WHERE status='executing';`);

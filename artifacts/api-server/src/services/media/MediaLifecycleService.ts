@@ -31,7 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { boundedMediaQueueOperation } from "../../lib/media/jobs/queue.js";
 import { purgeDerivedMedia, type DerivativeErasureSource } from "./DerivedMediaLifecycleService.js";
 import { withMediaCleanup } from "./MediaCleanupTransport.js";
-import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js";
+import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; import { purgePathOf } from "../../lib/media/purgePaths.js";
 import { captionArtifactPath, MAX_CAPTION_ARTIFACT_BYTES, rebaseCaptionArtifact, requirePrivateCaptionStorage, uploadCaptionArtifact, validateCaptionArtifact, type CaptionAsset } from "./AuthoredCaptionsService.js";
 import { appStorageUrlInfo, configuredStorageOrigin } from "../../lib/mediaUrl.js";
 import { memoryRecoveryStorageRef, reviewUnboundMemoryReferences } from "../memory/memoryMediaBinding.js";
@@ -1192,7 +1192,7 @@ interface PurgeOptions {
   operationTimeoutMs?: number;
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
-  expectedVersion?: number;
+  expectedVersion?: number; leavingUserId?: string;
 }
 
 interface PurgeSource extends DerivativeErasureSource {
@@ -1222,18 +1222,18 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
       const paths: unknown = manifest.data?.paths, generation: unknown = manifest.data?.generation;
       const requiredPaths = [asset.storage_path, asset.thumbnail_path].filter((path): path is string => typeof path === "string" && path.length > 0);
       // SQL supplies exact locators from canonical records and durable receipts.
-      // Bound extra locators to this owner or this asset's private lifecycle keys;
-      // never interpret a manifest as authority over an arbitrary bucket path.
+      // Bound every one of them to one person or to this asset's private lifecycle
+      // keys; never interpret a manifest as authority over an arbitrary bucket path.
+      // The record's own two locators are no exception. A record can carry one
+      // person's name and the path of another's file, and then that file would go.
+      // The person is the owner, or whoever is leaving when an account is erased:
+      // an upload lies in the folder of whoever sent it.
+      const person = options.leavingUserId ?? asset.owner_user_id;
       const validPurgePath = (path: unknown): path is string => {
-        if (typeof path !== "string" || !path || Array.from(path).length > 2048
-          || path.includes("\\") || path.includes("\0") || path.split("/").some(part => part === "." || part === "..")) return false;
-        if (requiredPaths.includes(path) || path.split("/")[0]?.toLowerCase() === asset.owner_user_id) return true;
-        const [namespace, id, operation, kind, object, ...extra] = path.split("/");
-        if (namespace === "manual-captions") return id === assetId && kind === undefined && /^v[1-9][0-9]*-[a-f0-9]{64}\.json$/.test(operation ?? "");
-        if (id !== assetId || !validAssetId(operation) || extra.length) return false;
-        return namespace === "_retained" ? kind === "original" && object === undefined
-          : namespace === "_recovered" && (object === undefined && /^original\.[a-z0-9]+$/.test(kind ?? "")
-            || kind === "objects" && /^[a-f0-9]{64}$/.test(object ?? ""));
+        const names = purgePathOf(path, assetId, person);
+        // A generated cover names nobody. It is this record's own file all the
+        // same, so only the record itself may name one.
+        return names === "person" || names === "record" || names === "nobody" && requiredPaths.includes(path as string);
       };
       if (manifest.error || manifest.data?.ok !== true || manifest.data.bucket !== asset.storage_bucket
         || generation !== null && (typeof generation !== "string" || !validAssetId(generation)) || !Array.isArray(paths) || !paths.length
@@ -1314,7 +1314,7 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
 
 export async function purgeWithdrawnAccountMedia(client: SupabaseClient, assetId: string, ownerUserId: string,
   options: PurgeOptions & { expectedVersion: number }): Promise<void> {
-  if (!validAssetId(assetId) || !validAssetId(ownerUserId) || !validVersion(options.expectedVersion)) throw new Error("Invalid account Media purge identity");
+  if (!validAssetId(assetId) || !validAssetId(ownerUserId) || !validVersion(options.expectedVersion) || options.leavingUserId !== undefined && !validAssetId(options.leavingUserId)) throw new Error("Invalid account Media purge identity");
   await purgeStorage(client, assetId, ownerUserId, options);
 }
 

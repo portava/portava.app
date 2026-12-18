@@ -15,6 +15,7 @@ import { accountErasureHold, erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_
 import { readDeletionReconciliation, type DeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
 import { assertVendorCopiesSettled, mustKeepReferences, requestProviderDeletionForUser, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
 import { PaymentsLiveModeRefusedError } from '../lib/paymentsMode.js';
+import { purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js';
 
 type Row = Record<string, any>;
 const USER = 'aaaaaaaa-0000-4000-8000-000000000001', ADMIN = 'aaaaaaaa-0000-4000-8000-000000000002';
@@ -61,8 +62,8 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
     };
     return query;
   };
-  const rpc = async (name: string) => name === 'lock_recoverable_account_identity' && options.identity !== undefined
-    ? { data: options.identity, error: null } : { data: null, error: { message: `unexpected ${name}` } };
+  const rpc = async (name: string, args: Row) => name === 'lock_recoverable_account_identity' && options.identity !== undefined
+    ? { data: options.identity, error: null } : name === 'media_permanent_purge_paths' ? purgePathsFixture(rows.media_assets, args) : { data: null, error: { message: `unexpected ${name}` } };
   return { client: { from, rpc, auth: { getUser: async () => ({ data: { user: { id: ADMIN } }, error: null }) } } as any, rows, writes };
 }
 

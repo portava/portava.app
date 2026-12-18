@@ -1,4 +1,4 @@
-/** The same fourteen cases against any version of the service. Each asserts the
+/** The same sixteen cases against any version of the service. Each asserts the
  * safe result, so an unsafe version fails. Synthetic accounts, one
  * disposable database, and fake Storage, Auth and vendor replies in memory.
  *
@@ -148,4 +148,21 @@ it('an account whose shared post has a reply from somebody else can be deleted',
     INSERT INTO post_destination_references(id,owner_id,profile_post_id,operation_id,intent_hash) VALUES('${id}','${r.user}','${id}','${randomUUID()}','${'a'.repeat(64)}'); COMMIT;
     INSERT INTO posts_comments(post_id,user_id,body) VALUES('${id}','${admin}','Retained reply')`);
   assert.equal((await execute(r)).ok, true); assert.equal(await h.authPresent(r.user), false);
+});
+// Rows like these are older than the triggers that now refuse them.
+const unguarded = (sql: string) => db.exec(`BEGIN; SET LOCAL session_replication_role=replica; ${sql}; COMMIT`);
+const post = (id: string, user: string, columns: string, values: string) => `INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${id}','${user}','SYNTHETIC','private','active');
+  INSERT INTO post_media(post_id,user_id,media_type,mime_type,${columns}) VALUES('${id}','${user}','image','image/jpeg',${values})`;
+it('an old post of somebody else that names their photo stops the deletion before anything is erased', async () => {
+  const r = await h.requested(), other = (await db.seedUser('before-after-poster')).id;
+  await unguarded(post(randomUUID(), other, 'storage_path', `'${r.user}/asset.jpg'`));
+  assert.equal((await execute(r)).ok, false); await untouched(r);
+});
+it('a photo sent in for somebody else does not take the files of that person with it', async () => {
+  const r = await h.requested(), other = (await db.seedUser('before-after-owner')).id, mine = `${r.user}/1700000000002.jpg`, theirs = ['thumb', 'feed'].map(kind => `${other}/1700000000003.${kind}.jpg`);
+  for (const path of [mine, ...theirs]) h.objects.add(`post-media/${path}`);
+  await unguarded(`INSERT INTO media_assets(owner_user_id,uploader_user_id,storage_bucket,storage_path,media_type,mime_type,size_bytes,width,height,moderation_status,processing_status) VALUES('${other}','${r.user}','post-media','${mine}','image','image/jpeg',100,10,10,'approved','ready');
+    ${post(randomUUID(), other, 'storage_path,thumbnail_storage_path,feed_storage_path', `'${mine}','${theirs[0]}','${theirs[1]}'`)}`);
+  await execute(r);
+  assert.deepEqual(theirs.filter(path => !h.objects.has(`post-media/${path}`)), []);
 });
