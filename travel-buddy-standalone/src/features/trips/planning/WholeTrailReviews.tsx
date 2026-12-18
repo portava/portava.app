@@ -400,6 +400,18 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
     setReview(null); setEditing(false); setLoading(true); setOutcome('');
     try {
       const response = await fetchOwnedApi(base + '/' + review.request + endpoint, { owner, method: 'POST', body });
+      if (owner.isCurrent() && response.ok && endpoint === '/responses' && 'action' in body && body.action === 'withdraw') {
+        // A privacy withdrawal can succeed while an earlier payment claim is unresolved.
+        const result = z.union([
+          z.object({ withdrawn: z.literal(false), constraints_withdrawn: z.literal(true), payment: z.literal('capture_started') }),
+          z.object({ withdrawn: z.literal(true), payment: z.undefined() }),
+        ]).safeParse(await response.json());
+        if (owner.isCurrent() && !result.success) {
+          setOutcome('Withdrawal could not be confirmed. Check your review and fare payment history.');
+        } else if (owner.isCurrent() && result.success && !result.data.withdrawn) {
+          setOutcome('Your shared constraints were withdrawn. A payment is still processing and may go through. Check your fare payment history.');
+        }
+      }
       if (owner.isCurrent() && response.ok && endpoint === '/funding') {
         const confirmed = z.object({reserved:z.literal(true)}).safeParse(await response.json());
         if (owner.isCurrent()) setOutcome(confirmed.success ? 'Funds reserved for the whole party.' :
