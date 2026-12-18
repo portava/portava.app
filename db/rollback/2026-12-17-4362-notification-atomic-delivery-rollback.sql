@@ -14,6 +14,19 @@
 --      then retire the row by its claim;
 --   3. another session is inside the guarded writer right now: producers are
 --      not quiesced.
+--
+-- 4362's row in schema_migration_ledger is removed with its writers, as the
+-- 4347 and 4364 rollbacks remove theirs. Three consequences, all intended:
+--   * the migration planner offers 4362 again, so the next apply run undoes
+--     this rollback. Hold apply runs for as long as the rollback must last;
+--   * API processes stop using the dispatch table and the claim operation
+--     once their cached readiness answer expires (30 s): that receipt is what
+--     their service client checks before either call. It is safe only because
+--     the checks above have just proved the table empty;
+--   * bring 4362 back through the planner, never by piping the file. Its
+--     functions without its receipt store and queue every explicit send and
+--     dispatch none of them.
+--
 -- Passing is necessary, not sufficient. The queue is held still while it is
 -- inspected, but a producer that arrives after this commits is not seen here:
 -- upgraded API processes then write with the plain insert, which is the
@@ -44,13 +57,15 @@ BEGIN
       USING ERRCODE = '55000',
             HINT = 'Classify each with reconcile-started-deliveries.sql, decide the uncertain ones against the provider, then retire the row by notification_id and claim_id. Never clear a claim to replay it.';
   END IF;
-  SELECT count(*) FILTER (WHERE query ILIKE '%notification_insert_unless_duplicate%'),
+  -- A session this role may not inspect shows no state at all, only the
+  -- placeholder text, so it is counted apart from the state filter.
+  SELECT count(*) FILTER (WHERE query ILIKE '%notification_insert_unless_duplicate%'
+                            AND state IN ('active', 'idle in transaction', 'idle in transaction (aborted)')),
          count(*) FILTER (WHERE query = '<insufficient privilege>')
     INTO v_writers, v_hidden
     FROM pg_stat_activity
    WHERE pid <> pg_backend_pid()
-     AND datname = current_database()
-     AND state IN ('active', 'idle in transaction', 'idle in transaction (aborted)');
+     AND datname = current_database();
   IF v_writers > 0 THEN
     RAISE EXCEPTION 'rollback 4362 refused: % session(s) are inside the guarded notification writer', v_writers
       USING ERRCODE = '55000',
@@ -72,6 +87,14 @@ BEGIN
   END IF;
 END
 $check$;
+
+DO $receipt$
+BEGIN
+  IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
+    DELETE FROM public.schema_migration_ledger WHERE filename = '4362_notification_atomic_delivery.sql';
+  END IF;
+END
+$receipt$;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

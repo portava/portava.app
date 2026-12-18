@@ -313,6 +313,13 @@ export class NotificationService {
    * A row that is gone from the table (the expiry sweep) holds no place, and a
    * walk slower than the window is not protected. First pages and cursor pages
    * never come here.
+   *
+   * The server cannot tell when an offset walk began, so a row retired inside
+   * the window BEFORE the walk's first page holds a place too. Later pages then
+   * start that many rows early and repeat rows the client already has (it
+   * merges by id). If such a row ages out of the window between two pages of
+   * one walk, the places move up and that walk skips one row: rarer than the
+   * skip this closes, but not zero. A minimum client version is the full fix.
    */
   private async listOffsetPageWithRetiredRows(
     opts: ListNotificationsOptions, limit: number, offset: number, graceMs: number,

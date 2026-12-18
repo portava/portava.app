@@ -9,10 +9,16 @@
  * provider. The sink appends every message it accepts to a file, with an id of
  * its own, before it answers; that file is what "delivered" means here.
  *
- * Old versions are stood up beside the new ones, never simulated in SQL:
+ * Old versions are stood up beside the new ones, never simulated in SQL. They
+ * are APPROXIMATIONS written from the old source, not that source running:
  *   client   offsetWalk  the mobile hook before a1602c863 (offset += limit)
  *            cursorWalk  the hook at e124fac18 (cursor, with its refusal rules)
- *   API      inbox "offset" / "cursor", writer "unguarded" / "guarded"
+ *   API      inbox "offset"      the list route before a1602c863, re-typed
+ *            writer "unguarded"  current code with the 4362 writer (4b5491749)
+ *                                answered as missing; no older retry worker runs
+ *
+ * Each worker's client goes through the service client's readiness check, and
+ * receipts are written and read the way the migration planner does it.
  *
  * Schema-changing cases (the 4362 rollback and re-apply) run last, on the
  * clone only. The harness database other suites share is never altered.
@@ -28,12 +34,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { buildApplyStatement, checksumOf, classifyMigration, planApply, type LedgerRow } from "../../../../../scripts/src/apply-migrations.ts";
+import { migrationContracts } from "../../lib/capability/v2MigrationContracts.ts";
 import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase } from "./localDb.ts";
 
 const WORKER = fileURLToPath(new URL("./notificationCutoverWorker.ts", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const ROLLBACK = readFileSync(join(ROOT, "db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql"), "utf8");
-const MIGRATION = readFileSync(fileURLToPath(new URL("../../migrations/4362_notification_atomic_delivery.sql", import.meta.url)), "utf8");
+const FILE = "4362_notification_atomic_delivery.sql";
+// Every migration the service client's readiness check knows about, as it is on disk.
+const disk = migrationContracts.map(([filename]) => ({ filename, sql: readFileSync(new URL(`../../migrations/${filename}`, import.meta.url), "utf8") }));
+const reviewed = disk.map((m) => `'${m.filename}'`).join(",");
 const EVIDENCE = join(ROOT, "docs/qualification/rc-notification-cutover");
 const RECONCILE = readFileSync(join(EVIDENCE, "reconcile-started-deliveries.sql"), "utf8");
 const DUPLICATES = readFileSync(join(EVIDENCE, "overlap-duplicate-candidates.sql"), "utf8");
@@ -80,6 +91,17 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   // ── the database ────────────────────────────────────────────────────────────
   const admin = (sql: string): void => { useDatabase(urlFor("postgres")); try { exec(sql); } finally { useDatabase(urlFor(CLONE)); } };
   const count = (sql: string): number => Number(scalar(sql));
+  const receipts = () => rows<LedgerRow>(`SELECT filename, checksum, applied_by FROM public.schema_migration_ledger WHERE filename IN (${reviewed}) ORDER BY filename`);
+  const plan = () => planApply(disk, receipts());
+  const receipt = (): string | null => scalar(`SELECT checksum FROM public.schema_migration_ledger WHERE filename='${FILE}'`);
+  /** What the planner runs for one file: its body and its receipt, in one transaction. */
+  function apply(filename: string): void {
+    const { sql } = disk.find((m) => m.filename === filename)!;
+    const c = classifyMigration(sql, filename) as { kind: string; body: string; postconditions?: string };
+    assert.notEqual(c.kind, "refuse");
+    exec(buildApplyStatement({ filename, body: c.body, checksum: checksumOf(sql), appliedBy: "ci", notes: "synthetic" }));
+    if (c.postconditions) exec(c.postconditions);
+  }
 
   async function freePort(): Promise<number> {
     const probe = createNetServer().listen(0, "127.0.0.1");
@@ -298,6 +320,11 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     admin(`CREATE DATABASE "${CLONE}" TEMPLATE "${template}";`);
     useDatabase(urlFor(CLONE));
     exec(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('push_notifications_enabled', true) ON CONFLICT (flag) DO UPDATE SET enabled = true;`);
+    // The harness replays files without receipts. Record the ones it ran, as the planner would have.
+    exec(`DELETE FROM public.schema_migration_ledger WHERE filename IN (${reviewed});
+      INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ${disk.map((m) => `('${m.filename}','${checksumOf(m.sql)}','ci')`).join(",")};`);
+    assert.equal(receipt(), migrationContracts.find(([name]) => name === FILE)![1], "4362 on disk is the file the readiness check was reviewed against");
+    assert.deepEqual(plan().pending, []);
     writeFileSync(sessionsFile, "{}");
     writeFileSync(sinkFile, "");
 
@@ -432,6 +459,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const cursor = await cursorWalk(inboxRead(box.phone, () => GRACE), 20);
     assert.equal(cursor.seen.size, 43);
     assert.equal(cursor.usedOffset, false);
+    // The server cannot tell when a walk began: a dismissal from BEFORE the walk holds a place too.
+    // Later pages then start one row early and repeat it. Nothing is skipped.
+    const earlier = inbox("gracebefore");
+    assert.equal(await dismiss(G2, earlier.tablet, earlier.ids[0]!), 200);
+    const again = await offsetWalk(inboxRead(earlier.phone, () => GRACE), 20);
+    assert.deepEqual(missing(earlier.ids, again.seen, [earlier.ids[0]!]), []);
+    assert.deepEqual(again.lengths, [20, 20, 5], "44 notices served from 45 places: one is repeated");
   });
 
   it("P7 a dismissal whose reply is lost is confirmed once by the retry", async () => {
@@ -479,11 +513,15 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(await race(U1, U2, notice(both.id)), [201, 201]);
     await settled(both.id);
     assert.equal(stored(both.id), 2);
-    // The reconciliation query finds exactly these two people in the overlap.
-    const to = scalar("SELECT clock_timestamp()")!;
-    const found = rows<{ user_id: string; stored: number }>(
+    // The same source notifying again 45 minutes later is not a duplicate, and must not hide the pair.
+    exec(`INSERT INTO public.notifications(user_id, category, event_type, title, body, source_type, source_id, created_at)
+      SELECT user_id, category, event_type, title, body, source_type, source_id, created_at + interval '45 minutes'
+        FROM public.notifications WHERE user_id='${who.id}' ORDER BY created_at LIMIT 1;`);
+    // The candidate query finds exactly one pair for each of these two people in the overlap.
+    const to = scalar("SELECT clock_timestamp() + interval '2 hours'")!;
+    const found = rows<{ user_id: string }>(
       DUPLICATES.trim().replace(/;$/, "").replace(":'overlap_from'", `'${from}'`).replace(":'overlap_to'", `'${to}'`));
-    assert.deepEqual(found.map((r) => [r.user_id, Number(r.stored)]).sort(), [[who.id, 2], [both.id, 2]].sort());
+    assert.deepEqual(found.map((r) => r.user_id).sort(), [who.id, both.id].sort());
   });
 
   it("W4 different events for one person, and one event for two people, are all stored by racing writers", async () => {
@@ -499,6 +537,24 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await settled(a.id); await settled(b.id);
     assert.equal(stored(a.id), 3);
     assert.equal(stored(b.id), 1);
+  });
+
+  it("W5 two concurrent P0 safety alerts are both stored, and a retry after a lost reply stores another", async (t) => {
+    const who = person("p0");
+    // P0 on the attention ladder: the duplicate rule is skipped on purpose, so the guard has nothing to compare.
+    const alert = { userId: who.id, eventType: "safe_return.missed", category: "safe_return", priority: "urgent",
+      title: "Synthetic safety alert", body: "Synthetic safety alert", sourceType: "safe_return", sourceId: randomUUID() };
+    assert.deepEqual(await race(G1, G2, alert, true), [201, 201]);
+    await until("both alerts to leave the queue", () => queued(who.id) === 0);
+    assert.equal(stored(who.id), 2, "neither alert is suppressed, and the recipient lock loses neither");
+    G1.arm("guarded-store", "lose-reply");
+    assert.equal((await send(G1, alert)).status, 503);
+    await G1.reached("guarded-store");
+    assert.equal((await send(G2, alert)).status, 201, "the producer's retry is not judged a duplicate");
+    await Promise.all([control(G1, "recover"), control(G2, "recover")]);
+    await until("every alert to leave the queue", () => queued(who.id) === 0);
+    assert.equal(stored(who.id), 4, "the unconfirmed alert and its retry are both kept");
+    t.diagnostic(`P0: 3 requests reached the store plus 1 retry of an unconfirmed one; 4 alerts stored, ${deliveredTo(who.id).length} push message(s) accepted by the sink`);
   });
 
   // ══ Dispatch: lost replies, worker death, reconciliation ═══════════════════
@@ -584,6 +640,23 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(reconcile(who.id), []);
   });
 
+  it("D6 a pending push is 'retrying' only while the retry queue really holds it", async () => {
+    const who = person("retryrow");
+    const victim = await startWorker("victim-retry");
+    sinkRefusals = 1; // the first try fails, so the router records a pending attempt and enqueues a retry
+    victim.arm("retire", "die-before");
+    assert.equal((await send(victim, notice(who.id))).status, 201);
+    await victim.reached("retire");
+    await victim.exited;
+    const [left] = reconcile(who.id);
+    assert.equal(left?.disposition, "retrying");
+    assert.equal(pushAttempts(who.id, "pending"), 1);
+    // The router writes the attempt first, and an enqueue that fails is only logged: the attempt without its retry row.
+    exec(`DELETE FROM public.push_retry_queue WHERE user_id='${who.id}';`);
+    assert.equal(reconcile(who.id)[0]?.disposition, "uncertain", "nothing will send it again, so it is not safe to retire unread");
+    exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id='${left!.notification_id}' AND claim_id='${left!.claim_id}';`);
+  });
+
   // ══ Retry after sign-out, with a second device still signed in ═════════════
 
   it("S1 a push retry queued before sign-out skips the signed-out phone and reaches the tablet", async (t) => {
@@ -646,6 +719,35 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     t.diagnostic(`lost provider reply: the device was sent the notice ${received.length} time(s); the retry queue is at-least-once`);
   });
 
+  // ══ The readiness check: 4362's functions without its receipt ══════════════
+
+  it("V1 with 4362 installed but its receipt missing or wrong, sends are stored and queued and none is dispatched until the receipt is right", async () => {
+    const who = person("noreceipt");
+    const good = receipt()!;
+    const states: Array<[string, string]> = [
+      ["missing", `DELETE FROM public.schema_migration_ledger WHERE filename='${FILE}';`],
+      ["mismatched", `INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ('${FILE}','${"0".repeat(64)}','manual')
+         ON CONFLICT (filename) DO UPDATE SET checksum = EXCLUDED.checksum;`],
+    ];
+    let sent = 0;
+    for (const [what, sql] of states) {
+      exec(sql);
+      // A process started now reads the ledger fresh; one already running keeps its answer for up to 30 s.
+      const fresh = await startWorker(`fresh-${what}`);
+      assert.equal((await send(fresh, notice(who.id))).status, 201, `${what}: the writer itself is not behind the check`);
+      sent++;
+      await fetch(`${fresh.url}/__control/recover`, { method: "POST" }).then((res) => res.arrayBuffer());
+      await sleep(300);
+      assert.deepEqual([stored(who.id), queued(who.id, false), deliveredTo(who.id).length], [sent, sent, 0], `${what}: stored and waiting, never claimed`);
+    }
+    exec(`UPDATE public.schema_migration_ledger SET checksum='${good}', applied_by='ci' WHERE filename='${FILE}';`);
+    assert.deepEqual(plan().pending, []);
+    const healed = await startWorker("fresh-restored");
+    await control(healed, "recover");
+    await settled(who.id);
+    assert.equal(deliveredTo(who.id).length, 2, "each waiting send is delivered once when the receipt is right");
+  });
+
   // ══ Rollback of 4362: refused when unsafe, clean after drain ═══════════════
 
   const rollback = () => psql(ROLLBACK);
@@ -660,6 +762,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.notEqual(refused.status, 0);
     assert.match(refused.stderr, /rollback 4362 refused: 2 started send\(s\) not reconciled/);
     assert.deepEqual(writers(), BOTH);
+    assert.ok(receipt(), "a refused rollback leaves the receipt");
     // The decision is made outside this suite (provider records). Here each is retired by its own claim.
     for (const user of uncertain) {
       const [row] = reconcile(user);
@@ -719,12 +822,12 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(stored(who.id), 2, "which is why intake must be stopped before the rollback, not checked by it");
     assert.equal(deliveredTo(who.id).length, 2);
     assert.deepEqual(writers(), ["notification_dispatch_start(uuid,uuid,uuid,boolean)"]);
-    const again = psql(MIGRATION);
-    assert.equal(again.status, 0, again.stderr);
+    assert.deepEqual(plan().pending, [FILE], "the receipt went with the writers, so the planner offers 4362 again");
+    apply(FILE);
     await untilGateway(true);
   });
 
-  it("R5 after intake stops and the queue drains, the rollback is clean, keeps history, and 4362 applies again", async () => {
+  it("R5 after intake stops and the queue drains, the rollback is clean, keeps history, and the planner brings 4362 back", async () => {
     const who = person("clean");
     assert.equal((await send(G1, notice(who.id))).status, 201);
     await settled(who.id);
@@ -736,6 +839,8 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(done.status, 0, done.stderr);
     await untilGateway(false);
     assert.deepEqual(writers(), ["notification_dispatch_start(uuid,uuid,uuid,boolean)"], "both writers are gone; the claim operation stays");
+    assert.equal(receipt(), null, "the receipt is gone with them");
+    assert.deepEqual(plan().pending, [FILE], "the planner offers 4362, alone");
     assert.equal(scalar("SELECT to_regclass('public.notification_dispatch_pending')::text"), "notification_dispatch_pending");
     assert.deepEqual(rows(`SELECT id, created_at, title FROM public.notifications WHERE user_id='${who.id}'`), before_);
     assert.equal(count("SELECT count(*) FROM public.notification_delivery_attempts"), attempts);
@@ -752,10 +857,10 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(stored(racing.id), 2);
     assert.equal(count("SELECT count(*) FROM public.notification_dispatch_pending"), 0, "the rolled-back path queues nothing");
 
-    const again = psql(MIGRATION);
-    assert.equal(again.status, 0, again.stderr);
+    apply(FILE);
     await untilGateway(true);
     assert.deepEqual(writers(), BOTH);
+    assert.deepEqual([plan().pending, plan().drifted], [[], []], "applied by the planner's statement, with its receipt");
     const guarded = person("reapplied");
     assert.deepEqual([...await race(G1, G2, notice(guarded.id))].sort(), [200, 201]);
     await settled(guarded.id);
