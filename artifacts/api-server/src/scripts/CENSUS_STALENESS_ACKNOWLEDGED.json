@@ -199,6 +199,7 @@
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
       "review20261015": "The bounded correction pass at 324ed0dd2b61371afc6f20a5a843f89406b57cc8 is recorded in census-discovery sections 128\u2013129 and docs/verification/discovery-completion-20261015.md. buildDiscoveryLedger.ts and compliance-ledger.json now copy the canonical 188 requirements and primary operational blockers rather than the stale 187-row snapshot; they do not independently promote verdicts. discoveryLocalMomentum.test.ts supplies the explicit empty protected-zone policy for existing positive fixtures, preserving their measured-empty premise after the producer became fail-closed. No activation, collection, legal-retention or observation gate is waived. DC-26 moves W to C on separately reviewed 41-file CI-ledger and workflow evidence. DV-75 subsequently moves W to C after explicit owner approval and separate API verification of main-only ruleset 25205817 requiring all three verdict checks with no bypass actors. The ledger freshness test records that accepted row as C/NONE. No source repair alone moves another row.",
+      "review20261218PlanningRegistration": "Compared the package script with e61305295. Only the read-only Trail planner funding test was added. Discovery selection, serving and measurement code are unchanged by this registration.",
       "files": [
         "artifacts/api-server/src/scripts/buildDiscoveryLedger.ts",
         "artifacts/api-server/src/test/discoveryLocalMomentum.test.ts",
@@ -949,7 +950,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "6ef33655d9e1051382aa908a5b7670a88258f631",
-        "artifacts/api-server/package.json": "b2d4a2ede1e72ea255689885fd76d4384247ed29",
+        "artifacts/api-server/package.json": "6d3fdace5d6aa00fa179098c4d1640cb2013a119",
         "travel-buddy-standalone/app/search.tsx": "9775ec17451b6f3368fcfef01673a9a1bac05028",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
@@ -3591,7 +3592,9 @@
       "review20261020cifix": "2026-10-20 Layover CI repair: pressedPostgres.ts is the pressed-state harness's isolated PostgreSQL clone, so `without:` variants omit migrations on real PostgreSQL as they already did on PGlite (the flight suite's migrations-absent case). It is test infrastructure under src/test/db; it changes no Trips code and grades no Trips row. No row moves.",
       "review20261019timingRoute": "2026-10-19 bounded continuation: sourced stage/joint-journey evidence, activity commitment and linked flight terminal context have explicit migrated and falsifying tests; current-position preview, selected-plan geometry and durable route fanout are undergoing final integration. All original165 LayoverW rows and Trips grades remain unchanged. No production activation, paid feed, airport data population, offline map permission or native-device proof is inferred. Requirement-level status and open dependencies are recorded in the Layover165 tracker; this acknowledgement covers the named implementation/test delta only.",
       "review20261020resume": "2026-10-20 Layover 165 resume: two db suites under this census's src/test/db scope. layoverExperienceGeometry.db.test.ts gains the between-stop geometry binding cases (moved place before and during routing, plan compiled before the input hash, canonical change ordering); layoverRouteMigrations.db.test.ts registers the previously scratch-only 3895/3908 full-catalog rollback proofs. Both are layover tests that replay the migration chain; neither touches a Trips object or grades a Trips row. No row moves.",
+      "review20261218HeaderAuthority": "The new visualAcceptance.db.test.ts exercises generated header acceptance under owner handover, admin demotion, rollback and reapplication. All nine cases passed on isolated PostgreSQL 17.11. Its Trip fixture checks edit authority only and does not change itinerary, payment or booking behavior.",
       "files": [
+        "artifacts/api-server/src/test/db/visualAcceptance.db.test.ts",
         "artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts",
         "artifacts/api-server/scripts/UNREGISTERED_TESTS_ALLOWLIST.json",
         "artifacts/api-server/src/compass/CompassTools.ts",
