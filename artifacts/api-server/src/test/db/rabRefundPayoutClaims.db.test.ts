@@ -18,6 +18,8 @@
  *   A8 a refund was made and its answer lost, and the retry is refused for the API key: it stays open and the payout waits.
  *   A9 the same for two workers at once: the first is refused while the second's request is taken and its answer lost.
  *   A10 the second worker's success is recorded before the first is refused: it stands.
+ *   A11 two workers press at once, and while the first still waits for its answer: one request reaches the processor.
+ *      When that one is refused the refund is closed, not left open by the second press.
  *   B1 the processor took the payout and the answer was lost: a hold is refused and the row unchanged; the next worker
  *      records the processor's own payout, and the month is paid once.
  *   B2 a payout never sent is held, skipped, released and paid.
@@ -34,6 +36,7 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 
+import { REFUND_LEASE_MS } from "../../services/payments/bookingPayments/refunds.ts";
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
 
@@ -72,8 +75,11 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
   });
 
   /** Support decides a refund of `amountMinor` under `requestKey`. */
-  const back = (by: Worker, amountMinor: number, requestKey = "refund", b = maya) =>
-    b.refund(by, { trigger: "support_decision", amountMinor, requestKey, actorUserId: w.id.admin, actorIsAdmin: true });
+  const back = (by: Worker, amountMinor: number, requestKey = "refund", b = maya, at?: string) =>
+    b.refund(by, { trigger: "support_decision", amountMinor, requestKey, actorUserId: w.id.admin, actorIsAdmin: true }, at);
+  /** The same decision asked again once whoever sent it can no longer be waiting (REFUND_LEASE_MS in refunds.ts). */
+  const backLater = (by: Worker, amountMinor: number, requestKey = "refund", leases = 1) =>
+    back(by, amountMinor, requestKey, maya, new Date(Date.now() + leases * (REFUND_LEASE_MS + 5_000)).toISOString());
   const plan = (by: Worker) => by.call("buddy", "plan", [POLICY, period()], later());
   const send = async (by: Worker, id: string) => (await by.call("buddy", "execute", [[id]], later())).body.results[0].result as string;
   const hold = (by: Worker, id: string, action: "hold" | "release" = "hold") =>
@@ -187,7 +193,9 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     const dead = await records();
     assert.deepEqual([dead.refunds, dead.processor.refundsAsked], [[{ state: "pending", amount: 1100, with_processor: false, role: "admin", fee_back: true }], 0]);
     assert.equal(await send(next, id), "refund_pending");
-    const answer = await back(next, 1100);
+    const early = await back(next, 1100);
+    assert.deepEqual([early.httpStatus, early.body.error, refundsSent().length], [409, "refund_in_progress", 0], "its sender may still be at it");
+    const answer = await backLater(next, 1100);
     assert.deepEqual([answer.httpStatus, refundsSent().length], [202, 1]);
     await w.deliver(next);
     assert.equal(await send(next, id), "payments_changed");
@@ -251,7 +259,7 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     const kept = await records();
     assert.deepEqual(kept.refunds.map((r: Json) => [r.state, r.with_processor]), [["pending", false]]);
     assert.equal(await send(worker, id), "refund_pending");
-    const again = await back(await w.worker(), 1100);
+    const again = await backLater(await w.worker(), 1100);
     assert.equal(again.httpStatus, 202, JSON.stringify(again.body));
     await w.deliver(worker);
     const after = await records();
@@ -269,11 +277,11 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     await assert.rejects(back(doomed, 1100), WorkerGone);
     w.distort((method, real) => method === "refundPayment" ? keyRefused : real);
     let refused: Json;
-    try { refused = await back(worker, 1100); } finally { w.distort(null); }
+    try { refused = await backLater(worker, 1100); } finally { w.distort(null); }
     assert.deepEqual([refused.httpStatus, refused.body.error, refused.body.unresolved], [503, "refund_failed", "refund_outcome_unknown"]);
     const open = await records();
     assert.deepEqual([open.refunds.map((r: Json) => [r.state, r.with_processor]), await send(worker, id)], [[["pending", false]], "refund_pending"]);
-    const again = await back(await w.worker(), 1100);
+    const again = await backLater(await w.worker(), 1100, "refund", 2);
     assert.equal(again.httpStatus, 202, JSON.stringify(again.body));
     await w.deliver(worker);
     const after = await records();
@@ -281,14 +289,14 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     w.evidence("A8-refund-lost-then-refused", { refused, open, retry: again, after });
   });
 
-  it("A9 a refund refused for one worker while another worker's request for it is taken: it stays open, and the payout waits", async () => {
+  it("A9 a refund refused for a worker slower than its lease while another worker's request for it is taken: it stays open, and the payout waits", async () => {
     const id = await planned();
     const first = await w.worker(), second = await w.worker();
     const held = w.stall("refundPayment");
     const refusing = back(first, 1100);
     await held.arrived;
     w.loseReply("refundPayment", "after");
-    await assert.rejects(back(second, 1100), WorkerGone);
+    await assert.rejects(backLater(second, 1100), WorkerGone);
     w.distort((method, real) => method === "refundPayment" ? keyRefused : real);
     held.release();
     let refused: Json;
@@ -302,13 +310,13 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     w.evidence("A9-refund-refused-beside-taken", { refused, open, after });
   });
 
-  it("A10 a refund refused for one worker after another worker's success was recorded: the success stands", async () => {
+  it("A10 a refund refused for a worker slower than its lease after another worker's success was recorded: the success stands", async () => {
     await planned();
     const first = await w.worker(), second = await w.worker();
     const held = w.stall("refundPayment");
     const refusing = back(first, 1100);
     await held.arrived;
-    const taken = await back(second, 1100);
+    const taken = await backLater(second, 1100);
     const recorded = await records();
     assert.deepEqual([taken.httpStatus, recorded.refunds.map((r: Json) => [r.state, r.with_processor])], [202, [["succeeded", true]]]);
     w.distort((method, real) => method === "refundPayment" ? keyRefused : real);
@@ -319,6 +327,24 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     const after = await records();
     assert.deepEqual(after.refunds, recorded.refunds);
     w.evidence("A10-refund-refused-after-recorded", { taken, refused, after });
+  });
+
+  it("A11 pressed twice at the same moment by two workers: the processor is asked once, and a refusal closes the refund", async () => {
+    const first = await w.worker(), second = await w.worker();
+    const held = w.stall("refundPayment");
+    const waiting = back(first, 1100);
+    await held.arrived;
+    const open = await refundRow();
+    const presses = await Promise.all([back(second, 1100), back(worker, 1100), back(second, 1100)]);
+    assert.deepEqual(presses.map((p) => [p.httpStatus, p.body.error]), Array(3).fill([409, "refund_in_progress"]));
+    assert.deepEqual([await refundRow(), refundsSent().length], [open, 0], "they wrote nothing and sent nothing");
+    w.distort((method, real) => method === "refundPayment" ? keyRefused : real);
+    held.release();
+    let refused: Json;
+    try { refused = await waiting; } finally { w.distort(null); }
+    const after = await records();
+    assert.deepEqual([refused.httpStatus, after.refunds.map((r: Json) => r.state), refundsSent().length], [422, ["refused"], 1]);
+    w.evidence("A11-second-press", { presses, refused, after });
   });
 
   it("B1 the processor took the payout and its answer was lost: a hold is refused, then the next worker records the processor's own payout", async () => {
@@ -386,7 +412,7 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     const changed = await back(next, 2200, "one");
     assert.deepEqual([changed.httpStatus, changed.body.error, changed.body.changed], [409, "refund_terms_changed", ["amount"]]);
     assert.deepEqual([await refundRow(), refundsSent().length], [recorded, 0], "the record and the processor are untouched");
-    const exact = await back(next, 1100, "one");
+    const exact = await backLater(next, 1100, "one");
     assert.deepEqual([exact.httpStatus, exact.body.amount, refundsSent().length], [202, { amountMinor: 1100, currency: "USD" }, 1]);
     await w.deliver(next);
     const fresh = await back(next, 2200, "two");

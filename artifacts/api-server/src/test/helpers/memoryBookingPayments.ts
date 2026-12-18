@@ -183,6 +183,12 @@ export function createMemoryStore(): MemoryStore {
     }),
     listUnpaidSucceededPayments: (partyId) => r("listUnpaidSucceededPayments", () =>
       clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed" || p.state === "reversed")))),
+    movePaymentToPayout: (held, payoutId, updatedAt) => w("movePaymentToPayout", () => {
+      const p = payments.get(held.id);
+      if (!p || !casMatches(p, held) || p.payoutId !== held.payoutId) return { ok: false, conflict: true, detail: "payment changed since it was read" };
+      payments.set(p.id, { ...p, payoutId, updatedAt });
+      return ok;
+    }),
     releasePayoutPayments: (payoutId, updatedAt) => w("releasePayoutPayments", () => {
       for (const [id, p] of payments) if (p.payoutId === payoutId) payments.set(id, { ...p, payoutId: null, updatedAt });
       return ok;

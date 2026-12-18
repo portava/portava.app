@@ -229,6 +229,14 @@ function changedTerms(asked: Asked, terms: AskedTerms): string[] {
 
 /** How often one call looks again at a refund that others are asking for too. */
 const CLAIM_ATTEMPTS = 5;
+/**
+ * How long a refund that was just sent belongs to the call that sent it. Longer than that call can take (six provider
+ * requests of 20 s each, StripeConnectProvider.ts). rab_refund_in_flight (4392) holds the same time.
+ */
+export const REFUND_LEASE_MS = 180_000;
+/** Is another call still waiting for the provider's answer to this refund? Either side of now: clocks differ. */
+const inFlight = (row: RefundRecord, now: Date): boolean =>
+  row.state === "pending" && row.refundRef === null && Math.abs(now.getTime() - Date.parse(row.updatedAt)) < REFUND_LEASE_MS;
 const IN_PROGRESS = refusal(409, "refund_in_progress", "A refund for this booking is already being processed. Nothing else was refunded.");
 
 /** Execute a refund (or the cancellation of an uncaptured payment) for a booking. */
@@ -413,8 +421,11 @@ async function answerAsked(deps: PaymentSliceDeps, booking: BookingForPayment, a
  * of the two leaves; the claim makes the same true of two presses of one refund and of the call closing it. `opened`
  * says this call recorded or reopened it: a refusal here then closes it as `refused`, unsent and visible to Finance.
  *
- * A `pending` refund without a provider reference may already be with the provider: it is asked again under the same
- * key, which cannot refund twice while the provider keeps the key, unless a payout has left since.
+ * A `pending` refund without a provider reference may already be with the provider. While the call that sent it can
+ * still be waiting (REFUND_LEASE_MS) a second press sends nothing and writes nothing, so the first call can record the
+ * answer it gets, a refusal included. After that it is asked again under the same key, which cannot refund twice while
+ * the provider keeps the key, unless a payout has left since. What the provider never answers, Finance settles
+ * (refundReconciliation.ts).
  *
  * Either way the call first writes its own stamp on the row, as it was when it looked. When somebody has written it
  * since, it looks again: nothing is sent on an old view, and a call that was asked before sees that it is not alone.
@@ -425,6 +436,7 @@ async function answerAsked(deps: PaymentSliceDeps, booking: BookingForPayment, a
 async function dispatch(deps: PaymentSliceDeps, bookingId: string, recorded: RefundRecord, reviewed: boolean, opened: boolean): Promise<SliceOutcome> {
   let row = recorded;
   for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
+    if (inFlight(row, deps.now())) return IN_PROGRESS;
     const held: RefundCasKey = { states: [row.state], refundRef: null, updatedAt: row.updatedAt };
     const updatedAt = stampAfter(row.updatedAt, deps.now());
     const first = row.state === "requested";

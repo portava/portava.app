@@ -40,6 +40,15 @@ export interface StripeSimulator {
     failNext(status: number): void;
     /** The next POST whose path ends in `path` takes effect, and its answer never arrives. */
     loseReplyTo(path: string): void;
+    /** The next refund asked for is answered with this state. Stripe documents both for cards. */
+    nextRefundIs(status: "pending" | "failed"): void;
+    /**
+     * A refund's state changes later. Stripe documents that a refund can fail after it succeeded, and not whether the
+     * charge's `amount_refunded` then falls: `lowersCharge` says which, so a test can hold for both.
+     */
+    settleRefund(refundRef: string, status: "succeeded" | "failed" | "canceled", opts?: { lowersCharge?: boolean }): void;
+    /** Somebody refunds the charge on Stripe's own pages: no key and no reference of the platform's. */
+    refundByHand(intentRef: string, amountMinor: number): string;
     /** A day passes: every idempotency key is forgotten, as Stripe documents. */
     forgetKeys(): void;
     payPayout(payoutRef: string): void;
@@ -66,6 +75,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   let actionNext = false;
   let failNext: number | null = null;
   let loseTo: string | null = null;
+  let refundStatus = "succeeded";
   const next = (p: string) => `${p}_sim${String(++seq).padStart(6, "0")}`;
   const now = () => Math.floor(opts.nowMs() / 1000);
   const ok = (body: Obj): StripeResponse => ({ status: 200, body: JSON.parse(JSON.stringify(body)) });
@@ -232,7 +242,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       if (remaining <= 0) return err(400, "invalid_request_error", "charge_already_refunded");
       if (amount > remaining) return err(400, "invalid_request_error", "amount_too_large");
       ch["amount_refunded"] = Number(ch["amount_refunded"]) + amount;
-      if (f["refund_application_fee"] === "true" && ch["application_fee"]) {
+      if (f["refund_application_fee"] === "true" && ch["application_fee"] && refundStatus !== "failed") {
         const fee = fees.get(String(ch["application_fee"])) as Obj;
         const full = Number(ch["amount_refunded"]) >= Number(pi["amount_received"]);
         // The STUB's rounding for a partial refund (floor of the proportional share); Stripe documents "a proportional amount" only.
@@ -240,8 +250,10 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
         fee["amount_refunded"] = Number(fee["amount_refunded"]) + share;
         if (share > 0) emit("application_fee.refunded", null, fee);
       }
-      const re: Obj = { id: next("re"), object: "refund", created: now(), amount, currency: pi["currency"], status: "succeeded", payment_intent: pi["id"], charge: ch["id"], metadata: {}, livemode: false };
+      const re: Obj = { id: next("re"), object: "refund", created: now(), amount, currency: pi["currency"], status: refundStatus, payment_intent: pi["id"], charge: ch["id"], metadata: {}, livemode: false };
       for (const [k, v] of Object.entries(f)) { const mm = k.match(/^metadata\[(.+)\]$/); if (mm) (re["metadata"] as Obj)[mm[1]!] = v; }
+      if (refundStatus === "failed") ch["amount_refunded"] = Number(ch["amount_refunded"]) - amount;
+      refundStatus = "succeeded";
       refunds.push({ ...re, _account: account as string });
       emit("refund.created", account, re);
       emit("charge.refunded", account, ch);
@@ -250,7 +262,10 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
     if (req.method === "GET" && p === "/v1/refunds") {
       if (!account) violations.push("GET /v1/refunds without Stripe-Account");
       const q = new Map(req.query);
-      return ok({ object: "list", has_more: false, data: refunds.filter((x) => x._account === account && x["payment_intent"] === q.get("payment_intent")).map(({ _account: _a, ...x }) => x) });
+      // Newest first, a page at a time, as Stripe documents.
+      const all = refunds.filter((x) => x._account === account && x["payment_intent"] === q.get("payment_intent")).reverse();
+      const from = q.has("starting_after") ? all.findIndex((x) => x["id"] === q.get("starting_after")) + 1 : 0, limit = Number(q.get("limit") ?? 10);
+      return ok({ object: "list", has_more: from + limit < all.length, data: all.slice(from, from + limit).map(({ _account: _a, ...x }) => x) });
     }
     if (req.method === "GET" && (m = p.match(/^\/v1\/charges\/([^/]+)$/))) {
       if (!account) violations.push("GET /v1/charges without Stripe-Account");
@@ -306,7 +321,8 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
     return err(404, "invalid_request_error", "resource_missing");
   };
 
-  const transport: StripeTransport = async (req) => {
+  const transport: StripeTransport = async (req) => ({ ...await answer(req), requestId: next("req") });
+  const answer = async (req: StripeRequest): Promise<StripeResponse> => {
     const formMap: Record<string, string> = {};
     for (const [k, v] of req.form) formMap[k] = v;
     requests.push({ ...req, formMap });
@@ -364,6 +380,26 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       requireActionNextConfirm() { actionNext = true; },
       failNext(status) { failNext = status; },
       loseReplyTo(path) { loseTo = path; },
+      nextRefundIs(status) { refundStatus = status; },
+      settleRefund(ref, status, o = {}) {
+        const re = refunds.find((x) => x["id"] === ref) as Obj & { _account: string };
+        re["status"] = status;
+        if (status !== "succeeded" && o.lowersCharge !== false) {
+          const ch = charges.get(String(re["charge"])) as Obj;
+          ch["amount_refunded"] = Number(ch["amount_refunded"]) - Number(re["amount"]);
+        }
+        const { _account: acct, ...pub } = re;
+        emit(status === "failed" ? "refund.failed" : "refund.updated", acct, pub);
+      },
+      refundByHand(intentRef, amountMinor) {
+        const pi = intents.get(intentRef) as Obj & { _account: string }, ch = charges.get(String(pi["latest_charge"])) as Obj;
+        ch["amount_refunded"] = Number(ch["amount_refunded"]) + amountMinor;
+        const re: Obj = { id: next("re"), object: "refund", created: now(), amount: amountMinor, currency: pi["currency"], status: "succeeded", payment_intent: intentRef, charge: ch["id"], metadata: {}, livemode: false };
+        refunds.push({ ...re, _account: pi._account });
+        emit("refund.created", pi._account, re);
+        emit("charge.refunded", pi._account, ch);
+        return String(re["id"]);
+      },
       forgetKeys() { idem.clear(); },
       payPayout(ref) {
         const po = payouts.get(ref) as Obj & { _account: string };

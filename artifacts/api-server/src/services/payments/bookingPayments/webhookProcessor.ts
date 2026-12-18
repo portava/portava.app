@@ -44,7 +44,7 @@ import {
   type WebhookDelivery,
 } from "../PaymentProvider.js";
 import { applyPaymentEvent, emptyPaymentEventState } from "../paymentEventFold.js";
-import { outcome, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
+import { outcome, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { stateFromIntent } from "./checkout.js";
 import { decideDispute, heldDispute, stateWithDisputes } from "./disputeEvidence.js";
 import {
@@ -53,7 +53,7 @@ import {
   planProviderFeePosting,
   type LedgerPosting,
 } from "./ledgerPostings.js";
-import type { BookingPaymentRecord, MonthlyPayoutState, WebhookEventOutcome } from "./model.js";
+import type { BookingPaymentRecord, MonthlyPayoutState, RefundRecord, WebhookEventOutcome } from "./model.js";
 import { payoutEnded, settlePayout } from "./payoutSettlement.js";
 
 const RETRY = (why: string): SliceOutcome => outcome(503, { error: "retry_later", detail: why });
@@ -119,7 +119,8 @@ function bookingStatusFor(state: string): "pending" | "captured" | "partial" | "
 const CAS_MISS = Symbol("cas_miss");
 const CAS_ATTEMPTS = 4;
 
-async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
+/** Book what the provider says about one charge, once. Also used by refundReconciliation.ts, so both book under the same keys. */
+export async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const r = await applyIntentOnce(deps, snap, occurredAt);
     if (r !== CAS_MISS) return r;
@@ -219,9 +220,16 @@ async function bindLostRefund(deps: PaymentSliceDeps, snap: RefundSnapshot): Pro
   if (!rows.ok) return "store unreadable";
   const asked = rows.value.find((r) => r.idempotencyKey === snap.requestKey && r.refundRef === null);
   if (!asked) return null;
-  const w = await deps.store.updateRefund(asked.id, { refundRef: snap.refundRef, state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
-  return w.ok ? "applied" : "refund write failed";
+  const w = await recordRefund(deps, asked, { refundRef: snap.refundRef, state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
+  return w.ok ? "applied" : w.conflict ? "refund changed concurrently" : "refund write failed";
 }
+
+/**
+ * Write what the provider reported on the refund exactly as it was read. A worker, another delivery or Finance
+ * (refundReconciliation.ts) may have written it since: then nothing is written, and the provider delivers it again.
+ */
+const recordRefund = (deps: PaymentSliceDeps, read: RefundRecord, patch: Partial<RefundRecord>) =>
+  deps.store.updateRefund(read.id, { ...patch, updatedAt: stampAfter(read.updatedAt, deps.now()) }, { states: [read.state], updatedAt: read.updatedAt });
 
 async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot, eventId:string): Promise<WebhookEventOutcome | string> {
   // The MONEY of a refund is booked from the intent's refunded counter (applyIntent); this records the refund's own state.
@@ -238,8 +246,8 @@ async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot, eventId
     return result === "linked" ? "applied" : "fare refund reconciliation pending";
   }
   if (!isNewer(refundBody(found.value.lastSnapshot), { kind: "refund", refund: snap }, bodyTime)) return "stale";
-  const w = await deps.store.updateRefund(found.value.id, { state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
-  return w.ok ? "applied" : "refund write failed";
+  const w = await recordRefund(deps, found.value, { state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
+  return w.ok ? "applied" : w.conflict ? "refund changed concurrently" : "refund write failed";
 }
 
 async function applyRecipient(deps: PaymentSliceDeps, snap: RecipientSnapshot): Promise<WebhookEventOutcome | string> {

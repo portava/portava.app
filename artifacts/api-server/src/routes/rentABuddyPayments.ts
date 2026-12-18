@@ -15,6 +15,7 @@
  *   POST /admin/rent-a-buddy/payouts/execute                  admin: request planned payouts
  *   POST /admin/rent-a-buddy/payouts/:payoutId/resolve-payout  admin: record a verified outcome
  *   POST /admin/rent-a-buddy/payouts/:payoutId/hold|release   admin: hold / release a planned payout
+ *   POST /admin/rent-a-buddy/refunds/:refundId/reconcile      Finance operator: settle an unconfirmed refund from the provider's records
  *   POST /api/payments/webhooks/:endpoint                     provider → us; RAW body, mounted in app.ts
  *                                                             before the JSON parser
  *
@@ -41,6 +42,7 @@ import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from
 import { REFUND_TRIGGERS, requestBookingRefund, type RefundTrigger } from "../services/payments/bookingPayments/refunds.js";
 import { refreshRecipient, startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { resolvePayout, executePlannedPayouts, holdOrReleasePayout, payoutPolicyFromEnv, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
+import { reconcileRefund, supabaseRefundFinance, type RefundFinance } from "../services/payments/bookingPayments/refundReconciliation.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { requireRentBuddyEnabled } from "./rentABuddy.js";
 
@@ -80,6 +82,7 @@ const intOrUndefined = (v: unknown): number | undefined | null => {
 };
 
 const UUIDISH = /^[0-9a-f-]{8,64}$/i;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
  * Money routes take an `Idempotency-Key` header, bound to the CALLER's payment
@@ -124,7 +127,7 @@ async function requireBookingParty(
 const BOOKING_NOT_FOUND = Object.freeze({ error: "not_found", message: "Booking not found." });
 
 /** The router, over injectable dependencies (tests pass an in-memory store and the fake provider). */
-export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps): Router {
+export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps, makeFinance: (sc: any) => RefundFinance = supabaseRefundFinance): Router {
   const router = Router();
 
   const userCtx = async (req: Request, res: Response): Promise<{ userId: string; deps: PaymentSliceDeps } | null> => {
@@ -228,6 +231,15 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     const id = String(req.params.payoutId);
     if (!UUIDISH.test(id)) return sendError(res, "invalid_payload", "Invalid payout id");
     send(res, await resolvePayout(makeDeps(admin.sc), id, admin.userId, req.body ?? {}));
+  }));
+
+  // An administrator who is also a Finance operator (4392). It reads the provider and sends it nothing.
+  router.post("/admin/rent-a-buddy/refunds/:refundId/reconcile", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const refundId = String(req.params.refundId);
+    if (!UUID.test(refundId)) return sendError(res, "invalid_payload", "Invalid refund id");
+    send(res, await reconcileRefund(makeDeps(admin.sc), makeFinance(admin.sc), { refundId, operatorUserId: admin.userId, reason: req.body?.reason, reference: req.body?.reference }));
   }));
 
   for (const action of ["hold", "release"] as const) {

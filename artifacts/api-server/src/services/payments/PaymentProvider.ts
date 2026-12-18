@@ -1005,7 +1005,41 @@ export interface ConfirmedFareMovement {
   occurredAt: string;
 }
 
+/** What a refund is looked for by: the key it was asked under, or a reference on record or named by a person. */
+export interface FindRefundRequest {
+  readonly intent: IntentHandle;
+  readonly requestKey: string;
+  readonly refundRef: string | null;
+}
+
+/** One refund of the charge, as the provider lists it. `requestKey` is null for one made by hand at the provider. */
+export interface SeenRefund {
+  readonly refundRef: string;
+  readonly state: RefundState;
+  readonly amount: Money;
+  readonly requestKey: string | null;
+}
+
+/** Everything the provider says about the refunds of one charge, read now. It sends nothing. */
+export interface RefundSearch {
+  /** The charge, read AFTER its refunds: money it says went back and no refund here explains was missed or is newer. */
+  readonly intent: PaymentIntentSnapshot;
+  /** The refund asked for. Null when none matches, or when more than one carries the key. */
+  readonly refund: RefundSnapshot | null;
+  readonly seen: readonly SeenRefund[];
+  /** False when the provider had more refunds than were read: what is missing then proves nothing. */
+  readonly complete: boolean;
+  /** The provider's own ids for the requests this was read with. */
+  readonly requestIds: readonly string[];
+  readonly checkedAt: string;
+}
+
 export interface PaymentProvider {
+  /**
+   * Look for a refund whose answer never came, for Finance to settle (bookingPayments/refundReconciliation.ts).
+   * Optional: without it nothing can be settled by hand.
+   */
+  findRefund?(req: FindRefundRequest): Promise<PaymentResult<RefundSearch>>;
   /** Authoritative settled operations for one native intent. Absence withholds posting. */
   readFareMovements?(intent: IntentHandle): Promise<readonly ConfirmedFareMovement[] | null>;
   /** Read the original intent behind a refund delivered without a companion intent event. */
@@ -1529,6 +1563,15 @@ export function isDisputeSnapshot(v: unknown): v is DisputeSnapshot {
   );
 }
 
+export function isRefundSearch(v: unknown): v is RefundSearch {
+  return (
+    isObject(v) && isPaymentIntentSnapshot(v["intent"]) && (v["refund"] === null || isRefundSnapshot(v["refund"])) && typeof v["complete"] === "boolean" &&
+    Array.isArray(v["seen"]) && v["seen"].every((s) => isObject(s) && nonEmpty(s["refundRef"]) && REFUND_STATES.includes(s["state"] as RefundState) &&
+      isMoney(s["amount"]) && (s["requestKey"] === null || nonEmpty(s["requestKey"]))) &&
+    Array.isArray(v["requestIds"]) && v["requestIds"].every(nonEmpty) && isIsoInstant(v["checkedAt"])
+  );
+}
+
 function isOnboardingLink(v: unknown): v is RecipientOnboardingLink {
   return isObject(v) && nonEmpty(v["recipientRef"]) && nonEmpty(v["url"]) && isIsoInstant(v["expiresAt"]);
 }
@@ -1779,8 +1822,26 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     }
   };
 
+  /** Optional, so it is not one of the operations every adapter answers; guarded like them. */
+  const findRefund = async (req: FindRefundRequest): Promise<PaymentResult<RefundSearch>> => {
+    try {
+      const refusal = precheck();
+      if (refusal) return refusal;
+      if (!isObject(req) || !isIntentHandle(req.intent) || !isIdempotencyKey(req.requestKey) || (req.refundRef !== null && !nonEmpty(req.refundRef))) {
+        return paymentFailed(id, "invalid_request", "a refund is looked for by its charge and the key it was asked under");
+      }
+      const answer: unknown = await (target["findRefund"] as (r: FindRefundRequest) => unknown).call(inner, req);
+      const refused = isObject(answer) && (answer["status"] === "failed" || answer["status"] === "unavailable") && isPaymentResultFor("refundPayment", answer);
+      if (refused || (isObject(answer) && answer["status"] === "ok" && isRefundSearch(answer["value"]))) return answer as unknown as PaymentResult<RefundSearch>;
+      return paymentFailed(id, "provider_error", "the provider adapter returned something that is not a refund search", true);
+    } catch (err) {
+      return paymentResultFromThrown(id, err);
+    }
+  };
+
   return Object.freeze({
     id,
+    ...(typeof target["findRefund"] === "function" && { findRefund }),
     capabilities: (): PaymentProviderCapabilities => {
       try {
         const method = target["capabilities"];

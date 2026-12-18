@@ -10,7 +10,9 @@
  * ── TWO STEPS, SO A PERSON CAN HOLD ONE ─────────────────────────────────────
  *   plan     for a period (YYYY-MM): each buddy's eligible earnings, per
  *            currency, become ONE `planned` payout row, and the payments in it
- *            are marked as included (so no payment is ever planned twice). A
+ *            are marked as included (so no payment is ever planned twice): each
+ *            only while it is unpaid and as it was read. When one is not, the
+ *            plan is taken back and the others wait for the next plan. A
  *            total under the minimum — or with NO configured minimum — is a
  *            `carried_forward` row instead, and its payments stay unincluded,
  *            so they roll into the next month's plan.
@@ -40,8 +42,8 @@
  * the owner's number for them.
  */
 import type { UnavailableReason } from "../PaymentProvider.js";
-import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord } from "./model.js";
+import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
+import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord, Write } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
@@ -95,8 +97,8 @@ export function netForRecipientMinor(p: BookingPaymentRecord): number {
  * says it counts as possibly sent: no refund and no hold may cross it. No worker resends an unanswered request.
  *
  * `updatedAt` beside it says when the provider was first asked. Both are written just before the request, and taken back
- * only when the first request was turned away. A run that stopped or died in between leaves them for Finance: nobody else
- * can tell that from a lost answer.
+ * by the run that wrote them, when it knows that it sent nothing: it stopped before the request, or the request was turned
+ * away. A run that died in between leaves them for Finance: nobody else can tell that from a lost answer.
  */
 const NO_ANSWER = "no_answer_recorded";
 
@@ -172,6 +174,45 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
   return { ...payout, amountMinor, adjustmentMinor: balance.value };
 }
 
+/**
+ * Make a planned payout that nobody has started to send `carried_forward` again, only as it was read. It gives up the
+ * month's key, so no later plan uses this payout again: nobody can send it after this, and it keeps its history.
+ */
+function takePlanBack(deps: PaymentSliceDeps, plan: Pick<MonthlyPayoutRecord, "id" | "updatedAt">): Promise<Write> {
+  return deps.store.transitionPayout(plan.id, ["planned"], { state: "carried_forward", idempotencyKey: `taken-back:${plan.id}`, bookingPaymentIds: [], carryReason: "charges_changed", updatedAt: stampAfter(plan.updatedAt, deps.now()) },
+    { failureCode: null, updatedAt: plan.updatedAt });
+}
+
+/**
+ * Whether a plan stands: every charge it lists is in it, at the amounts it was planned for, and no other. Another month's
+ * plan, a refund or a dispute may have got to one first. Then the plan is taken back, and only after that are the charges
+ * it did get let go. A payout that was taken back is never planned or sent again, so a charge is only ever let go from a
+ * payout that cannot leave, however late that write lands. Running the payout again finishes this for a worker that
+ * stopped half-way.
+ */
+async function settlePlan(deps: PaymentSliceDeps, payoutId: string): Promise<"stands" | "taken_back" | "unsettled"> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const tied = await deps.store.listPaymentsForPayout(payoutId);
+    const read = await deps.store.getPayout(payoutId);
+    if (!tied.ok || !read.ok || !read.value) return "unsettled";
+    const plan = read.value;
+    if (plan.state === "carried_forward") {
+      if (tied.value.length === 0) return "taken_back";
+      for (const p of tied.value) {
+        const freed = await deps.store.movePaymentToPayout(p, null, stampAfter(p.updatedAt, deps.now()));
+        if (!freed.ok && !freed.conflict) return "unsettled";
+      }
+      continue;
+    }
+    const whole = tied.value.length === plan.bookingPaymentIds.length && tied.value.every((p) => plan.bookingPaymentIds.includes(p.id)) &&
+      (plan.grossMinor == null || tied.value.reduce((sum, p) => sum + netForRecipientMinor(p), 0) === plan.grossMinor);
+    if (whole || plan.state !== "planned" || dispatchUncertain(plan)) return "stands";
+    const back = await takePlanBack(deps, plan);
+    if (!back.ok && !back.conflict) return "unsettled";
+  }
+  return "unsettled";
+}
+
 export interface PlanReportLine {
   readonly recipientPartyId: string;
   readonly currency: string;
@@ -207,6 +248,9 @@ async function payoutEligibilityRefusal(
   }
   return null;
 }
+
+const UNMARKED = (report: readonly PlanReportLine[]): SliceOutcome =>
+  refusal(503, "degraded_unavailable", "A payment could not be marked as planned; planning stopped part-way and can be re-run.", { report });
 
 /** PLAN the payouts for a period. Admin-triggered; idempotent per (recipient account, period, currency). */
 export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutPolicy, period: string): Promise<SliceOutcome> {
@@ -273,12 +317,16 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     const existing = await deps.store.findPayoutByKey(idempotencyKey);
     if (!existing.ok) return refusal(503, "degraded_unavailable", "Payouts could not be read; planning stopped part-way and can be re-run.", { report });
     if (existing.value && existing.value.state !== "carried_forward") {
-      // An earlier run stopped before it had marked every payment it planned. Left unmarked, one would be paid again next month.
-      for (const p of items.filter((x) => existing.value!.state === "planned" && existing.value!.bookingPaymentIds.includes(x.id))) {
-        const u = await deps.store.updatePayment(p.id, { payoutId: existing.value.id, updatedAt: now.toISOString() });
-        if (!u.ok) return refusal(503, "degraded_unavailable", "A payment could not be marked as planned; planning stopped part-way and can be re-run.", { report });
+      // An earlier run may have stopped before it had marked every payment it planned: finish it, or take it back.
+      // A payment that is in this payout by now is as it should be; one that is anywhere else, settlePlan sees.
+      const { id, state, bookingPaymentIds } = existing.value;
+      for (const p of items.filter((x) => state === "planned" && bookingPaymentIds.includes(x.id))) {
+        const u = await deps.store.movePaymentToPayout(p, id, stampAfter(p.updatedAt, now));
+        if (!u.ok && !u.conflict) return UNMARKED(report);
       }
-      report.push({ ...base, result: "skipped", reason: `already_${existing.value.state}`, payoutId: existing.value.id });
+      const plan = state === "planned" ? await settlePlan(deps, id) : "stands";
+      if (plan === "unsettled") return UNMARKED(report);
+      report.push({ ...base, result: "skipped", reason: plan === "stands" ? `already_${state}` : "charges_changed", payoutId: id });
       continue;
     }
 
@@ -310,17 +358,23 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
       failureCode: null,
       lastSnapshot: null,
       createdAt: existing.value?.createdAt ?? nowIso,
-      updatedAt: nowIso,
+      updatedAt: existing.value ? stampAfter(existing.value.updatedAt, now) : nowIso,
     };
     const w = existing.value
-      ? await deps.store.transitionPayout(rec.id, ["carried_forward"], rec)
+      ? await deps.store.transitionPayout(rec.id, ["carried_forward"], rec, { failureCode: null, updatedAt: existing.value.updatedAt })
       : await deps.store.insertPayout(rec);
-    if (!w.ok) return refusal(503, "degraded_unavailable", "A payout could not be recorded; planning stopped part-way and can be re-run.", { report });
+    if (!w.ok && !w.conflict) return refusal(503, "degraded_unavailable", "A payout could not be recorded; planning stopped part-way and can be re-run.", { report });
+    // Another run recorded this month for this Buddy first. It is that run's plan, and the other Buddies are still to do.
+    if (!w.ok) { report.push({ ...base, result: "skipped", reason: "planned_by_another_run", payoutId: existing.value?.id ?? null }); continue; }
     if (!carryReason) {
       for (const p of items) {
-        const u = await deps.store.updatePayment(p.id, { payoutId: rec.id, updatedAt: nowIso });
-        if (!u.ok) return refusal(503, "degraded_unavailable", "A payment could not be marked as planned; planning stopped part-way and can be re-run.", { report });
+        const u = await deps.store.movePaymentToPayout(p, rec.id, stampAfter(p.updatedAt, now));
+        if (!u.ok && !u.conflict) return UNMARKED(report);
+        // Not as this run read it. Another run of this month may have put it here, or it has changed: settlePlan sees which.
       }
+      const plan = await settlePlan(deps, rec.id);
+      if (plan === "unsettled") return UNMARKED(report);
+      if (plan === "taken_back") { report.push({ ...base, result: "skipped", reason: "charges_changed", payoutId: rec.id }); continue; }
     }
     report.push({ ...base, result: carryReason ? "carried_forward" : "planned", reason: carryReason, payoutId: rec.id });
   }
@@ -337,8 +391,8 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     let payout = r.value;
     if (!payout) { results.push({ payoutId: id, result: "not_found" }); continue; }
     if (payout.state !== "planned") {
-      // Running an ended payout again finishes what its last report left undone.
-      const unsettled = await settlePayout(deps, id);
+      // Running an ended payout again finishes what its last report left undone, and one that was taken back lets its charges go.
+      const unsettled = payout.state !== "carried_forward" ? await settlePayout(deps, id) : await settlePlan(deps, id) === "unsettled" ? { unresolved: "payout_not_settled" } : null;
       results.push({ payoutId: id, result: `skipped_${payout.state}`, ...(unsettled && { unresolved: unsettled.unresolved }) });
       continue;
     }
@@ -357,6 +411,16 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, result: canceled.ok ? "carried_forward" : "changed_concurrently", ...(unsettled && { unresolved: unsettled.unresolved }) });
       continue;
     }
+    if (checked === "payments_changed") {
+      // It holds other charges than it lists, so no run can ever send it: the plan is taken back, and they are let go. One
+      // that holds nothing stays, and so does one whose own charge was refunded or disputed, for Finance to look at.
+      const tied = await deps.store.listPaymentsForPayout(id), listed = payout.bookingPaymentIds;
+      if (tied.ok && tied.value.length > 0 && (tied.value.length !== listed.length || tied.value.some((p) => !listed.includes(p.id)))) {
+        const plan = await settlePlan(deps, id);
+        results.push({ payoutId: id, result: checked, ...(plan === "unsettled" && { unresolved: "payout_not_settled" }) });
+        continue;
+      }
+    }
     if (typeof checked === "string") { results.push({ payoutId: id, result: checked }); continue; }
     payout = checked;
     const askedAt = new Date(started).toISOString();
@@ -368,15 +432,21 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       const now = await deps.store.getPayout(id);
       return now.ok && now.value && !dispatchUncertain(now.value) ? {} : open;
     };
+    /** This run wrote the mark and knows that it sent nothing, so it takes it back, unless the row has been settled since. */
+    const unmark = () => deps.store.transitionPayout(payout.id, ["planned"], { failureCode: null, updatedAt: payout.updatedAt }, { failureCode: NO_ANSWER, updatedAt: askedAt });
+    const unsent = async (why: string) => {
+      const pending = await stillOpen();
+      results.push({ payoutId: id, result: "unresolved" in pending ? "outcome_unknown" : `retry_later:${why}`, ...pending });
+    };
     if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed", ...(await stillOpen()) }); continue; }
     const since = await checkedPayout(deps, payout);
     if (typeof since === "string" || since.amountMinor !== payout.amountMinor) {
-      const cleared = await deps.store.transitionPayout(id, ["planned"], { failureCode: null }, { failureCode: NO_ANSWER, updatedAt: askedAt });
-      results.push({ payoutId: id, result: typeof since === "string" ? since : "payments_changed", ...(!cleared.ok && open) });
+      await unmark();
+      results.push({ payoutId: id, result: typeof since === "string" ? since : "payments_changed", ...(await stillOpen()) });
       continue;
     }
     // Never send after the point at which Finance can resolve the marker.
-    if (deps.now().getTime() < started || deps.now().getTime() - started >= KEY_KEPT_MS) { results.push({ payoutId: id, result: "outcome_unknown", ...open }); continue; }
+    if (deps.now().getTime() < started || deps.now().getTime() - started >= KEY_KEPT_MS) { await unmark(); await unsent("clock_moved"); continue; }
     const res = await deps.provider.requestPayout({
       idempotencyKey: payout.idempotencyKey,
       kind: "payout",
@@ -400,12 +470,8 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, ...(released ? { result: `failed:${res.reason}` } : { result: `failed:${res.reason}:payments_not_released`, unresolved: "payout_not_settled" }) });
       continue;
     }
-    // Turned away at the first asking: nothing was sent, so the mark comes off, unless somebody has asked since.
-    if (res.status === "unavailable" && NEVER_TAKEN.has(res.reason)) {
-      await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: null, updatedAt: payout.updatedAt }, { failureCode: NO_ANSWER, updatedAt: askedAt });
-    }
-    const pending = await stillOpen();
-    results.push({ payoutId: id, result: "unresolved" in pending ? "outcome_unknown" : `retry_later:${res.reason}`, ...pending });
+    if (res.status === "unavailable" && NEVER_TAKEN.has(res.reason)) await unmark();
+    await unsent(res.reason);
   }
   return outcome(200, { results });
 }

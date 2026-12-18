@@ -379,7 +379,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
       booking, user, recipient, as,
       checkout: (by: Worker, expectedTotalMinor: number, tipMinor?: number) => by.call("buddy", "checkout", [{ ...as, expectedTotalMinor, tipMinor }]),
       confirm: (by: Worker) => by.call("buddy", "confirm", [{ ...as, paymentMethodRef: "fake_pm_card", returnUrl: null }]),
-      refund: (by: Worker, request: Json) => by.call("buddy", "refund", [{ ...as, actorIsAdmin: false, ...request }]),
+      /** `at` is the time the worker believes it is: past REFUND_LEASE_MS, a refund whose sender went quiet is sent again. */
+      refund: (by: Worker, request: Json, at?: string) => by.call("buddy", "refund", [{ ...as, actorIsAdmin: false, ...request }], at),
       /** Seeded: the Buddy handed over after `agreedMinor` of the service and Finance holds the booking. Returns the Finance person. */
       async handedOver(agreedMinor: number, tipMinor = 0, milestones: Array<{ id: string; label: string; amountMinor: number }> = []) {
         await db.query("UPDATE public.rent_buddy_profiles SET hourly_rate_usd=$2::numeric/200 WHERE user_id=$1", [user, p.service]);

@@ -21,6 +21,8 @@
  *        https://api.stripe.com through fetch (trapped here)
  *   SC7  the registry: `stripe` is registered UNCERTIFIED — every operation is
  *        provider_not_certified unless a certification run with a test key
+ *   SC8  looking a refund up for Finance: found by its key or a named reference,
+ *        every page read, what is not proven is said, and nothing is ever sent
  *
  * Run: node --import tsx/esm --test src/test/stripeConnectProvider.test.ts
  */
@@ -543,5 +545,64 @@ describe("SC7 — registered, UNCERTIFIED: no route can reach it", () => {
     if (run.ok) { assert.equal(run.kind, "adapter"); assert.equal(run.certified, false); assert.equal(run.provider.id, "stripe"); }
     const live = resolvePaymentProvider(env({ STRIPE_SECRET_KEY: "sk_live_x", PAYMENTS_ALLOW_LIVE: "true" }), undefined, { certificationRun: true });
     assert.equal(live.ok, false);
+  });
+});
+
+// ── SC8 ──────────────────────────────────────────────────────────────
+describe("SC8 — looking a refund up", () => {
+  async function charged(key: string) {
+    const w = world(), recipient = await onboard(w.provider, w.sim, key);
+    w.sim.control.verifyAccount(recipient);
+    const pi = okValue(await w.provider.createPaymentIntent(await buildCharge({ key, recipientRef: recipient })), "create");
+    const intent = intentHandle(pi);
+    okValue(await w.provider.confirmPaymentIntent({ idempotencyKey: `${key}-c`, intent, paymentMethodRef: "pm", returnUrl: null }), "confirm");
+    const refund = (requestKey: string, amountMinor: number) => w.provider.refundPayment({
+      idempotencyKey: requestKey, intent, amountMinor, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false });
+    const find = async (requestKey: string, refundRef: string | null = null) => okValue(await w.provider.findRefund!({ intent, requestKey, refundRef }), "find");
+    return { ...w, recipient, intent, refund, find };
+  }
+
+  it("finds the refund by the key it was asked under, with what the charge says and Stripe's own request ids", async () => {
+    const c = await charged("f1");
+    const made = okValue(await c.refund("key-a", 100), "refund") as RefundSnapshot;
+    okValue(await c.refund("key-b", 200), "refund");
+    const from = c.sim.requests.length;
+    const found = await c.find("key-a");
+    assert.equal(found.refund?.refundRef, made.refundRef);
+    assert.deepEqual([found.seen.map((r) => [r.requestKey, r.amount.amountMinor]), found.complete, found.intent.amountRefundedMinor], [[["key-b", 200], ["key-a", 100]], true, 300]);
+    assert.ok(found.requestIds.length >= 2);
+    const sent = c.sim.requests.slice(from);
+    assert.ok(sent.every((r) => r.method === "GET"), "a look-up sends nothing");
+    assert.ok(sent.filter((r) => r.path.startsWith("/v1/refunds")).every((r) => r.headers["Stripe-Account"] === c.recipient), "on the Buddy's account");
+  });
+
+  it("a refund made by hand is found only by the reference a person names, and one that is not there is not found", async () => {
+    const c = await charged("f2");
+    const byHand = c.sim.control.refundByHand(c.intent.intentRef, 150);
+    assert.equal((await c.find("key-a")).refund, null);
+    const named = await c.find("key-a", byHand);
+    assert.deepEqual([named.refund?.refundRef, named.seen.map((r) => r.requestKey)], [byHand, [null]]);
+    assert.equal((await c.find("key-a", "re_unknown")).refund, null);
+  });
+
+  it("reads every page, and says so when it could not read them all", async () => {
+    const c = await charged("f3");
+    const first = okValue(await c.refund("key-first", 1), "refund") as RefundSnapshot;
+    for (let i = 0; i < 230; i++) c.sim.control.refundByHand(c.intent.intentRef, 1);
+    const all = await c.find("key-first");
+    assert.deepEqual([all.refund?.refundRef, all.seen.length, all.complete], [first.refundRef, 231, true]);
+    for (let i = 0; i < 800; i++) c.sim.control.refundByHand(c.intent.intentRef, 1);
+    const cut = await c.find("key-first");
+    assert.deepEqual([cut.refund, cut.complete], [null, false], "missing from an unfinished list proves nothing");
+  });
+
+  it("an answer that is not a refund list, or a Stripe that cannot be reached, settles nothing", async () => {
+    const c = await charged("f4");
+    c.sim.control.failNext(503);
+    assert.equal((await c.provider.findRefund!({ intent: c.intent, requestKey: "key-a", refundRef: null })).status, "unavailable");
+    for (const body of [{ data: [] }, { has_more: false }, { data: [], has_more: true }, { data: [{ id: "re_1", object: "refund" }], has_more: false }]) {
+      const odd = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0, transport: async (r) => r.path.startsWith("/v1/refunds") ? { status: 200, body } : c.sim.transport(r) });
+      assert.notEqual((await odd.findRefund!({ intent: c.intent, requestKey: "key-a", refundRef: null })).status, "ok", JSON.stringify(body));
+    }
   });
 });

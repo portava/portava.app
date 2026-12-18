@@ -146,8 +146,9 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
     return data;
   },
   /** Finance's decision and the refund it leaves owed, in the order of POST /rent-a-buddy/admin/segment-settlements/:id. */
-  settle: async (args: Record<string, unknown>, exactFee = true) => {
-    const settling = exactFee ? buddyDeps : { ...buddyDeps, provider: { ...buddyDeps.provider, capabilities: () => ({ ...FAKE_CAPABILITIES, exactPlatformFeeReturn: false }) } };
+  settle: async (args: Record<string, unknown>, exactFee = true, at?: string) => {
+    const own = at ? { ...buddyDeps, now: () => new Date(at) } : buddyDeps;
+    const settling = exactFee ? own : { ...own, provider: { ...buddyDeps.provider, capabilities: () => ({ ...FAKE_CAPABILITIES, exactPlatformFeeReturn: false }) } };
     const decide = () => commands["rpc"]!("rab_review_segment_correction", args) as Promise<any>;
     const decision = await decide();
     const refund = await settleReviewedSegment(settling, { bookingId: String(args["p_booking"]), adminUserId: String(args["p_admin"]) }, decision);

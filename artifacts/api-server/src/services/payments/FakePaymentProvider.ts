@@ -116,7 +116,9 @@ import {
   type RecipientOnboardingLinkRequest,
   type RecipientOnboardingState,
   type RecipientSnapshot,
+  type FindRefundRequest,
   type RefundPaymentRequest,
+  type RefundSearch,
   type RefundSnapshot,
   type RequestPayoutRequest,
   type ReturnPlatformFeeRequest,
@@ -853,6 +855,19 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
         current.recipientRef!==snapshot.recipientRef || current.amount.amountMinor!==snapshot.amount.amountMinor ||
         current.amount.currency!==snapshot.amount.currency) return null;
       return fareRefundRequests.get(snapshot.refundRef)??null;
+    },
+    async findRefund(req: FindRefundRequest): Promise<PaymentResult<RefundSearch>> {
+      const refused = gate("getPaymentIntent");
+      if (refused) return refused;
+      const r = findIntent(req.intent);
+      if (isRefusal(r)) return r;
+      const at = tick(), of = [...refunds.values()].filter((x) => x.intentRef === r.intentRef).reverse(), asked = of.filter((x) => x.requestKey === req.requestKey);
+      const refund = (asked.length === 1 ? asked[0] : asked.length === 0 ? of.find((x) => x.refundRef === req.refundRef) : null) ?? null;
+      return paymentOk(id, {
+        intent: { ...intentSnapshot(r), updatedAt: at }, refund: refund && { ...refund, updatedAt: at },
+        seen: of.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null })),
+        complete: true, requestIds: [nextRef("req")], checkedAt: at,
+      });
     },
     async readRefundParent(snapshot: RefundSnapshot) {
       const refund=refunds.get(snapshot.refundRef), parent=intents.get(snapshot.intentRef);

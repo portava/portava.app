@@ -130,7 +130,7 @@ export function projectPayoutSnapshot(s: PayoutSnapshot | null | undefined): Pay
   } as unknown as PayoutSnapshot;
 }
 
-function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
+export function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
   const currency = String(r["currency"]);
   return {
     id: String(r["id"]),
@@ -239,7 +239,7 @@ function toRecipient(r: Record<string, unknown>): RecipientRecord {
   };
 }
 
-function toRefund(r: Record<string, unknown>): RefundRecord {
+export function toRefund(r: Record<string, unknown>): RefundRecord {
   return {
     id: String(r["id"]),
     bookingPaymentId: String(r["booking_payment_id"]),
@@ -457,6 +457,10 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     updatePaymentIfUnchanged: (id, held, patch) =>
       touched(unchanged(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id), held).select("id"), true), // zero rows = another write landed first (F1)
+    movePaymentToPayout: (held, payoutId, updatedAt) => {
+      const q = unchanged(sc.from("rent_buddy_booking_payments").update({ payout_id: payoutId, updated_at: updatedAt }).eq("id", held.id), held);
+      return touched((held.payoutId === null ? q.is("payout_id", null) : q.eq("payout_id", held.payoutId)).select("id"), true); // zero rows = it changed, or another payout has it
+    },
     releasePayoutPayments: async (payoutId, updatedAt) => {
       const r = await touched(sc.from("rent_buddy_booking_payments").update({ payout_id: null, updated_at: updatedAt }).eq("payout_id", payoutId).select("id"), true);
       return r.ok || !r.conflict ? r : writeOk; // zero rows = every payment was already let go

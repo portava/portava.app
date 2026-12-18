@@ -293,6 +293,12 @@ export interface BookingPaymentStore {
    */
   updatePaymentIfUnchanged(id: string, held: PaymentCasKey, patch: Partial<BookingPaymentRecord>): Promise<Write>;
   /**
+   * Tie a payment to a payout, or let it go (null), only while it is exactly as it was read: the same compare-and-set as
+   * updatePaymentIfUnchanged, and still in `held.payoutId` (null: in none). `conflict: true` when it is not, so a charge
+   * that another month's plan has taken is never moved.
+   */
+  movePaymentToPayout(held: PaymentCasKey & Pick<BookingPaymentRecord, "id" | "payoutId">, payoutId: string | null, updatedAt: string): Promise<Write>;
+  /**
    * Let go of every payment that is still in this payout, in one statement. One that is already in another payout is
    * not touched, and finding none is not a failure.
    */

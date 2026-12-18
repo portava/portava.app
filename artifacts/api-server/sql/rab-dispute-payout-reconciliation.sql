@@ -24,10 +24,12 @@
 --   payout_paid_after_return    the row says paid, and its return is booked
 --   payout_return_not_owed      a return is booked and the payout is not: the payee was credited twice, usually because
 --                               the booking was also reversed by hand
---   charge_in_ended_payout      a charge still tied to a payout that ended, so no plan will pick it up
+--   charge_in_ended_payout      a charge still tied to a payout that ended, or whose plan was taken back, so no plan will
+--                               pick it up. Run the payout that the charge's payout_id names: it sends nothing, and lets the charge go.
 --   charge_not_in_its_payout    a live or paid payout lists this charge, and the charge is not tied to it. If the payout
---                               is still planned, plan the same month again: that ties it. Do not plan a later month
---                               first, because that would pay the charge again.
+--                               is still planned, plan the same month again: that ties it. If it stays listed here, run the
+--                               payout: it sends nothing, takes the plan back and lets its other charges go.
+--   charge_not_listed           a charge is tied to a planned or held payout that does not list it. Run that payout, as above.
 --   unsent_payout_changed       a planned or held payout whose charges no longer add up to it (a dispute, or a refund since):
 --                               dispatch recalculates disputes and offsets, while changed refunds require review
 --   payouts_exceed_payable      the payouts not yet booked add up to more than the payee is owed (by this much)
@@ -97,11 +99,14 @@ SELECT 'payout', x.finding, o.id::text, o.payout_ref, o.currency, o.amount_minor
  WHERE x.found
 UNION ALL
 SELECT 'payout', 'charge_in_ended_payout', p.id::text, o.payout_ref, p.currency, p.amount_captured_minor - p.amount_refunded_minor, p.updated_at
-  FROM public.rent_buddy_booking_payments p JOIN payouts o ON o.id = p.payout_id WHERE o.state IN ('failed', 'returned', 'canceled')
+  FROM public.rent_buddy_booking_payments p JOIN payouts o ON o.id = p.payout_id WHERE o.state IN ('failed', 'returned', 'canceled', 'carried_forward')
 UNION ALL
 SELECT 'payout', 'charge_not_in_its_payout', p.id::text, o.payout_ref, p.currency, p.amount_captured_minor - p.amount_refunded_minor, p.updated_at
   FROM payouts o JOIN public.rent_buddy_booking_payments p ON p.id = ANY (o.booking_payment_ids)
  WHERE o.state IN ('planned', 'held', 'requested', 'pending', 'in_transit', 'paid') AND p.payout_id IS DISTINCT FROM o.id
+UNION ALL
+SELECT 'payout', 'charge_not_listed', p.id::text, o.payout_ref, p.currency, p.amount_captured_minor - p.amount_refunded_minor, p.updated_at
+  FROM public.rent_buddy_booking_payments p JOIN payouts o ON o.id = p.payout_id WHERE o.state IN ('planned', 'held') AND NOT (p.id = ANY (o.booking_payment_ids))
 UNION ALL
 SELECT 'payout', 'payouts_exceed_payable', o.recipient_party_id::text, NULL, o.currency, sum(o.amount_minor)::bigint - coalesce(b.minor, 0), min(o.created_at)
   FROM payouts o LEFT JOIN payable b ON b.party = o.recipient_party_id AND b.currency = o.currency

@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 
+import { REFUND_LEASE_MS } from "../../services/payments/bookingPayments/refunds.ts";
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, type World } from "./paidChangeWorld.ts";
 
@@ -42,8 +43,8 @@ describe("a reviewed refund returns the fee Finance approved", { skip: !HAVE_DB 
   afterEach(async () => { await w?.close(); });
 
   /** Finance records the decision, as the route does, and asks for what it leaves owed. The same call again is a repeat. */
-  const settle = (by = worker, taxCredit = 280, exactFee = true) => by.call("settle", { p_admin: finance, p_booking: maya.booking, p_payment: payment, p_delivered: [],
-    p_tax_credit: taxCredit, p_tax_reference: "credit-1", p_reference: "partial", p_due: 1200 }, exactFee);
+  const settle = (by = worker, taxCredit = 280, exactFee = true, at?: string) => by.call("settle", { p_admin: finance, p_booking: maya.booking, p_payment: payment, p_delivered: [],
+    p_tax_credit: taxCredit, p_tax_reference: "credit-1", p_reference: "partial", p_due: 1200 }, exactFee, at);
   const movements = () => w.operations.filter((o) => (o.method === "refundPayment" || o.method === "returnPlatformFee") && o.outcome.startsWith("ok")).map((o) => o.method);
   async function money() {
     const { attempt_no: _a, currency: _c, ...stored } = (await maya.stored()).payments[0] as Record<string, unknown>;
@@ -66,7 +67,8 @@ describe("a reviewed refund returns the fee Finance approved", { skip: !HAVE_DB 
       await assert.rejects(settle());
       const next = await w.worker();
       await w.deliver(next);
-      await settle(next);
+      // Once the dead worker can no longer be waiting for its answer (REFUND_LEASE_MS).
+      await settle(next, 280, true, new Date(Date.now() + REFUND_LEASE_MS + 5_000).toISOString());
       await w.deliver(next);
       assert.equal((await settle(next)).state, "reconciled");
       assert.deepEqual(await money(), SETTLED);

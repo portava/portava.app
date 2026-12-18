@@ -115,6 +115,8 @@ import {
   type RecipientOnboardingState,
   type RecipientSnapshot,
   type RefundPaymentRequest,
+  type RefundSearch,
+  type FindRefundRequest,
   type RefundReason,
   type RefundSnapshot,
   type RefundState,
@@ -209,6 +211,8 @@ export interface StripeRequest {
 export interface StripeResponse {
   readonly status: number;
   readonly body: unknown;
+  /** Stripe's id for the request (its `Request-Id` header), kept as evidence of what was read. */
+  readonly requestId?: string | null;
 }
 
 export type StripeTransport = (req: StripeRequest) => Promise<StripeResponse>;
@@ -230,7 +234,7 @@ export const fetchStripeTransport: StripeTransport = async (req) => {
   } catch {
     body = null;
   }
-  return { status: res.status, body };
+  return { status: res.status, body, requestId: res.headers.get("request-id") };
 };
 
 export interface StripeConnectProviderOptions {
@@ -272,6 +276,9 @@ const metaInt = (m: Obj, k: string): number | null => {
   const n = Number(v);
   return Number.isSafeInteger(n) ? n : null;
 };
+
+/** The most pages of refunds read for one charge. Past them the search says it is not complete. */
+const REFUND_PAGES = 10;
 
 const STRIPE_INTENT_STATES: readonly PaymentIntentState[] = [
   "requires_payment_method", "requires_confirmation", "requires_action", "processing", "requires_capture", "succeeded", "canceled",
@@ -325,7 +332,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const send = async (
     method: "GET" | "POST",
     path: string,
-    params: { form?: Array<[string, string]>; query?: Array<[string, string]>; account?: string | null; idempotencyKey?: string | null } = {},
+    params: { form?: Array<[string, string]>; query?: Array<[string, string]>; account?: string | null; idempotencyKey?: string | null; /** Filled with Stripe's id for each request it answered. */ requestIds?: string[] } = {},
   ): Promise<Call> => {
     const key = secretKey();
     if (typeof key !== "string") return { ok: false, refusal: key, status: 0, error: null };
@@ -339,7 +346,10 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     } catch {
       return { ok: false, refusal: paymentUnavailable(id, "provider_unreachable", "Stripe could not be reached", true), status: 0, error: null };
     }
-    if (res.status >= 200 && res.status < 300 && isObj(res.body)) return { ok: true, body: res.body };
+    if (res.status >= 200 && res.status < 300 && isObj(res.body)) {
+      if (res.requestId && /^[A-Za-z0-9_-]{1,100}$/.test(res.requestId)) params.requestIds?.push(res.requestId);
+      return { ok: true, body: res.body };
+    }
     const error = isObj(res.body) && isObj(res.body["error"]) ? (res.body["error"] as Obj) : null;
     return { ok: false, refusal: refusalOf(res.status, error), status: res.status, error };
   };
@@ -415,16 +425,16 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const malformed = (what: string) => paymentFailed(id, "provider_error", `Stripe answered with a ${what} this adapter cannot read, or one this platform did not create`, true);
 
   /** The intent with its charge expanded and the platform's application fee read: the only way to know the refunded and fee counters. */
-  const readIntentFull = async (h: IntentHandle, updatedAt = nowIso(), onFee?: (feeId: string) => unknown): Promise<PaymentResult<PaymentIntentSnapshot>> => {
+  const readIntentFull = async (h: IntentHandle, updatedAt = nowIso(), onFee?: (feeId: string) => unknown, requestIds?: string[]): Promise<PaymentResult<PaymentIntentSnapshot>> => {
     if (h.chargeModel !== "direct" || !h.recipientRef) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
-    const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge"]], account: h.recipientRef });
+    const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge"]], account: h.recipientRef, requestIds });
     if (!r.ok) return r.refusal;
     const charge = isObj(r.body["latest_charge"]) ? r.body["latest_charge"] : null;
     let fee: FeeFacts = { collectedMinor: 0, refundedMinor: 0 };
     const feeId = charge ? str(charge["application_fee"]) : null;
     if (feeId) {
       // Application fees live on the PLATFORM's account: no Stripe-Account header.
-      const f = await send("GET", `/v1/application_fees/${encodeURIComponent(feeId)}`);
+      const f = await send("GET", `/v1/application_fees/${encodeURIComponent(feeId)}`, { requestIds });
       if (!f.ok) return f.refusal;
       onFee?.(feeId);
       fee = { collectedMinor: int(f.body["amount"]) ?? 0, refundedMinor: int(f.body["amount_refunded"]) ?? 0 };
@@ -702,6 +712,39 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         // let an event from before the look-up replace what was found.
       }, (made ? lookedAt : isoFromUnix(r.body["created"])) ?? nowIso());
       return snap ? paymentOk(id, snap) : malformed("refund");
+    },
+
+    async findRefund(req: FindRefundRequest): Promise<PaymentResult<RefundSearch>> {
+      const { intent: h } = req, account = h.recipientRef;
+      if (h.chargeModel !== "direct" || !account) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
+      // In whole seconds, like Stripe's events: one made after this reading is then never older than it.
+      const at = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso();
+      const requestIds: string[] = [], listed: Obj[] = [];
+      let complete = false;
+      // Stripe lists the refunds of ONE charge, newest first, a hundred at a time.
+      for (let page = 0, after: string | null = null; page < REFUND_PAGES && !complete; page++) {
+        const list: Call = await send("GET", "/v1/refunds", { query: [["payment_intent", h.intentRef], ["limit", "100"], ...(after ? [["starting_after", after] as [string, string]] : [])], account, requestIds });
+        if (!list.ok) return list.refusal;
+        const data = Array.isArray(list.body["data"]) ? (list.body["data"] as unknown[]).filter(isObj) : null;
+        // Stated, not assumed: a list that does not say whether it ended has not been read to its end.
+        if (!data || typeof list.body["has_more"] !== "boolean") return malformed("list of refunds");
+        listed.push(...data);
+        complete = list.body["has_more"] === false;
+        after = str(data.at(-1)?.["id"]);
+        if (!complete && !after) return malformed("list of refunds");
+      }
+      const read = await readIntentFull(h, at, undefined, requestIds);
+      if (read.status !== "ok") return read.status === "failed" || read.status === "unavailable" ? read : malformed("payment intent");
+      const whole = { feeRefundedMinor: 0, fullyRefunded: read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor };
+      const refunds = listed.map((r) => refundSnapshot(r, account, whole, at));
+      if (!refunds.every((r): r is RefundSnapshot => r !== null && r.intentRef === h.intentRef)) return malformed("refund");
+      const asked = refunds.filter((r) => r.requestKey === req.requestKey);
+      return paymentOk(id, {
+        intent: read.value,
+        refund: (asked.length === 1 ? asked[0] : asked.length === 0 && req.refundRef ? refunds.find((r) => r.refundRef === req.refundRef) : null) ?? null,
+        seen: refunds.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null })),
+        complete, requestIds, checkedAt: at,
+      });
     },
 
     async returnPlatformFee(req: ReturnPlatformFeeRequest): Promise<PaymentResult<PaymentIntentSnapshot>> {
