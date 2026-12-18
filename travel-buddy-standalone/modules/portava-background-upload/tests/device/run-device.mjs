@@ -74,9 +74,14 @@ const harness = {
     log(`stored ${name}: ${bytes.length} bytes sha256 ${sha(bytes)}`);
     return { size: bytes.length, matches: bytes.length === length && sha(bytes) === sha(want) };
   },
-  async aborted({ name }) {
-    for (let i = 0; i < 50 && !incomplete.has(name); i++) await sleep(100);
-    return { aborted: incomplete.has(name) };
+  // adb's tunnel can hold the whole object, so the disconnect may only be seen
+  // once the slow reader has drained it. The outcome that matters is Storage's.
+  async 'never-stored'({ name }) {
+    for (let i = 0; i < 450 && !incomplete.has(name) && !accepted.has(name); i++) await sleep(100);
+    await sleep(500);
+    const { status } = await fetch(new URL(`/storage/v1/object/${BUCKET}/${name}`, STORAGE), { headers: auth });
+    log(`cancelled ${name}: disconnected=${incomplete.has(name)} accepted=${accepted.has(name)} lookup=${status}`);
+    return { absent: incomplete.has(name) && !accepted.has(name) && status >= 400 && status < 500 };
   },
   async 'tap-cancel'() { await tapCancel(); return {}; },
   async home({ name }) {
