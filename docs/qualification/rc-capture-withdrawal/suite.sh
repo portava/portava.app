@@ -33,7 +33,7 @@ case "$ARM" in
     [ "$(count fail)" = 0 ] && [ "$(count skipped)" = 0 ] && [ "$(count todo)" = 0 ] && [ "$(count pass)" -gt 0 ] || fail "something did not run or did not pass"
     ! grep -qE '^ *(not )?ok .* # (SKIP|TODO)' "$TAP" || fail "a case was skipped"
     if [ "$ARM" = after ]; then
-      for need in I7 F8 F15 F16 F19 F21 F24 F25 F26 F27 F28 F29 F30 N1 N2 S1 S2; do grep -qE "^ *ok .* - $need " "$TAP" || fail "$need did not run"; done
+      for need in I7 F8 F15 F16 F19 F21 F24 F25 F26 F27 F28 F29 F30 F31 F32 F33 N1 N2 S1 S2; do grep -qE "^ *ok .* - $need " "$TAP" || fail "$need did not run"; done
     fi
     echo "$ARM: $(count pass) passed, 0 failed, 0 skipped" ;;
   *) echo "suite: unknown arm $ARM" >&2; exit 2 ;;

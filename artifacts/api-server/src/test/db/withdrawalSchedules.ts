@@ -21,16 +21,19 @@ export type Door = typeof DOORS[number];
 /** A worker from before 4385, as this revision can imitate one; PAID_CHANGE_OLDER_WORKER names a real one. */
 export const UNNAMED = { PAID_CHANGE_CLAIMS_UNNAMED: "1" };
 
+/** `validFor`: the carrier's confirmation runs out after so many seconds, and the time to pay with it. */
+type On = { trip?: string; hour?: number; limit?: number; validFor?: number };
 /** One payment Ben approved and gave permission for: USD 12.00, on a trip of its own unless one is given. Nothing is held yet. */
-export async function approvedPayment(w: World, by: Worker, title: string, on: { trip?: string; hour?: number; limit?: number } = {}) {
+export async function approvedPayment(w: World, by: Worker, title: string, on: On = {}) {
   const trip = on.trip ?? await w.newTrip();
   const day = await w.day(title, { currency: "USD", hour: on.hour ?? 1, budget: 5000, crew: ["ana", "ben"], trip });
   const booking = await day.offer({ shares: { ben: 1200 } });
-  await booking.share({ ben: on.limit ?? 1200 }); await booking.agree(); booking.confirm(title.toLowerCase().replaceAll(" ", "-"));
+  await booking.share({ ben: on.limit ?? 1200 }); await booking.agree();
+  booking.confirm(title.toLowerCase().replaceAll(" ", "-"), on.validFor ? { valid_until: Math.floor(Date.now() / 1000) + on.validFor } : {});
   return { ...payment(w, booking, await w.authorize(by, booking, "ben"), trip), day };
 }
 /** The same, and the processor holds the money. */
-export async function heldPayment(w: World, by: Worker, title: string, on: { trip?: string; hour?: number; limit?: number } = {}) {
+export async function heldPayment(w: World, by: Worker, title: string, on: On = {}) {
   const p = await approvedPayment(w, by, title, on);
   assert.deepEqual(await p.act("place_hold", by), { state: "held" });
   return p;
@@ -199,7 +202,14 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
     if (!opts.fenced) return log;
 
     // Whatever happened, a fresh look can always settle it: capture again, or have the carrier let it go.
-    if (await unresolved()) say(`capture again: ${JSON.stringify(await p.act("capture", other))}`);
+    if (await unresolved()) {
+      // Where the processor still holds the money, looking settles nothing, and what the payer is offered is what he gets.
+      // Anywhere else a look would settle it, so there the retry comes first.
+      const seen = (await w.standing(p.instruction))?.state === "requires_capture" ? await p.row(other) : null;
+      const again = await p.act("capture", other);
+      say(`capture again: ${JSON.stringify(again)}`);
+      if (seen) assert.equal(again?.state === "captured", seen.can_capture, `offered ${seen.can_capture}, ${seen.capture_blocked ?? "not blocked"}:\n${story()}`);
+    }
     if (await unresolved()) say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
     assert.equal(await unresolved(), false, `still unresolved:\n${story()}`);
     await w.deliver(other, { duplicates: 1 });
