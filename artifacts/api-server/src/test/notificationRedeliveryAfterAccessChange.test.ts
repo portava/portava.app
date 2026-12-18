@@ -45,6 +45,10 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
 import { PushRetryQueue, _setTestSendPush } from "../lib/pushRetryQueue.js";
+import { _setTestRetryAudience as _allowRetryAudience } from "../lib/pushRetryQueue.js";
+// The fakes in this file do not model accounts, blocks or trips. The retry's audience check is
+// exercised with the real readers in notificationCutover.db.test.ts (S8) and by name below.
+_allowRetryAudience(async () => true);
 import notificationsRouter from "../routes/notifications.js";
 
 const ALICE = "ee000000-0000-4000-8000-00000000000a";
@@ -404,6 +408,9 @@ describe("PushRetryQueue — a retry is not delivered to a token another account
         }],
         notification_devices: devices,
         profiles,
+        // The notice these retries belong to is still in the inbox. A retry for
+        // a notice that is dismissed, expired or gone is not sent at all.
+        notifications: [{ id: "n1", dismissed_at: null, expires_at: null }],
       },
       updated,
       failOn,

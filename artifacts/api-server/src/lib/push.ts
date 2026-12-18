@@ -104,11 +104,24 @@ export async function sendPushNotification(
     fetchImpl?: typeof fetch;
   },
 ): Promise<PushResult> {
-  const valid = tokens.filter(
+  const all = tokens.filter(
     (t): t is string =>
       typeof t === "string" && t.startsWith("ExponentPushToken["),
   );
+  if (all.length <= PUSH_MAX_MESSAGES_PER_REQUEST) return sendOnePushRequest(all, payload, opts);
+  const parts: Array<{ tokens: string[]; result: PushResult }> = [];
+  for (let i = 0; i < all.length; i += PUSH_MAX_MESSAGES_PER_REQUEST) {
+    const batch = all.slice(i, i + PUSH_MAX_MESSAGES_PER_REQUEST);
+    parts.push({ tokens: batch, result: await sendOnePushRequest(batch, payload, opts) });
+  }
+  return mergePushResults(parts);
+}
 
+async function sendOnePushRequest(
+  valid: string[],
+  payload: PushPayload,
+  opts?: { fetchImpl?: typeof fetch },
+): Promise<PushResult> {
   if (valid.length === 0) return { sent: 0, errors: [] };
 
   const messages = valid.map((to) => ({
@@ -131,11 +144,12 @@ export async function sendPushNotification(
   const doFetch = opts?.fetchImpl ?? _testFetch ?? fetch;
 
   try {
-    const res = await doFetch(EXPO_PUSH_URL, {
+    const res = await withinPushTimeout((signal) => doFetch(EXPO_PUSH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(messages),
-    });
+      signal,
+    }));
 
     if (!res.ok) {
       logger.warn({ status: res.status }, "expo push: non-2xx response");
@@ -147,8 +161,9 @@ export async function sendPushNotification(
 
     let tickets: PushTicket[] = [];
     try {
-      const json = await res.json() as { data?: PushTicket[] };
-      tickets = json.data ?? [];
+      const json = await withinPushTimeout(() => res.json()) as { data?: PushTicket[] };
+      if (!Array.isArray(json?.data) || json.data.length < valid.length) return withoutTickets(valid, json?.data);
+      tickets = json.data;
     } catch {
       logger.warn("expo push: failed to parse response body");
       return { sent: valid.length, errors: [], unconfirmed: true };
@@ -237,4 +252,83 @@ export function pushEvidence(result: PushResult): { pushTicketAccepted?: true; p
   return result.sent > 0 && !result.unconfirmed && !result.refusedStatus ? {
     pushTicketAccepted: true, ...(result.ticketIds?.length ? { pushTicketIds: result.ticketIds } : {}),
   } : {};
+}
+
+/**
+ * How long one exchange with the provider may take. It must stay well under
+ * the retry worker's two-minute stale-claim threshold: a reply that outlives
+ * the claim is discarded by the claim nonce, the attempt is never counted,
+ * and the same push is sent again on every recovery, without end.
+ * A request that times out has an unknown outcome and is retried like any
+ * other network failure.
+ */
+export const PUSH_REQUEST_TIMEOUT_MS = 20_000;
+let pushRequestTimeoutMs = PUSH_REQUEST_TIMEOUT_MS;
+
+/** Shorten the provider timeout in tests. Pass null to restore it. */
+export function _setTestPushTimeoutMs(ms: number | null): void {
+  pushRequestTimeoutMs = ms ?? PUSH_REQUEST_TIMEOUT_MS;
+}
+
+// The race does not depend on the fetch implementation honouring the signal.
+async function withinPushTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const limit = pushRequestTimeoutMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`push provider did not answer within ${limit} ms`);
+      controller.abort(error);
+      reject(error);
+    }, limit);
+  });
+  try {
+    return await Promise.race([run(controller.signal), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Expo accepts at most this many messages in one request and refuses a larger one whole. */
+export const PUSH_MAX_MESSAGES_PER_REQUEST = 100;
+
+export interface PushResult {
+  /** Set only when a send was split: the addresses of the requests that asked to be retried. */
+  retryTokens?: string[];
+  /** A 2xx reply that carried fewer tickets than messages. What happened to the rest is unknown. */
+  ticketsMissing?: number;
+}
+
+/**
+ * A 2xx reply with no ticket for some message says nothing about that message.
+ * It is reported like an unreadable body (unconfirmed), never as accepted, and
+ * not retried, because the provider may have taken it.
+ */
+function withoutTickets(valid: string[], data: unknown): PushResult {
+  const seen = Array.isArray(data) ? data.length : 0;
+  logger.warn({ messages: valid.length, tickets: seen }, "expo push: reply carried fewer tickets than messages");
+  return { sent: valid.length, errors: [], unconfirmed: true, ticketsMissing: valid.length - seen };
+}
+
+function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>): PushResult {
+  const merged: PushResult = { sent: 0, errors: [] };
+  const ticketIds: string[] = [];
+  const retryTokens: string[] = [];
+  const refused = parts.filter((p) => p.result.refusedStatus !== undefined);
+  for (const { tokens, result } of parts) {
+    merged.errors.push(...result.errors);
+    ticketIds.push(...(result.ticketIds ?? []));
+    if (result.retryable) {
+      retryTokens.push(...tokens);
+      merged.retryAfterMs = Math.max(merged.retryAfterMs ?? 0, result.retryAfterMs ?? 0) || undefined;
+      continue;
+    }
+    if (result.refusedStatus === undefined) merged.sent += result.sent;
+    if (result.unconfirmed) merged.unconfirmed = true;
+    if (result.ticketsMissing) merged.ticketsMissing = (merged.ticketsMissing ?? 0) + result.ticketsMissing;
+  }
+  if (ticketIds.length) merged.ticketIds = ticketIds;
+  if (retryTokens.length) { merged.retryable = true; merged.retryTokens = retryTokens; }
+  if (refused.length === parts.length) merged.refusedStatus = refused[0]!.result.refusedStatus;
+  return merged;
 }

@@ -42,6 +42,7 @@ import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase 
 const WORKER = fileURLToPath(new URL("./notificationCutoverWorker.ts", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const ROLLBACK = readFileSync(join(ROOT, "db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql"), "utf8");
+const RETURN_TO_PREVIOUS = readFileSync(join(ROOT, "db/rollback/2026-12-18-4387-return-to-previous-server.sql"), "utf8");
 const PATCH = "4387_notification_cutover.sql";
 const FILE = "4362_notification_atomic_delivery.sql";
 // Every migration the service client's readiness check knows about, as it is on disk.
@@ -897,6 +898,89 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='sent'`), 1);
   });
 
+  it("S6 a retry whose notice was dismissed, expired or deleted while it waited is not sent", async () => {
+    const STOPPED = "notice dismissed, expired or gone before the retry";
+    const retryRow = (id: string) => rows<{ status: string; last_error: string | null }>(
+      `SELECT status, last_error FROM public.push_retry_queue WHERE user_id='${id}'`);
+    const later = new Date(Date.now() + 60_000).toISOString();
+    for (const [name, retire] of [
+      ["dismissed", (id: string) => `UPDATE public.notifications SET dismissed_at = now() WHERE user_id='${id}'`],
+      ["expired", (id: string) => `UPDATE public.notifications SET expires_at = now() - interval '1 second' WHERE user_id='${id}'`],
+      ["deleted", (id: string) => `DELETE FROM public.notifications WHERE user_id='${id}'`],
+    ] as const) {
+      const who = person(`stale_${name}`);
+      sinkRefusals = 1;
+      assert.equal((await send(G1, notice(who.id))).status, 201);
+      await until(`the ${name} retry to be queued`, () => queued(who.id) === 0
+        && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
+      exec(`${retire(who.id)};`);
+      await Promise.all([G1, G2].map(w => control(w, "retry", { now: later })));
+      // Counted by address: a deleted notice can no longer be matched to its recipient.
+      assert.equal(sunk().filter((r) => who.tokens.includes(r.to)).length, 0, `${name}: nothing reaches the device`);
+      assert.deepEqual(retryRow(who.id), [{ status: "failed", last_error: STOPPED }], name);
+    }
+    // Control: the same wait with the notice left alone is delivered.
+    const kept = person("stale_control");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(kept.id))).status, 201);
+    await until("the control retry to be queued", () => queued(kept.id) === 0
+      && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${kept.id}' AND status='queued'`) === 1);
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: later })));
+    assert.equal(deliveredTo(kept.id).length, 1);
+  });
+
+  it("S8 a retry is not sent after the recipient blocks the sender, nor once it has waited past its useful time", async () => {
+    const retryRow = (id: string) => rows<{ status: string; last_error: string | null }>(
+      `SELECT status, last_error FROM public.push_retry_queue WHERE user_id='${id}'`);
+    const waiting = (id: string) => until("the retry to be queued", () => queued(id) === 0
+      && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${id}' AND status='queued'`) === 1);
+    const soon = new Date(Date.now() + 60_000).toISOString();
+
+    const sender = person("retry_sender");
+    const who = person("blocks_later");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, { ...notice(who.id), actorId: sender.id })).status, 201);
+    await waiting(who.id);
+    exec(`INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${who.id}', '${sender.id}');`);
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: soon })));
+    assert.equal(sunk().filter((r) => who.tokens.includes(r.to)).length, 0, "nothing reaches the person who blocked the sender");
+    assert.deepEqual(retryRow(who.id), [{ status: "failed", last_error: "recipient may no longer receive this notice" }]);
+
+    // Control: the same notice with no block is delivered by the retry.
+    const friend = person("no_block");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, { ...notice(friend.id), actorId: sender.id })).status, 201);
+    await waiting(friend.id);
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: soon })));
+    assert.equal(deliveredTo(friend.id).length, 1);
+
+    // A retry that sat in the queue past the default useful time (one hour) is ended, not sent.
+    const late = person("held_too_long");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(late.id))).status, 201);
+    await waiting(late.id);
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(Date.now() + 61 * 60_000).toISOString() })));
+    assert.equal(deliveredTo(late.id).length, 0);
+    assert.deepEqual(retryRow(late.id), [{ status: "failed", last_error: "queued too long ago to be worth sending" }]);
+  });
+
+  it("S7 a six-hour Retry-After holds a retry for five minutes, not six hours", async () => {
+    const who = person("longwait");
+    const start = Date.now();
+    sinkRefusals = 1; sinkRefusalStatus = 429; retryAfter = "21600";
+    try {
+      assert.equal((await send(G1, notice(who.id))).status, 201);
+      await until("the capped retry to be queued", () => queued(who.id) === 0
+        && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
+    } finally { sinkRefusals = 0; sinkRefusalStatus = 503; retryAfter = null; }
+    const due = Date.parse(scalar(`SELECT next_retry_at FROM public.push_retry_queue WHERE user_id='${who.id}'`)!);
+    assert.ok(due >= start + 300_000 && due <= Date.now() + 300_000, `due ${due - start} ms after the send`);
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(due - 1).toISOString() })));
+    assert.equal(deliveredTo(who.id).length, 0, "not early");
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(due).toISOString() })));
+    assert.equal(deliveredTo(who.id).length, 1);
+  });
+
   it("S2 a provider reply lost after acceptance is retried; the sink shows what the device received", async (t) => {
     const who = person("lostticket");
     G1.arm("push", "lose-reply");
@@ -910,6 +994,20 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(new Set(received.map((r) => r.attempt)).size, received.length, "every accepted message has its own sink id");
     t.diagnostic(`lost provider reply: the device was sent the notice ${received.length} time(s); the retry queue is at-least-once`);
   });
+
+  /**
+   * A long-running worker whose 30 s readiness answer runs out while the ledger is wrong or the migrations are
+   * rolled back keeps "not ready" for 30 s more, and a case that then expects it to store times out. Whether that
+   * happens depends only on when in the run the case starts. Cases that need G1 and G2 able to store call this
+   * after the database is whole again. It sends for a throwaway person and waits for those sends to settle.
+   */
+  async function ready(): Promise<void> {
+    const probe = person("ready_again");
+    for (const worker of [G1, G2]) {
+      for (let i = 0; i < 90 && (await send(worker, notice(probe.id))).status !== 201; i++) await sleep(500);
+    }
+    await settled(probe.id);
+  }
 
   // ══ The readiness check: 4362's functions without its receipt ══════════════
 
@@ -936,6 +1034,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal((await send(healed, notice(who.id))).status, 201);
     await settled(who.id);
     assert.equal(deliveredTo(who.id).length, 1, "the producer can retry once readiness is restored");
+    await ready();
   });
 
   // ══ Rollback of 4362: refused when unsafe, clean after drain ═══════════════
@@ -973,6 +1072,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   });
 
   it("R2 the rollback refuses while a send is waiting, and passes that check once a recovery worker has drained it", async () => {
+    await ready();
     const who = person("waiting");
     G1.arm("guarded-store", "lose-reply");
     assert.equal((await send(G1, notice(who.id))).status, 503);
@@ -1016,6 +1116,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   });
 
   it("R4 an in-flight request released after rollback cannot write unguarded", async () => {
+    await ready();
     const who = person("undrained");
     const body = notice(who.id);
     G1.arm("guarded-store", "hold"); G2.arm("guarded-store", "hold");
@@ -1040,6 +1141,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   });
 
   it("R5 after intake stops and the queue drains, the rollback is clean, keeps history, and the planner brings 4362 back", async () => {
+    await ready();
     const who = person("clean");
     assert.equal((await send(G1, notice(who.id))).status, 201);
     await settled(who.id);
@@ -1084,5 +1186,114 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual([...await race(G1, G2, notice(guarded.id))].sort(), [200, 201]);
     await settled(guarded.id);
     assert.deepEqual([stored(guarded.id), deliveredTo(guarded.id).length], [1, 1]);
+  });
+
+  // Review of 5f6e8fa85: the coupled rollback keeps 4387's two gates, so after it NEITHER server can store a
+  // notice, and no supplied script let the previous server write again. This case first reproduces that, then
+  // runs the optional second script. Whether that script is ever used is the owner's decision; see the README.
+  it("R6 after the coupled rollback no server can store a notice; the return script reopens the previous server only once retries are drained, and the planner closes it again", async () => {
+    await ready();
+    const headers = { authorization: `Bearer ${serviceKey}`, "content-type": "application/json" };
+    /** What a pre-4362 process does: a plain PostgREST insert, with no readiness check of its own. */
+    const previousServerStore = async (user: string): Promise<string | number> => {
+      const res = await fetch(gatewayUrl + "/notifications", { method: "POST", headers,
+        body: JSON.stringify({ user_id: user, event_type: EVENT, category: "trips", title: "Old", body: "Old" }) });
+      return res.ok ? res.status : (await res.json() as { code: string }).code;
+    };
+    /** What a pre-4387 retry worker does: claim a queued row without a nonce. */
+    const previousWorkerClaim = async (id: string): Promise<string | number> => {
+      const res = await fetch(`${gatewayUrl}/push_retry_queue?id=eq.${id}&status=eq.queued`, { method: "PATCH", headers,
+        body: JSON.stringify({ status: "processing" }) });
+      return res.ok ? res.status : (await res.json() as { code: string }).code;
+    };
+    const gates = () => count(`SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal
+      AND tgname IN ('notification_require_guarded_writer', 'notification_require_retry_claim')`);
+    const liveRetries = (user: string) => count(
+      `SELECT count(*) FROM public.push_retry_queue WHERE user_id='${user}' AND status IN ('queued', 'processing')`);
+    const returnToPrevious = () => psql(RETURN_TO_PREVIOUS);
+    const resolutions = count("SELECT count(*) FROM public.notification_dispatch_resolutions");
+
+    // Before any rollback the script refuses: it is only the second step.
+    const early = returnToPrevious();
+    assert.notEqual(early.status, 0);
+    assert.match(early.stderr, /refused: the guarded writer is still installed/);
+    assert.equal(gates(), 2);
+
+    // One retry is left queued, as the rollback procedure allows.
+    const held = person("returnretry");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(held.id))).status, 201);
+    await until("the retry to be queued", () => queued(held.id) === 0 && liveRetries(held.id) === 1);
+
+    assert.equal(rollback().status, 0);
+    await untilGateway(false);
+
+    // Reproduction: neither server can store a notice now.
+    const stranded = person("stranded");
+    assert.equal(await previousServerStore(stranded.id), "55000", "the previous server is refused by the insert gate");
+    assert.equal((await send(G1, notice(stranded.id))).status, 503, "the upgraded server is refused by its own readiness check");
+    assert.equal(stored(stranded.id), 0);
+
+    // The return script refuses while a retry is live, and an upgraded worker can no longer finish it.
+    const refused = returnToPrevious();
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /refused: 1 push retry\(ies\) still queued or processing/);
+    assert.equal(gates(), 2, "a refusal changes nothing");
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const blocked = await startWorker("retry-while-rolled-back");
+    await control(blocked, "retry", { now: later }).catch(() => { /* refused by the readiness check */ });
+    assert.deepEqual([liveRetries(held.id), deliveredTo(held.id).length], [1, 0]);
+
+    // The way out the script names: restore both, drain with an upgraded worker, roll back again.
+    apply(FILE);
+    await untilGateway(true);
+    apply(PATCH);
+    await untilGateway(true);
+    const drainer = await startWorker("drain-before-return");
+    await control(drainer, "retry", { now: later });
+    assert.deepEqual([liveRetries(held.id), deliveredTo(held.id).length], [0, 1]);
+    assert.equal(rollback().status, 0);
+    await untilGateway(false);
+
+    const done = returnToPrevious();
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(gates(), 0);
+    assert.equal(count(`SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace
+      AND proname IN ('notification_require_guarded_writer', 'notification_require_retry_claim')`), 2, "only the triggers go");
+    assert.equal(count("SELECT count(*) FROM public.notification_dispatch_resolutions"), resolutions, "the resolution history stays");
+
+    // The previous server stores again, and a previous retry worker can claim.
+    assert.equal(await previousServerStore(stranded.id), 201);
+    assert.equal(stored(stranded.id), 1);
+    const synthetic = scalar(`INSERT INTO public.push_retry_queue(user_id, tokens, payload) VALUES ('${stranded.id}', '{}', '{}') RETURNING id`)!;
+    assert.equal(await previousWorkerClaim(synthetic), 204);
+    assert.equal(scalar(`SELECT status FROM public.push_retry_queue WHERE id='${synthetic}'`), "processing");
+    exec(`DELETE FROM public.push_retry_queue WHERE id='${synthetic}';`);
+    // The upgraded server is still shut out: it has no receipts.
+    const upgraded = await startWorker("upgraded-after-return");
+    assert.equal((await send(upgraded, notice(stranded.id, "again"))).status, 503);
+
+    // Coming forward: the planner puts both migrations back, and 4387 recreates both gates.
+    apply(FILE);
+    await untilGateway(true);
+    apply(PATCH);
+    await untilGateway(true);
+    assert.equal(gates(), 2);
+    assert.deepEqual([plan().pending, plan().drifted], [[], []]);
+    const forward = person("forward");
+    assert.equal(await previousServerStore(forward.id), "55000", "the previous server is fenced off again");
+    const current = await startWorker("after-return-restore");
+    // A newly started process can answer its first send 503 with retryable: true (about 1 full-suite run in 12
+    // here; never in 45 runs of this case alone; cause not established). The producer contract is to retry, and
+    // the counts below show that the retries store and deliver the notice once.
+    const body = notice(forward.id);
+    let sent = await send(current, body);
+    for (let i = 0; i < 20 && sent.status === 503 && (sent.body as { retryable?: boolean }).retryable; i++) {
+      await sleep(250);
+      sent = await send(current, body);
+    }
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    await settled(forward.id);
+    assert.deepEqual([stored(forward.id), deliveredTo(forward.id).length], [1, 1]);
   });
 });

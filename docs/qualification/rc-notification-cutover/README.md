@@ -28,18 +28,92 @@ the [original overlap results](https://github.com/portava/portava.app/blob/14e2b
 | 16 | Require matching receipts for both migrations before the service calls the writer. A failed readiness check returns a retryable refusal to the send endpoint. | V1, R5, capability registry tests |
 | 17 | Stop old retry workers before cutover. The database also refuses a queued-to-processing change without a new claim nonce. It cannot recall an already claimed request. | S3, S4 |
 
+## Open after review of `5f6e8fa85`
+
+Two reviews of the release candidate found the problems below. Most are
+repaired in code or in the steps below. The lettered decisions need the owner.
+
+| Finding | State |
+| --- | --- |
+| After the coupled rollback neither server can store a notice, safety alerts included (R6 reproduces it) | **Owner decision A**, below |
+| The drain steps assumed a dispatcher or retry worker that can run apart from the API. The shipped server has no such mode | Steps rewritten below. A worker-only mode is **owner decision B** |
+| A provider reply slower than two minutes was discarded by the claim nonce, never counted, and the push re-sent on every recovery | Repaired: each provider request is abandoned after 20 seconds, which the claim outlives, so the attempt is counted. A worker that dies on every attempt can still repeat: **owner decision C** |
+| `Retry-After` had no upper limit, and a retry was sent for a notice already dismissed, expired or deleted | Repaired: the wait is capped at five minutes (**owner decision D** is the number), and a retry reads its notice first |
+| A late retry checked nothing again: after push had been switched off for two days, an incoming-call push went to someone who had since blocked the caller | Repaired: a retry with a notice behind it asks the same account, block and trip-membership readers as the first dispatch, and every retry has a useful time (**owner decision E** is the values) |
+| More than 100 addresses went to the provider in one request, which it refuses whole; nothing was queued or recorded | Repaired: requests of at most 100; only a refused request's addresses are queued for retry |
+| A 2xx reply with no ticket was recorded like an accepted send | Partly repaired: it is now reported as unconfirmed and claims no acceptance. The delivery row still says `sent` (**owner decision F**) |
+
+**A. Is there an application rollback past 4387?** Decision 9 keeps the two
+gates through a rollback. With them in place the upgraded server is refused by
+its own readiness check and the previous server by the insert gate, so nothing
+stores a notice until both migrations are restored. A Safe Return timer that
+expires in that state is marked missed and its alert is refused; from reading
+the code, no later pass sends it. Choose one:
+
+1. Keep decision 9 as written. Then the only rollback past 4387 is a database
+   restore, and a previous server must never be started against a rolled-back
+   database. Say so wherever the rollback is described.
+2. Allow [the return script](../../../db/rollback/2026-12-18-4387-return-to-previous-server.sql)
+   as an optional second step. It drops the two gate triggers once the handoff
+   table and the retry queue are empty, and the planner puts them back (R6).
+   It gives the previous server back its unguarded writer and its retry worker
+   that does not check device registration. That reverses decision 9.
+
+Decision 9 stands unless the owner changes it. The script is an option that
+has been tested, not a recommended step.
+
+**B. A worker-only mode.** `index.ts` starts the dispatcher recovery, the push
+retry worker, Safe Return and every other scheduler in each API process. The
+steps below therefore stop whole processes. A mode that runs the dispatcher
+and retry worker without intake or schedulers would let a drain run with
+producers off. Not built.
+
+**C. A worker that dies after every send.** Stale-claim recovery does not
+count an attempt, on purpose (`a900e8562`), and that is unchanged. The useful
+time in E now ends the repetition instead: an incoming call is not sent again
+at all, and any other push is sent again at most 29 times in its hour (one per
+two-minute recovery). Whether 29 is acceptable is the question; a shorter
+useful time lowers it.
+
+**D. The cap.** Five minutes is a placeholder chosen to sit above the waits D7
+exercises (120 and 180 seconds). A push with no notice behind it, such as an
+incoming call, has no usefulness check at all and can still go out up to about
+ten minutes late (two capped waits).
+
+**E. How long a push stays useful.** `PUSH_USEFUL_FOR_MS` in
+`pushRetryQueue.ts` holds defaults that nobody has decided: one minute for an
+incoming call, one hour for everything else, counted from when the retry was
+queued. Past that a retry ends as failed. Both checks run on every claim, so a
+row that waited while push was switched off is checked again when push comes
+back. The audience check is the same function as the first dispatch
+(`noticeAudience.ts`), but a retry has only what the notice row records
+(recipient, actor, a trip source); the producer's sender and trip context is
+not stored with it. A push with no notice behind it has the time limit and
+nothing else.
+
+**F. A reply with no ticket.** The provider may or may not have taken the
+message. It is not retried, because that could deliver twice. Whether the
+delivery row should say `sent`, `failed` or something new is undecided; today
+it says `sent` without acceptance evidence, as an unreadable reply already did.
+
+Not done: started handoffs that nobody will repeat appear in no health
+endpoint and no log, although decision 2 promises a review within 24 hours.
+
 ## Rollout
 
-1. Pause producers and let outstanding writes finish. Stop old retry workers
-   and check for `processing` rows. A worker that already has the addresses
-   can still send. Pause expiry while reviewing handoffs.
+Every API process is at once a producer, a dispatcher and a retry worker.
+"Stop producers" and "stop old retry workers" both mean stopping the process.
+
+1. Stop every previous API process. Notifications, and everything else those
+   processes serve, are unavailable from here until step 3. Pause expiry.
+   Check `push_retry_queue` for `processing` rows left behind.
 2. Use the migration planner to install 4362 and 4387 in order. Check both
    checksums against [the service contracts](../../../artifacts/api-server/src/lib/capability/v2MigrationContracts.ts).
    Piping SQL without recording receipts leaves the service unavailable.
-3. Start updated API, dispatch and retry workers. Allow the readiness cache
-   to refresh (up to 30 seconds), or restart the workers. Confirm a guarded
-   send, its claim retirement and the retry worker's ability to claim rows
-   before resuming producers. Check the reports below and resume expiry.
+3. Start upgraded API processes only after both receipts exist. A process
+   started earlier caches "not ready" for up to 30 seconds. Confirm a guarded
+   send, its claim retirement and the retry worker's ability to claim rows.
+   Check the reports below and resume expiry.
 4. For any historical overlap, run [the candidate report](overlap-duplicate-candidates.sql)
    with the overlap bounds. Begin 30 minutes early to catch a pair crossing
    the boundary. Review candidates individually. Never bulk-delete P0 events.
@@ -87,18 +161,25 @@ acceptance can leave identical records. Missing evidence cannot settle D4.
 
 ## Rollback and restoration
 
-1. Hold migration apply jobs. Stop intake, in-process producers and expiry.
-   Keep an upgraded dispatcher until no waiting handoff remains. Let active
-   dispatches finish and pause retry workers before adjudicating claims.
+1. Hold migration apply jobs and expiry. Cut external traffic at the edge and
+   stop all upgraded API processes but one. That last process still runs its
+   own schedulers, so it can still produce a notice; it also dispatches it.
+   Wait until no handoff is waiting, and, if the previous server is to be
+   brought back (decision A, option 2), until no retry is `queued` or
+   `processing`. Then stop the last process. From here nothing runs, and a
+   Safe Return timer that expires is not noticed until a server is back.
 2. Reconcile every started handoff as above. Run the report again and
-   require zero rows. Leave live retries in the queue.
+   require zero rows. Live retries may stay in the queue unless the previous
+   server is to be brought back.
 3. Run the [coupled rollback](../../../db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql)
    with visibility into other sessions. Investigate any refusal before retrying.
    The script cannot detect a request still in transit to the database.
 4. Recheck the empty report, absent writer overloads and absent receipts.
    Notices, dismissals, attempts, the claim operation, audit history and
    safety gates remain. Keep writers and retry workers paused. While rolled
-   back, guarded sending and new retry claims are unavailable.
+   back, guarded sending and new retry claims are unavailable, and so are
+   plain inserts by a previous server. Do not start any server against the
+   database in this state: see decision A.
 5. Restore through the planner. It offers both files. 4362 alone restores
    the original writer without the consent fix. Apply 4387 too, verify both
    receipts, then follow rollout step 3. If the report unexpectedly shows a
@@ -108,7 +189,11 @@ acceptance can leave identical records. Missing evidence cannot settle D4.
 
 
 Retry scheduling now uses the longer of the existing delay (5 or 15 seconds)
-and a valid provider `Retry-After` on HTTP 429 or 5xx. Both the notification
+and a valid provider `Retry-After` on HTTP 429 or 5xx, up to five minutes.
+One exchange with the provider is abandoned after 20 seconds and retried as a
+network failure; its outcome is unknown, so the device can get the push twice.
+Before each retry the worker reads the notice and ends the retry as failed if
+it has been dismissed, has expired or is gone. Both the notification
 router and the direct push helper persist the wait on the existing queue.
 A retry reads the new response independently. Integer seconds and standard
 GMT HTTP dates are supported. Missing, malformed and expired values keep
@@ -136,6 +221,40 @@ eight dispatch tests with a local provider sink. The suite covers interrupted
 requests, mixed workers, consent refusal, failed enqueue, stale claims,
 conflicting resolutions and planner rollback and restoration. The related
 API tests passed 1,243 cases and the mobile push service passed 17 cases.
+
+After the repairs above the suite has 40 cases (new: S6, S7, S8, R6).
+
+While adding them the suite became intermittent: about one run in five failed
+in R2, R4 and R5 with "worker never reached guarded-store", sometimes followed
+by a five-minute headers timeout in R6. The cause was in the harness, not the
+product. V1 and the rollback cases leave the ledger wrong or the migrations
+rolled back for a moment; if a long-running worker's 30-second readiness
+answer runs out inside that moment, it keeps "not ready" for 30 seconds more
+and the next case that expects it to store times out. A case that fails that
+way leaves a hold point armed, which is what stalls the case after it. It
+needs those cases to start about 30 seconds into the run, which the unmodified
+36-case suite did not do here (12 of 12 passes) and a slower machine could.
+
+V1 and the rollback cases now call `ready()`, which waits until both workers
+can store again. No expectation and no time limit was changed. Checked by
+forcing it: with a 31-second pause at the start of V1 the suite fails in
+exactly R2, R4 and R5 without the wait and passes with it, and with the pause
+at the start of R4 it passes. After that, 6 of 6 ordinary runs passed all 40
+cases.
+
+One earlier run failed differently and is **not explained**: a connection
+reset in W3, then a five-minute headers timeout in W3a, with the machine's
+load average near 40 from other jobs. It was seen once in about 60 runs. A
+hosted run on a quiet machine is the next evidence to get.
+
+424 related unit cases passed. With the first three repairs switched off, the
+unit cases written for them fail.
+
+No hosted run of this suite has finished. On the latest hosted run of the
+release candidate the database shards stopped earlier, in an account deletion
+suite, and `check-test-registration` fails on the release branch because the
+runner lists `roamRefusedReview.db.test.ts` and the required list does not.
+Neither is changed here.
 
 ## How the suite is built
 

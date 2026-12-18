@@ -18,8 +18,12 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { PushRetryQueue, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
-import { _setTestFetch } from "../lib/push.js";
+import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, PUSH_USEFUL_FOR_MS, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
+import { _setTestFetch, _setTestPushTimeoutMs } from "../lib/push.js";
+import { _setTestRetryAudience as _allowRetryAudience } from "../lib/pushRetryQueue.js";
+// The fakes in this file do not model accounts, blocks or trips. The retry's audience check is
+// exercised with the real readers in notificationCutover.db.test.ts (S8) and by name below.
+_allowRetryAudience(async () => true);
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -64,6 +68,10 @@ interface DeleteCall {
 interface FakeClientOpts {
   /** push_notifications_enabled flag value returned by the feature_flags table (default: true) */
   pushEnabled?: boolean;
+  /** The notifications row a retry reads before sending. Omitted: the table answers as any unmodelled table does. */
+  notice?: Record<string, unknown> | null;
+  /** Make the notifications read fail. */
+  noticeError?: { message: string };
 }
 
 function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeClientOpts = {}) {
@@ -171,6 +179,9 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
         const matched = queueRows.filter(matchesFilters);
           for (const row of matched) Object.assign(row, pendingUpdate);
         return { data: matched, error: null };
+      }
+      if (tableName === "notifications" && ("notice" in opts || opts.noticeError)) {
+        return { data: opts.notice ?? null, error: (opts.noticeError ?? null) as null };
       }
       // feature_flags: isFlagEnabled reads push_notifications_enabled here.
       if (tableName === "feature_flags") {
@@ -4347,5 +4358,242 @@ describe("PushRetryQueue.processQueue() — a retry the provider refused", () =>
     const attempt = client.updateCalls.filter((c) => c.table === "notification_delivery_attempts").at(-1);
     assert.equal(attempt?.patch.status, "failed");
     assert.equal(attempt?.patch.error_message, "push provider refused the request (HTTP 400)");
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A provider that answers late, asks for a long wait, or outlives the notice
+//
+// Review of the release candidate (2026-12-18) found three ways a queued push
+// could go wrong after the claim nonce arrived:
+//   - a reply slower than the two-minute stale-claim threshold was discarded
+//     by the nonce, the attempt was never counted, and the push was sent again
+//     on every recovery without end;
+//   - Retry-After had no upper limit, so one header could hold a push for hours;
+//   - a retry was sent even when its notice had been dismissed, had expired or
+//     had been deleted in the meantime.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("PushRetryQueue — a provider that never answers", () => {
+  const row = (attemptCount: number) => ({
+    id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: NOTIF_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD,
+    attempt_count: attemptCount, max_attempts: 3, delivery_attempt_id: ATTEMPT_ID, status: "queued",
+    next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+  });
+  const silent: typeof fetch = () => new Promise<Response>(() => { /* never answers, ignores the abort signal */ });
+  afterEach(() => { _setTestPushTimeoutMs(null); });
+
+  it("gives up on the request, counts the attempt and queues the row again under its own claim", async () => {
+    _setTestPushTimeoutMs(25);
+    _setTestFetch(silent);
+    const client = makeFakeClient([row(1)]);
+    const started = Date.now();
+    await new PushRetryQueue(client as never).processQueue();
+    assert.ok(Date.now() - started < 5_000, "the worker must not wait for a reply that never comes");
+
+    const requeued = client.updateCalls.find(
+      (c) => c.table === "push_retry_queue" && c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID);
+    assert.ok(requeued, "the row is queued again by the worker that still holds its claim");
+    assert.equal(requeued.patch.attempt_count, 2, "the attempt is counted, so the retries are bounded");
+    assert.ok(requeued.filters.claim_nonce, "written under the claim, not by a later recovery");
+  });
+
+  it("ends as failed on the last attempt instead of being sent again", async () => {
+    _setTestPushTimeoutMs(25);
+    _setTestFetch(silent);
+    const client = makeFakeClient([row(2)]);
+    await new PushRetryQueue(client as never).processQueue();
+
+    const last = client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).at(-1);
+    assert.equal(last?.patch.status, "failed");
+    assert.equal(last?.patch.last_error, "failed after 3 attempts");
+  });
+});
+
+describe("PushRetryQueue — the provider's Retry-After is capped", () => {
+  const SIX_HOURS = 21_600_000;
+  const row = () => ({
+    id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD,
+    attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued",
+    next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+  });
+  const waitOf = (iso: unknown, from: number) => new Date(iso as string).getTime() - from;
+
+  it("a first enqueue never waits longer than the cap", async () => {
+    const client = makeFakeClient([]);
+    const before = Date.now();
+    await new PushRetryQueue(client as never).enqueue({
+      notificationId: null, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: null, retryAfterMs: SIX_HOURS,
+    });
+    const wait = waitOf(client.insertedRows["push_retry_queue"]?.[0]?.next_retry_at, before);
+    assert.ok(wait >= MAX_PROVIDER_WAIT_MS && wait <= MAX_PROVIDER_WAIT_MS + 2_000, `waited ${wait} ms`);
+  });
+
+  it("a wait shorter than the cap is kept as the provider gave it", async () => {
+    const client = makeFakeClient([]);
+    const before = Date.now();
+    await new PushRetryQueue(client as never).enqueue({
+      notificationId: null, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: null, retryAfterMs: 120_000,
+    });
+    const wait = waitOf(client.insertedRows["push_retry_queue"]?.[0]?.next_retry_at, before);
+    assert.ok(wait >= 120_000 && wait <= 122_000, `waited ${wait} ms`);
+  });
+
+  it("a second refusal with a six-hour wait is retried at the cap", async () => {
+    _setTestSendPush(async () => ({ sent: 0, errors: [], retryable: true, refusedStatus: 429, retryAfterMs: SIX_HOURS }));
+    const client = makeFakeClient([row()]);
+    const before = Date.now();
+    await new PushRetryQueue(client as never).processQueue();
+    const requeued = client.updateCalls.find(
+      (c) => c.table === "push_retry_queue" && c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID);
+    const wait = waitOf(requeued?.patch.next_retry_at, before);
+    assert.ok(wait >= MAX_PROVIDER_WAIT_MS && wait <= MAX_PROVIDER_WAIT_MS + 2_000, `waited ${wait} ms`);
+  });
+});
+
+describe("PushRetryQueue — a retry is sent only while its notice is still current", () => {
+  const row = (notificationId: string | null = NOTIF_ID) => ({
+    id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: notificationId, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD,
+    attempt_count: 1, max_attempts: 3, delivery_attempt_id: ATTEMPT_ID, status: "queued",
+    next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+  });
+  async function run(opts: FakeClientOpts, queueRow = row()) {
+    let sends = 0;
+    _setTestSendPush(async (tokens) => { sends++; return { sent: tokens.length, errors: [] }; });
+    const client = makeFakeClient([queueRow], opts);
+    await new PushRetryQueue(client as never).processQueue();
+    const last = client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).at(-1);
+    const attempt = client.updateCalls.filter((c) => c.table === "notification_delivery_attempts").at(-1);
+    return { sends, last, attempt };
+  }
+  const STOPPED = "notice dismissed, expired or gone before the retry";
+
+  for (const [name, notice] of [
+    ["dismissed", { id: NOTIF_ID, dismissed_at: new Date(Date.now() - 60_000).toISOString(), expires_at: null }],
+    ["expired",   { id: NOTIF_ID, dismissed_at: null, expires_at: new Date(Date.now() - 60_000).toISOString() }],
+    ["deleted",   null],
+  ] as const) {
+    it(`a ${name} notice ends the retry as failed and sends nothing`, async () => {
+      const r = await run({ notice });
+      assert.equal(r.sends, 0);
+      assert.deepEqual([r.last?.patch.status, r.last?.patch.last_error], ["failed", STOPPED]);
+      assert.deepEqual([r.attempt?.patch.status, r.attempt?.patch.error_message], ["failed", STOPPED]);
+    });
+  }
+
+  it("a notice that is open and not yet expired is sent", async () => {
+    const r = await run({ notice: { id: NOTIF_ID, dismissed_at: null, expires_at: new Date(Date.now() + 3_600_000).toISOString() } });
+    assert.equal(r.sends, 1);
+    assert.equal(r.last?.patch.status, "sent");
+  });
+
+  it("a notice that cannot be read is not sent blind: the attempt is counted and the row waits", async () => {
+    const r = await run({ noticeError: { message: "connection reset" } });
+    assert.equal(r.sends, 0);
+    assert.deepEqual([r.last?.patch.status, r.last?.patch.attempt_count], ["queued", 2]);
+  });
+
+  it("a push with no notice (a call, a direct alert) is sent without that check", async () => {
+    const r = await run({ notice: null }, row(null));
+    assert.equal(r.sends, 1);
+    assert.equal(r.last?.patch.status, "sent");
+  });
+});
+
+describe("PushRetryQueue — a deleted notice is still recognised through the payload", () => {
+  // Deleting a notice sets push_retry_queue.notification_id to NULL. The router
+  // puts the same id in the push payload, and the retry reads it from there.
+  const row = (data: Record<string, unknown>) => ({
+    id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data },
+    attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued",
+    next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+  });
+  async function sends(data: Record<string, unknown>): Promise<number> {
+    let count = 0;
+    _setTestSendPush(async (tokens) => { count++; return { sent: tokens.length, errors: [] }; });
+    await new PushRetryQueue(makeFakeClient([row(data)], { notice: null }) as never).processQueue();
+    return count;
+  }
+
+  it("a row whose notice id survives only in the payload is not sent once that notice is gone", async () => {
+    assert.equal(await sends({ notificationId: NOTIF_ID }), 0);
+  });
+
+  it("a payload value that is not a notice id is never used as one", async () => {
+    assert.equal(await sends({ notificationId: "not-a-uuid" }), 1);
+    assert.equal(await sends({ callId: NOTIF_ID }), 1);
+  });
+});
+
+describe("PushRetryQueue — a retry asks again who may receive it, and how old it is", () => {
+  const QUEUED_AT = "2026-12-18T10:00:00.000Z";
+  const at = (seconds: number) => new Date(Date.parse(QUEUED_AT) + seconds * 1_000).toISOString();
+  const row = (data: Record<string, unknown>, notificationId: string | null = NOTIF_ID) => ({
+    id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: notificationId, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data },
+    attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", created_at: QUEUED_AT, next_retry_at: QUEUED_AT,
+  });
+  const NOTICE = { id: NOTIF_ID, user_id: USER_ID, actor_id: null, source_type: null, source_id: null, dismissed_at: null, expires_at: null };
+  async function run(item: ReturnType<typeof row>, now: string) {
+    let sends = 0;
+    _setTestNow(() => now);
+    _setTestSendPush(async (tokens) => { sends++; return { sent: tokens.length, errors: [] }; });
+    const db = makeFakeClient([item], { notice: NOTICE });
+    await new PushRetryQueue(db as never).processQueue();
+    const last = db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).at(-1);
+    return { sends, status: last?.patch.status, error: last?.patch.last_error };
+  }
+  afterEach(() => { _allowRetryAudience(async () => true); _setTestNow(null); _setTestSendPush(null); });
+
+  it("a recipient who may no longer receive the notice is not sent it", async () => {
+    _allowRetryAudience(async () => false);
+    assert.deepEqual(await run(row({}), at(5)), { sends: 0, status: "failed", error: "recipient may no longer receive this notice" });
+  });
+
+  it("an audience that cannot be read is not sent blind: the row waits", async () => {
+    _allowRetryAudience(async () => { throw new Error("audience unreadable"); });
+    const out = await run(row({}), at(5));
+    assert.deepEqual([out.sends, out.status], [0, "queued"]);
+  });
+
+  it("an incoming-call push is ended once it is more than a minute old; other pushes after an hour", async () => {
+    assert.equal(PUSH_USEFUL_FOR_MS["call.incoming"], 60_000);
+    assert.equal(PUSH_USEFUL_FOR_MS.default, 3_600_000);
+    const TOO_OLD = "queued too long ago to be worth sending";
+    assert.deepEqual(await run(row({ eventType: "call.incoming" }), at(61)), { sends: 0, status: "failed", error: TOO_OLD });
+    assert.equal((await run(row({ eventType: "call.incoming" }), at(59))).sends, 1);
+    assert.equal((await run(row({ eventType: "trip.updated" }), at(3_599))).sends, 1);
+    assert.deepEqual(await run(row({ eventType: "trip.updated" }), at(3_601)), { sends: 0, status: "failed", error: TOO_OLD });
+    assert.deepEqual(await run(row({}, null), at(3_601)), { sends: 0, status: "failed", error: TOO_OLD }, "a push with no notice behind it has the limit too");
+  });
+});
+
+describe("PushRetryQueue — a worker that dies after every send", () => {
+  // Stale-claim recovery does not count an attempt (pinned above, on purpose), so only the useful time ends this.
+  // Each round models one death: the row was left 'processing', is recovered after the stale threshold and sent again.
+  const QUEUED_AT = "2026-12-18T10:00:00.000Z";
+  const STALE_MS = 2 * 60 * 1_000;
+  async function sendsUntilEnded(eventType: string): Promise<number> {
+    let sends = 0;
+    _setTestSendPush(async (tokens) => { sends++; return { sent: tokens.length, errors: [] }; });
+    for (let round = 1; round <= 200; round++) {
+      const now = new Date(Date.parse(QUEUED_AT) + round * (STALE_MS + 1_000)).toISOString();
+      _setTestNow(() => now);
+      const before = sends;
+      const db = makeFakeClient([{
+        id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data: { eventType } },
+        attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", created_at: QUEUED_AT, next_retry_at: QUEUED_AT,
+      }], { notice: null });
+      await new PushRetryQueue(db as never).processQueue();
+      if (sends === before) return sends;
+    }
+    return sends;
+  }
+  afterEach(() => { _setTestNow(null); _setTestSendPush(null); });
+
+  it("an incoming call is never sent again: the first recovery is already past its minute", async () => {
+    assert.equal(await sendsUntilEnded("call.incoming"), 0);
+  });
+
+  it("any other push is sent again at most 29 times in its hour, then ended (the number for the owner)", async () => {
+    assert.equal(await sendsUntilEnded("trip.updated"), 29);
   });
 });

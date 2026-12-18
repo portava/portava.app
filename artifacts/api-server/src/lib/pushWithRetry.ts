@@ -80,11 +80,15 @@ export async function sendPushWithRetry(
       return result;
     }
     const queue = new PushRetryQueue(db);
+    // A send split into several requests retries only the requests that asked for it.
+    const again = result.retryTokens ? new Set(result.retryTokens) : null;
     for (const r of list) {
+      const tokens = again ? r.tokens.filter((t) => again.has(t)) : r.tokens;
+      if (!tokens.length) continue;
       await queue.enqueue({
         notificationId: r.notificationId ?? null,
         userId: r.userId,
-        tokens: r.tokens,
+        tokens,
         payload,
         deliveryAttemptId: null, retryAfterMs: result.retryAfterMs,
         lastError: "transient failure on initial attempt",

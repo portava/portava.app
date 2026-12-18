@@ -1,0 +1,41 @@
+/**
+ * Who may still receive a stored notice. One function for the first dispatch
+ * (NotificationDispatch) and for a late push retry (pushRetryQueue), so the
+ * two cannot drift apart. It reads the recipient's account, blocks against
+ * the actors, and membership of the trips the notice is about.
+ *
+ * Throws when a fact cannot be read: the caller defers instead of deciding.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { resolveGateAccountRestriction } from "../../lib/accountStateGate.js";
+import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js";
+import { readAcceptedTripIds } from "../../lib/http.js";
+
+export interface AudienceNotice {
+  userId: string;
+  actorId?: string | null;
+  category?: string | null;
+  sourceType?: string | null;
+  sourceId?: string | null;
+}
+/** What the producer said at send time. A retry no longer has it and passes {}. */
+export interface AudienceContext { senderId?: string; tripId?: string }
+
+export async function noticeAudienceAllowed(db: SupabaseClient, notice: AudienceNotice, context: AudienceContext): Promise<boolean> {
+  const actors = new Set([notice.actorId, context.senderId].filter((id): id is string => !!id));
+  const trips = new Set<string>();
+  if (context.tripId && (notice.category === "trips" || notice.category === "plans")) trips.add(context.tripId);
+  if (notice.sourceType === "trips") {
+    if (!notice.sourceId) return false;
+    trips.add(notice.sourceId);
+  }
+  const [account, blocks, membership] = await Promise.all([
+    resolveGateAccountRestriction(db, notice.userId, new Date(), "current"),
+    readBlockExclusions(db, notice.userId, { among: [...actors] }),
+    readAcceptedTripIds(db, [...trips], notice.userId, { liveAudience: true }),
+  ]);
+  if (account.state !== "ok" || !blocks.ok || membership.unread.size) throw new Error("Audience unconfirmed");
+  return account.restriction.kind === "none" && account.accountStatus === "active"
+    && ![...actors].some(id => isExcluded(blocks, id))
+    && [...trips].every(id => membership.accepted.has(id));
+}

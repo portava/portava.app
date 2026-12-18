@@ -20,6 +20,7 @@ import { pushEvidence, sendPushNotification, type PushPayload } from "./push.js"
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { isFlagEnabled } from "./featureFlags.js";
+import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js";
 
 // ── Test seams ─────────────────────────────────────────────────────────────────
 // Allows unit tests to replace sendPushNotification with a mock (e.g. one that
@@ -114,6 +115,81 @@ const MAX_ATTEMPTS = 3;
  */
 const STALE_PROCESSING_THRESHOLD_MS = 2 * 60 * 1_000; // 2 minutes
 
+/**
+ * The longest a provider's Retry-After may postpone a retry. Without a limit
+ * one header can hold a push for hours and deliver it long after it mattered.
+ * A provider that asked for longer is simply asked again at this point; if it
+ * still refuses, the attempt is counted and the push ends as failed.
+ */
+export const MAX_PROVIDER_WAIT_MS = 5 * 60 * 1_000;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function providerWait(retryAfterMs: number | undefined): number {
+  return Math.min(Math.max(retryAfterMs ?? 0, 0), MAX_PROVIDER_WAIT_MS);
+}
+
+/**
+ * DEFAULTS, NOT DECIDED. How long after a push was first queued for retry it
+ * is still worth sending, by the event type the router puts in the payload.
+ * The queue is paused, not emptied, while push is switched off, so without a
+ * limit a push can go out days late. The owner decides the real values; this
+ * is the one place they live.
+ */
+export const PUSH_USEFUL_FOR_MS: Readonly<Record<string, number>> = {
+  "call.incoming": 60 * 1_000,
+  default: 60 * 60 * 1_000,
+};
+
+function stillUseful(payload: PushPayload | undefined, queuedAt: unknown, now: string): boolean {
+  const queued = typeof queuedAt === "string" ? Date.parse(queuedAt) : NaN;
+  if (!Number.isFinite(queued)) return true;
+  const kind = (payload?.data as { eventType?: unknown } | undefined)?.eventType;
+  const limit = (typeof kind === "string" && Object.hasOwn(PUSH_USEFUL_FOR_MS, kind) ? PUSH_USEFUL_FOR_MS[kind] : undefined)
+    ?? PUSH_USEFUL_FOR_MS.default!;
+  return Date.parse(now) - queued <= limit;
+}
+
+interface RetryNotice {
+  user_id: string; actor_id?: string | null; category?: string | null; source_type?: string | null; source_id?: string | null;
+  dismissed_at?: string | null; expires_at?: string | null;
+}
+
+/**
+ * The first dispatch checks the recipient's account, blocks and trip membership.
+ * A retry can run long after, also after push was switched off and on again,
+ * so every claim asks the same function again. It has only what the notice row
+ * records: the producer's sender and trip context is not kept with the retry.
+ */
+function audienceStillAllowed(db: SupabaseClient, notice: RetryNotice): Promise<boolean> {
+  return noticeAudienceAllowed(db, {
+    userId: notice.user_id, actorId: notice.actor_id, category: notice.category,
+    sourceType: notice.source_type, sourceId: notice.source_id,
+  }, {});
+}
+
+let _testAudienceFn: ((db: SupabaseClient, notice: RetryNotice) => Promise<boolean>) | null = null;
+/** @internal Only call from tests. Pass null to restore the real audience readers. */
+export function _setTestRetryAudience(fn: typeof _testAudienceFn): void { _testAudienceFn = fn; }
+
+/**
+ * A retry is only worth sending while its notice is still in the inbox and its
+ * recipient may still receive it. Returns why not, or null to send. Throws
+ * when the notice or the audience cannot be read, so the caller counts the
+ * attempt and tries again instead of sending blind.
+ */
+async function noticeStillCurrent(db: SupabaseClient, notificationId: string, now: string): Promise<string | null> {
+  const GONE = "notice dismissed, expired or gone before the retry";
+  const { data, error } = await db.from("notifications")
+    .select("id, user_id, actor_id, category, source_type, source_id, dismissed_at, expires_at").eq("id", notificationId).maybeSingle();
+  if (error) throw new Error("push retry: notice state unreadable");
+  const notice = data as RetryNotice | null;
+  if (!notice || notice.dismissed_at) return GONE;
+  if (notice.expires_at && Date.parse(notice.expires_at) <= Date.parse(now)) return GONE;
+  if (!notice.user_id) return null;
+  return await (_testAudienceFn ?? audienceStillAllowed)(db, notice) ? null : "recipient may no longer receive this notice";
+}
+
 export interface EnqueueOpts {
   notificationId: string | null;
   userId: string;
@@ -178,7 +254,7 @@ export class PushRetryQueue {
    */
   async enqueue(opts: EnqueueOpts): Promise<boolean> {
     const nextRetryAt = new Date(
-      Date.now() + Math.max(RETRY_DELAYS_SECONDS[0] * 1_000, opts.retryAfterMs ?? 0),
+      Date.now() + Math.max(RETRY_DELAYS_SECONDS[0] * 1_000, providerWait(opts.retryAfterMs)),
     ).toISOString();
 
     try {
@@ -302,6 +378,20 @@ export class PushRetryQueue {
         await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, "withdrawal no longer current or allowed");
         return;
       }
+      // A push held back by the provider can outlive its notice. Deleting a
+      // notice clears this row's notification_id (ON DELETE SET NULL), so the
+      // id the router put in the payload is read as well.
+      const carried = payload?.data?.notificationId;
+      const noticeId = notificationId ?? (typeof carried === "string" && UUID.test(carried) ? carried : null);
+      if (!stillUseful(payload, item.created_at, getNow())) {
+        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, "queued too long ago to be worth sending");
+        return;
+      }
+      const stopped = noticeId ? await noticeStillCurrent(this.db, noticeId, getNow()) : null;
+      if (stopped) {
+        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, stopped);
+        return;
+      }
       const doSend = _testSendPushFn ?? sendPushNotification;
       const result = await doSend(sendable, payload as PushPayload);
 
@@ -350,7 +440,7 @@ export class PushRetryQueue {
         // Single clock read — next_retry_at and updated_at derive from the same
         // instant so they can never disagree (split-clock risk).
         const nowMs = _testNowFn ? Date.parse(getNow()) : Date.now();
-        const nextRetryAt = new Date(nowMs + Math.max(delaySec * 1_000, result.retryAfterMs ?? 0)).toISOString();
+        const nextRetryAt = new Date(nowMs + Math.max(delaySec * 1_000, providerWait(result.retryAfterMs))).toISOString();
 
         await this.db
           .from("push_retry_queue")

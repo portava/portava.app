@@ -703,3 +703,25 @@ describe("sendPushWithRetry", () => {
     );
   });
 });
+
+describe("sendPushWithRetry — more than 100 addresses (a cancelled event with a large guest list)", () => {
+  afterEach(() => { _setTestFetch(null); });
+
+  it("101 addresses are sent in two requests, and only the refused request's people are queued for retry", async () => {
+    const people = Array.from({ length: 101 }, (_, i) => ({ userId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, tokens: [`ExponentPushToken[guest-${i}]`] }));
+    const sizes: number[] = [];
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      sizes.push(n);
+      return n === 100
+        ? { ok: true, status: 200, json: async () => ({ data: Array.from({ length: n }, () => ({ status: "ok" })) }) }
+        : { ok: false, status: 503, headers: new Headers() };
+    }) as never);
+    const db = makeFakeDb();
+    const result = await sendPushWithRetry(db, people, PAYLOAD);
+    assert.deepEqual(sizes, [100, 1], "no request is larger than the provider accepts");
+    assert.equal(result.sent, 100);
+    const queued = db.__inserted["push_retry_queue"] ?? [];
+    assert.deepEqual(queued.map((r: { user_id: string; tokens: string[] }) => [r.user_id, r.tokens]), [[people[100]!.userId, people[100]!.tokens]]);
+  });
+});

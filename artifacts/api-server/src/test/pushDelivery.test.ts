@@ -29,7 +29,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 
-import { sendPushNotification, _setTestFetch } from "../lib/push.js";
+import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS } from "../lib/push.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
@@ -1161,5 +1161,98 @@ describe("NotificationRouter — a push that reached nobody is never recorded as
     const client = makeFakeClient(refusedState());
     await new NotificationRouter(client).route(makeNotification() as any);
     assert.deepEqual(pushAttempts(client).map((a) => a.status), ["sent"]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A provider that does not answer in time
+//
+// The retry worker reclaims a claim after two minutes. A request allowed to
+// run longer than that is answered into a claim that no longer exists, so the
+// push client gives up first and reports an ordinary retryable failure.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("sendPushNotification — a provider that does not answer in time", () => {
+  afterEach(() => { _setTestPushTimeoutMs(null); });
+
+  it("the limit is far below the retry worker's two-minute stale-claim threshold", () => {
+    assert.ok(PUSH_REQUEST_TIMEOUT_MS >= 15_000 && PUSH_REQUEST_TIMEOUT_MS <= 30_000);
+  });
+
+  it("gives up on a request that never answers, aborts it, and asks for a retry", async () => {
+    _setTestPushTimeoutMs(25);
+    let signal: AbortSignal | undefined;
+    _setTestFetch((_url, init) => { signal = init?.signal ?? undefined; return new Promise<Response>(() => {}); });
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    assert.deepEqual(result, { sent: 0, errors: [], retryable: true });
+    assert.equal(signal?.aborted, true, "the request itself is cancelled, not only abandoned");
+  });
+
+  it("a reply inside the limit is unaffected", async () => {
+    _setTestPushTimeoutMs(500);
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "r" }] }), { status: 200 }));
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    assert.equal(result.sent, 1);
+  });
+
+  it("an accepted request whose body never arrives is reported as unconfirmed, like an unreadable body", async () => {
+    _setTestPushTimeoutMs(25);
+    _setTestFetch(async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }) as unknown as Response);
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    assert.deepEqual(result, { sent: 1, errors: [], unconfirmed: true });
+  });
+});
+
+describe("sendPushNotification — the provider's limit of 100 messages a request", () => {
+  const tokens = (n: number) => Array.from({ length: n }, (_, i) => `ExponentPushToken[batch-${i}]`);
+  const ok = (n: number) => ({ ok: true, status: 200, json: async () => ({ data: Array.from({ length: n }, (_, i) => ({ status: "ok", id: `t-${i}` })) }) });
+  afterEach(() => { _setTestFetch(null); });
+
+  it("100 addresses go in one request; 101 go in two, none larger than 100", async () => {
+    const sizes: number[] = [];
+    _setTestFetch((async (_url: unknown, init: { body: string }) => { const n = JSON.parse(init.body).length; sizes.push(n); return ok(n); }) as never);
+    assert.equal((await sendPushNotification(tokens(100), { title: "t", body: "b" })).sent, 100);
+    assert.deepEqual(sizes, [100]);
+    sizes.length = 0;
+    const result = await sendPushNotification(tokens(101), { title: "t", body: "b" });
+    assert.deepEqual(sizes, [100, 1]);
+    assert.deepEqual([result.sent, result.errors.length, result.retryable, result.ticketIds?.length], [101, 0, undefined, 101]);
+  });
+
+  it("when one request of several is refused for now, only its addresses are named for retry", async () => {
+    let call = 0;
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      return ++call === 2 ? { ok: false, status: 429, headers: new Headers({ "retry-after": "30" }) } : ok(n);
+    }) as never);
+    const all = tokens(250);
+    const result = await sendPushNotification(all, { title: "t", body: "b" });
+    assert.equal(result.sent, 150);
+    assert.equal(result.retryable, true);
+    assert.deepEqual(result.retryTokens, all.slice(100, 200));
+    assert.equal(result.retryAfterMs, 30_000);
+    assert.equal(result.refusedStatus, undefined, "the send as a whole was not refused");
+  });
+});
+
+describe("sendPushNotification — a 2xx reply without a ticket for every message", () => {
+  afterEach(() => { _setTestFetch(null); });
+  const reply = (body: unknown) => { _setTestFetch((async () => ({ ok: true, status: 200, json: async () => body })) as never); };
+  const TWO = ["ExponentPushToken[a]", "ExponentPushToken[b]"];
+
+  for (const [name, body, missing] of [
+    ["no data field", {}, 2], ["an empty list", { data: [] }, 2], ["one ticket for two messages", { data: [{ status: "ok", id: "t1" }] }, 1],
+  ] as const) {
+    it(`${name}: unconfirmed, not accepted and not retried`, async () => {
+      reply(body);
+      const result = await sendPushNotification(TWO, { title: "t", body: "b" });
+      assert.deepEqual([result.unconfirmed, result.ticketsMissing, result.retryable, result.ticketIds], [true, missing, undefined, undefined]);
+      assert.deepEqual(pushEvidence(result), {}, "no acceptance is claimed");
+    });
+  }
+
+  it("a ticket for every message is unaffected", async () => {
+    reply({ data: [{ status: "ok", id: "t1" }, { status: "ok", id: "t2" }] });
+    const result = await sendPushNotification(TWO, { title: "t", body: "b" });
+    assert.deepEqual([result.sent, result.unconfirmed, pushEvidence(result).pushTicketAccepted], [2, undefined, true]);
   });
 });
