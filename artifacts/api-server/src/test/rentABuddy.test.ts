@@ -24,6 +24,7 @@ import rentABuddyRouter, { POLICY_TEXT, toPublicBuddyReview, applyReleasedBuddyR
 import { toLedgerEntryView } from "../routes/rentABuddyMarketplace.js";
 import { specAliasRewrite } from "../lib/specAliasRewrite.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
+import { withAnswerOwner } from "./helpers/answerOwnerFake.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -752,7 +753,7 @@ function makeClient(userId: string, role = "user") {
     };
   }
 
-  return {
+  return withAnswerOwner({ // RAB-05: Accept/Decline/Suggest write through SQL owners; see helpers/answerOwnerFake.ts
     from: (table: string) => fakeTable(table),
     auth: {
       getUser: async (token: string) => {
@@ -762,7 +763,7 @@ function makeClient(userId: string, role = "user") {
         return { data: { user: null }, error: { message: "invalid token" } };
       },
     },
-  };
+  });
 }
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
@@ -851,7 +852,7 @@ function setupState(extra: Partial<FakeState> = {}, rpc?: (name: string, args: R
     ...restExtra,
   };
 
-  const client = withVerifiedBookingParties(Object.assign(makeClient(USER_ID), rpc ? { rpc } : {}), "everyone");
+  const client = withVerifiedBookingParties(withAnswerOwner(Object.assign(makeClient(USER_ID), rpc ? { rpc } : {})), "everyone");
   _setTestClient(client as any, true);
   _setTestServiceClient(client as any);
 }
@@ -5736,5 +5737,110 @@ describe("ordinary exact appointment checkout", () => {
       assert.equal(result.status, status, JSON.stringify(result.body));
     }
     assert.ok(!Object.values(state.bookings ?? {}).some(r => r.rab_open_key));
+  });
+});
+
+// ── The answer window: what the dashboard lists and counts, and what an answer may still change ──
+// lib/rentBuddyAnswerWindow.ts. The reader withholds a request whose window has
+// closed before the sweeper changes its status; accept and decline refuse it.
+import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
+
+describe("Rent a Buddy — the answer window (lib)", () => {
+  const at = Date.parse("2026-12-17T10:00:00.000Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  it("is half-open at the deadline, for both waiting statuses", () => {
+    for (const status of ["pending", "requested"]) {
+      const row = { status, expires_at: iso(at), booking_date: "2026-12-30" };
+      assert.equal(answerWindowOpen(row, at - 1), true, status + " before");
+      assert.equal(answerWindowOpen(row, at), false, status + " at the deadline");
+      assert.equal(answerWindowOpen(row, at + 1), false, status + " after");
+    }
+  });
+  it("closes when a service date has ended everywhere (midnight after it at UTC-12), if that comes first", () => {
+    const row = { status: "pending", expires_at: "2026-12-25T00:00:00.000Z", booking_date: "2026-12-20" };
+    const limit = Date.parse("2026-12-21T12:00:00.000Z");
+    assert.equal(answerWindowClosesAt(row), iso(limit));
+    assert.equal(answerWindowOpen(row, limit - 1), true);
+    assert.equal(answerWindowOpen(row, limit), false);
+    assert.equal(answerWindowOpen({ status: "pending", booking_date: "2026-12-20", expires_at: null }, limit), false, "no deadline: the service limit still closes it");
+  });
+  it("closes a quote at the earlier of its deadline and its start; retired and answered rows are not waiting", () => {
+    const quote = { status: "requested", rab_quote_version: 2, rab_accepted_version: 1, expires_at: iso(at + 3_600_000), rab_starts_at: iso(at), booking_date: "2026-12-17" };
+    assert.equal(answerWindowClosesAt(quote), iso(at));
+    assert.equal(awaitingBuddyAnswer(quote, at - 1), true, "a reissued quote waits for the Buddy again");
+    assert.equal(awaitingBuddyAnswer({ ...quote, rab_accepted_version: 2 }, at - 1), false, "accepted: waits for the traveller");
+    assert.equal(answerWindowOpen({ ...quote, rab_accepted_version: 2 }, at - 1), true, "still open for the traveller");
+    assert.equal(answerWindowOpen({ ...quote, rab_quote_retired: true }, at - 1), false);
+    assert.equal(answerWindowOpen({ ...quote, status: "scheduled" }, at - 1), false);
+  });
+});
+
+describe("Rent a Buddy — the answer window (dashboard, count, accept, decline)", () => {
+  const H = 3_600_000;
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const row = (id: string, over: Record<string, unknown>) => ({
+    id, buddy_id: BUDDY_PROF, traveler_id: USER_ID, booking_date: day(3), duration_h: 2, group_size: 1,
+    city: "Tokyo", category: "city", status: "pending", payment_mode: "full_in_app", total_usd: 50,
+    deposit_usd: 50, cash_balance_usd: 0, safety_status: "normal", route_plan: [],
+    updated_at: new Date().toISOString(), created_at: new Date().toISOString(), ...over,
+  });
+  function seed() {
+    const now = Date.now();
+    setupState({ bookings: {
+      currentPending:   row("currentPending",   { status: "pending",   expires_at: new Date(now + 2 * H).toISOString() }),
+      currentRequested: row("currentRequested", { status: "requested", expires_at: new Date(now + 2 * H).toISOString(), booking_date: day(4) }),
+      lapsedPending:    row("lapsedPending",    { status: "pending",   expires_at: new Date(now - 60_000).toISOString() }),
+      lapsedRequested:  row("lapsedRequested",  { status: "requested", expires_at: new Date(now - 60_000).toISOString() }),
+      pastDay:          row("pastDay",          { status: "pending",   expires_at: null, booking_date: day(-3) }),
+      acceptedQuote:    row("acceptedQuote",    { status: "requested", rab_quote_version: 1, rab_accepted_version: 1, expires_at: new Date(now + 2 * H).toISOString(), rab_starts_at: new Date(now + 24 * H).toISOString() }),
+      retired:          row("retired",          { status: "requested", rab_quote_retired: true, expires_at: new Date(now + 2 * H).toISOString() }),
+    } } as any);
+  }
+
+  it("lists both waiting statuses inside their window, withholds closed ones, and gives each its close", async () => {
+    seed();
+    const r = await req("GET", "/api/rent-a-buddy/dashboard/requests", undefined, BUDDY_TOKEN);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const ids = r.body.requests.map((x: any) => x.id).sort();
+    assert.deepEqual(ids, ["acceptedQuote", "currentPending", "currentRequested"]);
+    for (const x of r.body.requests) assert.equal(typeof x.answerBy, "string", x.id);
+  });
+
+  it("counts only what the Buddy can answer now", async () => {
+    seed();
+    const r = await req("GET", "/api/rent-a-buddy/dashboard", undefined, BUDDY_TOKEN);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.pendingRequests, 2);
+  });
+
+  it("refuses an accept or decline once the window has closed, before any sweep, and changes nothing", async () => {
+    for (const [id, action] of [["lapsedPending", "accept"], ["lapsedRequested", "decline"], ["pastDay", "accept"], ["pastDay", "decline"]] as const) {
+      seed();
+      const r = await req("POST", `/api/rent-a-buddy/bookings/${id}/${action}`, {}, BUDDY_TOKEN);
+      assert.equal(r.status, 422, `${action} ${id}: ${JSON.stringify(r.body)}`);
+      assert.equal(r.body.error, "request_expired");
+      assert.equal(state.bookings?.[id]?.status, id === "lapsedRequested" ? "requested" : "pending", "no write");
+    }
+  });
+
+  it("still answers a current request of either status", async () => {
+    seed();
+    const a = await req("POST", "/api/rent-a-buddy/bookings/currentPending/accept", {}, BUDDY_TOKEN);
+    assert.equal(a.status, 200, JSON.stringify(a.body));
+    assert.equal(state.bookings?.currentPending?.status, "scheduled");
+    const d = await req("POST", "/api/rent-a-buddy/bookings/currentRequested/decline", {}, BUDDY_TOKEN);
+    assert.equal(d.status, 200, JSON.stringify(d.body));
+    assert.equal(state.bookings?.currentRequested?.status, "declined");
+  });
+
+  it("refuses a suggestion once the window has closed (a suggestion answers too), and takes one inside it", async () => {
+    seed();
+    const late = await req("POST", "/api/rent-a-buddy/bookings/lapsedPending/suggest", { proposedDate: day(5) }, BUDDY_TOKEN);
+    assert.equal(late.status, 422, JSON.stringify(late.body));
+    assert.equal(late.body.error, "request_expired");
+    assert.equal(((state as any).bookingChangeRequests ?? []).length, 0, "no change request written");
+    const ok = await req("POST", "/api/rent-a-buddy/bookings/currentPending/suggest", { proposedDate: day(5) }, BUDDY_TOKEN);
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(((state as any).bookingChangeRequests ?? []).length, 1);
   });
 });

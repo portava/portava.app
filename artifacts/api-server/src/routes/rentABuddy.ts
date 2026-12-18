@@ -48,7 +48,7 @@ import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
   isOneOf,
-} from "../lib/rentBuddyBookingStatus.js";
+} from "../lib/rentBuddyBookingStatus.js"; import { ANSWER_WINDOW_COLUMNS, answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { readSlotFit, type SlotFit } from "../domain/trips/services/TripFreedomConsumers.js";
@@ -737,7 +737,7 @@ function mapBooking(row: any) {
     cashBalanceUsd: Number(row.cash_balance_usd ?? 0),
     cashBalanceConfirmedByBuddy: row.cash_balance_confirmed_by_buddy,
     cashBalanceConfirmedByTraveler: row.cash_balance_confirmed_by_traveler,
-    status: row.status,
+    status: row.status, ...(isOneOf(AWAITING_BUDDY_STATUSES, row.status) ? { answerBy: answerWindowClosesAt(row) } : {}), // when an answer stops being possible (lib/rentBuddyAnswerWindow.ts); a client rechecks a displayed request against it
     safetyStatus: row.safety_status,
     cancelledAt: row.cancelled_at,
     confirmedAt: row.confirmed_at,
@@ -3197,6 +3197,31 @@ router.post("/rent-a-buddy/bookings/:bookingId/appointment-actions", async (req,
   return res.json(data);
 });
 
+/**
+ * The answer an unquoted Accept, Decline or Suggest gives when its SQL write owner
+ * (rab_answer_open_request, rab_suggest_booking_changes; RAB-05) refused, or null when
+ * it wrote. Every refusal wrote nothing, so the caller emits no success effect. The
+ * codes are the ones these routes already answered; no client contract changes.
+ */
+function answerOwnerRefusal(decision: any, action: "accept" | "decline" | "suggest"): { status: number; body: Record<string, unknown> } | null {
+  const outcome = decision?.outcome;
+  if (outcome === "ok") return null;
+  if (outcome === "request_expired") {
+    return { status: 422, body: { error: "request_expired", message: action === "suggest"
+      ? "This booking request has expired; changes can no longer be suggested."
+      : `This booking request has expired and can no longer be ${action === "accept" ? "accepted" : "declined"}.` } };
+  }
+  if (outcome === "not_found") return { status: 404, body: { error: "not_found" } };
+  if (outcome === "forbidden") return { status: 403, body: { error: "forbidden", message: "Your Buddy profile is not active." } };
+  if (outcome === "quote_owned") return { status: 409, body: { error: action === "accept" ? "quote_review_required" : "appointment_action_required" } };
+  if (action === "suggest" && outcome === "invalid_transition") {
+    return { status: 409, body: { error: "invalid_transition", message: "Changes can only be suggested before the session starts.", currentStatus: decision?.status } };
+  }
+  return { status: 409, body: { error: "invalid_transition", currentStatus: decision?.status, message: action === "suggest"
+    ? "The booking changed before this suggestion was recorded. Refresh and try again."
+    : `The booking changed state before this ${action === "accept" ? "acceptance" : "decline"} was applied. Refresh and try again.` } };
+}
+
 router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -3237,7 +3262,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
   }
 
   // Guard: reject expired requests — buddy cannot accept after the 48-hour window
-  if ((booking as any).expires_at && new Date((booking as any).expires_at) < new Date()) {
+  if (!answerWindowOpen(booking as any, new Date().getTime())) { // lib/rentBuddyAnswerWindow.ts: closed at the deadline itself (the quoted path's SQL rule) and once the service date has ended everywhere
     return res.status(422).json({
       error: "request_expired",
       message: "This booking request has expired and can no longer be accepted.",
@@ -3269,41 +3294,32 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
     });
   }
 
-  const now = new Date().toISOString();
-  // Compare-and-set. Same rule as /cancel and /complete: the required source
-  // status rides in the SAME statement as the write, and `.select("id")` makes
-  // it RETURNING so a zero-row match is visible. Checking the status in JS and
-  // then writing unconditionally lets a concurrent transition be stomped —
-  // and, because supabase-js RESOLVES on a DB error, let a failed write answer
-  // 200.
-  // Here it would also RESURRECT a booking: the sweeper expires an unanswered
-  // request with its own compare-and-set, and an unguarded accept landing after
-  // it wrote `scheduled` straight over `expired`, committing the buddy to a
-  // session the traveller had already been told was dead.
-  const { data: acceptedRows, error: acceptErr } = await serviceClient
-    .from("rent_buddy_bookings")
-    .update({ status: "scheduled", confirmed_at: now, updated_at: now })
-    .eq("id", bookingId)
-    .in("status", ["pending", "requested"])
-    .select("id");
+  if (!answerWindowOpen(booking as any, Date.now())) return res.status(422).json({ error: "request_expired", message: "This booking request has expired and can no longer be accepted." }); // preliminary recheck after the KYC, party and calendar reads above; the write below decides
+  // The write decides (RAB-05). rab_answer_open_request locks the Buddy profile
+  // and the booking, rechecks the actor, the traveller, quote ownership, the
+  // source status and the window, writes, and reads PostgreSQL's clock AGAIN
+  // after the write: an accept whose write waited past the close is rolled back
+  // and refused. A timestamp taken here, before the write, cannot establish
+  // eligibility. The status still rides in the write (it is locked), so an
+  // accept landing after the sweeper's expiry cannot resurrect the booking.
+  const { data: decision, error: acceptErr } = await serviceClient.rpc("rab_answer_open_request", {
+    p_actor: auth.user.id, p_booking: bookingId, p_buddy: (bp as any).id,
+    p_traveler: (booking as any).traveler_id, p_action: "accept", p_decline_reason: null,
+  });
 
   if (acceptErr?.code === "23P01") {
     return res.status(409).json({ error: "schedule_conflict", message: "Another session occupies this time." });
   }
-  if (acceptErr) {
+  if (acceptErr || !(decision as any)?.outcome) {
     req.log?.error?.({ err: acceptErr, bookingId }, "accept: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be accepted." });
   }
-  if (affectedRows(acceptedRows) === 0) {
-    return res.status(409).json({
-      error: "invalid_transition",
-      message: "The booking changed state before this acceptance was applied. Refresh and try again.",
-    });
-  }
+  const refusedAccept = answerOwnerRefusal(decision, "accept");
+  if (refusedAccept) return res.status(refusedAccept.status).json(refusedAccept.body);
 
   recordBookingEvent(serviceClient, req.log, {
     booking_id: bookingId, actor_user_id: auth.user.id, event: "accepted",
-    from_status: (booking as any).status, to_status: "scheduled", metadata: {},
+    from_status: (decision as any).fromStatus ?? (booking as any).status, to_status: "scheduled", metadata: {},
   });
 
   // Responsiveness signal. rent_buddy_profiles.response_time_h feeds the
@@ -3377,12 +3393,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/decline", async (req, res) => {
 
   if (!bp) return res.status(403).json({ error: "forbidden" });
 
-  const now = new Date().toISOString();
   // created_at is selected for the responsiveness signal below — a decline is
   // just as much an answer to the traveller's request as an accept is.
   const { data: booking, error: bookingError } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, status, traveler_id, created_at, rab_quote_version")
+    .select("id, traveler_id, created_at, " + ANSWER_WINDOW_COLUMNS)
     .eq("id", req.params.bookingId)
     .eq("buddy_id", (bp as any).id)
     .maybeSingle();
@@ -3398,34 +3413,26 @@ router.post("/rent-a-buddy/bookings/:bookingId/decline", async (req, res) => {
     });
   }
 
-  const { decline_reason } = req.body ?? {};
-  // Compare-and-set. Same rule as /cancel and /complete: the required source
-  // status rides in the SAME statement as the write, and `.select("id")` makes
-  // it RETURNING so a zero-row match is visible. Checking the status in JS and
-  // then writing unconditionally lets a concurrent transition be stomped —
-  // and, because supabase-js RESOLVES on a DB error, let a failed write answer
-  // 200.
-  const { data: declinedRows, error: declineErr } = await serviceClient
-    .from("rent_buddy_bookings")
-    .update({ status: "declined", decline_reason: decline_reason ?? null, updated_at: now })
-    .eq("id", req.params.bookingId)
-    .in("status", ["pending", "requested"])
-    .select("id");
+  const { decline_reason } = req.body ?? {}; if (!answerWindowOpen(booking as any, Date.now())) return res.status(422).json({ error: "request_expired", message: "This booking request has expired and can no longer be declined." }); // same window as accept and the quoted path's withdraw; after it the sweeper's expiry is the outcome. Preliminary: the write below decides
+  // The write decides (RAB-05): the same owner as accept, under the booking
+  // lock and PostgreSQL's clock read after the write. A decline whose write
+  // waited past the close is rolled back and refused; the request stays
+  // waiting for the sweeper's expiry.
+  const { data: decision, error: declineErr } = await serviceClient.rpc("rab_answer_open_request", {
+    p_actor: auth.user.id, p_booking: req.params.bookingId, p_buddy: (bp as any).id,
+    p_traveler: (booking as any).traveler_id, p_action: "decline", p_decline_reason: decline_reason ?? null,
+  });
 
-  if (declineErr) {
+  if (declineErr || !(decision as any)?.outcome) {
     req.log?.error?.({ err: declineErr, bookingId: req.params.bookingId }, "decline: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be declined." });
   }
-  if (affectedRows(declinedRows) === 0) {
-    return res.status(409).json({
-      error: "invalid_transition",
-      message: "The booking changed state before this decline was applied. Refresh and try again.",
-    });
-  }
+  const refusedDecline = answerOwnerRefusal(decision, "decline");
+  if (refusedDecline) return res.status(refusedDecline.status).json(refusedDecline.body);
 
   recordBookingEvent(serviceClient, req.log, {
     booking_id: req.params.bookingId, actor_user_id: auth.user.id, event: "declined",
-    from_status: (booking as any).status, to_status: "declined", metadata: { decline_reason: decline_reason ?? null },
+    from_status: (decision as any).fromStatus ?? (booking as any).status, to_status: "declined", metadata: { decline_reason: decline_reason ?? null },
   });
 
   // Responsiveness signal — see the accept handler. Best-effort.
@@ -3464,13 +3471,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, status, booking_date, start_time, duration_h")
+    .select("id, traveler_id, buddy_id, start_time, duration_h, " + ANSWER_WINDOW_COLUMNS)
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
-  if (!party) return;
+  if (!party) return; if (isOneOf(AWAITING_BUDDY_STATUSES, (booking as any).status) && !answerWindowOpen(booking as any, Date.now())) return res.status(422).json({ error: "request_expired", message: "This booking request has expired; changes can no longer be suggested." }); // a suggestion is an answer too: same window as accept and decline (lib/rentBuddyAnswerWindow.ts)
 
   const suggestAllowedStatuses = ["pending", "requested", "confirmed", "scheduled"];
   if (!suggestAllowedStatuses.includes((booking as any).status)) {
@@ -3497,23 +3504,23 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
     changes.push({ field: "duration_h", current: { duration_h: (booking as any).duration_h }, proposed: { duration_h: Number(proposedDurationH) } });
   }
 
-  for (const ch of changes) {
-    const { error: crErr } = await serviceClient
-      .from("buddy_booking_change_requests")
-      .insert({
-        booking_id: bookingId,
-        requested_by: auth.user.id,
-        change_field: ch.field,
-        current_value: ch.current,
-        proposed_value: ch.proposed,
-        reason: message ?? null,
-      });
-    if (crErr) return sendError(res, "db_error", crErr.message);
-  }
+  // The write decides (RAB-05). rab_suggest_booking_changes stores every
+  // changed field in ONE statement (all or none), under a share lock on the
+  // booking that rechecks the actor, both parties, the quote revision and the
+  // status. For a request still awaiting the Buddy it reads PostgreSQL's clock
+  // again after the insert: a suggestion whose insert waited past the close is
+  // rolled back and refused, and the request stays waiting for the sweeper.
+  const { data: decision, error: crErr } = await serviceClient.rpc("rab_suggest_booking_changes", {
+    p_actor: auth.user.id, p_booking: bookingId, p_buddy: (booking as any).buddy_id, p_traveler: (booking as any).traveler_id,
+    p_quote: (booking as any).rab_quote_version ?? null, p_changes: changes, p_reason: message ?? null,
+  });
+  if (crErr || !(decision as any)?.outcome) return sendError(res, "db_error", crErr?.message ?? "The suggestion could not be recorded.");
+  const refusedSuggestion = answerOwnerRefusal(decision, "suggest");
+  if (refusedSuggestion) return res.status(refusedSuggestion.status).json(refusedSuggestion.body);
 
   recordBookingEvent(serviceClient, req.log, {
     booking_id: bookingId, actor_user_id: auth.user.id, event: "changes_suggested",
-    from_status: (booking as any).status, to_status: (booking as any).status,
+    from_status: (decision as any).status ?? (booking as any).status, to_status: (decision as any).status ?? (booking as any).status,
     metadata: {
       proposed_date: proposedDate ?? null,
       proposed_time: proposedTime ?? null,
@@ -5853,12 +5860,12 @@ router.get("/rent-a-buddy/dashboard", async (req, res) => {
     return res.json({ profile: null, upcomingBookings: 0, pendingRequests: 0, totalEarningsUsd: 0, averageRating: null, reviewCount: 0 });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const nowDate = new Date(), nowMs = nowDate.getTime(), today = nowDate.toISOString().slice(0, 10);
   const [upcomingRes, pendingRes, earningsRes] = await Promise.all([
     // .eq("status","confirmed") pinned this counter at 0 — nothing writes "confirmed".
     serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("buddy_id", (profile as any).id).in("status", ACCEPTED_STATUSES as unknown as string[]).gte("booking_date", today),
     // "pending" alone dropped every booking made through the canonical route.
-    serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("buddy_id", (profile as any).id).in("status", AWAITING_BUDDY_STATUSES as unknown as string[]),
+    serviceClient.from("rent_buddy_bookings").select("id, " + ANSWER_WINDOW_COLUMNS).eq("buddy_id", (profile as any).id).in("status", AWAITING_BUDDY_STATUSES as unknown as string[]), // counted below: only what the request list lets the Buddy answer now
     serviceClient.from("rent_buddy_bookings").select("total_usd").eq("buddy_id", (profile as any).id).eq("status", "completed"),
   ]);
 
@@ -5867,7 +5874,7 @@ router.get("/rent-a-buddy/dashboard", async (req, res) => {
   return res.json({
     profile: mapProfile(profile),
     upcomingBookings: upcomingRes.count ?? 0,
-    pendingRequests: pendingRes.count ?? 0,
+    pendingRequests: (pendingRes.data ?? []).filter((r: any) => awaitingBuddyAnswer(r, nowMs)).length,
     totalEarningsUsd: totalEarnings,
     averageRating: (profile as any).average_rating ? Number((profile as any).average_rating) : null,
     reviewCount: (profile as any).review_count ?? 0,
@@ -5892,7 +5899,7 @@ router.get("/rent-a-buddy/dashboard/requests", async (req, res) => {
     .in("status", AWAITING_BUDDY_STATUSES as unknown as string[])
     .order("created_at", { ascending: false });
 
-  return res.json({ requests: (data ?? []).map(mapBooking) });
+  const nowMs = Date.now(); return res.json({ requests: (data ?? []).filter((row: any) => answerWindowOpen(row, nowMs)).map(mapBooking) }); // withhold a request whose window has closed, before the sweeper changes its status (lib/rentBuddyAnswerWindow.ts)
 });
 
 router.patch("/rent-a-buddy/dashboard/offer", async (req, res) => {
@@ -9169,7 +9176,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
       total_usd: totalUsd,
       deposit_usd: rebookSplit.depositUsd,
       cash_balance_usd: rebookSplit.cashBalanceUsd,
-      payment_mode: "full_in_app",
+      payment_mode: "full_in_app", expires_at: new Date(new Date().getTime() + 48 * 3600 * 1000).toISOString(), // the canonical route's 48 h answer window; without it the sweeper never expires an unanswered rebook (no-arg new Date: this handler already reads that clock; splitClockGuard)
       status: "pending",
       safety_status: "normal",
       route_plan: [],
