@@ -11,11 +11,12 @@
  * (setPerspectiveViewerContext) and read here once on mount. A deep-link with no
  * staged context reads null and the screen renders a clean empty state (§33/§39).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { MediaPerspectiveViewerScreen } from '../../src/features/media/screens/MediaPerspectiveViewerScreen.tsx';
+import { compassHref } from '../../src/features/media/state/compassHandoff.ts';
 import {
   getPerspectiveViewerContext,
   clearPerspectiveViewerContext,
@@ -29,8 +30,11 @@ export default function MediaPerspectiveRoute() {
   const [handoff] = useState<PerspectiveViewerHandoff | null>(() => getPerspectiveViewerContext());
 
   // Clear the staged context so it never leaks into a later open.
+  const alive = useRef(true);
   useEffect(() => {
+    alive.current = true;
     return () => {
+      alive.current = false;
       clearPerspectiveViewerContext();
     };
   }, []);
@@ -45,7 +49,7 @@ export default function MediaPerspectiveRoute() {
         initialMediaId={initialMediaId}
         onClose={() => router.back()}
         onViewPlace={(placeId) => router.push(`/place/${placeId}` as never)}
-        onAskCompass={() => router.push('/(tabs)/ai' as never)}
+        onCompassHandoff={(h) => { if (alive.current) router.push(compassHref(h) as never); }}
         // §7 context sheet: each edge links to its canonical home (census-media §19).
         onNavigate={(href) => router.push(href as never)}
       />
