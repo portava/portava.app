@@ -20,7 +20,7 @@ for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'l
     assert.equal(sample.status, 0, sample.stderr);
     const records = sample.stdout.trim().split('\n').map(JSON.parse);
     assert.equal(records.length, 3);
-    for (const tree of ['release', 'pr827']) for (const arm of [tree, 'shared-ci', 'pr827-first']) {
+    for (const tree of ['release', 'pr827']) for (const arm of [tree, 'shared-ci', 'pr827-first', 'shared-ci+acdef']) {
       const target = tree === 'release' && arm === 'shared-ci';
       if (target && scenario === 'missing arm') continue;
       const dir = join(root, 'suites', tree, arm);

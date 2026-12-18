@@ -38,6 +38,9 @@ jobs:
           - { tree: pr827, arm: pr827 }
           - { tree: pr827, arm: shared-ci }
           - { tree: pr827, arm: pr827-first }
+          # The same databases with the reconciliation proposals applied.
+          - { tree: release, arm: shared-ci+acdef }
+          - { tree: pr827, arm: shared-ci+acdef }
     env:
       OUT: ${{ github.workspace }}/crosswalk-out
     steps:

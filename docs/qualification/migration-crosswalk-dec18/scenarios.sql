@@ -73,6 +73,21 @@ INSERT INTO public.events(title,host_id,chat_thread_id) VALUES ('cw','00000000-0
 INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ('00000000-0000-4000-c000-000000000001','00000000-0000-4000-a000-00000000000a'),('00000000-0000-4000-c000-000000000001','00000000-0000-4000-a000-00000000000d');
 INSERT INTO public.messages(thread_id,sender_id,body) VALUES ('00000000-0000-4000-c000-000000000001','00000000-0000-4000-a000-00000000000a','a'),('00000000-0000-4000-c000-000000000001','00000000-0000-4000-a000-00000000000d','b');
 SELECT count(*) FROM public.reciprocal_tag_dm_peers('00000000-0000-4000-a000-00000000000a',ARRAY['00000000-0000-4000-a000-00000000000d'::uuid]);
+-- check: PR 827 counts a confirmed tour once when the host's bookings are on separate days (first, repeat, later revision, uses)
+UPDATE public.feature_flags SET enabled=true WHERE flag='discovery_confirmed_tour_use';
+INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,package_id,booking_date,duration_h,city,category,status)
+SELECT ('00000000-0000-4000-b800-00000000002'||n)::uuid,'00000000-0000-4000-b600-000000000001','00000000-0000-4000-a000-00000000000b','00000000-0000-4000-b700-000000000001',current_date+n,1,'Da Nang','food','in_progress' FROM generate_series(1,2) n;
+INSERT INTO public.rent_buddy_package_itineraries(package_id,revision,stops,author_user_id,author_revision) VALUES ('00000000-0000-4000-b700-000000000001',1,'[{"landmark":"Market"}]','00000000-0000-4000-a000-00000000000a',1);
+SELECT set_config('cw.k',coalesce(public.offer_booked_tour_use('00000000-0000-4000-b800-000000000021','00000000-0000-4000-a000-00000000000b',1)::text,''),true) IS NOT NULL;
+SELECT itinerary_counted FROM public.confirm_booking_with_tour_use('00000000-0000-4000-b800-000000000021','00000000-0000-4000-a000-00000000000b','in_progress',1,nullif(current_setting('cw.k'),'')::uuid);
+SELECT count(*) FROM public.confirm_booking_with_tour_use('00000000-0000-4000-b800-000000000021','00000000-0000-4000-a000-00000000000b','in_progress',1,nullif(current_setting('cw.k'),'')::uuid);
+UPDATE public.rent_buddy_package_itineraries SET revision=2,author_revision=2 WHERE package_id='00000000-0000-4000-b700-000000000001';
+SELECT itinerary_counted FROM public.confirm_booking_with_tour_use('00000000-0000-4000-b800-000000000022','00000000-0000-4000-a000-00000000000b','in_progress',1,nullif(current_setting('cw.k'),'')::uuid);
+SELECT coalesce(sum(confirmed_uses),0) FROM authz.tour_revision_use_totals WHERE package_id='00000000-0000-4000-b700-000000000001';
+-- check: PR 827's server accepts a second booking of one host for the same hours
+INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,start_time,category,city,duration_h,status) VALUES ('00000000-0000-4000-b800-000000000031','00000000-0000-4000-b600-000000000001','00000000-0000-4000-a000-00000000000b','2027-05-01','10:00','food','Da Nang',2,'scheduled');
+INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,start_time,category,city,duration_h,status) VALUES ('00000000-0000-4000-b800-000000000032','00000000-0000-4000-b600-000000000001','00000000-0000-4000-a000-00000000000d','2027-05-01','11:00','food','Da Nang',2,'requested');
+UPDATE public.rent_buddy_bookings SET status='scheduled',confirmed_at=now(),updated_at=now() WHERE id='00000000-0000-4000-b800-000000000032' RETURNING 'accepted';
 -- check: ordinary booking insert, confirmation and completion under every trigger
 SET LOCAL ROLE service_role;
 INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,category,city,duration_h,status) VALUES ('00000000-0000-4000-b800-000000000009','00000000-0000-4000-b600-000000000001','00000000-0000-4000-a000-00000000000b','2027-04-01','food','Da Nang',2,'pending') RETURNING status;
