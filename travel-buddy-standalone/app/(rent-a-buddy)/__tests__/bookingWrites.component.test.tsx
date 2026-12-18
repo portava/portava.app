@@ -189,12 +189,15 @@ describe('booking page', () => {
   it.each([
     ['pending', /still pending and may still go through\. It was not cancelled or refunded/],
     ['captured', /was taken and has not been fully refunded/],
+    ['captured_and_pending', /was taken and has not been fully refunded\. Another payment for it is still pending and may also go through/],
+    ['returned_and_pending', /was taken and the money was returned\. Another payment for it is still pending and may still go through/],
     ['unknown', /could not check the payment.*may still go through/],
   ])('a cancelled booking whose payment is %s says so at once and on the page', async (payment, words) => {
     await open();
     on('cancelBooking').mockResolvedValue(ok({ ok: true, payment }));
     await render(<BookingDetail />);
     await fireEvent.press(await screen.findByText('Cancel booking'));
+    expect(screen.getByText(/ends this booking, not its payment\..*not refunded automatically: contact support/)).toBeTruthy();
     expect(screen.queryByText(words)).toBeNull();
     on('getBooking').mockResolvedValue(booking({ status: 'cancelled_by_traveler', cancelledPayment: payment }));
     await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);

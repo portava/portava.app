@@ -300,7 +300,7 @@ function CancelModal({ visible, onClose, onConfirm }: { visible: boolean; onClos
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Cancel booking?</Text>
-          <Text style={modal.sub}>Cancelling ends this booking. Any payment collected through the app qualifies for a full refund if you cancel before the service starts.</Text>
+          <Text style={modal.sub}>Cancelling ends this booking, not its payment. A payment that was already started may still go through. Any payment collected through the app qualifies for a full refund if you cancel before the service starts, but it is not refunded automatically: contact support to ask for it.</Text>
           <TextInput
             style={modal.input}
             value={reason}

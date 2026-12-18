@@ -24,12 +24,12 @@ const attempt = (over: Row = {}): Row => ({
   id: "pay-1", booking_id: BOOKING, attempt_no: 1, provider: "fake", idempotency_key: "k1", intent_ref: "pi_1", recipient_ref: "acct_1", recipient_party_id: "party-b",
   charge_model: "direct", state: "processing", intent_state: "processing", currency: "USD", amount_minor: 10000, service_minor: 10000, payer_fee_minor: 0, tip_minor: 0, tax_minor: 0,
   commission_minor: 1500, platform_payer_fee_minor: 0, platform_tax_minor: 0, commission_bps: 1500, commission_rule_version: "v1", tax_provider: "fake", tax_calculation_refs: [],
-  buyer_market: "VN", seller_market: "VN", amount_captured_minor: 0, amount_refunded_minor: 0, platform_fee_collected_minor: 0, platform_fee_refunded_minor: 0, settlement: null,
+  buyer_market: "VN", seller_market: "VN", amount_captured_minor: 0, amount_refunded_minor: 0, platform_fee_collected_minor: 0, platform_fee_refunded_minor: 0, settlement: null, disputes: {},
   last_snapshot: null, failure_reason: null, provider_cancel_owed: false, payout_id: null, created_at: "2099-07-01T00:00:00Z", updated_at: "2099-07-01T00:00:00Z", ...over });
 const CAPTURED = { state: "succeeded", intent_state: "succeeded", amount_captured_minor: 10000 };
 const ENDED = { state: "canceled", intent_state: "canceled" };
 
-let rows: Record<string, Row[]>, broken: Record<string, object>, onRead: (table: string) => void;
+let rows: Record<string, Row[]>, broken: Record<string, object>, silent: string | null, onRead: (table: string) => void;
 const booking = () => rows["rent_buddy_bookings"]![0]!;
 
 /** Only what these routes ask: equality, membership, order and limit over the rows above. */
@@ -42,9 +42,10 @@ function query(table: string) {
     if (patch) for (const r of hit) Object.assign(r, patch);
     return { data: hit.map((r) => ({ ...r })), error: null };
   };
-  const one = async () => { const r = run(); return r.error ? r : { data: r.data![0] ?? null, error: null }; };
+  const answer = () => table === silent ? new Promise<never>(() => {}) : Promise.resolve();
+  const one = async () => { await answer(); const r = run(); return r.error ? r : { data: r.data![0] ?? null, error: null }; };
   const q: any = new Proxy({}, { get: (_, name: string) => {
-    if (name === "then") return (ok: any, no: any) => Promise.resolve().then(run).then(ok, no);
+    if (name === "then") return (ok: any, no: any) => answer().then(run).then(ok, no);
     if (name === "eq") return (c: string, v: unknown) => { tests.push((r) => !(c in r) || r[c] === v); return q; };
     if (name === "in") return (c: string, v: unknown[]) => { tests.push((r) => v.includes(r[c])); return q; };
     if (name === "update") return (p: Row) => { patch = p; return q; };
@@ -78,8 +79,21 @@ describe("what is said about a payment", () => {
     assert.equal(paymentOutcome([of(taken)]), "captured");
     assert.equal(paymentOutcome([of({ ...taken, state: "partially_refunded", amountRefundedMinor: 499 })]), "captured");
     assert.equal(paymentOutcome([of({ ...taken, state: "refunded", amountRefundedMinor: 500 })]), null);
-    assert.equal(paymentOutcome([of({ ...taken, state: "reversed" })]), null, "a lost dispute took it back");
-    assert.equal(paymentOutcome([of({ ...taken, state: "refunded", amountRefundedMinor: 500 }), of({})]), "pending", "a second attempt is still open");
+    const lost = { ...taken, state: "reversed" };
+    assert.equal(paymentOutcome([of({ ...lost, lostMinor: 500 })]), null, "a lost dispute took it back");
+    assert.equal(paymentOutcome([of({ ...lost, lostMinor: 499 })]), "captured", "a lost dispute over a part leaves the rest");
+    assert.equal(paymentOutcome([of({ ...lost, lostMinor: 100, amountRefundedMinor: 400 })]), null, "the rest was refunded");
+  });
+
+  it("with several attempts, what was taken and what is still open are both said", () => {
+    const open = of({}), over = of({ state: "canceled", intentState: "canceled" });
+    const kept = of({ state: "succeeded", intentState: "succeeded", amountCapturedMinor: 500 });
+    const back = of({ state: "refunded", intentState: "succeeded", amountCapturedMinor: 500, amountRefundedMinor: 500 });
+    for (const [want, ...attempts] of [["captured_and_pending", kept, open], ["returned_and_pending", back, open], ["captured_and_pending", back, kept, open],
+      ["captured", kept, over], ["captured", kept, back], ["pending", open, over], [null, back, over]] as const) {
+      assert.equal(paymentOutcome(attempts), want);
+      assert.equal(paymentOutcome([...attempts].reverse()), want, "in any order");
+    }
   });
 });
 
@@ -93,13 +107,13 @@ describe("cancelling a Buddy booking", () => {
   });
   after(async () => { await new Promise((r) => setTimeout(r, 250)); await new Promise((r) => server.close(r)); _setTestClient(null as any, true); });
   beforeEach(() => {
-    broken = {}; onRead = () => {};
+    broken = {}; silent = null; onRead = () => {};
     rows = {
       feature_flags: [{ enabled: true }],
       rent_buddy_profiles: [{ id: PROFILE, user_id: BUDDY, status: "active", admin_status: "active", cancel_count: 0 }],
       rent_buddy_bookings: [{ id: BOOKING, buddy_id: PROFILE, traveler_id: PAYER, trip_id: TRIP, status: "scheduled", booking_date: "2099-08-01", start_time: "10:00", duration_h: 2,
         total_usd: 100, city: "Da Nang", category: "city", payment_mode: "full_in_app", payment_status: "pending", rab_quote_version: null }],
-      trail_itinerary_requests: [{ id: "review-1", trip: TRIP }],
+      trail_itinerary_requests: [{ id: "review-1", trip: TRIP, active: true }],
       rent_buddy_booking_payments: [attempt()],
       trust_events: [{ id: "seen" }],
     };
@@ -143,6 +157,43 @@ describe("cancelling a Buddy booking", () => {
       booking().status = "scheduled"; broken = { [table]: { code: "57014", message: "canceling statement due to statement timeout" } };
       assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "unknown" } }, table);
       assert.equal(await shown(), "unknown", table);
+    }
+  });
+
+  it("a payment taken late on the first attempt is said although a second attempt is open, and also once it was refunded", async () => {
+    rows["rent_buddy_booking_payments"] = [attempt({ state: "failed", intent_state: "requires_payment_method" }), attempt({ id: "pay-2", attempt_no: 2, intent_ref: "pi_2", state: "awaiting_payment" })];
+    assert.equal((await cancel()).body.payment, "pending");
+    Object.assign(rows["rent_buddy_booking_payments"]![0]!, CAPTURED);
+    assert.equal(await shown(), "captured_and_pending");
+    Object.assign(rows["rent_buddy_booking_payments"]![0]!, { state: "refunded", amount_refunded_minor: 10000 });
+    assert.equal(await shown(), "returned_and_pending");
+    Object.assign(rows["rent_buddy_booking_payments"]![1]!, ENDED);
+    assert.equal(await shown(), undefined);
+  });
+
+  it("a lost dispute over a part leaves the rest said as taken; over all of it, nothing; without its amount, unknown", async () => {
+    const dispute = (amountMinor: number, state = "lost") => ({ accepted: { state, amountMinor, currency: "USD", updatedAt: "2099-07-02T00:00:00Z" }, reconcile: null });
+    for (const [want, disputes] of [["captured", { d1: dispute(1000) }], [undefined, { d1: dispute(10000) }], [undefined, { d1: dispute(1000), d2: dispute(9000) }],
+      ["captured", { d1: dispute(1000), d2: dispute(9000, "won") }], ["unknown", {}], ["unknown", null]] as const) {
+      booking().status = "scheduled";
+      rows["rent_buddy_booking_payments"] = [attempt({ ...CAPTURED, state: "reversed", disputes })];
+      assert.equal((await cancel()).body.payment, want, JSON.stringify(disputes));
+    }
+  });
+
+  it("a read that never answers holds back neither the cancellation nor the booking", { timeout: 20_000 }, async () => {
+    silent = "rent_buddy_booking_payments";
+    assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "unknown" } });
+    assert.equal(booking().status, "cancelled_by_traveler");
+    silent = "trail_itinerary_requests";
+    assert.equal(await shown(), "unknown");
+  });
+
+  it("is said whoever cancelled the booking, and also when the Trail review is no longer the active one", async () => {
+    rows["trail_itinerary_requests"]![0]!["active"] = false;
+    for (const status of ["cancelled", "cancelled_by_traveler", "cancelled_by_buddy"]) {
+      booking().status = status;
+      assert.equal(await shown(), "pending", status);
     }
   });
 

@@ -140,7 +140,7 @@ function PolicyAccordion() {
       </View>
       {open && (
         <Text style={pol.body}>
-          If you cancel before the service starts, any payment collected through the app qualifies for a full refund. If the service has started or a direct payment is disputed, contact support.
+          If you cancel before the service starts, any payment collected through the app qualifies for a full refund. It is not refunded automatically: contact support to ask for it. A payment that was already started may still go through after you cancel. If the service has started or a direct payment is disputed, contact support.
         </Text>
       )}
     </Pressable>

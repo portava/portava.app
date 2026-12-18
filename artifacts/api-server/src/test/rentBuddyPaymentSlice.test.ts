@@ -3166,6 +3166,30 @@ describe("a booking is cancelled while its payment is on its way", () => {
     assert.deepEqual([told(), taken() > 0], ["captured", true]);
   });
 
+  it("the first attempt fails the bank's check, a second is opened and the first is then taken: both are told, also after its refund", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+    w.fake.control.script.requireActionOnNextConfirm();
+    assert.equal((await confirmBookingPayment(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, paymentMethodRef: "fake_pm_3ds", returnUrl: null })).httpStatus, 202);
+    const first = [...w.store.payments.values()][0]!;
+    w.fake.control.completePayerAction(first.intentRef!, "failed");
+    await deliverAll(w);
+    assert.deepEqual([w.store.payments.get(first.id)!.state, told()], ["failed", "pending"], "the provider still has it open");
+    assert.equal((await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER })).httpStatus, 201);
+    assert.deepEqual([w.store.payments.size, told()], [2, "pending"]);
+    const late = await w.deps.provider.confirmPaymentIntent({ intent: { intentRef: first.intentRef!, chargeModel: first.chargeModel, recipientRef: first.recipientRef }, idempotencyKey: "late-confirm", paymentMethodRef: "fake_pm", returnUrl: null });
+    assert.equal(late.status, "ok", JSON.stringify(late));
+    await deliverAll(w);
+    seedBooking(w, { status: "cancelled_by_traveler", paymentStatus: "paid" });
+    assert.deepEqual([told(), taken()], ["captured_and_pending", 4400]);
+    w.clock.now = new Date("2026-08-15T00:00:00.000Z");
+    assert.equal((await endPayment()).httpStatus, 202);
+    assert.equal(told(), "captured_and_pending", "asked for is not refunded");
+    await deliverAll(w);
+    assert.equal(told(), "returned_and_pending");
+  });
+
   it("once the provider has ended it, a confirmation that was still under way takes nothing", async () => {
     const { slow, release } = await cancelledDuringConfirm();
     w.fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
