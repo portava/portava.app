@@ -10,18 +10,19 @@
  *
  * `releaseForTest` stands in for the release authority the owner has not
  * decided. It is SQL in a disposable database and not a product path: nothing in
- * the product releases a claim whose worker vanished.
+ * the product releases a claim whose worker vanished. `answerForTest` stands in
+ * the same way for the answer about a vendor copy that nobody may record yet.
  * Evidence and limits: docs/qualification/claude-erasure-reconciliation/README.md */
 import { after, before, describe, it as test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { DELETION_WORKER_VERSION, type DeletionOutcome, type reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
-import type { DeletionPhase, DeletionReconciliation, DeletionReconciliationResult } from '../../services/accountDeletion/DeletionReconciliation.js';
-import { REFUSING_REFERENCES, UNCHECKED_RECORDS } from '../../services/accountDeletion/erasureHolds.js';
+import type { DeletionPhase, DeletionReason, DeletionReconciliation, DeletionReconciliationResult } from '../../services/accountDeletion/DeletionReconciliation.js';
+import { erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_RECORDS } from '../../services/accountDeletion/erasureHolds.js';
 import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openErasureProviders, type ErasureProviders } from '../helpers/erasureProviders.js';
@@ -147,6 +148,37 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.equal(released.length, 1);
   }
   const ok = (outcomes: Array<{ ok: boolean }>) => outcomes.filter(outcome => outcome.ok).length;
+  const named = async (s: Subject, reference = s.redaction) => (await db.query<Row>(`SELECT (SELECT count(*) FROM moderation_actions WHERE target_user_id='${s.user}' AND metadata->>'reference'='${reference}')
+    + (SELECT count(*) FROM identity_verifications WHERE user_id='${s.user}' AND '${reference}' IN (provider_session_id,provider_verification_ref)) > 0 AS yes`))[0]!.yes as boolean;
+  /** Every step that names a table or an object has run. The sign-in identity is
+   * kept, and what only goes with it, because the only record that names the
+   * vendor's copy would go too. */
+  async function assertKeptForVendor(s: Subject, caveats: string, reason: DeletionReason = 'identity_vendor_outcome_unknown') {
+    const { receipt: r, content, objects } = await snapshot(s);
+    assert.deepEqual([r.status, r.user_id, r.execution_subject_id, r.worker_version], ['failed', s.user, null, `${DELETION_WORKER_VERSION}+${caveats}`]);
+    assert.deepEqual({ deleted: r.deleted_counts, tombstoned: r.tombstoned_counts }, FULL);
+    assert.deepEqual([content, objects], [{ ...GONE, account: 'deleted', auth: 1 }, []], 'every named step has run, whatever the vendor did');
+    assert.deepEqual([await named(s), providers.requests('auth.delete', s.user).length], [true, 0], 'the vendor copy can still be named');
+    const found = await report(s), unknown = reason === 'identity_vendor_outcome_unknown';
+    assert.deepEqual([found.phase, found.recoveryOpen, found.nextAction, found.reasons.includes(reason)], ['failed', false, 'review_and_execute', true]);
+    assert.match(found.decisionNeeded!, unknown ? /how the answer is recorded/ : /who may close it/);
+    assertNothingRepeated(s);
+  }
+  /** See the file header: not a product path. */
+  const answerForTest = (s: Subject) => db.exec(`INSERT INTO moderation_actions(target_user_id,action_type,metadata) SELECT target_user_id,action_type,metadata||'{"phase":"accepted"}'
+    FROM moderation_actions WHERE target_user_id='${s.user}' AND action_type='account_identity_redaction' AND metadata->>'phase'='dispatched'`);
+  /** Every attempt that gets that far stops there, and the answer lets a later one finish. */
+  async function stopsForVendor(s: Subject, caveats: string, finished = DELETION_WORKER_VERSION): Promise<DeletionOutcome[]> {
+    const outcomes = await replay(s);
+    // The second one is refused while the first runs, or runs after it and stops at the same place.
+    const ends = outcomes.map(({ steps }) => steps.find(({ error }) => error === 'deletion_not_claimable') ? 'refused' : steps.filter(({ ok }) => !ok).at(-1)?.step);
+    assert.deepEqual([ok(outcomes), ends.filter(end => end !== 'refused' && end !== 'confirm_identity_provider_erasure')], [0, []], JSON.stringify(ends));
+    assert.ok(ends.includes('confirm_identity_provider_erasure'));
+    await assertKeptForVendor(s, caveats);
+    await answerForTest(s);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s, finished);
+    return outcomes;
+  }
 
   // ── Before and around the claim ───────────────────────────────────────────
   it('dies before the claim: nothing happened, and one of two replays completes', async () => {
@@ -165,15 +197,16 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const now = await snapshot(s);
     assert.deepEqual([now.content, now.objects, now.sends], [before.content, before.objects, 0]);
     await releaseForTest(s);
-    assert.equal(ok(await replay(s)), 1);
-    // The harness release records nothing, so all of the earlier attempt stays
-    // unknown, and what it may already have asked the vendor is not asked again.
-    await assertComplete(s, `${DELETION_WORKER_VERSION}+earlier-counts-unknown.identity-copy-unconfirmed.identity-requests-unrecorded.storage-unconfirmed`);
-    assert.equal(providers.requests('vendor.redact', s.redaction).length, 0);
+    // No attempt wrote the erasure fence, so none reached an erasing step. Nothing
+    // is unknown about it, and the vendor is asked for the first time.
+    const ready = await report(s);
+    assert.deepEqual([ready.reasons, ready.receipt.deleted.posts], [['records_not_checked'], { value: 0, meaning: 'total' }]);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+    assert.equal(providers.requests('vendor.redact', s.redaction).length, 1);
   });
 
   // ── Each external effect: before it, after it, and after its receipt ──────
-  type Point = { name: string; stop: Omit<Stop, 'then'>; done?: Effect; next: Effect; stamp?: string; stuck?: true };
+  type Point = { name: string; stop: Omit<Stop, 'then'>; done?: Effect; next: Effect; unanswered?: true; stuck?: true };
   type Effect = 'canonical' | 'draft' | 'bulk' | 'redaction' | 'identity';
   const storage = (nth: number, at: Stop['at']) => ({ call: 'storage.remove', nth, at });
   const target = (s: Subject, effect: Effect) => (effect === 'bulk' ? s.bulk[0]! : effect === 'identity' ? s.user : s[effect]);
@@ -187,8 +220,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     { name: 'remaining objects, never sent', stop: storage(3, 'before'), done: 'draft', next: 'bulk' },
     { name: 'remaining objects removed, posts still there', stop: storage(3, 'after'), done: 'bulk', next: 'redaction' },
     { name: 'remaining objects removed and the first post erased', stop: { call: 'rpc/erase_account_post', at: 'after' }, done: 'bulk', next: 'redaction' },
-    { name: 'vendor erasure, intent recorded but never sent', stop: { call: 'vendor.redact', at: 'before' }, done: 'bulk', next: 'redaction', stamp: '+identity-copy-unconfirmed' },
-    { name: 'vendor erasure sent, answer not recorded', stop: { call: 'vendor.redact', at: 'after' }, done: 'redaction', next: 'identity', stamp: '+identity-copy-unconfirmed' },
+    { name: 'vendor erasure, intent recorded but never sent', stop: { call: 'vendor.redact', at: 'before' }, done: 'bulk', next: 'redaction', unanswered: true },
+    { name: 'vendor erasure sent, answer not recorded', stop: { call: 'vendor.redact', at: 'after' }, done: 'redaction', next: 'identity', unanswered: true },
     { name: 'vendor erasure sent and recorded', stop: { call: 'POST moderation_actions:accepted', at: 'after' }, done: 'redaction', next: 'identity' },
     { name: 'all content erased, before the identity fence', stop: { call: 'rpc/prepare_account_auth_deletion', at: 'before' }, done: 'redaction', next: 'identity' },
   ];
@@ -198,9 +231,11 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     if (point.done) assert.ok(sends(s).some(entry => entry.target === target(s, point.done!) && entry.applied), `${point.done} was already gone`);
     assert.ok(!sends(s).some(entry => entry.target === target(s, point.next)), `${point.next} had not been asked for`);
     const found = await assertHeld(s, 'claimed_partly_erased', 'terminal_dispatch_unverified');
-    assert.equal(found.reasons.includes('identity_vendor_outcome_unknown'), point.stamp !== undefined);
+    assert.equal(found.reasons.includes('identity_vendor_outcome_unknown'), point.unanswered === true);
     for (const count of Object.values(found.receipt.deleted)) assert.notEqual(count.meaning, 'total', 'an unfinished attempt never reports a total');
     await releaseForTest(s);
+    // The answer is unknown, so nothing asks again and nothing forgets the question.
+    if (point.unanswered) { await stopsForVendor(s, 'identity-copy-unconfirmed'); return; }
     const outcomes = await replay(s);
     if (point.stuck) {
       // A recorded intent with the object still there may mean a request in
@@ -213,9 +248,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       return;
     }
     assert.equal(ok(outcomes), 1);
-    const finished = outcomes.find(outcome => outcome.ok)!;
-    assert.equal(finished.warnings.some(text => text.includes('identity')), point.stamp !== undefined, 'an unconfirmed vendor copy is said out loud');
-    await assertComplete(s, DELETION_WORKER_VERSION + (point.stamp ?? ''));
+    assert.deepEqual(outcomes.find(outcome => outcome.ok)!.warnings.filter(text => text.includes('identity')), []);
+    await assertComplete(s);
   });
 
   // ── The identity deletion: fenced, sent once, never sent again ────────────
@@ -265,18 +299,19 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.deepEqual(await stale.run('reconcile', [s.request, s.opts]).result, { ok: false, error: 'deletion_changed' });
     give(stale);
   });
-  for (const [name, stop] of [
-    ['before erasing anything', { call: 'rpc/claim_account_permanent_deletion', at: 'after' }],
-    ['before the vendor erasure', { call: 'vendor.redact', at: 'before' }],
-    ['after the vendor erasure', { call: 'vendor.redact', at: 'after' }],
-    ['before the identity fence', { call: 'rpc/prepare_account_auth_deletion', at: 'before' }],
+  for (const [name, stop, caveats] of [
+    ['before erasing anything', { call: 'rpc/claim_account_permanent_deletion', at: 'after' }, null],
+    ['before the vendor erasure', { call: 'vendor.redact', at: 'before' }, 'identity-copy-unconfirmed'],
+    ['after the vendor erasure', { call: 'vendor.redact', at: 'after' }, 'identity-copy-unconfirmed'],
+    ['before the identity fence', { call: 'rpc/prepare_account_auth_deletion', at: 'before' }, null],
   ] as const) it(`a worker that wakes ${name}, after another finished, changes nothing`, async () => {
     const s = await subject(), worker = await take();
     const late = execute(worker, s, { ...stop, then: 'pause' });
     await late.paused;
     const old = (await receipt(s)).execution_token;
     await releaseForTest(s);
-    assert.equal(ok(await replay(s)), 1);
+    if (caveats) await stopsForVendor(s, caveats);
+    else assert.equal(ok(await replay(s)), 1);
     const finished = await receipt(s);
     late.resume();
     assert.equal((await late.result)!.ok, false);
@@ -288,6 +323,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   it('an old token cannot release the claim of the worker that replaced it', async () => {
     const s = await subject(), [first, second] = await Promise.all([take(), take()]);
+    // Without a vendor to wait for, the second claim can run to its end.
+    await db.exec(`DELETE FROM identity_verifications WHERE user_id='${s.user}'`);
     const late = execute(first!, s, { call: 'rpc/claim_account_permanent_deletion', at: 'after', then: 'pause' });
     await late.paused; const old = (await receipt(s)).execution_token;
     await releaseForTest(s);
@@ -320,9 +357,13 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   const fails = (call: string, at: Stop['at'] = 'before'): Stop => ({ call, at, then: 'fail' });
   /** A step every later one depends on, so the attempt ends `failed` and may be retried. */
   const LATER_STEP = fails('rpc/erase_memory_for_user');
-  async function failThenRetry(s: Subject, ...stops: Stop[]) {
-    const worker = await take(), first = await execute(worker, s, ...stops, LATER_STEP).result; give(worker);
+  async function failOnce(s: Subject, ...stops: Stop[]): Promise<DeletionOutcome> {
+    const worker = await take(), first = await execute(worker, s, ...stops).result; give(worker);
     assert.equal(first!.ok, false); assert.equal((await receipt(s)).status, 'failed');
+    return first!;
+  }
+  async function failThenRetry(s: Subject, ...stops: Stop[]) {
+    await failOnce(s, ...stops, LATER_STEP);
     const outcomes = await replay(s); assert.equal(ok(outcomes), 1);
     return outcomes.find(outcome => outcome.ok)!;
   }
@@ -334,7 +375,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   it('a vendor request that could not be recorded is not sent, and its row is kept for the retry', async () => {
     const s = await subject(), worker = await take();
-    const first = await execute(worker, s, fails('POST moderation_actions:dispatched')).result; give(worker);
+    const first = await execute(worker, s, fails('POST moderation_actions:dispatched'), { ...fails('POST moderation_actions:dispatched'), nth: 2 }).result; give(worker);
     assert.deepEqual([first!.ok, first!.steps.at(-1)!.step], [false, 'request_provider_verification_deletion']);
     assert.ok(first!.warnings.some(text => text.includes(s.redaction)));
     assert.equal(providers.requests('vendor.redact', s.redaction).length, 0);
@@ -343,11 +384,14 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.equal(providers.requests('vendor.redact', s.redaction).length, 1);
     await assertComplete(s);
   });
-  const marked = async () => { const s = await subject(); await db.exec(`UPDATE user_deletion_requests SET worker_version='${DELETION_WORKER_VERSION}+storage-unconfirmed',retry_count=1 WHERE recovery_generation='${s.generation}'`); return s; };
+  /** An earlier attempt that reached its first erasing step. */
+  const began = (s: Subject) => db.exec(`INSERT INTO media_event_erasure_fences(user_id) VALUES('${s.user}')`);
+  const marked = async () => { const s = await subject(); await db.exec(`UPDATE user_deletion_requests SET worker_version='${DELETION_WORKER_VERSION}+storage-unconfirmed',retry_count=1 WHERE recovery_generation='${s.generation}'`); await began(s); return s; };
   it('a lost claim reply keeps what an earlier attempt could not confirm', async () => {
     const s = await marked(), worker = await take();
     const first = await execute(worker, s, fails('rpc/claim_account_permanent_deletion', 'after')).result; give(worker);
     assert.equal(first!.ok, false);
+    assert.match(erasureHoldRefusal(first!)!, /ready for another reviewed attempt.*can no longer be recovered/);
     const released = await receipt(s);
     assert.deepEqual([released.status, released.worker_version], ['failed', `${DELETION_WORKER_VERSION}+storage-unconfirmed`]);
     assert.equal(ok(await replay(s)), 1); await assertComplete(s, `${DELETION_WORKER_VERSION}+storage-unconfirmed`);
@@ -362,9 +406,26 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       const after = await snapshot(s), row = await receipt(s);
       assert.deepEqual([after.content, after.objects, after.sends], [before.content, before.objects, before.sends], 'nothing was erased or sent');
       assert.deepEqual([row.status, row.worker_version], ['failed', `${DELETION_WORKER_VERSION}+${mark}`]);
-      assert.equal(ok(await replay(s)), 1); await assertComplete(s, `${DELETION_WORKER_VERSION}+${mark}`);
+      if (asked) { assert.equal(ok(await replay(s)), 1); await assertComplete(s, `${DELETION_WORKER_VERSION}+${mark}`); }
+      else await stopsForVendor(s, mark, `${DELETION_WORKER_VERSION}+${RECEIPT_CAVEATS.filter(name => name !== 'identity-copy-unconfirmed').join('.')}`);
       assert.equal(providers.requests('vendor.redact', s.redaction).length, asked);
     }
+  });
+  it('a first attempt that cannot read its own receipt leaves nothing unknown behind', async () => {
+    const s = await subject(), before = await snapshot(s);
+    const first = await failOnce(s, ...[1, 2, 3, 4].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' })));
+    assert.match(erasureHoldRefusal(first)!, /could not be read.*This attempt erased nothing.*can no longer be recovered/);
+    const { content, objects, sends: sent } = await snapshot(s), found = await report(s);
+    assert.deepEqual([content, objects, sent], [before.content, before.objects, 0]);
+    assert.deepEqual([found.evidence.erasureBegan, found.recoveryOpen, found.nextAction, found.reasons], [false, false, 'review_and_execute', ['records_not_checked']]);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+    assert.equal(providers.requests('vendor.redact', s.redaction).length, 1);
+  });
+  it('a claim whose release is not confirmed says that it may be held', async () => {
+    const s = await subject();
+    const worker = await take(), first = await execute(worker, s, fails('rpc/claim_account_permanent_deletion', 'after'), fails('rpc/finish_account_deletion_attempt')).result; give(worker);
+    assert.equal(first!.ok, false); assert.equal((await receipt(s)).status, 'executing');
+    assert.match(erasureHoldRefusal(first!)!, /may be held, and if it is, the account can no longer be recovered/);
   });
   it('a vendor refusal that a later attempt settles leaves no caveat', async () => {
     const s = await subject(), worker = await take();
@@ -379,22 +440,102 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   it('what a worker without a record may have asked is never asked again', async () => {
     const s = await subject();
     await db.exec(`UPDATE user_deletion_requests SET status='failed',retry_count=1,execution_started_at=now(),failure_code='execution_incomplete',worker_version='2026-12-18.2',policy_version='synthetic',
-      deleted_counts='{"posts":0}',tombstoned_counts='{"posts":0}' WHERE recovery_generation='${s.generation}'`);
+      deleted_counts='{"posts":0}',tombstoned_counts='{"posts":0}' WHERE recovery_generation='${s.generation}'`); await began(s);
     const before = await report(s);
     assert.deepEqual([before.reasons.includes('outcomes_not_recorded'), before.evidence.identityVendor], [true, null]);
-    const outcomes = await replay(s); assert.equal(ok(outcomes), 1);
-    assert.ok(outcomes.find(outcome => outcome.ok)!.warnings.some(text => text.includes(s.redaction)), 'the operator is told which reference to check');
+    const outcomes = await stopsForVendor(s, 'identity-copy-unconfirmed.identity-requests-unrecorded.storage-unconfirmed', `${DELETION_WORKER_VERSION}+identity-requests-unrecorded.storage-unconfirmed`);
+    assert.ok(outcomes.some(({ warnings }) => warnings.some(text => text.includes(s.redaction))), 'the operator is told which reference to check');
     assert.equal(providers.requests('vendor.redact', s.redaction).length, 0);
-    await assertComplete(s, `${DELETION_WORKER_VERSION}+identity-copy-unconfirmed.identity-requests-unrecorded.storage-unconfirmed`);
     const after = await report(s);
     assert.deepEqual([after.phase, after.nextAction], ['completed_confirmed', 'hold_for_decision']); assert.match(after.decisionNeeded!, /never confirmed removed/);
   });
-  for (const mode of ['lost', 'refuse'] as const) it(`a vendor erasure with no answer (${mode}) stays unknown on the completed receipt`, async () => {
+  for (const mode of ['lost', 'refuse'] as const) it(`a vendor erasure with no answer (${mode}) keeps the identity until somebody has one`, async () => {
     const s = await subject();
     providers.fail('vendor.redact', s.redaction, mode);
-    const retried = await failThenRetry(s);
-    assert.ok(retried.warnings.some(text => text.includes(s.redaction)), 'the operator is told which reference to check');
-    await assertComplete(s, `${DELETION_WORKER_VERSION}+identity-copy-unconfirmed`);
+    const first = await failOnce(s);
+    assert.deepEqual(first.steps.filter(({ ok }) => !ok).map(({ step }) => step), ['request_provider_verification_deletion', 'confirm_identity_provider_erasure']);
+    assert.ok(first.warnings.some(text => text.includes(s.redaction)), 'the operator is told which reference to check');
+    await assertKeptForVendor(s, 'identity-copy-unconfirmed');
+    await stopsForVendor(s, 'identity-copy-unconfirmed');
+    assert.equal(providers.requests('vendor.redact', s.redaction).length, 1);
+  });
+  for (const [name, arrange] of [
+    ['refuses', async (s: Subject) => { providers.fail('vendor.redact', s.redaction, 'reject'); return async () => {}; }],
+    ['is not the one configured', async (s: Subject) => { await db.exec(`UPDATE identity_verifications SET provider='persona' WHERE user_id='${s.user}'`);
+      // The right vendor is configured again. A journal entry and a row are the same question.
+      return () => db.exec(`UPDATE moderation_actions SET metadata=metadata||'{"provider":"stripe"}' WHERE target_user_id='${s.user}' AND action_type='account_identity_redaction'`); }],
+  ] as const) it(`a vendor that ${name} keeps the identity, and the next attempt asks again`, async () => {
+    const s = await subject(), putRight = await arrange(s);
+    await failOnce(s);
+    await assertKeptForVendor(s, 'identity-copy-unconfirmed', 'identity_vendor_not_erased');
+    await putRight();
+    assert.equal(ok(await replay(s)), 1);
+    assert.equal(providers.requests('vendor.redact', s.redaction).filter(entry => entry.applied).length, 1);
+    await assertComplete(s);
+  });
+  it('a verification the vendor never reported on is asked for by its session', async () => {
+    const s = await subject();
+    await db.exec(`UPDATE identity_verifications SET provider_verification_ref=NULL,status='created' WHERE user_id='${s.user}'`);
+    assert.equal(ok(await replay(s)), 1);
+    assert.equal(providers.requests('vendor.redact', s.redaction).filter(entry => entry.applied).length, 1, 'the session names the vendor copy');
+    await assertComplete(s);
+  });
+  for (const [name, stop] of [
+    ['after the vendor answered', { call: 'vendor.redact', at: 'after' }], ['before the rows go', { call: 'DELETE identity_verifications', at: 'before' }], ['after the rows went', { call: 'PATCH collections', at: 'before' }],
+  ] as const) it(`a verification started ${name} is asked for before the identity goes`, async () => {
+    const s = await subject(), late = `vs_${randomUUID()}`, worker = await take();
+    const run = execute(worker, s, { ...stop, then: 'pause' });
+    await run.paused; await db.exec(`INSERT INTO identity_verifications(user_id,provider,provider_session_id,status) VALUES('${s.user}','stripe','${late}','created')`); run.resume();
+    assert.equal((await run.result)!.ok, false); give(worker);
+    assert.deepEqual([await named(s, late), (await h.content(s.user)).auth, providers.requests('vendor.redact', late).length], [true, 1, 0]);
+    assert.equal(ok(await replay(s)), 1);
+    assert.equal(providers.requests('vendor.redact', late).length, 1);
+    await assertComplete(s);
+  });
+  const unstored = (phase: string, times: number) => Array.from({ length: times }, (_, at): Stop => ({ call: `POST moderation_actions:${phase}`, nth: at + 1, at: 'before', then: 'fail' }));
+  it('a vendor answer that could not be stored does not hold back the attempt that heard it', async () => {
+    const s = await subject(), worker = await take(), first = await execute(worker, s, ...unstored('accepted', 20)).result; give(worker);
+    assert.equal(first!.ok, true); await assertComplete(s);
+  });
+  it('a short outage does not lose the answer, whichever it was', async () => {
+    for (const refused of [false, true]) {
+      const s = await subject(); if (refused) providers.fail('vendor.redact', s.redaction, 'reject');
+      const first = await failOnce(s, ...unstored(refused ? 'not_performed' : 'accepted', 2), LATER_STEP);
+      assert.ok(!first.warnings.some(text => text.includes('could not be stored')));
+      assert.equal(ok(await replay(s)), 1);
+      assert.equal(providers.requests('vendor.redact', s.redaction).filter(entry => entry.applied).length, 1);
+      await assertComplete(s);
+    }
+  });
+  it('an answer that could never be stored is told to the operator before it is forgotten', async () => {
+    for (const refused of [false, true]) {
+      const s = await subject(); if (refused) providers.fail('vendor.redact', s.redaction, 'reject');
+      const first = await failOnce(s, ...unstored(refused ? 'not_performed' : 'accepted', 20), LATER_STEP);
+      assert.ok(first.warnings.some(text => text.includes('could not be stored') && text.includes(`stripe ${s.redaction}: ${refused ? 'did not erase' : 'accepted'}`)), JSON.stringify(first.warnings));
+      await stopsForVendor(s, 'identity-copy-unconfirmed');
+      assert.equal(providers.requests('vendor.redact', s.redaction).length, 1, 'nothing stored proves that it may be asked again');
+    }
+  });
+  it('a dispatch that was recorded without a reply is still sent once', async () => {
+    const s = await subject(), worker = await take();
+    const first = await execute(worker, s, fails('POST moderation_actions:dispatched', 'after'), { ...fails('GET moderation_actions'), nth: 2 }).result; give(worker);
+    assert.equal(first!.ok, true, JSON.stringify(first!.steps.filter(step => !step.ok)));
+    assert.equal(providers.requests('vendor.redact', s.redaction).length, 1); await assertComplete(s);
+  });
+  it('a dispatch nobody can confirm is not sent, and the operator is not told that a retry settles it', async () => {
+    const s = await subject();
+    const first = await failOnce(s, fails('POST moderation_actions:dispatched', 'after'), ...[2, 3].map((nth): Stop => ({ ...fails('GET moderation_actions'), nth })));
+    assert.ok(first.warnings.some(text => /could not be confirmed as recorded.*somebody has to check with the provider/.test(text)), JSON.stringify(first.warnings));
+    await stopsForVendor(s, 'identity-copy-unconfirmed');
+    assert.equal(providers.requests('vendor.redact', s.redaction).length, 0);
+  });
+  it('a vendor that does not answer holds back nothing another attempt can erase', async () => {
+    const s = await subject();
+    providers.fail('vendor.redact', s.redaction, 'lost');
+    await failOnce(s, fails('DELETE stories'));
+    assert.deepEqual([(await h.content(s.user)).stories, (await report(s)).nextAction], [1, 'review_and_execute']);
+    await failOnce(s);
+    assert.equal((await h.content(s.user)).stories, 0); await assertKeptForVendor(s, 'identity-copy-unconfirmed');
   });
   it('objects whose removal was refused stay on the completed receipt', async () => {
     const s = await subject();
@@ -417,11 +558,11 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   it('an attempt from before counts were recorded stays unknown through every later one', async () => {
     const s = await subject();
-    await db.exec(`UPDATE user_deletion_requests SET status='failed',retry_count=1,execution_started_at=now(),failure_code='execution_incomplete' WHERE recovery_generation='${s.generation}'`);
+    await db.exec(`UPDATE user_deletion_requests SET status='failed',retry_count=1,execution_started_at=now(),failure_code='execution_incomplete' WHERE recovery_generation='${s.generation}'`); await began(s);
     assert.deepEqual((await report(s)).receipt.deleted.posts, { value: null, meaning: 'unknown' });
-    const retried = await failThenRetry(s);
-    assert.ok(retried.warnings.some(text => text.includes('earlier attempt are unknown')));
-    await assertComplete(s, `${DELETION_WORKER_VERSION}+earlier-counts-unknown.identity-copy-unconfirmed.identity-requests-unrecorded.storage-unconfirmed`);
+    await failOnce(s, LATER_STEP);
+    const retried = await stopsForVendor(s, 'earlier-counts-unknown.identity-copy-unconfirmed.identity-requests-unrecorded.storage-unconfirmed', `${DELETION_WORKER_VERSION}+earlier-counts-unknown.identity-requests-unrecorded.storage-unconfirmed`);
+    assert.ok(retried.some(({ warnings }) => warnings.some(text => text.includes('earlier attempt are unknown'))));
     assert.deepEqual((await report(s)).receipt.deleted.posts, { value: 1, meaning: 'at_least' });
   });
 
@@ -515,10 +656,24 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     for (const outcome of await replay(s)) assert.deepEqual([outcome.ok, outcome.steps], [false, [{ step: 'authorize_permanent_deletion', ok: false, error: `erasure_held:${hold}` }]]);
     assert.deepEqual(await snapshot(s), before);
     const found = await report(s);
-    assert.deepEqual([found.phase, found.nextAction, found.reasons], ['pending', 'resolve_hold_then_review', [`held_${hold}`, 'records_not_checked']]);
+    assert.deepEqual([found.phase, found.recoveryOpen, found.nextAction, found.reasons], ['pending', true, 'resolve_hold_then_review', [`held_${hold}`, 'records_not_checked']]);
     assert.equal((await db.client.rpc('recover_deleted_account', { p_actor: s.user, p_user: s.user, p_generation: s.generation, p_reason: 'Synthetic change of mind' })).data.ok, true, 'the account can still be recovered');
     // The database agrees: this identity could not have been removed.
     await assert.rejects(auth.query('DELETE FROM auth.users WHERE id=$1', [s.user]));
+  });
+  /** Nothing in the schema keeps a dispute: it goes with the traveller's booking. */
+  const dispute = async (s: Subject, status: string, booked = 'disputed') => { const id = await booking(s.user, await stranger());
+    await db.exec(`UPDATE rent_buddy_bookings SET status='${booked}' WHERE id='${id}'; INSERT INTO rent_buddy_disputes(booking_id,raised_by,reason,status) SELECT '${id}',p.user_id,(enum_range(null::rent_buddy_dispute_reason))[1],'${status}' FROM rent_buddy_bookings b JOIN rent_buddy_profiles p ON p.id=b.buddy_id WHERE b.id='${id}'`);
+    return id; };
+  const disputes = async (id: string) => (await db.query<Row>(`SELECT count(*)::int AS n FROM rent_buddy_disputes WHERE booking_id='${id}'`))[0]!.n as number;
+  for (const [status, booked] of [['open', 'disputed'], ['open', 'completed'], ['reviewing', 'completed']] as const) it(`a dispute that is ${status} on a ${booked} booking stops the deletion instead of vanishing with it`, async () => {
+    const s = await subject(), id = await dispute(s, status, booked), before = await snapshot(s);
+    for (const outcome of await replay(s)) assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_held:open_dispute']);
+    assert.deepEqual([await snapshot(s), await disputes(id)], [before, 1]);
+    const found = await report(s);
+    assert.deepEqual([found.recoveryOpen, found.nextAction, found.reasons], [true, 'resolve_hold_then_review', ['held_open_dispute', 'records_not_checked']]);
+    await db.exec(`UPDATE rent_buddy_disputes SET status='resolved',resolved_at=now() WHERE booking_id='${id}'; UPDATE rent_buddy_bookings SET status='completed' WHERE id='${id}'`);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s);
   });
   it('an ordinary booking is no hold', async () => {
     const s = await subject(); await booking(s.user, await stranger());
@@ -532,6 +687,10 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     for (const outcome of await replay(s)) assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_hold_not_permitted']);
     assert.deepEqual(await snapshot(s), before);
     assert.deepEqual([(await report(s)).nextAction, (await report(s)).reasons], ['resolve_hold_then_review', ['erasure_hold_not_permitted', 'records_not_checked']]);
+    // The proposed grant is enough. Once a migration makes it, the part above goes.
+    await db.exec(readFileSync(new URL('../../../../../docs/qualification/claude-erasure-reconciliation/rescue-response-read.proposal.sql', import.meta.url), 'utf8'));
+    try { assert.equal(ok(await replay(s)), 1); await assertComplete(s); }
+    finally { await db.exec('REVOKE SELECT (buddy) ON public.rab_rescue_responses FROM service_role'); }
   });
   it('a hold that appears with the claim stops the attempt before it erases anything', async () => {
     const s = await subject(), before = await snapshot(s), worker = await take();
@@ -539,10 +698,13 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await run.paused; await holds[0]![2](s); run.resume();
     const outcome = (await run.result)!; give(worker);
     assert.deepEqual(outcome.steps, [{ step: 'check_erasure_holds', ok: false, error: 'erasure_held:ledger_records' }]);
+    assert.match(erasureHoldRefusal(outcome)!, /This attempt erased nothing.*can no longer be recovered/);
     const now = await snapshot(s);
     assert.deepEqual([now.receipt.status, now.content, now.objects, now.sends], ['failed', before.content, before.objects, 0]);
     const found = await report(s);
-    assert.deepEqual([found.evidence.erasureBegan, found.nextAction], [false, 'resolve_hold_then_review']);
+    assert.deepEqual([found.evidence.erasureBegan, found.nextAction, found.recoveryOpen], [false, 'resolve_hold_then_review', false]);
+    const recovery = await db.client.rpc('recover_deleted_account', { p_actor: s.user, p_user: s.user, p_generation: s.generation, p_reason: 'Synthetic change of mind' });
+    assert.equal(recovery.data.error, 'permanent_deletion_started', 'the claim alone closed it');
   });
   it('names the records this service cannot read before it sends anyone to execute', async () => {
     const found = await report(await subject());
@@ -599,6 +761,15 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const found = await report(s);
     assert.deepEqual([found.phase, found.nextAction, found.reasons.includes('default_saved_collection')], ['dispatched_identity_present', 'hold_for_decision', true]);
     assert.match(found.decisionNeeded!, /refuses to remove the identity/);
+  });
+  it('a dispute opened after the dispatch is not called a refusal, because the deletion would take it', async () => {
+    const s = await subject();
+    await interrupt(s, { call: 'auth.delete', at: 'before' });
+    const id = await dispute(s, 'open'), found = await report(s);
+    assert.deepEqual([found.phase, found.nextAction, found.reasons], ['dispatched_identity_present', 'hold_for_decision', ['held_open_dispute', 'records_not_checked']]);
+    assert.match(found.decisionNeeded!, /Whether it was sent is unknown.*dispute on one of their bookings disappears/); assert.doesNotMatch(found.decisionNeeded!, /refuses/);
+    await auth.query('DELETE FROM auth.users WHERE id=$1', [s.user]);
+    assert.equal(await disputes(id), 0, 'the database does not refuse');
   });
 
   /** Every table the identity deletion reaches by cascade. */

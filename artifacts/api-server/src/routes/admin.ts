@@ -34,7 +34,7 @@ import {
 import { logger } from "../lib/logger";
 import { clearReminderDedup } from "../server/trips/projectionWorkers/tripReminderScheduler";
 import { invalidateCompassHomeCache } from "./compassHome.js";
-import { executeAccountDeletion, reconcileAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js"; import { erasureHoldRefusal } from "../services/accountDeletion/erasureHolds.js";
+import { executeAccountDeletion, reconcileAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js"; import { erasureHoldRefusal, RECOVERY_CLOSED } from "../services/accountDeletion/erasureHolds.js";
 import { runSchemaDriftCheck, getCachedSchemaDriftResult } from "../lib/schemaDriftCheck";
 import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
@@ -2602,10 +2602,10 @@ router.post("/admin/deletion-requests/:id/execute", async (req, res) => {
 
   // Profile city/visibility changed — drop any cached Compass Home payload
   // so the deleted account never serves stale personalised content.
-  invalidateCompassHomeCache(userId); const held = erasureHoldRefusal(outcome); if (held) { sendError(res, 'conflict', held, { exposeDetail: true }); return; }
+  invalidateCompassHomeCache(userId); const held = erasureHoldRefusal(outcome); if (held) { res.status(409).json({ error: 'conflict', message: held, warnings: outcome.warnings }); return; }
 
   if (!outcome.ok || !outcome.deletionRequestId || outcome.userId !== userId) {
-    sendError(res, "db_error", "Account deletion could not be confirmed. Refresh the original request before taking further action.", { exposeDetail: true });
+    res.status(500).json({ error: "db_error", message: `Account deletion could not be confirmed. ${outcome.deletionRequestId ? `${RECOVERY_CLOSED} ` : ""}Refresh the original request before taking further action.`, warnings: outcome.warnings });
     return;
   }
 

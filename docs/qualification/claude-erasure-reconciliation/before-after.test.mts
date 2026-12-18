@@ -1,5 +1,5 @@
-/** The same eleven cases against either version of the service. Each asserts the
- * safe result, so the base fails and this branch passes. Synthetic accounts, one
+/** The same fourteen cases against any version of the service. Each asserts the
+ * safe result, so an unsafe version fails. Synthetic accounts, one
  * disposable database, and fake Storage, Auth and vendor replies in memory.
  *
  *   TREE=<checkout>/artifacts/api-server LOCAL_DB_URL=<disposable database> \
@@ -15,7 +15,7 @@ const { interruptionHarness, nth } = await import(`${tree}/src/test/helpers/acco
 const { executeAccountDeletion, reconcileAccountDeletion } = await import(`${tree}/src/services/accountDeletion/AccountDeletionService.ts`);
 const pg = (await import(`${tree}/node_modules/pg/lib/index.js`)).default;
 
-let db: any, h: any, admin: string, vendor: 'ok' | 'lost' = 'ok';
+let db: any, h: any, admin: string, vendor: 'ok' | 'lost' | 'refused' = 'ok';
 const redacted: string[] = [];
 before(async () => {
   db = await openPressedLayoverDb(); admin = (await db.seedUser('before-after-admin')).id;
@@ -24,6 +24,7 @@ before(async () => {
   globalThis.fetch = (async (target: unknown) => {
     const url = new URL(String(target)); if (url.host !== 'api.stripe.com') throw new Error(`refused ${url.host}`);
     redacted.push(url.pathname.split('/').at(-2)!); if (vendor === 'lost') throw new Error('synthetic timeout');
+    if (vendor === 'refused') return new Response('{"error":{"code":"rate_limit"}}', { status: 429 });
     return new Response('{"id":"synthetic"}', { status: 200 });
   }) as typeof fetch;
 });
@@ -36,6 +37,9 @@ async function verified() {
   await db.exec(`INSERT INTO identity_verifications(user_id,provider,provider_session_id,provider_verification_ref,status) VALUES('${r.user}','stripe','${reference}','${reference}','verified')`);
   return { ...r, reference };
 }
+/** The sign-in identity is there, and so is something that still names the vendor's copy. */
+const nameable = async (r: any) => (await db.query(`SELECT EXISTS(SELECT 1 FROM auth.users WHERE id='${r.user}') AND (EXISTS(SELECT 1 FROM moderation_actions WHERE target_user_id='${r.user}' AND metadata->>'reference'='${r.reference}')
+  OR EXISTS(SELECT 1 FROM identity_verifications WHERE user_id='${r.user}' AND '${r.reference}' IN (provider_session_id,provider_verification_ref))) AS yes`))[0].yes;
 /** Nothing erased, nothing claimed, and the person may still change their mind. */
 async function untouched(r: any) {
   const row = await h.receiptOf(r.generation);
@@ -49,11 +53,25 @@ it('a retry does not ask the identity vendor to erase twice', async () => {
   assert.equal((await execute(r)).ok, true);
   assert.equal(redacted.filter(id => id === r.reference).length, 1);
 });
-it('a vendor that never answered is still named after the retry', async () => {
+it('a vendor that never answered can still be named after the retry', async () => {
   const r = await verified(); vendor = 'lost';
   await execute(r, refuse('rpc/erase_memory_for_user')); vendor = 'ok';
   const retried = await execute(r);
-  assert.equal(retried.ok, true); assert.ok(retried.warnings.some((text: string) => text.includes(r.reference)));
+  assert.ok(retried.warnings.some((text: string) => text.includes(r.reference)));
+  assert.deepEqual([await nameable(r), redacted.filter(id => id === r.reference).length], [true, 1]);
+});
+it('a vendor that refused is asked again before the identity goes', async () => {
+  const r = await verified(); vendor = 'refused';
+  await execute(r); vendor = 'ok';
+  assert.equal(await nameable(r), true);
+  assert.equal((await execute(r)).ok, true);
+  assert.equal(redacted.filter(id => id === r.reference).length, 2);
+});
+it('a verification the vendor never reported on is asked for by its session', async () => {
+  const r = await verified(); vendor = 'ok';
+  await db.exec(`UPDATE identity_verifications SET provider_verification_ref=NULL,status='created' WHERE user_id='${r.user}'`);
+  assert.equal((await execute(r)).ok, true);
+  assert.equal(redacted.filter(id => id === r.reference).length, 1);
 });
 it('objects whose removal was refused are still reported after the retry', async () => {
   const r = await h.requested(); let removals = 0;
@@ -98,6 +116,13 @@ it("another traveller's booking stops a Buddy's deletion before anything is eras
   const refused = await execute(r);
   assert.equal(refused.ok, false); await untouched(r);
   assert.ok(refused.steps.some((step: any) => !step.ok && /rent_a_buddy_records/.test(step.error ?? '')), 'refused for the booking, not for a table it could not read');
+});
+it('an open dispute stops the deletion before anything is erased', async () => {
+  const r = await h.requested(), buddy = (await db.seedUser('before-after-buddy')).id;
+  await db.exec(`INSERT INTO rent_buddy_profiles(user_id,city) VALUES('${buddy}','SYNTHETIC');
+    WITH booked AS (INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,booking_date,duration_h,city,category,status) SELECT id,'${r.user}',current_date,1,'SYNTHETIC','local_guide','disputed' FROM rent_buddy_profiles WHERE user_id='${buddy}' RETURNING id)
+    INSERT INTO rent_buddy_disputes(booking_id,raised_by,reason,status) SELECT id,'${buddy}',(enum_range(null::rent_buddy_dispute_reason))[1],'open' FROM booked`);
+  assert.equal((await execute(r)).ok, false); await untouched(r);
 });
 it('an account with the default Saved collection can be deleted', async () => {
   const r = await h.requested();

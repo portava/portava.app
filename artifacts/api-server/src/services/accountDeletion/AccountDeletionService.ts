@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-18.3";
+export const DELETION_WORKER_VERSION = "2026-12-18.4";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -550,7 +550,7 @@ async function executeAccountDeletionSteps(
   userId: string,
   opts: ExecuteOptions,
   executionToken?: string,
-  deletionRequestId?: string, inherited: readonly ReceiptCaveat[] = [],
+  deletionRequestId?: string, inherited: readonly ReceiptCaveat[] = [], vendorJournal?: IdentityRedactionJournal,
 ): Promise<DeletionOutcome> {
   const executedAt = new Date().toISOString();
   const warnings = caveatWarnings(inherited); // starts with what is already known about an earlier attempt
@@ -565,7 +565,7 @@ async function executeAccountDeletionSteps(
     const eventsOk = await step(steps, 'erase_account_media_events', async () => {
       const deleted = await eraseAccountMediaEvents(sc, userId, receipt); deletedCounts.media_events = deleted; return deleted;
     });
-    if (!eventsOk) { warnings.push('Media event erasure unconfirmed — deletion remains pending before content removal'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+    if (!eventsOk) { warnings.push('Media event erasure unconfirmed — the deletion is unfinished and no content was removed by this attempt'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   }
   if (!await step(steps, 'delete_sourceless_moment_contributions', () => deleteSourcelessContributions(sc, userId, !opts.contentOnly))) { warnings.push('Shared moment contributions could not be removed — nothing they point at was erased; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   const mediaOk = await step(steps, "erase_canonical_account_media", () =>
@@ -574,12 +574,12 @@ async function executeAccountDeletionSteps(
       onVerified: removed => { deletedCounts.media_assets = removed; }, // set on each verified removal, so a failed attempt still reports them
     }));
   if (!mediaOk) {
-    warnings.push("Media cleanup unconfirmed — account deletion remains pending; retry is safe");
+    warnings.push("Media cleanup unconfirmed — the account deletion is unfinished; retry is safe");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
   const draftUploadsOk = await step(steps, 'erase_account_composer_uploads', () => eraseAccountComposerUploads(sc, userId));
-  if (!draftUploadsOk) { warnings.push('Draft upload cleanup unconfirmed — account deletion remains pending; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+  if (!draftUploadsOk) { warnings.push('Draft upload cleanup unconfirmed — the account deletion is unfinished; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
 
   // ── 1. Collect storage paths BEFORE the rows that hold them are deleted ────
   const storageTargets: Array<{ bucket: string; path: string }> = [];
@@ -1080,8 +1080,8 @@ async function executeAccountDeletionSteps(
   // `provider.requestProviderDeletion()` THEN deletes the user's
   // `identity_verifications` rows."
   //
-  // `provider_verification_ref` is the only handle anyone has on the provider's
-  // copy of the government-ID check. The delete below destroys it, so after
+  // The row holds the only handles anyone has on the provider's copy of the
+  // government-ID check. The delete below destroys them, so without the journal
   // that line the images at Stripe or Persona are unredactable — by us and by
   // the user, permanently. Until now this step did not exist at all:
   // `requestProviderDeletion` was declared, stubbed, mapped for both vendors in
@@ -1094,27 +1094,27 @@ async function executeAccountDeletionSteps(
   // theirs. But it is not swallowed either: the step records the failure with
   // the refs in its message — which may be the only surviving record of what
   // still needs redacting once the rows below are gone — and the warning
-  // carries them to the caller.
-  let providerErasureRefs: string[] = [], keepReferenceRows = false;
+  // carries them to the caller. confirm_identity_provider_erasure stops later.
+  let providerErasureRefs: string[] = [], keepReferenceRows = false, readIds: string[] = [];
   const provErasureOk = await step(steps, "request_provider_verification_deletion", async () => {
-    const r = await requestProviderDeletionForUser(sc, userId, undefined, receipt && identityRedactionJournal(sc, userId, receipt, inherited.includes('identity-requests-unrecorded'))).catch((err) => { providerErasureRefs = unresolvedReferences(err); keepReferenceRows = Boolean(receipt) && mustKeepReferences(err); throw err; });
+    const r = await requestProviderDeletionForUser(sc, userId, undefined, vendorJournal, (ids) => { readIds = ids; }).catch((err) => { providerErasureRefs = unresolvedReferences(err); keepReferenceRows = Boolean(receipt) && mustKeepReferences(err); throw err; });
     providerErasureRefs = r.refs;
     return r.requested;
   });
   if (!provErasureOk) {
     warnings.push(
       providerErasureRefs.length > 0
-        ? `provider copy of identity verification may remain; redact by hand: ${providerErasureRefs.join(", ")}`
+        ? `provider copy of identity verification may remain; ${vendorJournal ? "check at the provider" : "redact by hand"}: ${providerErasureRefs.join(", ")}`
         : "provider copy of identity verification may remain (references unavailable — see the step error)",
     );
-  } if (keepReferenceRows) { warnings.push('An identity provider request could not be recorded, so it was not sent and its row is kept; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+  } if (keepReferenceRows) { warnings.push('An identity provider request could not be confirmed as recorded, so this attempt did not send it and kept its row. If it was recorded after all, the next attempt does not send it either, and somebody has to check with the provider'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
 
   // Verification rows: provider reference, over-18 flag, document country.
   const verOk = await step(steps, "delete_identity_verifications", async () => {
-    must(
-      await sc.from("identity_verifications").delete().eq("user_id", userId),
-      "delete identity_verifications",
-    );
+    if (!vendorJournal) must(await sc.from("identity_verifications").delete().eq("user_id", userId), "delete identity_verifications");
+    // A verification started since the read was never asked about. Its row stays
+    // for confirm_identity_provider_erasure, which stops for it.
+    else for (const ids of readIds.length > 0 ? chunkIds(readIds) : [readIds]) must(await sc.from("identity_verifications").delete().eq("user_id", userId).in("id", ids), "delete identity_verifications");
   });
   if (!verOk) warnings.push("identity verification rows may remain");
 
@@ -1560,7 +1560,7 @@ async function executeAccountDeletionSteps(
 
   const mediaEmpty = await step(steps, "confirm_account_media_empty", () => assertAccountMediaEmpty(sc, userId));
   if (!mediaEmpty) {
-    warnings.push("Media cleanup changed or unreadable — account deletion remains pending; retry is safe");
+    warnings.push("Media cleanup changed or unreadable — the account deletion is unfinished; retry is safe");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -1606,7 +1606,7 @@ async function executeAccountDeletionSteps(
 
   const mediaBeforeAuth = await step(steps, "confirm_account_media_before_auth", () => assertAccountMediaEmpty(sc, userId));
   if (!mediaBeforeAuth) {
-    warnings.push("Media cleanup changed or unreadable — auth deletion withheld and request remains pending");
+    warnings.push("Media cleanup changed or unreadable — auth deletion withheld and the account deletion is unfinished");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
@@ -1642,6 +1642,11 @@ async function executeAccountDeletionSteps(
   // record, which goes with the account. That key is checked at commit, after
   // the dispatch, so let go of it first.
   if (!await step(steps, "release_kept_profile_shares", () => releaseKeptProfileShares(sc, userId))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+
+  // Every named step has run by now, whatever a vendor did. Rows with no step of
+  // their own go with the sign-in identity, and so do the only records that name a
+  // vendor's copy. Until each copy is known to be erased, all of that stays.
+  if (!await step(steps, "confirm_identity_provider_erasure", () => assertVendorCopiesSettled(sc, userId, vendorJournal!))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
 
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
   // acknowledgement leaves this receipt executing; neither a clock nor retry
@@ -1817,31 +1822,48 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 // ── Claims and receipts left by an attempt that never reported (2026-12-18) ──
 // Appended at the foot so no cited line moves.
 import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
-import { identityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold, EARLIER_EVIDENCE_UNREADABLE, isAbsentTable, ownedIds } from './erasureHolds.js';
-import { mustKeepReferences, unresolvedReferences } from '../identityVerification/providerErasure.js';
+import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
+import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, isAbsentTable, ownedIds, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
+import { assertVendorCopiesSettled, mustKeepReferences, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';
 
 /** What the receipt says earlier attempts left open. Every receipt this attempt
  * writes carries it on, so it asks twice. No row is unknown, never clean; null is
  * a read that failed. */
-async function earlierAttemptCaveats(sc: any, requestId: string): Promise<ReceiptCaveat[] | null> {
+async function earlierAttemptCaveats(sc: any, userId: string, requestId: string): Promise<ReceiptCaveat[] | null> {
   for (let tries = 0; tries < 2; tries++) {
     try {
       const { data, error } = await sc.from('user_deletion_requests').select(CLAIM_EVIDENCE).eq('deletion_request_id', requestId).maybeSingle();
-      if (!error) return inheritedCaveats(data ?? null);
+      if (!error) return data?.recovery_verified === true && await nothingErasedYet(sc, userId) ? [] : inheritedCaveats(data ?? null);
     } catch { /* asked once more, then unreadable */ }
   }
   return null;
 }
 
+/** Every erasing step follows the fence, so its absence proves that no attempt
+ * reached one: nobody was asked and nothing was removed. The report reads it the
+ * same way. Any doubt keeps what the stamp says. */
+async function nothingErasedYet(sc: any, userId: string): Promise<boolean> {
+  try {
+    const { data, error } = await sc.from('media_event_erasure_fences').select('user_id').eq('user_id', userId).limit(1);
+    return !error && Array.isArray(data) && data.length === 0;
+  } catch { return false; }
+}
+
 /** Without the earlier evidence nothing is erased. The claim left that stamp in
  * place, so it is read once more before this attempt writes its own over it. */
 async function runClaimedAttempt(sc: any, userId: string, opts: ExecuteOptions, token: string, requestId: string): Promise<{ inherited: ReceiptCaveat[]; outcome: DeletionOutcome }> {
-  const evidence = await earlierAttemptCaveats(sc, requestId);
-  if (evidence) return { inherited: evidence, outcome: await executeAccountDeletionSteps(sc, userId, opts, token, requestId, evidence) };
-  return { inherited: await earlierAttemptCaveats(sc, requestId) ?? inheritedCaveats(null), outcome: { ok: false, userId, executedAt: new Date().toISOString(),
+  const evidence = await earlierAttemptCaveats(sc, userId, requestId);
+  if (evidence) {
+    const journal = identityRedactionJournal(sc, userId, { p_admin: opts.actorId!, p_request: requestId, p_generation: opts.generation! }, evidence.includes('identity-requests-unrecorded'));
+    const outcome = await executeAccountDeletionSteps(sc, userId, opts, token, requestId, evidence, journal);
+    if (!outcome.ok) for (const { provider, reference, answer } of await journal.unstored()) {
+      outcome.warnings.push(`The identity provider's answer could not be stored, and the next attempt reads it as no answer. ${provider} ${reference}: ${answer === 'accepted' ? 'accepted the erasure' : 'did not erase its copy'}. Keep this with the request`);
+    }
+    return { inherited: evidence, outcome };
+  }
+  return { inherited: await earlierAttemptCaveats(sc, userId, requestId) ?? inheritedCaveats(null), outcome: { ok: false, userId, executedAt: new Date().toISOString(),
     steps: [{ step: 'read_earlier_attempt', ok: false, error: EARLIER_EVIDENCE_UNREADABLE }], warnings: [], deletedCounts: {}, tombstonedCounts: {} } };
 }
 
@@ -1888,9 +1910,10 @@ async function recordStorageOutcome(sc: any, userId: string, receipt: NonNullabl
  * erased and no way to retry. This call has started no work and will start none,
  * so the row carrying its own token can be returned to a retryable state by the
  * existing finish owner. It never proceeds to erase on an unconfirmed claim, and
- * any doubt here leaves the claim held. */
+ * any doubt here leaves the claim held. Recovery stays closed either way: 4040
+ * closes it with the claim, and nothing opens it again. */
 async function releaseUnstartedClaim(sc: any, userId: string, token: string, opts: ExecuteOptions): Promise<string> {
-  const held = 'Deletion authorization could not be confirmed; reconcile the request before retrying';
+  const held = CLAIM_UNCONFIRMED;
   try {
     const { data: row, error } = await sc.from('user_deletion_requests').select(CLAIM_EVIDENCE).eq('user_id', userId).eq('execution_token', token).maybeSingle();
     if (error || !row) return held;
@@ -1904,7 +1927,7 @@ async function releaseUnstartedClaim(sc: any, userId: string, token: string, opt
       }),
     });
     return !released.error && released.data === true
-      ? 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt' : held;
+      ? UNSTARTED_CLAIM_RELEASED : held;
   } catch { return held; }
 }
 

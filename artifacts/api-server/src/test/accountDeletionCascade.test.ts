@@ -520,6 +520,13 @@ describe("executeAccountDeletion — full cascade", () => {
     assert.equal(opFor(c, "profiles", "update"), undefined);
     assert.deepEqual(c._authDeleted, []);
   });
+
+  it("contentOnly keeps no record of the identity vendor, so it asks for a redaction by hand", async () => {
+    const c = makeClient({ rows: { identity_verifications: [{ id: "v", user_id: USER_ID, provider: "stripe", provider_session_id: "vs_synthetic", provider_verification_ref: null }] } });
+    const { warnings } = await executeAccountDeletion(c, USER_ID, { ...PERMANENT_DELETION_TEST_OPTIONS, contentOnly: true });
+    assert.ok(warnings.some((text) => text.includes("redact by hand: vs_synthetic")), JSON.stringify(warnings));
+    assert.deepEqual(opFor(c, "identity_verifications", "delete")!.filters, [["eq", "user_id", USER_ID]]);
+  });
 });
 
 // ── Memory UGC + media (audit MEM·H2) ────────────────────────────────────────

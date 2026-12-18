@@ -6,9 +6,9 @@
  * `provider.requestProviderDeletion()` **then** deletes the user's
  * `identity_verifications` rows."
  *
- * The word "then" is the whole requirement. `provider_verification_ref` is the
- * only handle anyone has on the provider's copy of the government-ID check; the
- * moment the row is deleted that handle is gone and the images at Stripe or
+ * The word "then" is the whole requirement. The row holds the only handles anyone
+ * has on the provider's copy of the government-ID check: the reference, or the
+ * session id until the provider reports. Once nothing names it, that handle is gone and the images at Stripe or
  * Persona become unredactable — by us, and by the user, permanently. So the
  * read, the request and the delete are ordered, and the ordering has to be
  * assertable from outside. It is, in
@@ -29,7 +29,7 @@
  *     have Portava's copy deleted does not depend on a vendor being up, and
  *     refusing would keep their data here indefinitely for a reason that is not
  *     theirs. The cascade therefore records the failed step, raises a warning
- *     naming the refs, and proceeds.
+ *     naming the refs, and proceeds. It stops only before the sign-in identity.
  *   * An UNREADABLE `identity_verifications` is different in kind and is the
  *     reason `error` is bound below. supabase-js RESOLVES on a database error,
  *     so an unbound read makes a table that could not be read look exactly like
@@ -58,13 +58,12 @@ export interface ProviderErasureResult {
 export async function requestProviderDeletionForUser(
   db: SupabaseClient,
   userId: string,
-  providerFactory: () => IdentityVerificationProvider = getIdentityProvider, journal?: IdentityRedactionJournal,
+  providerFactory: () => IdentityVerificationProvider = getIdentityProvider, journal?: IdentityRedactionJournal, onRead?: (ids: string[]) => void,
 ): Promise<ProviderErasureResult> {
   const { data, error } = await db
     .from("identity_verifications")
-    .select("id, provider, provider_verification_ref")
-    .eq("user_id", userId)
-    .not("provider_verification_ref", "is", null);
+    .select("id, provider, provider_verification_ref, provider_session_id")
+    .eq("user_id", userId);
 
   if (error) {
     throw keepReferences(new Error(
@@ -73,8 +72,9 @@ export async function requestProviderDeletionForUser(
     ));
   }
 
-  const stored = ((data ?? []) as Array<{ provider?: string | null; provider_verification_ref?: string | null }>)
-    .filter((r) => typeof r.provider_verification_ref === "string" && r.provider_verification_ref.length > 0);
+  // A session the vendor has not reported on yet may already hold documents, and
+  // its own id is then the only thing that names them.
+  const stored = vendorHandles((data ?? []) as VerificationRow[]); onRead?.((data ?? []).map((row) => row.id)); // only these were considered
   const targets = await redactionTargets(stored, journal), refs = targets.map((t) => t.reference);
 
   // Nothing to redact: do not build the provider. In production the factory
@@ -100,7 +100,7 @@ export async function requestProviderDeletionForUser(
     // still needs redacting at the vendor.
     const failure = new ProviderErasureFailure(
       `provider erasure failed for ${failures.length} of ${refs.length} reference(s) — ` +
-        `${refusedByGuard > 0 ? `${GUARD_REFUSED_TEXT} ` : ""}redact by hand at the provider: ${failures.join("; ")}`, refusedByGuard > 0, failed,
+        `${refusedByGuard > 0 ? `${GUARD_REFUSED_TEXT} ` : ""}${journal ? "check" : "redact by hand"} at the provider: ${failures.join("; ")}`, refusedByGuard > 0, failed,
     ); throw keep ? keepReferences(failure) : failure;
   }
 
@@ -113,11 +113,11 @@ export async function requestProviderDeletionForUser(
 // explicitly allowed (PAYMENTS_ALLOW_LIVE === "true"): the adapters' key guard
 // lets it through and the redact call is made. With live refused, the guard
 // throws before any fetch, and this function records that as a named,
-// RETRIABLE failure carrying every ref — never a silent success. Whether the
-// cascade should then KEEP the identity_verifications rows so a later run can
-// retry automatically is a data-retention decision the caller owns
-// (AccountDeletionService); today it records the step failure, surfaces the
-// refs in a warning and proceeds.
+// RETRIABLE failure carrying every ref — never a silent success. In a permanent
+// deletion the journal keeps the reference, the next attempt asks again, and the
+// identity stays until then (AccountDeletionService). A content-only erasure has
+// no journal: it records the step failure, surfaces the refs in a warning and
+// proceeds.
 import { isPaymentsLiveModeRefusal } from "../../lib/paymentsMode.js";
 
 const GUARD_REFUSED_TEXT =
@@ -136,17 +136,17 @@ export class ProviderErasureFailure extends Error {
 
 // ── One request per reference, to the vendor that issued it (2026-12-18) ─────
 // Appended at the foot so every cited line keeps its number.
-import { keepReferences, type IdentityRedactionJournal, type RedactionTarget } from "../accountDeletion/identityRedactionJournal.js";
+import { IDENTITY_COPY_UNSETTLED, keepReferences, type IdentityRedactionJournal, type RedactionTarget } from "../accountDeletion/identityRedactionJournal.js";
 
 /** Stored references, plus any an earlier attempt could not settle and whose row
  * is already gone. Without those, a retry reports "nothing to redact". */
 async function redactionTargets(
-  stored: ReadonlyArray<{ provider?: string | null; provider_verification_ref?: string | null }>,
+  stored: readonly RedactionTarget[],
   journal: IdentityRedactionJournal | undefined,
 ): Promise<RedactionTarget[]> {
   const targets: RedactionTarget[] = [];
   // Two rows can hold one reference. It is asked for once.
-  for (const owed of [...stored.map((r) => ({ provider: r.provider ?? "", reference: r.provider_verification_ref! })), ...((await journal?.outstanding()) ?? [])]) {
+  for (const owed of [...stored, ...((await journal?.outstanding()) ?? [])]) {
     if (!targets.some((t) => t.provider === owed.provider && t.reference === owed.reference)) targets.push(owed);
   }
   return targets;
@@ -176,5 +176,26 @@ async function sendRedaction(provider: Redactor, target: RedactionTarget, journa
 
 /** The references a failed erasure leaves for a person to check at the vendor. */
 export const unresolvedReferences = (err: unknown): string[] => (err instanceof ProviderErasureFailure ? [...err.refs] : []);
+/** What one verification row names at its vendor. The reference arrives with the
+ * vendor's first report; until then the session does, and every vendor here is
+ * asked by the session's own id. The mock has no copy anywhere to ask about. */
+interface VerificationRow { provider?: string | null; provider_verification_ref?: string | null; provider_session_id?: string | null }
+const vendorHandles = (rows: readonly VerificationRow[]): RedactionTarget[] => rows.filter((r) => r.provider !== "mock")
+  .map((r) => ({ provider: r.provider ?? "", reference: r.provider_verification_ref || r.provider_session_id || "" })).filter((r) => r.reference !== "");
+
+/** Throws unless every vendor copy this account can still name is known to be
+ * erased. The identity deletion takes the rows and the journal that name them,
+ * so this is the last moment anybody could ask. Both are read again: a
+ * verification may have started since the vendor step.
+ * `unanswered` is never sent again. `not_erased` is asked for by the next attempt. */
+export async function assertVendorCopiesSettled(db: SupabaseClient, userId: string, journal: IdentityRedactionJournal): Promise<void> {
+  const { data, error } = await db.from("identity_verifications").select("id, provider, provider_verification_ref, provider_session_id").eq("user_id", userId);
+  if (error || !Array.isArray(data)) throw new Error("identity verification rows could not be read before the identity deletion");
+  const standing = await journal.standing(), known = (t: RedactionTarget) => standing.some((s) => s.provider === t.provider && s.reference === t.reference);
+  const open = [...(standing.some((s) => s.state === "dispatched") ? ["unanswered"] : []),
+    ...(standing.some((s) => s.state === "not_performed") || vendorHandles(data as VerificationRow[]).some((t) => !known(t)) ? ["not_erased"] : [])];
+  if (open.length > 0) throw new Error(`${IDENTITY_COPY_UNSETTLED}:${open.join(",")}`);
+}
+
 /** True when a reference was never asked for and only its row still names it. */
 export const mustKeepReferences = (err: unknown): boolean => (err as { keepReferences?: unknown } | null)?.keepReferences === true;

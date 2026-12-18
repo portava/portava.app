@@ -13,11 +13,16 @@
  * Whoever decides what happens to one of them wires that into the service and
  * removes its entry.
  *
+ * One hold is not a refusal. An unresolved Rent-a-Buddy dispute goes with the
+ * traveller's booking without a word, and the other party's case with it. Nobody
+ * has ruled on that, and it cannot be undone, so it stops the deletion too.
+ *
  * test/db/accountDeletionInterruption.db.test.ts compares this list with the live
  * catalog: foreign keys that refuse, columns set to null under a check, a unique
  * key that treats nulls as equal, and delete triggers that can raise. A new one of
  * those fails the test. A refusal from an update trigger is not covered. */
 import { logger } from '../../lib/logger.js';
+import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
 
 export const ERASURE_HELD = 'erasure_held';
 /** A read failed. It may work later. */
@@ -26,8 +31,10 @@ export const ERASURE_HOLD_UNREADABLE = 'erasure_hold_unreadable';
 export const EARLIER_EVIDENCE_UNREADABLE = 'earlier_evidence_unreadable';
 /** The service role has no right to read it. Asking again changes nothing. */
 export const ERASURE_HOLD_FORBIDDEN = 'erasure_hold_not_permitted';
+/** Not a hold either: the claim was made, its reply was lost, and it was given back. */
+export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
-  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions';
+  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute';
 
 const OWN_LEDGERS = ['creator_attributions', 'creator_earning_entries', 'rent_buddy_earnings_entries'] as const;
 
@@ -131,6 +138,16 @@ async function contributionsCollide(sc: any, userId: string): Promise<boolean> {
   return false;
 }
 
+/** A dispute is open until it is resolved or closed. The booking says so as well,
+ * and is all there is when writing the dispute itself failed. */
+async function disputeOpen(sc: any, userId: string): Promise<boolean> {
+  for await (const ids of ownedIds(sc, 'rent_buddy_bookings', 'traveler_id', userId)) {
+    if ((await rowsOf('rent_buddy_bookings', sc.from('rent_buddy_bookings').select('id').in('id', ids).eq('status', 'disputed').limit(1))).length > 0
+      || (await rowsOf('rent_buddy_disputes', sc.from('rent_buddy_disputes').select('id').in('booking_id', ids).in('status', ['open', 'reviewing']).limit(1))).length > 0) return true;
+  }
+  return false;
+}
+
 /** Every hold that was found, and whether any could not be read. */
 export async function readErasureHolds(sc: any, userId: string): Promise<{ holds: ErasureHold[]; unread: typeof ERASURE_HOLD_UNREADABLE | typeof ERASURE_HOLD_FORBIDDEN | null }> {
   const holds = new Set<ErasureHold>(), failures: HoldUnreadable[] = [];
@@ -144,6 +161,7 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
   }
   for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
   await check('moment_contributions', () => contributionsCollide(sc, userId));
+  await check('open_dispute', () => disputeOpen(sc, userId));
   if (failures.length > 0) logger.warn({ unread: failures.map(({ table, sqlstate }) => ({ table, sqlstate })) }, 'account deletion holds could not be read');
   return { holds: [...holds].sort(), unread: failures.length === 0 ? null : failures.every(({ sqlstate }) => sqlstate === '42501') ? ERASURE_HOLD_FORBIDDEN : ERASURE_HOLD_UNREADABLE };
 }
@@ -164,18 +182,36 @@ export async function uncheckedRecords(sc: any): Promise<UncheckedRecord[]> {
   return found;
 }
 
+/** The claim's reply was lost and giving the claim back was not confirmed. */
+export const CLAIM_UNCONFIRMED = 'Deletion authorization could not be confirmed; reconcile the request before retrying';
 const NOTHING_NOW = 'This attempt erased nothing. An earlier attempt may already have removed content; the reconciliation report says so.';
+/** 4040 closes recovery with the claim, and nothing opens it again, erased or not. */
+export const RECOVERY_CLOSED = 'It had already claimed the request, so the account can no longer be recovered.';
+const CONTENT_GONE = 'This attempt already erased content, so the account can no longer be recovered. The sign-in identity is still there, with everything that is only removed together with it.';
 const MAY_BE_CLAIMED = 'Its release could not be confirmed, so the request may still be held. Read the reconciliation report before another attempt.';
 const REFUSALS: Record<string, string> = {
-  [ERASURE_HOLD_UNREADABLE]: `Records that could block this deletion could not be read. ${NOTHING_NOW}`,
-  [EARLIER_EVIDENCE_UNREADABLE]: `What an earlier attempt could not confirm could not be read. ${NOTHING_NOW}`,
-  [ERASURE_HOLD_FORBIDDEN]: `This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision. ${NOTHING_NOW}`,
+  [ERASURE_HOLD_UNREADABLE]: 'Records that could block this deletion could not be read.',
+  [EARLIER_EVIDENCE_UNREADABLE]: 'What an earlier attempt could not confirm could not be read.',
+  [ERASURE_HOLD_FORBIDDEN]: "This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision.",
+  [UNSTARTED_CLAIM_RELEASED]: 'The reply that authorizes this attempt was lost. The request is ready for another reviewed attempt.',
+  [CLAIM_UNCONFIRMED]: 'The reply that authorizes this attempt was lost. The request may be held, and if it is, the account can no longer be recovered. Read the reconciliation report before another attempt.',
 };
-/** The words for an operator when an attempt stopped on a hold before its first removal. */
-export function erasureHoldRefusal(outcome: { ok: boolean; steps: ReadonlyArray<{ step?: string; error?: string }> }): string | null {
-  const error = outcome.steps[0]?.error ?? '';
+const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)
+  ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}.${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}` : REFUSALS[error] ?? null);
+const vendorHolds = (error: string) => (!error.startsWith(`${IDENTITY_COPY_UNSETTLED}:`) ? 'Whether the identity provider erased its copy could not be read. Try again later.' : [
+  error.includes('unanswered') && 'The identity provider may have been asked to erase its copy, and never confirmed it. Another attempt does not ask again: the owner has to decide who checks with the provider, and how the answer is recorded.',
+  error.includes('not_erased') && 'The identity provider was not asked to erase its copy, or refused. Check that it is available and configured, then start another reviewed attempt, which asks again.',
+].filter(Boolean).join(' '));
+
+interface Stopped { ok: boolean; steps: ReadonlyArray<{ step?: string; error?: string }> }
+/** The words for an operator when an attempt stopped for a reason it can name:
+ * before its first removal, or just before the sign-in identity. */
+export function erasureHoldRefusal(outcome: Stopped): string | null {
   if (outcome.ok) return null;
-  const refusal = error.startsWith(`${ERASURE_HELD}:`)
-    ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}. ${NOTHING_NOW}` : REFUSALS[error] ?? null;
-  return refusal && outcome.steps.some(({ step }) => step === 'finalize_execution_claim') ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
+  const steps = outcome.steps.filter(({ step }) => step !== 'finalize_execution_claim'), first = steps[0], last = steps.at(-1);
+  const early = heldBy(first?.error ?? '');
+  const claimed = ['check_erasure_holds', 'read_earlier_attempt'].includes(first?.step ?? '') || first?.error === UNSTARTED_CLAIM_RELEASED;
+  const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '') : null;
+  const refusal = early ? `${early} ${NOTHING_NOW}${claimed ? ` ${RECOVERY_CLOSED}` : ''}` : late && `${late} ${CONTENT_GONE}`;
+  return refusal && steps.length < outcome.steps.length ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
 }
