@@ -21,14 +21,22 @@ export type Door = typeof DOORS[number];
 /** A worker from before 4385, as this revision can imitate one; PAID_CHANGE_OLDER_WORKER names a real one. */
 export const UNNAMED = { PAID_CHANGE_CLAIMS_UNNAMED: "1" };
 
-/** One payment Ben approved and the processor holds: USD 12.00, on a trip of its own unless one is given. */
-export async function heldPayment(w: World, by: Worker, title: string, trip?: string) {
-  const on = trip ?? await w.newTrip();
-  const day = await w.day(title, { currency: "USD", hour: 1, budget: 5000, crew: ["ana", "ben"], trip: on });
+/** One payment Ben approved and gave permission for: USD 12.00, on a trip of its own unless one is given. Nothing is held yet. */
+export async function approvedPayment(w: World, by: Worker, title: string, on: { trip?: string; hour?: number; limit?: number } = {}) {
+  const trip = on.trip ?? await w.newTrip();
+  const day = await w.day(title, { currency: "USD", hour: on.hour ?? 1, budget: 5000, crew: ["ana", "ben"], trip });
   const booking = await day.offer({ shares: { ben: 1200 } });
-  await booking.share({ ben: 1200 }); await booking.agree(); booking.confirm(title.toLowerCase().replaceAll(" ", "-"));
-  return payment(w, booking, await w.hold(by, booking, "ben"), on);
+  await booking.share({ ben: on.limit ?? 1200 }); await booking.agree(); booking.confirm(title.toLowerCase().replaceAll(" ", "-"));
+  return { ...payment(w, booking, await w.authorize(by, booking, "ben"), trip), day };
 }
+/** The same, and the processor holds the money. */
+export async function heldPayment(w: World, by: Worker, title: string, on: { trip?: string; hour?: number; limit?: number } = {}) {
+  const p = await approvedPayment(w, by, title, on);
+  assert.deepEqual(await p.act("place_hold", by), { state: "held" });
+  return p;
+}
+/** What a payer reads when a withdrawal is refused because the capture may still land. */
+export const BEING_TAKEN = /^This payment is already being taken\./;
 
 export function payment(w: World, booking: Booking, instruction: string, trip: string) {
   const base = `/trips/${trip}/plan/whole-trails/${booking.request}`;
@@ -64,7 +72,11 @@ export type Step =
   | { do: "capture"; held: "before the claim" | "before the processor" }
   | { do: "finish"; how: Release }
   | { do: "withdraw"; door: Door }
-  | { do: "release" } | { do: "look" } | { do: "restart" }
+  /** The carrier lets the booking go and Ben asks for his money's release. `reaches`: the processor hears of it. */
+  | { do: "release"; reaches: boolean }
+  /** Everybody states their limits again, or the fares are quoted again, and then everybody approves again. */
+  | { do: "change"; what: "limits" | "quote" }
+  | { do: "look" } | { do: "restart" }
   | { do: "deliver"; duplicates: number; reverse: boolean };
 /** `older`: the capturing worker does not say what it claims for. */
 export interface Schedule { readonly older: boolean; readonly steps: readonly Step[] }
@@ -77,7 +89,8 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   { weight: 4, arbitrary: withdrawal },
   { weight: 2, arbitrary: of<Step & { do: "finish" }>({ do: fc.constant("finish"), how: fc.constantFrom("answer", "never sent", "reply lost") }) },
   { weight: 2, arbitrary: of<Step & { do: "deliver" }>({ do: fc.constant("deliver"), duplicates: fc.nat({ max: 2 }), reverse: fc.boolean() }) },
-  { weight: 1, arbitrary: of<Step & { do: "release" }>({ do: fc.constant("release") }) },
+  { weight: 2, arbitrary: of<Step & { do: "release" }>({ do: fc.constant("release"), reaches: fc.boolean() }) },
+  { weight: 1, arbitrary: of<Step & { do: "change" }>({ do: fc.constant("change"), what: fc.constantFrom("limits", "quote") }) },
   { weight: 1, arbitrary: of<Step & { do: "look" }>({ do: fc.constant("look") }) },
   { weight: 1, arbitrary: of<Step & { do: "restart" }>({ do: fc.constant("restart") }) },
 );
@@ -111,12 +124,23 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
     const p = await heldPayment(w, await seat("other"), `Run ${++runs}`);
     const effects = () => processor.attempts(p.instruction).filter((a) => a.effect);
     let flying: { slow: Promise<unknown>; release: (how?: Release) => void } | null = null;
+    let terms: Pick<Booking, "version" | "quote" | "requote" | "share" | "agree"> = p.booking;
+    /**
+     * A capture was claimed and nothing on record says how it ended. Worked out here, from what this schedule did and
+     * from the recorded outcomes, so that the database's own answer (`pending`) is compared with something else.
+     */
+    let claimed = false;
+    const unresolved = async () => {
+      const { captured, canceled } = await p.recorded(), open = claimed && !captured && !canceled;
+      if (opts.fenced) assert.equal(await p.pending(), open, `the database says otherwise\n${JSON.stringify(schedule)}\n${log.join("\n")}`);
+      return open;
+    };
     const say = (line: string) => log.push(line);
     const land = async (how: Release) => {
       if (!flying) return;
       const { slow, release } = flying; flying = null;
       release(how);
-      say(`capture ${how}: ${JSON.stringify(await slow.catch((e) => { if (e instanceof WorkerGone) return "worker gone"; throw e; }))}`);
+      say(`capture ${how}: ${JSON.stringify(await slow.catch((e) => { if (e instanceof WorkerGone && how !== "answer") return "worker gone"; throw e; }))}`);
     };
     /** Ben is told his payment is withdrawn. Nothing but a capture already on record may make that false later. */
     const confirmed = async (by: string) => { told.push({ by, at: log.length, capturedOnRecord: (await p.recorded()).captured }); };
@@ -129,19 +153,32 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
         slow.catch(() => {});
         const reached = await Promise.race([held.arrived.then(() => true), slow.then(() => false)]);
         if (reached) flying = { slow, release: held.release }; else held.cancel();
+        if (reached && step.held === "before the processor") claimed = true;
         say(`capture ${reached ? `held ${step.held}` : `answered ${JSON.stringify(await slow)}`}`);
       } else if (step.do === "finish") await land(step.how);
       else if (step.do === "withdraw") {
-        const pending = opts.fenced && await p.pending(), r = await p.ask(step.door, other);
+        const pending = await unresolved(), r = await p.ask(step.door, other, terms);
+        assert.ok(r.status < 500, `${step.door}: ${r.status} ${JSON.stringify(r.body)}\n${log.join("\n")}`);
         say(`${step.door}: ${r.status} ${r.confirmed ? "confirmed" : "not confirmed"}`);
         if (r.confirmed) await confirmed(step.door);
         if (opts.fenced) {
           assert.ok(!(pending && r.confirmed), `${step.door} was confirmed over an unresolved capture\n${log.join("\n")}`);
           // The payment is the only reason to keep somebody from withdrawing it, and only while it is unresolved.
-          const refusedForIt = r.body?.payment === "capture_started" || /already being taken/.test(JSON.stringify(r.body));
-          if (step.door === "fare withdraw" ? !r.confirmed : refusedForIt) assert.ok(pending, `${step.door} was refused without an unresolved capture\n${log.join("\n")}`);
+          const refusedForIt = r.body?.payment === "capture_started" || BEING_TAKEN.test(r.body?.message);
+          if (refusedForIt || (step.door === "fare withdraw" && !r.confirmed)) assert.ok(pending, `${step.door} was refused without an unresolved capture\n${log.join("\n")}`);
+          if (pending) assert.ok(refusedForIt, `${step.door} does not say why: ${r.status} ${JSON.stringify(r.body)}\n${log.join("\n")}`);
         }
-      } else if (step.do === "release") say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
+      } else if (step.do === "release" && step.reaches) say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
+      else if (step.do === "release") {
+        const takeBack = w.loseReply("cancelPaymentIntent", "before");
+        const gone = await p.release(other).then(() => false, (e) => { if (e instanceof WorkerGone) return true; throw e; });
+        assert.equal(takeBack(), !gone, "the worker dies if, and only if, it had a release to send");
+        say(`released by the carrier${gone ? ", and the worker that asked is gone before the processor heard of it" : ": nothing left to send"}`);
+      } else if (step.do === "change") {
+        if (step.what === "quote") terms = await terms.requote();
+        await terms.share({ ben: 1200 }); await terms.agree();
+        say(`${step.what} changed, approved again`);
+      }
       else if (step.do === "look") {
         const r = await p.row(other);
         say(`history: ${r.state}${r.withdrawn ? ", withdrawn" : ""}${r.capture_pending ? ", capture pending" : ""}`);
@@ -162,9 +199,9 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
     if (!opts.fenced) return log;
 
     // Whatever happened, a fresh look can always settle it: capture again, or have the carrier let it go.
-    if (await p.pending()) say(`capture again: ${JSON.stringify(await p.act("capture", other))}`);
-    if (await p.pending()) say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
-    assert.equal(await p.pending(), false, `still unresolved:\n${story()}`);
+    if (await unresolved()) say(`capture again: ${JSON.stringify(await p.act("capture", other))}`);
+    if (await unresolved()) say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
+    assert.equal(await unresolved(), false, `still unresolved:\n${story()}`);
     await w.deliver(other, { duplicates: 1 });
     const captured = effects().length;
     assert.ok(captured <= 1, story());

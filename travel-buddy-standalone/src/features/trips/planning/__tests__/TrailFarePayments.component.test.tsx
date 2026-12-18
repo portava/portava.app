@@ -147,3 +147,38 @@ it('the trip screen gives a new account its own empty fares, and the new account
   await fireEvent.press(await button('Review my post-trip fares'));
   expect(await screen.findByText('No fare payment permissions recorded.')).toBeTruthy();
 });
+
+describe('a payment that was started and has no outcome yet', () => {
+  const started = { ...held, capture_pending: true };
+  const STARTED = /was started and its outcome is not confirmed yet/, WITHDRAW = /^Withdraw fare permission/;
+
+  it('says so, does not offer a withdrawal that cannot be confirmed, and still offers the same payment again', async () => {
+    await open(started);
+    expect(await screen.findByText(STARTED)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: WITHDRAW })).toBeNull();
+    expect(await button(PAY)).toBeTruthy();
+    call.mockResolvedValueOnce(ok({ ...captured, capture_pending: false }) as never);
+    await fireEvent.press(await button(HISTORY));
+    expect(await screen.findByText('Payment captured')).toBeTruthy();
+    expect(screen.queryByText(STARTED)).toBeNull();
+    expect(screen.getByRole('button', { name: WITHDRAW })).toBeTruthy();
+  });
+
+  it('a withdrawal that arrives after the payment started is reported as not confirmed, from the record read after it', async () => {
+    await open(held);
+    expect(screen.queryByText(STARTED)).toBeNull();
+    call.mockResolvedValueOnce({ ok: false, status: 409 } as never).mockResolvedValueOnce(ok(started) as never);
+    await fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));
+    expect(await screen.findByText('Your withdrawal was not confirmed. This payment was already started.')).toBeTruthy();
+    expect(screen.getByText(STARTED)).toBeTruthy();
+    expect(screen.queryByText('Permission withdrawn')).toBeNull();
+    expect(writes()).toEqual([{ action: 'withdraw', instruction: held.id }]);
+  });
+
+  it('any other refusal keeps its own wording', async () => {
+    await open(held);
+    call.mockResolvedValueOnce({ ok: false, status: 409 } as never).mockResolvedValueOnce(ok(held) as never);
+    await fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));
+    expect(await screen.findByText('The fare decision was refused. Review the current details.')).toBeTruthy();
+  });
+});

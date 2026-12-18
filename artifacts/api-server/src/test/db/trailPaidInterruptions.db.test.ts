@@ -196,6 +196,6 @@ describe("an interrupted payment for a replacement", { skip: !HAVE_DB }, () => {
     const answer = await act("withdraw", other);
     late.release();
     await slow;
-    assert.deepEqual({ answer, captured: (await w.standing(instruction))?.captured }, { answer: null, captured: 1200 });
+    assert.deepEqual({ answer, captured: (await w.standing(instruction))?.captured }, { answer: { error: "capture_started" }, captured: 1200 });
   });
 });
