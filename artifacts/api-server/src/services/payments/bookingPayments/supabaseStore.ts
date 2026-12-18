@@ -466,18 +466,26 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);
       return many(q, toPayment);
     },
+    listPaymentsForPayout: (payoutId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("payout_id", payoutId), toPayment),
 
     insertRefund: (rec) => touched(sc.from("rent_buddy_payment_refunds").insert(refundRow(rec)).select("id")),
     findRefundByRef: (provider, ref) => one(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("provider", provider).eq("refund_ref", ref).maybeSingle(), toRefund),
-    updateRefund: (id, patch) => touched(sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id).select("id")),
+    updateRefund: (id, patch, from) => {
+      const q = sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id);
+      return touched((from === undefined ? q : q.eq("state", from)).select("id"), from !== undefined);
+    },
     listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
 
     insertPayout: (rec) => touched(sc.from("rent_buddy_monthly_payouts").insert(payoutRow(rec)).select("id")),
     getPayout: (id) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("id", id).maybeSingle(), toPayout),
     findPayoutByRef: (_provider, ref) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("payout_ref", ref).maybeSingle(), toPayout),
     findPayoutByKey: (key) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("idempotency_key", key).maybeSingle(), toPayout),
-    transitionPayout: (id, from, patch) =>
-      touched(sc.from("rent_buddy_monthly_payouts").update(payoutRow({ ...patch, id: undefined })).eq("id", id).in("state", [...from]).select("id"), true),
+    transitionPayout: (id, from, patch, expect) => {
+      const q = sc.from("rent_buddy_monthly_payouts").update(payoutRow({ ...patch, id: undefined })).eq("id", id).in("state", [...from]);
+      // The dispatch marker is compared in the same UPDATE: zero rows = the state or the marker moved first.
+      const marked = !expect ? q : expect.failureCode === null ? q.is("failure_code", null) : q.eq("failure_code", expect.failureCode);
+      return touched(marked.select("id"), true);
+    },
 
     async recordWebhookEvent(provider, eventId, meta) {
       try {

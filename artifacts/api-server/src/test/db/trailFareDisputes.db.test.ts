@@ -1,7 +1,7 @@
 /**
  * trailFareDisputes.db.test.ts — 4320 trail_record_fare_dispute and the
  * dispute field of trail_fare_instruction, EXECUTED against PostgreSQL with the
- * chain replayed through 4320.
+ * chain replayed through 4347, which replaces the recorder's answer to a loss.
  *
  * Before 4320 the payment webhook looked for disputes among Buddy payments only,
  * so a chargeback on a trail fare charge was ignored: the fare stayed creditable
@@ -21,7 +21,7 @@
  *   D6 through Payments' recorder and the real journal adapter: a lost dispute
  *      posts one trail_fare chargeback, debiting the payer's receivable and
  *      crediting processor clearing; redelivery and a late opening replay it,
- *      and a later report of different money is refused, not posted
+ *      and a later report of different money is held, not posted
  *
  * Controlled data on the harness only: no production claim. Every write runs in
  * a transaction this suite rolls back.
@@ -33,7 +33,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, exec, jsonLiteral, rows, scalar, seedUser, deleteUser } from "./localDb.ts";
-import { creatorPsqlClient } from "./creatorLedgerPsqlClient.ts";
+import { trailFareDisputeClient as client } from "./trailFareDisputeClient.ts";
 import { paymentLedgerPurgeSql } from "./paymentLedgerFixture.ts";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { rankingDigest } from "../../lib/masterRanking/rank.ts";
@@ -72,7 +72,7 @@ const rowsFor = (where: string) => `RESET ROLE;\nSELECT count(*) FROM public.tra
 
 const dispute = (over: Record<string, unknown> = {}) => ({
   disputeRef: "dp_1", intentRef: "pi_1", recipientRef: null, state: "needs_response",
-  amount: { amountMinor: 60, currency: "USD" }, updatedAt: "2026-12-16T10:00:00.000Z", ...over,
+  amount: { amountMinor: 60, currency: "USD" }, updatedAt: "2026-12-16T10:00:00.000Z", postsLoss: true, ...over,
 });
 const record = (p: Record<string, unknown>) => `SELECT coalesce(public.trail_record_fare_dispute('fake',${jsonLiteral(p)}::jsonb)::text,'NULL');`;
 /** The disputes field of every history row of one payer, by instruction id. */
@@ -120,8 +120,9 @@ describe("4320 trail fare disputes on a real database", { skip: SKIP }, () => {
     ].join("\n"));
     const states = out.slice(0, 5).map(l => JSON.parse(l).state);
     assert.deepEqual(states, ["lost", "lost", "lost", "lost", "lost"]);
-    // Every answer about the lost dispute names the fare to charge back; the won one does not.
-    for (const l of out.slice(0, 5)) assert.deepEqual(JSON.parse(l).chargeback, { instruction: fare, payer, trip });
+    // Every answer about the lost dispute names the fare to charge back, until it is also reported won: then it is held.
+    for (const l of out.slice(0, 4)) assert.deepEqual(JSON.parse(l).chargeback, { instruction: fare, payer, trip });
+    assert.deepEqual([JSON.parse(out[4]!).chargeback, JSON.parse(out[4]!).held], [undefined, "conflicting_reports"]);
     assert.equal(JSON.parse(out[6]!).chargeback, undefined);
     assert.equal(out[5], "4", "the duplicate delivery added no row");
     assert.deepEqual(JSON.parse(out[7]!)[fare].map((d: { state: string; amount_minor: number }) => [d.state, d.amount_minor]), [["lost", 60], ["won", 20]]);
@@ -184,19 +185,6 @@ describe("4320 trail fare disputes on a real database", { skip: SKIP }, () => {
     const PROCESSOR = `t_trproc_${RUN}`;
     const trip = randomUUID(), fare = randomUUID(), booking = `b-${RUN}`;
     let payer = "";
-    const base = creatorPsqlClient();
-    // The psql client casts every argument to jsonb; the recorder takes (text, jsonb).
-    const client = {
-      ...base,
-      async rpc(fn: string, args: Record<string, unknown>) {
-        if (fn !== "trail_record_fare_dispute") return base.rpc(fn, args);
-        try {
-          const out = exec(`SET LOCAL ROLE service_role;\nSELECT coalesce(public.trail_record_fare_dispute(${jsonLiteral(args.provider)}::jsonb#>>'{}',` +
-            `${jsonLiteral(args.p)}::jsonb)::text,'null');`, { single: true });
-          return { data: JSON.parse(out.at(-1)!), error: null };
-        } catch (e) { return { data: null, error: { message: String(e) } }; }
-      },
-    };
     const port = paymentLedgerAdapter(client);
     const provider = { id: PROCESSOR } as PaymentProvider;
     const at = (h: number) => `2026-12-16T${String(h).padStart(2, "0")}:00:00.000Z`;
@@ -247,8 +235,8 @@ describe("4320 trail fare disputes on a real database", { skip: SKIP }, () => {
         assert.equal(await recordFareDispute(provider, late, port), "recorded", late.state);
       }
       assert.deepEqual(posted(), expected);
-      // A later report of the same loss for different money is refused by the journal and stays to reconcile.
-      assert.equal(await recordFareDispute(provider, snap({ state: "lost", updatedAt: at(13), amount: { amountMinor: 50, currency: "USD" } }), port), "unposted");
+      // A later report of the same loss for different money contradicts it: held for a person, the posting unchanged.
+      assert.equal(await recordFareDispute(provider, snap({ state: "lost", updatedAt: at(13), amount: { amountMinor: 50, currency: "USD" } }), port), "held");
       assert.deepEqual(posted(), expected);
     });
   });

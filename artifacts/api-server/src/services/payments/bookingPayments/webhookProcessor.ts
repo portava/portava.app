@@ -204,11 +204,30 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   return "applied";
 }
 
+/**
+ * A refund whose reply never reached us is still `requested` here, with no reference. The provider reports the key it
+ * was asked under, and that names the request exactly. Null when the refund is not one of ours.
+ */
+async function bindLostRefund(deps: PaymentSliceDeps, snap: RefundSnapshot): Promise<WebhookEventOutcome | string | null> {
+  if (!snap.requestKey) return null;
+  const payment = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
+  if (!payment.ok) return "store unreadable";
+  if (!payment.value) return null;
+  const rows = await deps.store.listRefundsForPayment(payment.value.id);
+  if (!rows.ok) return "store unreadable";
+  const asked = rows.value.find((r) => r.idempotencyKey === snap.requestKey && r.refundRef === null);
+  if (!asked) return null;
+  const w = await deps.store.updateRefund(asked.id, { refundRef: snap.refundRef, state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
+  return w.ok ? "applied" : "refund write failed";
+}
+
 async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot, eventId:string): Promise<WebhookEventOutcome | string> {
   // The MONEY of a refund is booked from the intent's refunded counter (applyIntent); this records the refund's own state.
   const found = await deps.store.findRefundByRef(deps.provider.id, snap.refundRef);
   if (!found.ok) return "store unreadable";
   if (!found.value) {
+    const bound = await bindLostRefund(deps, snap);
+    if (bound !== null) return bound;
     const parent = await deps.provider.readRefundParent?.(snap);
     if (parent?.reference.kind !== "trail_fare") return "ignored";
     const { recoverTrailFareIntent, reconcileFareCredit } = await import("../trailFareAuthority.js");
@@ -262,7 +281,7 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
   if (payout.payoutRef === null) {
     if ((payout.state !== "planned" && payout.state !== "held") || payout.lastSnapshot !== null) return "payout cannot recover an unrecorded reference in this state";
     const bound = await deps.store.transitionPayout(payout.id, [payout.state], {
-      state: "requested", payoutRef: snap.payoutRef, updatedAt: deps.now().toISOString(),
+      state: "requested", payoutRef: snap.payoutRef, failureCode: null, updatedAt: deps.now().toISOString(),
     });
     if (!bound.ok) return bound.conflict ? "payout changed concurrently" : "payout reference write failed";
     payout = { ...payout, state: "requested", payoutRef: snap.payoutRef };
@@ -322,7 +341,8 @@ async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot): 
     // once one is lost, posts its chargeback.
     const { recordFareDispute } = await import("../trailFareAuthority.js");
     const fare = await recordFareDispute(deps.provider, snap, deps.ledger);
-    return fare === "recorded" ? "applied" : fare === "unknown" ? "ignored" : `fare dispute ${fare}`;
+    // A held loss is stored and withholds the fare's credit; a retry would not settle it, so it is acknowledged.
+    return fare === "recorded" || fare === "held" ? "applied" : fare === "unknown" ? "ignored" : `fare dispute ${fare}`;
   }
   const held = await deps.store.readDisputeEvidence(payment.id);
   if (!held.ok) return "dispute evidence unreadable";

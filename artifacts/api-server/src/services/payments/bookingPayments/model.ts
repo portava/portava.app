@@ -293,18 +293,25 @@ export interface BookingPaymentStore {
   recordDisputeEvidence(id: string, held: PaymentCasKey, patch: { state: BookingPaymentState; disputes: DisputeEvidence; updatedAt: string }): Promise<Write>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
+  /** Every payment a payout has been given, as it stands now. */
+  listPaymentsForPayout(payoutId: string): Promise<Read<readonly BookingPaymentRecord[]>>;
 
   insertRefund(rec: RefundRecord): Promise<Write>;
   findRefundByRef(provider: string, refundRef: string): Promise<Read<RefundRecord | null>>;
-  updateRefund(id: string, patch: Partial<RefundRecord>): Promise<Write>;
+  /** With `from`, only while the refund is still in that state: `conflict: true` when it is not. */
+  updateRefund(id: string, patch: Partial<RefundRecord>, from?: RefundRecord["state"]): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
 
   insertPayout(rec: MonthlyPayoutRecord): Promise<Write>;
   getPayout(id: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByRef(provider: string, payoutRef: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByKey(idempotencyKey: string): Promise<Read<MonthlyPayoutRecord | null>>;
-  /** Compare-and-swap: updates only when the current state is one of `from`. `conflict: true` when it was not. */
-  transitionPayout(id: string, from: readonly MonthlyPayoutState[], patch: Partial<MonthlyPayoutRecord>): Promise<Write>;
+  /**
+   * Compare-and-swap: updates only when the current state is one of `from` and, with `expect`, the dispatch marker
+   * (`failureCode`) is still the one read. One statement, so a hold and a dispatch cannot both win. `conflict: true`
+   * when either no longer holds.
+   */
+  transitionPayout(id: string, from: readonly MonthlyPayoutState[], patch: Partial<MonthlyPayoutRecord>, expect?: { readonly failureCode: string | null }): Promise<Write>;
 
   /** Record that an event arrived. Idempotent per (provider, eventId). */
   recordWebhookEvent(provider: string, eventId: string, meta: { endpoint: string; type: string; occurredAt: string }): Promise<Read<WebhookEventReceipt>>;

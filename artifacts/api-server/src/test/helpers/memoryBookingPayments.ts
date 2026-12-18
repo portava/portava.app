@@ -4,7 +4,7 @@
  * that passes here cannot rely on a laxer double:
  *
  *   store   unique idempotency key on payments, refunds and payouts (conflict),
- *           compare-and-swap payout transitions, 4344's dispute CHECK (a state
+ *           compare-and-swap payout transitions (state and dispatch marker), 4344's dispute CHECK (a state
  *           the held dispute evidence forbids is refused for EVERY writer, as
  *           the database refuses it), webhook events recorded once
  *           and marked processed separately, and any operation can be made to
@@ -166,6 +166,7 @@ export function createMemoryStore(): MemoryStore {
     }),
     listUnpaidSucceededPayments: (partyId) => r("listUnpaidSucceededPayments", () =>
       clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed")))),
+    listPaymentsForPayout: (payoutId) => r("listPaymentsForPayout", () => clone([...payments.values()].filter((p) => p.payoutId === payoutId))),
 
     insertRefund: (rec) => w("insertRefund", () => {
       if ([...refunds.values()].some((x) => x.idempotencyKey === rec.idempotencyKey)) return { ok: false, conflict: true, detail: "duplicate idempotency key" };
@@ -173,9 +174,10 @@ export function createMemoryStore(): MemoryStore {
       return ok;
     }),
     findRefundByRef: (provider, ref) => r("findRefundByRef", () => clone([...refunds.values()].find((x) => x.provider === provider && x.refundRef === ref) ?? null)),
-    updateRefund: (id, patch) => w("updateRefund", () => {
+    updateRefund: (id, patch, from) => w("updateRefund", () => {
       const x = refunds.get(id);
       if (!x) return { ok: false, conflict: false, detail: "no refund" };
+      if (from !== undefined && x.state !== from) return { ok: false, conflict: true, detail: "refund changed" };
       refunds.set(id, { ...x, ...clone(patch) });
       return ok;
     }),
@@ -189,10 +191,11 @@ export function createMemoryStore(): MemoryStore {
     getPayout: (id) => r("getPayout", () => clone(payouts.get(id) ?? null)),
     findPayoutByRef: (_provider, ref) => r("findPayoutByRef", () => clone([...payouts.values()].find((x) => x.payoutRef === ref) ?? null)),
     findPayoutByKey: (key) => r("findPayoutByKey", () => clone([...payouts.values()].find((x) => x.idempotencyKey === key) ?? null)),
-    transitionPayout: (id, from: readonly MonthlyPayoutState[], patch) => w("transitionPayout", () => {
+    transitionPayout: (id, from: readonly MonthlyPayoutState[], patch, expect) => w("transitionPayout", () => {
       const x = payouts.get(id);
       if (!x) return { ok: false, conflict: false, detail: "no payout" };
       if (!from.includes(x.state)) return { ok: false, conflict: true, detail: `state is ${x.state}` };
+      if (expect && x.failureCode !== expect.failureCode) return { ok: false, conflict: true, detail: `marker is ${x.failureCode}` };
       payouts.set(id, { ...x, ...clone(patch) });
       return ok;
     }),

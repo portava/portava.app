@@ -794,6 +794,26 @@ describe("v2 migration checks on the service client", () => {
     assert.deepEqual(requests,[]);
     assert.equal((await guarded(url+"rpc/trail_mixed_status")).status,200);
   });
+  it("records no trail fare dispute until both 4320 and 4347 are in place, and leaves fare reads to 4320", async () => {
+    const ledger = migrationContracts.map(([filename, checksum]) => ({ filename, checksum }));
+    const sent = async (fn: string, rows: typeof ledger) => {
+      const calls: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        const path = String(input instanceof Request ? input.url : input);
+        if (path.includes("schema_migration_ledger")) return Response.json(rows);
+        calls.push(path); return Response.json(null);
+      });
+      const result = await guarded(base + "/rest/v1/rpc/" + fn, { method: "POST", body: "{}" });
+      return [result.status, calls.length];
+    };
+    const without = (n: string) => ledger.filter(row => !row.filename.startsWith(n));
+    const stale = ledger.map(row => row.filename.startsWith("4347_") ? { ...row, checksum: "0".repeat(64) } : row);
+    for (const rows of [without("4320_"), without("4347_"), stale]) assert.deepEqual(await sent("trail_record_fare_dispute", rows), [503, 0]);
+    for (const rows of [without("4347_"), stale]) for (const fn of ["trail_unposted_fare_losses", "trail_post_fare_chargeback"]) assert.deepEqual(await sent(fn, rows), [503, 0]);
+    assert.deepEqual(await sent("trail_fare_instruction", without("4347_")), [200, 1], "fare history, budgets and refunds do not wait for 4347");
+    for (const fn of ["trail_record_fare_dispute", "trail_unposted_fare_losses", "trail_post_fare_chargeback"]) assert.deepEqual(await sent(fn, ledger), [200, 1]);
+  });
+
   it("avoids repeated failed probes on automatic reads and preserves real service backoff", async () => {
     let probes = 0;
     let requests = 0;

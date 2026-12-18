@@ -208,6 +208,8 @@ export function isBookingIneligible(code: string | null | undefined): boolean {
 const BOOKING_FAILURE_COPY: Record<string, string> = {
   age_verification_unavailable:
     "We couldn't check your age just now, so the booking wasn't sent. Please try again in a moment.",
+  appointment_review_required: 'This needs a reviewed offer with the time and price agreed. Request a new offer to continue.',
+  booking_changed: 'This booking changed while you were looking at it. Check it, then try again.',
 };
 
 // census-trust §31 (TV-5b): 403 `age_verification_required` (in
@@ -232,3 +234,8 @@ const LAYOVER_BOOKING_COPY: Record<string,string> = {
  layover_booking_unavailable:'We could not check your layover booking. Please retry from your layover.',
  layover_change_not_applied:'The booking changed or no longer fits the certified window. Your change was not applied.',
 };
+
+/** The server may have done it: no reply came back, or a gateway stopped waiting for one. Never call this a failure. */
+export function noReply(res: { ok: boolean; transportFailed?: boolean; httpStatus?: number }): boolean {
+  return !res.ok && (res.transportFailed === true || res.httpStatus === 502 || res.httpStatus === 504);
+}

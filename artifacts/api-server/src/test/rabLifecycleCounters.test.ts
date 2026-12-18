@@ -466,6 +466,7 @@ describe("D: the earnings summary counts the cancellations that were actually wr
       if (c.path === "/rest/v1/rent_buddy_bookings" && c.method === "GET") return BUDDY_ROWS;
       if (c.path === "/rest/v1/rent_buddy_tips" && c.method === "GET") return [];
       if (c.path === "/rest/v1/trust_scores") return [];
+      if (c.path === "/rest/v1/rpc/payment_party_ledger") return { has_party: false, accounts: [], entries: [], next_cursor: null }; // nobody has paid in app
       return [];
     });
     _setTestClient(client as any, true);

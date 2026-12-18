@@ -29,7 +29,7 @@ import { createFakeTaxProvider, type TaxProvider } from "../services/payments/Ta
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
 import { quoteBookingPayment, startBookingCheckout, confirmBookingPayment } from "../services/payments/bookingPayments/checkout.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
-import { requestBookingRefund } from "../services/payments/bookingPayments/refunds.js";
+import { requestBookingRefund, settleReviewedSegment } from "../services/payments/bookingPayments/refunds.js";
 import { planMonthlyPayouts, executePlannedPayouts, holdOrReleasePayout } from "../services/payments/bookingPayments/payouts.js";
 import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { createMemoryStore, createMemoryLedger, partyIdFor, type MemoryStore, type MemoryLedger } from "./helpers/memoryBookingPayments.js";
@@ -125,7 +125,7 @@ interface QuoteBody {
   deposit: null;
 }
 /** A report / ineligible / results row of the payout operations. */
-interface Row { result: string; reason: string | null; payoutId: string | null; amountMinor: number; paymentId: string }
+interface Row { result: string; reason: string | null; payoutId: string | null; amountMinor: number; paymentCount: number; paymentId: string }
 const rows = (v: unknown): Row[] => v as Row[];
 
 let w: World;
@@ -1028,10 +1028,510 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     });
   }
 
+  // The plan's amount was right when it was made. Anything that has since taken from one of its charges makes it too much.
+  const part = (amountMinor = 1100) => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey: "one" });
+  const charge = () => [...w.store.payments.values()][0]!;
+  it("Independent A: new payout planned after the refund reads an unassigned payment", async () => {
+    await finalisedPayment();
+    const provider = w.deps.provider, sent: string[] = [];
+    const store = w.deps.store;
+    const withCalls: PaymentSliceDeps = { ...w.deps, provider: { ...provider,
+      requestPayout: async (req) => { sent.push("payout"); return provider.requestPayout(req); },
+      refundPayment: async (req) => { sent.push("refund"); return provider.refundPayment(req); },
+    }};
+    w.deps = { ...withCalls, store: { ...store, insertRefund: async record => {
+      const plan = await planMonthlyPayouts(withCalls, { minimumByCurrency: { USD: 100 } }, "2026-08");
+      const payoutId = String(rows(plan.body["report"])[0]!.payoutId);
+      const out = await executePlannedPayouts(withCalls, [payoutId]);
+      assert.equal(rows(out.body["results"])[0]!.result, "requested");
+      return store.insertRefund(record);
+    }}};
+    const result = await part();
+    console.log("A", {sent, refundStatus:result.httpStatus, refundState: result.body["state"], payoutState:[...w.store.payouts.values()][0]!.state});
+    assert.deepEqual(sent, ["payout"]);
+  });
+
+  it("Independent B: a payout accepted with a lost answer cannot be reported held", async () => {
+    const payoutId = await plannedPayout();
+    const provider = w.deps.provider;
+    const fired: string[] = [];
+    const lost: PaymentSliceDeps = { ...w.deps, provider: { ...provider, requestPayout: async req => {
+      const res = await provider.requestPayout(req);
+      assert.equal(res.status, "ok");
+      fired.push(res.status);
+      return { status: "unavailable", provider: provider.id, reason: "provider_unreachable", retriable: true, detail: "fixture" };
+    }}};
+    await executePlannedPayouts(lost, [payoutId]);
+    const hold = await holdOrReleasePayout(w.deps, {payoutId, action:"hold", reason:"independent review", actorUserId:ADMIN});
+    console.log("B", {fired, holdStatus:hold.httpStatus, reported:hold.body["state"], saved: w.store.payouts.get(payoutId)?.state, marker:w.store.payouts.get(payoutId)?.failureCode});
+    assert.notEqual(hold.httpStatus, 200);
+    assert.notEqual(w.store.payouts.get(payoutId)?.state, "held");
+  });
+
+  it("Independent C: a changed amount cannot reuse the first unsent refund", async () => {
+    await finalisedPayment();
+    const deps = w.deps;
+    w.deps = { ...deps, provider:{...deps.provider, refundPayment:async ()=>({status:"unavailable", provider: deps.provider.id, reason:"provider_unreachable",retriable:true,detail:"not sent"})}};
+    const first = await part(1100);
+    assert.equal(first.httpStatus,503);
+    const before = [...w.store.refunds.values()][0]!.amountMinor;
+    w.deps = deps;
+    const second = await part(2200);
+    console.log("C", {first:first.httpStatus, before, second:second.httpStatus, after:[...w.store.refunds.values()][0]!.amountMinor, returned:second.body["amount"]});
+    assert.ok(second.httpStatus >= 400);
+    assert.equal([...w.store.refunds.values()][0]!.amountMinor, 1100);
+  });
+
+  it("Independent D: same partial refund after posting more than half the charge still gets its own receipt", async () => {
+    await finalisedPayment();
+    const first = await part(3080);
+    assert.equal(first.httpStatus,202);
+    await deliverAll(w);
+    const again = await part(3080);
+    console.log("D", {first:first.httpStatus, again:again.httpStatus, reason:again.body["error"], count:w.store.refunds.size, booked:charge().amountRefundedMinor});
+    assert.ok(again.httpStatus >= 200 && again.httpStatus < 300);
+    assert.equal(again.body["refundId"],first.body["refundId"]);
+    assert.equal(charge().amountRefundedMinor, 3080);
+    assert.equal(w.store.refunds.size, 1);
+  });
+
+  // ── Review follow-up, 2026-12-16: the four Independent cases above, in every order, retry, release and death ──
+  const ADMIN_REFUND = (amountMinor: number, requestKey = "one") => ({ bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision" as const, amountMinor, requestKey });
+  /** Everything that reaches the processor and can move money: "payout", or "refund <key> <amount>". */
+  function watch(): string[] {
+    const provider = w.deps.provider, sent: string[] = [];
+    w.deps = { ...w.deps, provider: { ...provider,
+      requestPayout: async (request) => { sent.push("payout"); return provider.requestPayout(request); },
+      refundPayment: async (request) => { sent.push(`refund ${request.idempotencyKey} ${request.amountMinor}`); return provider.refundPayment(request); },
+    } };
+    return sent;
+  }
+  const kinds = (sent: readonly string[]) => [...new Set(sent.map((s) => s.split(" ")[0]))];
+  const settled = async (done: () => boolean) => { for (let n = 0; n < 500 && !done(); n++) await new Promise((r) => setImmediate(r)); assert.ok(done(), "the step was reached"); };
+  const refundRows = () => [...w.store.refunds.values()].map((r) => ({ state: r.state, amountMinor: r.amountMinor, refundRef: r.refundRef !== null }));
+
+  it("Follow-up A: a payout that runs while a refund is being recorded waits for it, whether it was planned before or inside that moment", async () => {
+    for (const planFirst of [false, true]) {
+      w = world();
+      await finalisedPayment();
+      const policy = { minimumByCurrency: { USD: 100 } };
+      const planned = planFirst ? String(rows((await planMonthlyPayouts(w.deps, policy, "2026-08")).body["report"])[0]!.payoutId) : null;
+      const sent = watch();
+      const deps = w.deps, store = deps.store;
+      let during: unknown = null;
+      w.deps = { ...deps, store: { ...store, insertRefund: async (record) => {
+        const r = await store.insertRefund(record);
+        // Recorded, not yet looked at again: the whole payout runs here.
+        const plan = planFirst ? null : await planMonthlyPayouts(deps, policy, "2026-08");
+        const id = planned ?? rows(plan!.body["report"])[0]?.payoutId ?? null;
+        during = { planned: plan ? rows(plan.body["report"]).length : null, ineligible: plan ? rows(plan.body["ineligible"]).map((x) => x.reason) : null,
+          executed: id ? rows((await executePlannedPayouts(deps, [id])).body["results"])[0]!.result : null };
+        return r;
+      } } };
+      const refund = await part();
+      assert.equal(refund.httpStatus, 202, JSON.stringify(refund.body));
+      assert.deepEqual(during, planFirst ? { planned: null, ineligible: null, executed: "refund_pending" } : { planned: 0, ineligible: ["refund_pending"], executed: null });
+      assert.deepEqual(kinds(sent), ["refund"]);
+      if (planned) assert.deepEqual([w.store.payouts.get(planned)!.state, w.store.payouts.get(planned)!.failureCode], ["planned", null], "the payout stays unsent, for Finance");
+    }
+  });
+
+  it("Follow-up A: a refund asked for while a payout is leaving is refused before it is recorded, and again when retried", async () => {
+    const payoutId = await plannedPayout();
+    const sent = watch();
+    const deps = w.deps, store = deps.store;
+    let refund: Awaited<ReturnType<typeof requestBookingRefund>> | undefined;
+    w.deps = { ...deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => {
+      const r = await store.transitionPayout(id, from, patch, expect);
+      if (patch.failureCode === "no_answer_recorded" && !refund) refund = await requestBookingRefund(deps, ADMIN_REFUND(1100));
+      return r;
+    } } };
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "requested");
+    assert.deepEqual([refund!.httpStatus, refund!.body["error"], w.store.refunds.size], [409, "prior_payout_review", 0]);
+    const again = await part();
+    assert.deepEqual([again.httpStatus, again.body["error"], w.store.refunds.size], [409, "prior_payout_review", 0]);
+    assert.deepEqual(kinds(sent), ["payout"]);
+  });
+
+  it("Follow-up A: two presses of one refund and a payout, started at every offset, never both leave; what is left can be finished", async () => {
+    const seen = new Set<string>();
+    const after = async <T>(ticks: number, run: () => Promise<T>) => { for (let n = 0; n < ticks; n++) await Promise.resolve(); return run(); };
+    // The payout is planned before the presses, or planned and sent inside them. A slow insert lets a whole payout
+    // run after a press has read the charge and before it has recorded its refund: Independent A's window.
+    for (const slow of [false, true]) for (const planInside of [false, true]) for (let a = 0; a <= 36; a += 4) for (let b = 0; b <= 36; b += 4) for (const c of [0, 12, 24, 36]) {
+      w = world();
+      let payoutId: string | null = planInside ? null : await plannedPayout();
+      if (planInside) await finalisedPayment();
+      if (slow) {
+        const store = w.deps.store;
+        w.deps = { ...w.deps, store: { ...store, insertRefund: async (record) => { await new Promise((r) => setImmediate(r)); return store.insertRefund(record); } } };
+      }
+      const sent = watch();
+      const payout = async () => {
+        if (!payoutId) {
+          const line = rows((await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08")).body["report"])[0];
+          if (line?.result !== "planned") return null;
+          payoutId = String(line.payoutId);
+        }
+        return executePlannedPayouts(w.deps, [payoutId]);
+      };
+      const at = `refund presses at ${a} and ${b}${slow ? ", each slow to record" : ""}, payout ${planInside ? "planned and sent" : "sent"} at ${c}`;
+      const answers = await Promise.all([after(a, () => part()), after(b, () => part()), after(c, payout)]);
+      assert.ok(kinds(sent).length <= 1, `both left: ${at}`);
+      assert.ok(new Set(sent.filter((s) => s.startsWith("refund")).map((s) => s.split(" ")[1])).size <= 1, `two refunds: ${at}`);
+      const ids = [answers[0], answers[1]].filter((x) => x.httpStatus === 202).map((x) => x.body["refundId"]);
+      assert.ok(new Set(ids).size <= 1, `two presses named two refunds: ${at}`);
+      // The loser is unsent and visible: a refund that did not leave is closed, a payout that did not leave is still planned.
+      if (!kinds(sent).includes("refund")) assert.ok([...w.store.refunds.values()].every((r) => r.state === "refused" && r.refundRef === null), `${at}: ${JSON.stringify(refundRows())}`);
+      if (!kinds(sent).includes("payout") && payoutId) assert.equal(w.store.payouts.get(payoutId)!.state, "planned", at);
+      seen.add(`${slow ? "slow " : ""}${planInside ? "inside" : "before"}:${kinds(sent).join() || "neither"}`);
+      // Asking again moves exactly one of them, whichever it was.
+      await payout();
+      await part();
+      assert.equal(kinds(sent).length, 1, `${at}, then again: ${sent.join()}`);
+    }
+    // Either may win, or both may back off for the other (then asking again moves one); never both. A slow refund
+    // is always overtaken: the payout leaves and the refund, recorded meanwhile, looks again and stops.
+    for (const won of ["before:payout", "before:refund", "inside:payout", "inside:refund", "slow before:payout", "slow inside:payout"]) assert.ok(seen.has(won), `${won}: ${[...seen].join()}`);
+  });
+
+  it("Follow-up A: a refund worker that dies after recording its refund holds the payout back, and the next worker sends the refund once", async () => {
+    const payoutId = await plannedPayout();
+    const sent = watch();
+    const store = w.deps.store;
+    void requestBookingRefund({ ...w.deps, store: { ...store, insertRefund: async (record) => { await store.insertRefund(record); return new Promise<never>(() => {}); } } }, ADMIN_REFUND(1100));
+    await settled(() => w.store.refunds.size === 1);
+    assert.deepEqual(refundRows(), [{ state: "requested", amountMinor: 1100, refundRef: false }]);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "refund_pending");
+    const refund = await part();
+    assert.deepEqual([refund.httpStatus, refundRows()], [202, [{ state: "succeeded", amountMinor: 1100, refundRef: true }]]);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "refund_pending");
+    await deliverAll(w);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "payments_changed");
+    assert.deepEqual([kinds(sent), w.store.payouts.get(payoutId)!.state], [["refund"], "planned"]);
+  });
+
+  it("Follow-up A: a payout worker that dies after saying it is leaving holds back every refund and hold, and the next worker pays it once", async () => {
+    const payoutId = await plannedPayout();
+    const provider = w.deps.provider;
+    void executePlannedPayouts({ ...w.deps, provider: { ...provider, requestPayout: () => new Promise<never>(() => {}) } }, [payoutId]);
+    await settled(() => w.store.payouts.get(payoutId)!.failureCode === "no_answer_recorded");
+    const sent = watch();
+    const refund = await part();
+    const hold = await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN });
+    assert.deepEqual([refund.httpStatus, refund.body["error"], w.store.refunds.size, hold.httpStatus, hold.body["error"]], [409, "prior_payout_review", 0, 409, "payout_outcome_unknown"]);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "requested");
+    const { payoutRef } = w.store.payouts.get(payoutId)!;
+    for (let n = 0; n < 5 && w.store.payouts.get(payoutId)!.state !== "paid"; n++) { w.fake.control.advancePayout(payoutRef!); await deliverAll(w); }
+    assert.deepEqual([kinds(sent), w.fake.control.balances().paidOut], [["payout"], { USD: 3600 }]);
+  });
+
+  it("Follow-up A: a held payout is not leaving, so a refund goes; released, the payout waits for the refund and is never sent at its old amount", async () => {
+    const payoutId = await plannedPayout();
+    assert.equal((await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN })).httpStatus, 200);
+    const sent = watch();
+    assert.equal((await part()).httpStatus, 202);
+    assert.equal((await holdOrReleasePayout(w.deps, { payoutId, action: "release", reason: "review finished", actorUserId: ADMIN })).httpStatus, 200);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "refund_pending");
+    await deliverAll(w);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "payments_changed");
+    assert.deepEqual([kinds(sent), w.store.payouts.get(payoutId)!.state, w.fake.control.balances().paidOut], [["refund"], "planned", {}]);
+  });
+
+  it("Follow-up A: a payout the provider declines releases its charge, and the refund then goes", async () => {
+    const payoutId = await plannedPayout();
+    w.fake.control.script.failNextPayout("at_request");
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "failed:payout_rejected");
+    assert.equal(charge().payoutId, null);
+    const sent = watch();
+    assert.equal((await part()).httpStatus, 202);
+    assert.deepEqual([kinds(sent), w.fake.control.balances().paidOut], [["refund"], {}]);
+  });
+
+  it("Follow-up B: an uncertain payout is reconciled by running it again; the provider's own receipt is kept and the month is paid once", async () => {
+    const payoutId = await plannedPayout();
+    const provider = w.deps.provider, answered = w.deps;
+    let accepted = "";
+    w.deps = { ...w.deps, provider: { ...provider, requestPayout: async (request) => {
+      const res = await provider.requestPayout(request);
+      if (res.status === "ok") accepted = res.value.payoutRef;
+      return { status: "unavailable", provider: provider.id, reason: "provider_unreachable", retriable: true, detail: "lost" };
+    } } };
+    await executePlannedPayouts(w.deps, [payoutId]);
+    w.deps = answered;
+    const before = structuredClone(w.store.payouts.get(payoutId));
+    const hold = await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN });
+    assert.deepEqual([hold.httpStatus, hold.body["error"], w.store.payouts.get(payoutId)], [409, "payout_outcome_unknown", before]);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "requested");
+    assert.deepEqual([w.store.payouts.get(payoutId)!.payoutRef, w.store.payouts.get(payoutId)!.failureCode], [accepted, null]);
+    const late = await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN });
+    assert.deepEqual([late.httpStatus, late.body["error"]], [409, "payout_not_in_state"]);
+    for (let n = 0; n < 5 && w.store.payouts.get(payoutId)!.state !== "paid"; n++) { w.fake.control.advancePayout(accepted); await deliverAll(w); }
+    assert.deepEqual(w.fake.control.balances().paidOut, { USD: 3600 });
+  });
+
+  it("Follow-up B: a payout that was never sent can still be held, skipped, released and then paid", async () => {
+    const payoutId = await plannedPayout();
+    const sent = watch();
+    const hold = await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN });
+    assert.deepEqual([hold.httpStatus, hold.body["state"], w.store.payouts.get(payoutId)!.heldBy], [200, "held", ADMIN]);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "skipped_held");
+    assert.equal((await holdOrReleasePayout(w.deps, { payoutId, action: "release", reason: "review finished", actorUserId: ADMIN })).httpStatus, 200);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "requested");
+    assert.deepEqual(sent, ["payout"]);
+  });
+
+  it("Follow-up B: a hold and a dispatch that race cannot both win, in either order", async () => {
+    for (const holdFirst of [true, false]) {
+      w = world();
+      const payoutId = await plannedPayout();
+      const sent = watch();
+      const deps = w.deps;
+      let held: Awaited<ReturnType<typeof holdOrReleasePayout>> | undefined;
+      const hold = () => holdOrReleasePayout(deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN });
+      w.deps = holdFirst
+        // The hold lands between the dispatch's read and its claim.
+        ? { ...deps, store: { ...deps.store, transitionPayout: async (id, from, patch, expect) => { if (patch.failureCode === "no_answer_recorded" && !held) held = await hold(); return deps.store.transitionPayout(id, from, patch, expect); } } }
+        // The hold lands while the dispatch is with the provider.
+        : { ...deps, provider: { ...deps.provider, requestPayout: async (request) => { held ??= await hold(); return deps.provider.requestPayout(request); } } };
+      const result = rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result;
+      const p = w.store.payouts.get(payoutId)!;
+      assert.deepEqual(holdFirst ? [held!.httpStatus, result, p.state, p.failureCode, sent] : [held!.httpStatus, held!.body["error"], result, p.state, sent],
+        holdFirst ? [200, "changed_concurrently", "held", null, []] : [409, "payout_outcome_unknown", "requested", "requested", ["payout"]]);
+    }
+  });
+
+  it("Follow-up C: a changed amount that meets the first request's record on insert is refused, and the first goes out as recorded", async () => {
+    await finalisedPayment();
+    const sent = watch();
+    const deps = w.deps;
+    let first: Awaited<ReturnType<typeof requestBookingRefund>> | undefined;
+    w.deps = { ...deps, store: { ...deps.store, insertRefund: async (record) => { first ??= await requestBookingRefund(deps, ADMIN_REFUND(1100)); return deps.store.insertRefund(record); } } };
+    const second = await part(2200);
+    assert.deepEqual([first!.httpStatus, second.httpStatus, second.body["error"], second.body["changed"]], [202, 409, "refund_terms_changed", ["amount"]]);
+    assert.deepEqual([sent.map((s) => s.split(" ")[2]), refundRows()], [["1100"], [{ state: "succeeded", amountMinor: 1100, refundRef: true }]]);
+  });
+
+  it("Follow-up C: a new decision under a new key is authorized and checked as any other; the first request is finished under its own terms", async () => {
+    await finalisedPayment();
+    const deps = w.deps;
+    w.deps = { ...deps, provider: { ...deps.provider, refundPayment: async () => ({ status: "unavailable", provider: deps.provider.id, reason: "provider_unreachable", retriable: true, detail: "not sent" }) } };
+    assert.equal((await part(1100)).httpStatus, 503);
+    w.deps = deps;
+    const sent = watch();
+    const traveller = await requestBookingRefund(w.deps, { ...ADMIN_REFUND(2200, "two"), actorUserId: TRAVELER, actorIsAdmin: false });
+    const second = await requestBookingRefund(w.deps, ADMIN_REFUND(2200, "two"));
+    assert.deepEqual([traveller.httpStatus, second.httpStatus, second.body["error"], sent], [403, 409, "refund_in_progress", []]);
+    assert.equal((await part(1100)).httpStatus, 202);
+    await deliverAll(w);
+    assert.equal((await requestBookingRefund(w.deps, ADMIN_REFUND(2200, "two"))).httpStatus, 202);
+    await deliverAll(w);
+    assert.deepEqual([sent.map((s) => s.split(" ")[2]), charge().amountRefundedMinor], [["1100", "2200"], 3300]);
+  });
+
+  it("Follow-up C: the party, the trigger's review and the key are bound too", async () => {
+    await paidBooking(w);
+    const sent = watch();
+    assert.equal((await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" })).httpStatus, 202);
+    const support = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "cancelled_before_service" });
+    const review = await requestBookingRefund(w.deps, ADMIN_REFUND(1100, `segment/${BOOKING}`));
+    const misuse = await requestBookingRefund(w.deps, { ...ADMIN_REFUND(1100), reviewed: true });
+    assert.deepEqual([support.httpStatus, support.body["changed"], review.httpStatus, review.body["changed"], misuse.httpStatus], [409, ["party"], 409, ["review"], 400]);
+    assert.equal(kinds(sent).length && sent.length, 1);
+  });
+
+  it("Follow-up D: an exact retry after the provider has forgotten the key gets the receipt and sends nothing", async () => {
+    await finalisedPayment();
+    const first = await part(3080);
+    await deliverAll(w);
+    const provider = w.deps.provider;
+    let asked = 0;
+    w.deps = { ...w.deps, provider: { ...provider, refundPayment: async (request) => { asked++; return provider.refundPayment({ ...request, idempotencyKey: `${request.idempotencyKey}:after-retention` }); } } };
+    const balances = w.fake.control.balances();
+    const again = await part(3080);
+    const twice = await part(3080);
+    assert.deepEqual([again.httpStatus, again.body["refundId"], again.body["replayed"], twice.body["refundId"], asked], [202, first.body["refundId"], true, first.body["refundId"], 0]);
+    assert.deepEqual([w.fake.control.balances(), charge().amountRefundedMinor, w.store.refunds.size], [balances, 3080, 1]);
+  });
+
+  for (const [what, ask] of [
+    ["a Buddy's full refund", () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled" })],
+    ["support's full refund", () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "service_unavailable" })],
+  ] as const) {
+    it(`Follow-up D: ${what}, retried after it is booked, gets its receipt and sends nothing`, async () => {
+      await paidBooking(w);
+      const first = await ask();
+      await deliverAll(w);
+      assert.equal(charge().state, "refunded");
+      const sent = watch();
+      const again = await ask();
+      assert.deepEqual([first.httpStatus, again.httpStatus, again.body["refundId"], again.body["state"], sent], [202, 200, first.body["refundId"], "succeeded", []]);
+    });
+  }
+
+  it("Follow-up D: a refund retried after its charge was reversed by a lost dispute gets its receipt and sends nothing", async () => {
+    await finalisedPayment();
+    const first = await part(1100);
+    await deliverAll(w);
+    const d = w.fake.control.openDispute(charge().intentRef!, "fraudulent");
+    w.fake.control.resolveDispute(d.disputeRef, "lost");
+    await deliverAll(w, { order: w.fake.control.webhooks.pending().map((e) => e.index).reverse(), duplicates: 1 });
+    assert.equal(charge().state, "reversed");
+    const sent = watch();
+    const again = await part(1100);
+    assert.deepEqual([again.httpStatus, again.body["refundId"], sent], [202, first.body["refundId"], []]);
+  });
+
+  it("Follow-up D: a refund whose reply was lost is linked by the provider's event in any order; the retry then gets the receipt", async () => {
+    await finalisedPayment();
+    const deps = w.deps;
+    w.deps = { ...deps, provider: { ...deps.provider, refundPayment: async (request) => { await deps.provider.refundPayment(request); return { status: "unavailable", provider: deps.provider.id, reason: "provider_unreachable", retriable: true, detail: "lost" }; } } };
+    assert.equal((await part(3080)).httpStatus, 503);
+    w.deps = deps;
+    assert.deepEqual(refundRows(), [{ state: "pending", amountMinor: 3080, refundRef: false }]);
+    await deliverAll(w, { order: w.fake.control.webhooks.pending().map((e) => e.index).reverse(), duplicates: 1 });
+    const sent = watch();
+    const again = await part(3080);
+    assert.deepEqual([again.httpStatus, again.body["state"], sent, charge().amountRefundedMinor, refundRows()], [202, "succeeded", [], 3080, [{ state: "succeeded", amountMinor: 3080, refundRef: true }]]);
+  });
+
+  it("Follow-up D: the caller is authorized before any receipt is read", async () => {
+    await finalisedPayment();
+    await part(3080);
+    await deliverAll(w);
+    const traveller = await requestBookingRefund(w.deps, { ...ADMIN_REFUND(3080), actorUserId: TRAVELER, actorIsAdmin: false });
+    const stranger = await requestBookingRefund(w.deps, { ...ADMIN_REFUND(3080), actorUserId: "someone-else", actorIsAdmin: false });
+    assert.deepEqual([traveller.httpStatus, traveller.body["refundId"], stranger.httpStatus, stranger.body["refundId"]], [403, undefined, 403, undefined]);
+  });
+  for (const [change, expected, happen] of [
+    ["a refund that has landed", "payments_changed", async () => { assert.equal((await part()).httpStatus, 202); await deliverAll(w); }],
+    ["a refund the books have not heard of", "refund_pending", async () => { assert.equal((await part()).httpStatus, 202); }],
+    ["a refund whose reply was lost", "refund_pending", async () => { w.fake.control.script.failNextOperation("refundPayment", "provider_unreachable"); assert.equal((await part()).httpStatus, 503); }],
+    ["an open dispute", "payments_changed", async () => { w.fake.control.openDispute(charge().intentRef!, "fraudulent"); await deliverAll(w); }],
+    ["a lost dispute", "payments_changed", async () => { const d = w.fake.control.openDispute(charge().intentRef!, "fraudulent"); w.fake.control.resolveDispute(d.disputeRef, "lost"); await deliverAll(w); }],
+    ["a Finance review", "segment_settlement_review", async () => { w.store.bookings.set(BOOKING, { ...w.store.bookings.get(BOOKING)!, settlementHold: true }); }],
+    ["a charge that belongs to another payout", "payments_changed", async () => { w.store.payments.set(charge().id, { ...charge(), payoutId: "another" }); }],
+    ["payments that cannot be read", "payments_unreadable", async () => { w.store.failNext("listPaymentsForPayout"); }],
+    ["refunds that cannot be read", "payments_unreadable", async () => { w.store.failNext("listRefundsForPayment"); }],
+    ["a booking that cannot be read", "payments_unreadable", async () => { w.store.failNext("loadBooking"); }],
+  ] as const) {
+    it(`a payout planned before ${change} is not sent at its old amount`, async () => {
+      const payoutId = await plannedPayout();
+      await happen();
+      const planned = structuredClone(w.store.payouts.get(payoutId));
+      const { paidOut } = w.fake.control.balances();
+      const provider = w.deps.provider;
+      let requests = 0;
+      w.deps = { ...w.deps, provider: { ...provider, requestPayout: async (request) => { requests++; return provider.requestPayout(request); } } };
+      const result = await executePlannedPayouts(w.deps, [payoutId]);
+      assert.equal(rows(result.body["results"])[0].result, expected);
+      assert.equal(requests, 0);
+      assert.deepEqual(w.store.payouts.get(payoutId), planned);
+      assert.deepEqual(w.fake.control.balances().paidOut, paidOut);
+    });
+  }
+
+  it("a refund the books have not heard of keeps its charge out of the plan", async () => {
+    const paymentId = await finalisedPayment();
+    assert.equal((await part()).httpStatus, 202);
+    const plan = await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08");
+    assert.deepEqual([rows(plan.body["report"]).length, rows(plan.body["ineligible"])[0]!.paymentId, rows(plan.body["ineligible"])[0]!.reason], [0, paymentId, "refund_pending"]);
+  });
+
+  for (const state of ["refused", "requested"] as const) {
+    it(`a refund left ${state} before the Buddy was paid is not sent after it`, async () => {
+      const payoutId = await plannedPayout();
+      const provider = w.deps.provider;
+      w.deps = { ...w.deps, provider: { ...provider, refundPayment: async () => state === "refused"
+        ? { status: "failed", provider: provider.id, reason: "invalid_request", retriable: false, detail: "scripted" }
+        : { status: "unavailable", provider: provider.id, reason: "provider_unreachable", retriable: true, detail: "scripted" } } as typeof provider };
+      await part();
+      // A refund whose answer never came was claimed for sending first, so it reads `pending`: asked, no answer.
+      assert.deepEqual([...w.store.refunds.values()].map((r) => r.state), [state === "requested" ? "pending" : state]);
+      let asked = 0;
+      w.deps = { ...w.deps, provider: { ...provider, refundPayment: async (request) => { asked++; return provider.refundPayment(request); } } };
+      if (state === "refused") await executePlannedPayouts(w.deps, [payoutId]);
+      // An earlier version could send a payout beside a refund it had not heard back about.
+      else w.store.payouts.set(payoutId, { ...w.store.payouts.get(payoutId)!, state: "paid", payoutRef: "po_earlier" });
+      assert.ok(["requested", "paid"].includes(w.store.payouts.get(payoutId)!.state));
+      const before = structuredClone([w.store.payouts.get(payoutId)!, charge(), [...w.store.refunds.values()], w.fake.control.balances()]);
+      const again = await part();
+      assert.deepEqual([again.httpStatus, again.body["error"]], [409, "prior_payout_review"]);
+      assert.equal(asked, 0);
+      assert.deepEqual([w.store.payouts.get(payoutId)!, charge(), [...w.store.refunds.values()], w.fake.control.balances()], before);
+    });
+  }
+
+  it("a payout whose answer was lost counts as sent: a refund waits until it is known", async () => {
+    const payoutId = await plannedPayout();
+    const provider = w.deps.provider, answered = w.deps;
+    w.deps = { ...w.deps, provider: { ...provider, requestPayout: async (request) => { await provider.requestPayout(request); return { status: "unavailable", provider: provider.id, reason: "provider_unreachable", retriable: true, detail: "scripted" }; } } };
+    const sent = await executePlannedPayouts(w.deps, [payoutId]);
+    assert.equal(rows(sent.body["results"])[0].result, "retry_later:provider_unreachable");
+    w.deps = answered;
+    const before = structuredClone([w.store.payouts.get(payoutId)!, charge(), w.fake.control.balances()]);
+    const refused = await part();
+    assert.deepEqual([refused.httpStatus, refused.body["error"], w.store.refunds.size], [409, "prior_payout_review", 0]);
+    assert.deepEqual([w.store.payouts.get(payoutId)!, charge(), w.fake.control.balances()], before);
+    // The next worker asks with the same key, hears the first answer, and the month is paid once.
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0].result, "requested");
+    const { payoutRef } = w.store.payouts.get(payoutId)!;
+    for (let n = 0; n < 5 && w.store.payouts.get(payoutId)!.state !== "paid"; n++) { w.fake.control.advancePayout(payoutRef!); await deliverAll(w); }
+    assert.deepEqual([w.store.payouts.get(payoutId)!.state, w.store.payouts.get(payoutId)!.failureCode, w.fake.control.balances().paidOut], ["paid", null, { USD: 3600 }]);
+  });
+
+  for (const again of [false, true]) {
+    it(`a ${again ? "refund asked for again" : "new refund"} and a payout that start together never both leave`, async () => {
+      const outcomes = new Set<string>();
+      for (let late = -40; late <= 40; late++) {
+        w = world();
+        const payoutId = await plannedPayout();
+        const provider = w.deps.provider, sent: string[] = [];
+        if (again) {
+          w.deps = { ...w.deps, provider: { ...provider, refundPayment: async () => ({ status: "failed", provider: provider.id, reason: "invalid_request", retriable: false, detail: "scripted" }) } as typeof provider };
+          await part();
+        }
+        w.deps = { ...w.deps, provider: { ...provider,
+          requestPayout: async (request) => { sent.push("payout"); return provider.requestPayout(request); },
+          refundPayment: async (request) => { sent.push("refund"); return provider.refundPayment(request); } } };
+        const after = async (ticks: number, run: () => Promise<unknown>) => { for (let n = 0; n < ticks; n++) await Promise.resolve(); return run(); };
+        await Promise.all([after(Math.max(0, late), () => part()), after(Math.max(0, -late), () => executePlannedPayouts(w.deps, [payoutId]))]);
+        assert.ok(sent.length <= 1, `both left, refund ${late} steps after the payout`);
+        outcomes.add(sent.join() || "neither");
+        // Whatever the race left undone can be finished: asking again moves exactly one of them.
+        if (sent.length === 0) { await executePlannedPayouts(w.deps, [payoutId]); await part(); assert.equal(sent.length, 1, `stuck at ${late}`); }
+      }
+      assert.ok(outcomes.has("payout") && outcomes.has("refund"), [...outcomes].join());
+    });
+  }
+
+  it("planning that stopped part-way is finished by running it again, and the booking is paid once", async () => {
+    await finalisedPayment();
+    const policy = { minimumByCurrency: { USD: 100 } };
+    w.store.failNext("updatePayment");
+    assert.equal((await planMonthlyPayouts(w.deps, policy, "2026-08")).httpStatus, 503);
+    const [payout] = [...w.store.payouts.values()];
+    assert.deepEqual([payout!.state, charge().payoutId], ["planned", null]);
+    assert.equal((await planMonthlyPayouts(w.deps, policy, "2026-08")).httpStatus, 200);
+    assert.equal(charge().payoutId, payout!.id);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payout!.id])).body["results"])[0].result, "requested");
+    w.clock.now = new Date("2026-10-03T00:00:00.000Z");
+    assert.deepEqual(rows((await planMonthlyPayouts(w.deps, policy, "2026-09")).body["report"]), [], "nothing is left for another month");
+    const ref = w.store.payouts.get(payout!.id)!.payoutRef!;
+    for (let n = 0; n < 5 && w.store.payouts.get(payout!.id)!.state !== "paid"; n++) { w.fake.control.advancePayout(ref); await deliverAll(w); }
+    assert.deepEqual(w.fake.control.balances().paidOut, { USD: 3600 });
+  });
+
+  /** The provider takes the next payout, and writing its answer down fails. */
+  function loseTheRecord() {
+    const deps = w.deps, { provider } = deps;
+    w.deps = { ...deps, provider: { ...provider, requestPayout: async (request) => { const answer = await provider.requestPayout(request); w.store.failNext("transitionPayout"); w.deps = deps; return answer; } } };
+  }
+
   it("a lost persistence response retries with the same payout key and never pays twice", async () => {
     const payoutId = await plannedPayout();
     const key = w.store.payouts.get(payoutId)!.idempotencyKey;
-    w.store.failNext("transitionPayout");
+    loseTheRecord();
     const first = await executePlannedPayouts(w.deps, [payoutId]);
     assert.equal(rows(first.body["results"])[0].result, "write_failed");
     const balances = w.fake.control.balances();
@@ -1046,7 +1546,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
 
   async function lostPayoutResponse() {
     const payoutId = await plannedPayout();
-    w.store.failNext("transitionPayout");
+    loseTheRecord();
     const first = await executePlannedPayouts(w.deps, [payoutId]);
     assert.equal(rows(first.body["results"])[0].result, "write_failed");
     const delivery = w.fake.control.webhooks.deliver().find((entry) => JSON.parse(entry.rawBody).data.kind === "payout")!;
@@ -1160,7 +1660,12 @@ describe("payout eligibility is current and bound to the recorded provider", () 
 
   it("payout recovery recognises an accepted transfer even if an admin held the local row afterward", async () => {
     const { payoutId, delivery, payoutRef } = await lostPayoutResponse();
-    await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "review pending", actorUserId: ADMIN });
+    // A hold is now refused for a payout that may have left (Independent B), so the row is held the way an earlier
+    // version could hold it. The provider's receipt must still be recognised for such a row.
+    const before = structuredClone(w.store.payouts.get(payoutId));
+    const refused = await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "review pending", actorUserId: ADMIN });
+    assert.deepEqual([refused.httpStatus, refused.body["error"], w.store.payouts.get(payoutId)], [409, "payout_outcome_unknown", before]);
+    w.store.payouts.set(payoutId, { ...before!, state: "held", holdReason: "review pending", heldBy: ADMIN, heldAt: w.clock.now.toISOString() });
     assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0].result, "skipped_held");
     assert.equal((await processPaymentWebhook(w.deps, delivery)).body["outcome"], "applied");
     assert.equal(w.store.payouts.get(payoutId)!.payoutRef, payoutRef);
@@ -1579,7 +2084,8 @@ describe("F11: a second refund is refused before it reaches the provider while a
     w.fake.control.script.failNextOperation("refundPayment", "provider_unreachable");
     const r1 = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1000, requestKey: "k-first" });
     assert.equal(r1.httpStatus, 503, JSON.stringify(r1.body));
-    assert.equal([...w.store.refunds.values()][0]?.state, "requested", "premise: the first refund is in flight");
+    // Claimed and asked: a refund is sent only from `pending`, and with no answer it stays there, in flight.
+    assert.equal([...w.store.refunds.values()][0]?.state, "pending", "premise: the first refund is in flight");
     let refundCalls = 0;
     const real = w.deps.provider;
     w.deps = { ...w.deps, provider: { ...real, refundPayment: ((r: Parameters<typeof real.refundPayment>[0]) => { refundCalls++; return real.refundPayment(r); }) as typeof real.refundPayment } };
@@ -1676,13 +2182,13 @@ describe("O5: a full refund retried after the provider settled it answers with t
 
   it("a support decision for the whole amount replays for the same amount only; another amount is not that refund", async () => {
     await paidBooking(w);
-    const first = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400, requestKey: "segment/" + BOOKING });
+    const first = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400, requestKey: "support-full/" + BOOKING });
     assert.equal(first.httpStatus, 202, JSON.stringify(first.body));
     await deliverAll(w);
-    const same = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400, requestKey: "segment/" + BOOKING });
+    const same = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400, requestKey: "support-full/" + BOOKING });
     assert.equal(same.httpStatus, 200, JSON.stringify(same.body));
     assert.equal(same.body["refundId"], first.body["refundId"]);
-    const other = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1000, requestKey: "segment/" + BOOKING });
+    const other = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1000, requestKey: "support-full/" + BOOKING });
     assert.equal(other.httpStatus, 409, JSON.stringify(other.body));
     assert.equal(other.body["error"], "nothing_to_refund");
     assert.equal(w.store.refunds.size, 1);
@@ -1806,6 +2312,22 @@ describe("NEW-5: the refund in-flight rules, edge by edge", () => {
       assert.equal(r.httpStatus, 202, `a ${state} refund moved no money and holds nothing: ${JSON.stringify(r.body)}`);
     });
   }
+
+  it("two presses of one decision at the same moment are one refund, and neither is told that nothing was refunded", async () => {
+    await paidBooking(w); // 4400 captured
+    const calls = countingRefunds();
+    const inserted: boolean[] = [];
+    const insert = w.deps.store.insertRefund;
+    w.deps = { ...w.deps, store: { ...w.deps.store, insertRefund: async (rec: Parameters<typeof insert>[0]) => { const r = await insert(rec); inserted.push(r.ok); return r; } } };
+    const both = await Promise.all([support(1000, "same"), support(1000, "same")]);
+    assert.deepEqual(inserted, [true, false], "premise: both read before either wrote, so the second met the first one's key");
+    assert.deepEqual(both.map((r) => r.httpStatus), [202, 202], JSON.stringify(both.map((r) => r.body)));
+    assert.equal(both[0]!.body["refundId"], both[1]!.body["refundId"], "both answers name the one stored refund");
+    const rows = [...w.store.refunds.values()];
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.state, "succeeded");
+    assert.ok(calls() <= 2, "a second call can only repeat the first one's key");
+  });
 });
 
 // ── Verifier M5 (2026-10-07): sameInstant never matches an unparsable stamp ──
@@ -1874,4 +2396,138 @@ it("reconciles signed local refund and capture events against the two Buddies' s
   assert.equal(w.ledger.balance("tax_withheld",null,"USD"),-320);
   assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus,"partial");
   assert.equal(w.store.bookings.get(successor.bookingId)?.paymentStatus,"captured");
+});
+
+describe("after a handoff, each Buddy's money is their own", () => {
+  const policy = { minimumByCurrency: { USD: 100 } };
+  const of = (party: string) => w.ledger.balance("user_payable", party, "USD");
+  const SECOND = "second-buddy", SECOND_PARTY = partyIdFor(SECOND);
+  async function pay(bookingId: string, expectedTotalMinor: number, actorUserId = TRAVELER): Promise<string> {
+    const c = await startBookingCheckout(w.deps, { bookingId, actorUserId, expectedTotalMinor });
+    assert.equal(c.httpStatus, 201, JSON.stringify(c.body));
+    assert.equal((await confirmBookingPayment(w.deps, { bookingId, actorUserId, paymentMethodRef: "fake_pm_card", returnUrl: null })).httpStatus, 200);
+    await deliverAll(w, { duplicates: 1 });
+    return String(c.body["paymentId"]);
+  }
+  const done = (bookingId: string, month: string) => w.store.bookings.set(bookingId, { ...w.store.bookings.get(bookingId)!, status: "completed", completedAt: `${month}-20T18:00:00.000Z`, disputeWindowExpiresAt: `${month}-23T18:00:00.000Z` });
+  async function payOut(period: string, now: string): Promise<Row[]> {
+    w.clock.now = new Date(now);
+    const plan = rows((await planMonthlyPayouts(w.deps, policy, period)).body["report"]);
+    for (const id of plan.filter((r) => r.result === "planned").map((r) => r.payoutId!)) {
+      await executePlannedPayouts(w.deps, [id]);
+      const ref = w.store.payouts.get(id)!.payoutRef;
+      if (!ref) continue; // refused by the provider; the caller checks why
+      for (let n = 0; n < 5 && w.store.payouts.get(id)!.state !== "paid"; n++) { w.fake.control.advancePayout(ref); await deliverAll(w); }
+      assert.equal(w.store.payouts.get(id)!.state, "paid");
+    }
+    return plan;
+  }
+
+  it("reconciles each charge to its own payer, Buddy, commission, tax and named tip, whatever order the events arrive in", async () => {
+    // First booking, paid by one traveler: 4000 service + 400 tax = 4400.
+    seedBooking(w);
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4400);
+    // 1200 of the service was delivered before the handoff. Back goes 2800 + its 280 tax; its 280 commission is returned with it.
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, refundAllocation: { taxCreditMinor: 280, commissionCreditMinor: 280 } });
+    // The second Buddy's own booking, paid by ANOTHER traveler: 2000 + 200 tax + 150 tip named for them = 2350.
+    seedBooking(w, { bookingId: "handed-over", travelerId: "second-payer", buddyUserId: SECOND, buddyProfileId: "bp-2", serviceMinor: 2000, reviewedTipMinor: 150 });
+    const second = await startRecipientOnboarding(w.deps, { userId: SECOND, country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
+    w.fake.control.setRecipientOnboarding(String(second.body["recipientRef"]), "verified");
+    await deliverAll(w);
+    assert.equal((await startBookingCheckout(w.deps, { bookingId: "handed-over", actorUserId: TRAVELER, expectedTotalMinor: 2350 })).httpStatus, 403, "the first payer cannot pay for it, nor be charged for it");
+    const next = await pay("handed-over", 2350, "second-payer");
+
+    const refund = { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision" as const, amountMinor: 3080 };
+    assert.equal((await requestBookingRefund(w.deps, refund)).httpStatus, 202);
+    // Both charges are disputed, and both disputes are won. Every event arrives twice and in reverse.
+    for (const id of [first, next]) w.fake.control.resolveDispute(w.fake.control.openDispute(w.store.payments.get(id)!.intentRef!, "fraudulent").disputeRef, "won");
+    const events = w.fake.control.webhooks.pending().map((e) => e.providerEventId);
+    await deliverAll(w, { order: events.map((_, n) => events.length - 1 - n), duplicates: 1 });
+    const books = () => ({ first: of(BUDDY_PARTY), second: of(SECOND_PARTY), revenue: w.ledger.balance("platform_revenue", null, "USD"), tax: w.ledger.balance("tax_withheld", null, "USD"), processor: w.ledger.balance("processor_clearing", null, "USD") });
+    const expected = { first: -(1200 - 120), second: -(2000 - 200 + 150), revenue: -(120 + 200), tax: -(120 + 200), processor: 4400 - 3080 + 2350 };
+    assert.deepEqual(books(), expected);
+    assert.equal(Object.values(expected).reduce((n, v) => n + v, 0), 0);
+    assert.deepEqual([first, next].map((id) => [w.store.payments.get(id)!.state, w.store.payments.get(id)!.components.tipMinor]), [["partially_refunded", 0], ["succeeded", 150]]);
+
+    // A second recovery: the same decision and every event again.
+    const postings = w.ledger.postings.size;
+    await requestBookingRefund(w.deps, refund);
+    for (const id of events) await processPaymentWebhook(w.deps, w.fake.control.webhooks.redeliver(id));
+    assert.deepEqual([books(), w.ledger.postings.size, w.store.refunds.size], [expected, postings, 1]);
+
+    done(BOOKING, "2026-08"); done("handed-over", "2026-08");
+    const paid = await payOut("2026-08", "2026-09-03T00:00:00.000Z");
+    assert.deepEqual(paid.map((r) => r.amountMinor).sort(), [1080, 1950]);
+    assert.deepEqual(books(), { ...expected, first: 0, second: 0, processor: 640 });
+  });
+
+  // A provider returns its fee in proportion to the WHOLE charge, tip included: floor(800 x 3080 / 4625) = 532, not the
+  // 560 the review approved. The rest is stated in a second call (test/db/buddyReviewedRefund.db.test.ts loses its reply).
+  it("a named tip does not change the fee the review approved to return", async () => {
+    seedBooking(w, { reviewedTipMinor: 225 });
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4625);
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, refundAllocation: { taxCreditMinor: 280, commissionCreditMinor: 280 } });
+    const r = await settleReviewedSegment(w.deps, { bookingId: BOOKING, adminUserId: ADMIN }, { state: "refund_due", refundDueMinor: 3080 });
+    assert.deepEqual([r?.httpStatus, r?.body["platformFeeRefundedMinor"], r?.body["platformFeeReturn"]], [202, 560, "returned"]);
+    await deliverAll(w);
+    assert.deepEqual([w.store.payments.get(first)!.platformFeeRefundedMinor, of(BUDDY_PARTY)], [560, -(1200 - 120 + 225)]);
+  });
+
+  it("a refund nobody reviewed keeps its proportional fee, tip or no tip", async () => {
+    seedBooking(w, { reviewedTipMinor: 225 });
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4625);
+    assert.equal((await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 3080 })).body["platformFeeRefundedMinor"], 532);
+    await deliverAll(w);
+    assert.equal(w.store.payments.get(first)!.platformFeeRefundedMinor, 532);
+  });
+
+  it("a double-submitted partial refund is one refund, and stays recorded as the success it was", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4400);
+    const ask = () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 3080, requestKey: "once" });
+    assert.deepEqual([(await ask()).httpStatus, (await ask()).httpStatus], [202, 202], "more than half is gone, and the repeat is still the same refund");
+    assert.deepEqual([...w.store.refunds.values()].map((r) => [r.state, r.amountMinor]), [["succeeded", 3080]]);
+    await deliverAll(w);
+    assert.equal(w.store.payments.get(first)!.amountRefundedMinor, 3080);
+  });
+
+  // Who covers a refund made after the Buddy was paid is an open Finance decision (rab/decision-pack.md, "Separate
+  // prior-payout decision"), and until it is made the journal refuses the entry (3822). So the refund is not sent.
+  for (const [state, steps] of [["requested", 0], ["in_transit", 1], ["paid", 5]] as const) {
+    it(`a refund asked for once the payout is ${state} is refused before anything moves`, async () => {
+      seedBooking(w, { reviewedTipMinor: 225 });
+      await onboardBuddy(w);
+      const first = await pay(BOOKING, 4625);
+      done(BOOKING, "2026-08");
+      w.clock.now = new Date("2026-09-03T00:00:00.000Z");
+      const id = String(rows((await planMonthlyPayouts(w.deps, policy, "2026-08")).body["report"])[0]!.payoutId);
+      await executePlannedPayouts(w.deps, [id]);
+      for (let n = 0; n < steps && w.store.payouts.get(id)!.state !== "paid"; n++) { w.fake.control.advancePayout(w.store.payouts.get(id)!.payoutRef!); await deliverAll(w); }
+      const before = structuredClone([w.store.payouts.get(id)!, w.store.payments.get(first)!, w.fake.control.balances()]);
+      assert.equal((before[0] as { state: string }).state, state);
+      const refund = () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100, requestKey: "one" });
+      for (const r of [await refund(), await refund()]) assert.deepEqual([r.httpStatus, r.body["error"]], [409, "prior_payout_review"]);
+      assert.deepEqual([w.store.payouts.get(id)!, w.store.payments.get(first)!, w.fake.control.balances()], before);
+      assert.equal(w.store.refunds.size, 0, "no refund is recorded as requested");
+    });
+  }
+
+  it("a payout that is only planned does not stop a refund, and a later month is paid in full", async () => {
+    seedBooking(w, { reviewedTipMinor: 225 });
+    await onboardBuddy(w);
+    await pay(BOOKING, 4625);
+    done(BOOKING, "2026-08");
+    w.clock.now = new Date("2026-09-03T00:00:00.000Z");
+    await planMonthlyPayouts(w.deps, policy, "2026-08");
+    assert.equal((await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100 })).httpStatus, 202);
+    seedBooking(w, { bookingId: "later", serviceMinor: 3000, startsAt: "2026-09-10T15:00:00.000Z" });
+    await pay("later", 3300);
+    done("later", "2026-09");
+    const [september] = await payOut("2026-09", "2026-10-03T00:00:00.000Z");
+    assert.deepEqual([september!.amountMinor, september!.paymentCount], [2700, 1], "3000 less its own 300 commission, and nothing else");
+  });
 });

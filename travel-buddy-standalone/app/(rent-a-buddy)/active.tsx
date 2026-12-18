@@ -10,6 +10,7 @@ import {
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
 import { getBooking, addExtraTime, reportBooking, safetyCheckin, feelUnsafe, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
+import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState';
 import {
@@ -21,6 +22,7 @@ import {
 } from '../../src/services/safeReturn'; import { liveShareNoticeCopy } from '../../src/lib/liveShareRecipient.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
 
@@ -196,6 +198,7 @@ export default function RentABuddyActive() {
   // so instead of asserting "no eligible contacts found".
   const [sessionContactsError, setSessionContactsError] = useState(false);
   const [addTimeVisible, setAddTimeVisible] = useState(false);
+  const once = useOneAtATime();
   const [endVisible, setEndVisible] = useState(false);
   // A refusal by a Rent-a-Buddy gate, shown as its own card (testing mode, lane tm-rab).
   const [gate, setGate] = useState<GateRefusal | null>(null);
@@ -653,11 +656,12 @@ export default function RentABuddyActive() {
         </Pressable>
       </View>
 
-      <AddTimeModal visible={addTimeVisible} onClose={() => setAddTimeVisible(false)} onAdd={async h => {
+      <AddTimeModal visible={addTimeVisible} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
         const res = await addExtraTime(bookingId, h);
         if (res.ok) setAddedH(a => a + h);
+        else if (noReply(res)) Alert.alert('No reply yet', 'The time may have been added. Check this booking before you try again.');
         else Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
-      }} />
+      })} />
       <EndModal visible={endVisible} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />
       <EmergencyPhraseModal
         prompt={phrasePrompt}

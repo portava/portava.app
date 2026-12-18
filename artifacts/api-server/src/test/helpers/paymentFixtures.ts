@@ -198,7 +198,7 @@ const sampleRefund: RefundSnapshot = {
   fullyRefunded: false, reason: "duplicate", livemode: false, updatedAt: AT,
 };
 
-/** A well-formed request for each of the thirteen operations, addressed at `sampleIntent` / `sampleRecipient`. */
+/** A well-formed request for each of the fourteen operations, addressed at `sampleIntent` / `sampleRecipient`. */
 export async function sampleRequests(): Promise<Record<PaymentProviderOperation, unknown>> {
   const intent = { intentRef: "pi_1", chargeModel: "direct" as const, recipientRef: "acct_1" };
   const payout = { payoutRef: "po_1", kind: "payout" as const, recipientRef: "acct_1" };
@@ -209,6 +209,7 @@ export async function sampleRequests(): Promise<Record<PaymentProviderOperation,
     cancelPaymentIntent: { idempotencyKey: "k3", intent, reason: "abandoned" },
     getPaymentIntent: intent,
     refundPayment: { idempotencyKey: "k4", intent, amountMinor: "full", reason: "provider_cancelled", refundPlatformFee: true, reverseTransfer: false },
+    returnPlatformFee: { idempotencyKey: "k9", intent, totalReturnedMinor: 1 },
     createRecipient: { idempotencyKey: "k5", profileId: "p", country: "US", entityType: "individual", settlementCurrency: "USD", returnUrl: "a://b", refreshUrl: "a://c" },
     createRecipientOnboardingLink: { idempotencyKey: "k8", recipientRef: "acct_1", returnUrl: "a://b", refreshUrl: "a://c" },
     validateRecipient: "acct_1",
@@ -219,7 +220,7 @@ export async function sampleRequests(): Promise<Record<PaymentProviderOperation,
   };
 }
 
-/** Call all thirteen operations with well-formed requests. `requests` overrides the samples. */
+/** Call all fourteen operations with well-formed requests. `requests` overrides the samples. */
 export async function callEveryOperation(p: PaymentProvider, requests?: Partial<Record<PaymentProviderOperation, unknown>>): Promise<Array<[PaymentProviderOperation, PaymentResult<unknown>]>> {
   const all = { ...(await sampleRequests()), ...(requests ?? {}) };
   const out: Array<[PaymentProviderOperation, PaymentResult<unknown>]> = [];
@@ -254,6 +255,7 @@ export function conformingAdapter(id = "stripe"): ConformingAdapter {
     cancelPaymentIntent: sampleIntent({ state: "canceled", amountCapturableMinor: 0 }),
     getPaymentIntent: sampleIntent(),
     refundPayment: sampleRefund,
+    returnPlatformFee: sampleIntent({ state: "succeeded", amountCapturableMinor: 0, amountCapturedMinor: 11_000, amountRefundedMinor: 100, platformFeeRefundedMinor: 1 }),
     createRecipient: sampleRecipient(),
     createRecipientOnboardingLink: { recipientRef: "acct_1", url: "https://provider.invalid/onboard", expiresAt: AT },
     validateRecipient: sampleRecipient(),

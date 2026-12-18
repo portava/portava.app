@@ -173,7 +173,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "2ad8b9e7e1cb39757a89f356b43f8549ef7ae9b3047ff138bc50bdd70a02b798") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "b430b646de7410b0958ca3206f25fb853b896c0ac1501828e2752435a0c8aeec") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
 }
@@ -199,6 +199,22 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/rabReviewReleaseEffects.db.test.ts",
     "src/test/db/stampNonRepeatableOnce.db.test.ts",
     "src/test/db/rabPassportServiceReviewsParity.db.test.ts",
+    // The payment and paid-change suites: several worker processes on one disposable database, so
+    // they can only run here. Listed so the job fails if one of them goes missing.
+    "src/test/db/buddyReviewedRefund.db.test.ts",
+    "src/test/db/moneyPathBoundaries.db.test.ts",
+    "src/test/db/paidDayRecovery.db.test.ts",
+    "src/test/db/paidDayViews.db.test.ts",
+    "src/test/db/rabRefundPayoutClaims.db.test.ts",
+    "src/test/db/trailCompetingFunds.db.test.ts",
+    "src/test/db/trailFareRollbackReceipt.db.test.ts",
+    "src/test/db/trailFreshFundingEvidence.db.test.ts",
+    "src/test/db/trailPaidChangeTerms.db.test.ts",
+    "src/test/db/trailPaidInterruptions.db.test.ts",
+    "src/test/db/trailPaidReconciliation.db.test.ts",
+    "src/test/db/trailPaidReplacement.db.test.ts",
+    "src/test/db/trailPartyFundingMix.db.test.ts",
+    "src/test/db/trailWithdrawalFence.db.test.ts",
   ];
   const races = [
     "src/test/trailPartyFundingRace.test.ts",

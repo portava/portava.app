@@ -1,0 +1,164 @@
+/**
+ * One API worker in its own process, for paidChangeWorld.ts. Not a test file.
+ *
+ * It holds nothing the world could lose: the database is reached through the
+ * real supabase-js client (postgrestSqlBridge), and the processor and the
+ * carriers live in the parent, as separate companies would. Killing this
+ * process is therefore a genuine restart: only committed rows and the
+ * processor's own records survive it.
+ */
+import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import express from "express";
+import pg from "pg";
+
+import { fakePaymentProviderPermitted } from "../../lib/paymentsMode.ts";
+import { _setTestServiceClient } from "../../lib/supabase.ts";
+import { createFakePaymentProvider, FAKE_CAPABILITIES } from "../../services/payments/FakePaymentProvider.ts";
+import { guardPaymentProvider, type PaymentProvider, type WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
+import { enforcePaymentPolicy } from "../../services/payments/providerRegistry.ts";
+import { createFakeTaxProvider } from "../../services/payments/TaxProvider.ts";
+import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
+import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
+import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
+import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
+import { executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
+import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
+import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
+import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
+import * as fares from "../../services/payments/trailFareAuthority.ts";
+import type { FareOwner, TrailFareOwners } from "../../services/payments/trailFareAuthority.ts";
+import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.ts";
+
+const [databaseUrl, ...issuers] = process.argv.slice(2) as [string, ...string[]];
+if (!process.send || !fakePaymentProviderPermitted()) throw new Error("paidChangeWorker runs only under the local test runner");
+
+// ── the outside world, over IPC ──────────────────────────────────────────────
+type Reply = { answer: number; value?: unknown; error?: string };
+let asked = 0;
+const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+const ask = (target: string, method: string, args: unknown[]) => new Promise<any>((resolve, reject) => {
+  waiting.set(++asked, { resolve, reject });
+  process.send!({ ask: asked, target, method, args });
+});
+const remote = (method: string) => (...args: unknown[]) => ask("processor", method, args);
+// Which markets the processor serves is a table, not a record: it is the one answer read here.
+const payments = new Proxy({ id: "fake", capabilities: () => FAKE_CAPABILITIES, marketSupport: createFakePaymentProvider().marketSupport } as Record<string, unknown>, {
+  get: (known, key) => typeof key !== "string" || key in known ? known[key as string] : key === "then" ? undefined : remote(key),
+}) as unknown as PaymentProvider;
+const owners: TrailFareOwners = {
+  payments,
+  checkout: (scope, instruction, invoice) => ask("carrier", "checkout", [scope, instruction, invoice]),
+  carriers: new Map(issuers.map((issuer): [string, FareOwner] => [issuer, {
+    lookup: (ref) => ask("carrier", "lookup", [issuer, ref]),
+    readRefundCredit: (ref, payer) => ask("carrier", "readRefundCredit", [issuer, ref, payer]),
+    readCancellation: (ref) => ask("carrier", "readCancellation", [issuer, ref]),
+  }])),
+};
+
+// ── the database, as PostgREST serves it to the service key ──────────────────
+const pool = new pg.Pool({ connectionString: databaseUrl, max: 8 });
+const last = (r: pg.QueryResult | pg.QueryResult[]) => (Array.isArray(r) ? r.at(-1)! : r);
+const engine: BridgeEngine = {
+  query: async (sql) => last(await pool.query(sql)).rows,
+  async request(statements, role, claims) {
+    const c = await pool.connect();
+    try {
+      await c.query(`BEGIN; SET LOCAL ROLE ${role}; SET LOCAL TIME ZONE 'UTC'; SELECT set_config('request.jwt.claims', ${lit(JSON.stringify(claims))}, true)`);
+      let out: pg.QueryResult | undefined;
+      for (const s of statements) out = last(await c.query(s));
+      await c.query("COMMIT");
+      const v = out?.rows[0] ? Object.values(out.rows[0])[0] : null;
+      return typeof v === "string" ? v : JSON.stringify(v ?? null);
+    } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+  },
+};
+// A person's bearer token is their own id.
+const signedIn: Record<string, string> = {};
+const bridge = makeBridge(engine, { url: "https://paid-change.invalid", tokens: () => signedIn });
+_setTestServiceClient(bridge.client);
+
+const ledger = paymentLedgerAdapter(bridge.client);
+const deps = { provider: payments, store: supabaseBookingPaymentStore(bridge.client), ledger, now: () => new Date() } as unknown as PaymentSliceDeps;
+
+// ── a Buddy booking's payment, as the routes run it ──────────────────────────
+// Who the two people are is decided elsewhere and is not under test: everybody here is verified.
+const tax = createFakeTaxProvider();
+const buddyDeps: PaymentSliceDeps = {
+  provider: enforcePaymentPolicy(guardPaymentProvider(payments, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }),
+  tax, store: deps.store, ledger, paymentsOperational: () => ({ operational: true, reason: "ok" }),
+  bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: randomUUID, now: () => new Date(),
+};
+const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unknown>> = {
+  onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: startBookingCheckout, confirm: confirmBookingPayment,
+  refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts, hold: holdOrReleasePayout,
+};
+
+/** The real routers on a loopback port, opened by the first request. */
+let served: Promise<string> | undefined;
+const serve = () => served ??= (async () => {
+  const app = express();
+  app.use(express.json());
+  for (const name of ["payments", "rentABuddyMarketplace", "rentABuddy"]) app.use((await import(`../../routes/${name}.ts`)).default);
+  const { createRentABuddyPaymentsRouter } = await import("../../routes/rentABuddyPayments.ts");
+  app.use(createRentABuddyPaymentsRouter(() => buddyDeps));
+  // As routes/trips.ts mounts it.
+  app.locals.trailFareOwners = owners;
+  app.use("/trips/:tripId/plan/whole-trails", (await import("../../lib/masterRanking/wholeTrail.ts")).wholeTrailReviews);
+  return new Promise<string>((open) => { const s = app.listen(0, "127.0.0.1", () => open(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)); });
+})();
+
+const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
+  review: (scope) => fares.readFareReview(scope, owners),
+  decide: (scope, command) => fares.decideFare(scope, fares.fareDecision.parse(command), owners),
+  history: (actor, trip) => fares.fareHistory(actor, trip, null, owners),
+  reserve: (scope, expected) => fares.reservePartyFunding(scope, expected, owners),
+  snapshot: (request, visits) => fares.readTrailFundingSnapshot(request, visits, owners),
+  departure: (scope, version) => fares.trailDeparture(scope, version, true, owners),
+  webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
+  /** `at` is the time this worker believes it is, in ISO form. */
+  buddy: (operation: string, args: any[], at?: string) => buddy[operation]!(at ? { ...buddyDeps, now: () => new Date(at) } : buddyDeps, ...args),
+  /** A database function, as a route sends it once it has checked the caller. */
+  rpc: async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await bridge.client.rpc(fn, args);
+    if (error) throw new Error(`${fn}: ${error.message}`);
+    return data;
+  },
+  /** Finance's decision and the refund it leaves owed, in the order of POST /rent-a-buddy/admin/segment-settlements/:id. */
+  settle: async (args: Record<string, unknown>, exactFee = true) => {
+    const settling = exactFee ? buddyDeps : { ...buddyDeps, provider: { ...buddyDeps.provider, capabilities: () => ({ ...FAKE_CAPABILITIES, exactPlatformFeeReturn: false }) } };
+    const decide = () => commands["rpc"]!("rab_review_segment_correction", args) as Promise<any>;
+    const decision = await decide();
+    const refund = await settleReviewedSegment(settling, { bookingId: String(args["p_booking"]), adminUserId: String(args["p_admin"]) }, decision);
+    if (!refund) return decision;
+    return refund.httpStatus >= 400 ? refund : decide();
+  },
+  // The three neighbours of the payment ledger that are not payments: a readiness check, an estimate and a reward correction.
+  specialists: async (rows) => (await import("../../services/airport/LayoverBuddyBooking.ts")).verifiedLayoverSpecialists(bridge.client, rows),
+  estimate: async (booking, profile) => (await import("../../lib/rentBuddyEarningsLedger.ts")).createEarningsLedgerEntry(bridge.client, booking, profile),
+  reverseReward: async (input) => (await import("../../services/ledger/RewardReversal.ts")).reverseEarnedReward(bridge.client, input),
+  http: async (person: string, method: string, path: string, body?: unknown) => {
+    signedIn[person] = person;
+    const r = await fetch(`${await serve()}${path}`, { method, headers: { authorization: `Bearer ${person}`, "content-type": "application/json", "idempotency-key": randomUUID() }, ...(body == null ? {} : { body: JSON.stringify(body) }) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  },
+  recover: (apply: boolean) => fares.recoverFareChargebacks(ledger, apply),
+  // A webhook delivered twice meets its own receipt (pwe_pk); every other refused statement is a surprise.
+  bridge: async () => ({ unmodelled: bridge.unmodelled, failed: bridge.failed.filter((f) => !/23505 .*"pwe_pk"/.test(f)) }),
+};
+
+process.on("message", async (m: { call?: number; command?: string; args?: unknown[]; lose?: boolean } & Partial<Reply>) => {
+  if (m.answer !== undefined) {
+    const w = waiting.get(m.answer);
+    waiting.delete(m.answer);
+    if (m.error !== undefined) w?.reject(new Error(m.error)); else w?.resolve(m.value);
+    return;
+  }
+  try {
+    const value = await commands[m.command!]!(...m.args!);
+    if (m.lose) process.kill(process.pid, "SIGKILL"); // everything is committed; the caller never hears
+    process.send!({ result: m.call, value: value ?? null });
+  } catch (e) { process.send!({ result: m.call, error: String((e as Error)?.stack ?? e) }); }
+});
+process.on("disconnect", () => process.exit(0));
+process.send({ ready: true });

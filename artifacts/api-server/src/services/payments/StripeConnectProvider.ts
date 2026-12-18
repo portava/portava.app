@@ -22,6 +22,17 @@
  *   refund            POST /v1/refunds as the connected account, with
  *                     `refund_application_fee` STATED every time ("Application
  *                     fees aren't automatically refunded") — same page
+ *   exact fee back    POST /v1/application_fees/:id/refunds on the PLATFORM's
+ *                     account, `amount` stated ("You can optionally refund only
+ *                     part of an application fee … multiple times, until the
+ *                     entire fee has been refunded") — docs.stripe.com/api/fee_refunds/create,
+ *                     fetched 2026-12-16. It is announced by
+ *                     `application_fee.refunded` on the platform endpoint, which
+ *                     must be among that endpoint's enabled events
+ *   retries           Stripe forgets an idempotency key "after they're at least
+ *                     24 hours old" — docs.stripe.com/api/idempotent_requests,
+ *                     same day. A refund carries its request key as metadata, and
+ *                     a charge that already has a refund is searched for it first
  *   connected account POST /v1/accounts with `controller[...]` — docs.stripe.com/api/accounts/create
  *                     (`type` is deprecated in favour of `controller`)
  *   onboarding link   POST /v1/account_links, type=account_onboarding
@@ -71,6 +82,8 @@ import {
   platformFeeTotalMinor,
   resolveCapture,
   unsupportedMarket,
+  validateFeeReturnAgainstIntent,
+  validateReturnPlatformFee,
   type AmountComponents,
   type CancelPaymentIntentRequest,
   type CapturePaymentIntentRequest,
@@ -106,6 +119,7 @@ import {
   type RefundSnapshot,
   type RefundState,
   type RequestPayoutRequest,
+  type ReturnPlatformFeeRequest,
   type ReverseOrHoldPayoutRequest,
   type WebhookDelivery,
 } from "./PaymentProvider.js";
@@ -156,6 +170,7 @@ export const STRIPE_CAPABILITIES: PaymentProviderCapabilities = Object.freeze({
   partialCapture: true,
   partialRefund: true,
   platformFeeRefund: true,
+  exactPlatformFeeReturn: true,
   connectedAccounts: true,
   transfers: false,
   payouts: true,
@@ -247,6 +262,7 @@ const META = {
   platformTax: "portava_platform_tax_minor",
   recipient: "portava_ref",
   refundReason: "portava_refund_reason",
+  refundRequest: "portava_refund_request",
 } as const;
 
 const metaInt = (m: Obj, k: string): number | null => {
@@ -334,6 +350,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     if (status === 0 || status >= 500) return paymentUnavailable(id, "provider_unreachable", `Stripe answered ${status || "nothing"}`, true);
     if (status === 429) return paymentUnavailable(id, "rate_limited", "Stripe rate-limited the request", true);
     if (status === 401 || status === 403) return paymentFailed(id, "provider_error", `Stripe refused the key (${status})`);
+    // The same key is being worked on right now (docs.stripe.com/error-codes): the first request stands, so this is no refusal of it.
+    if (status === 409 || code === "idempotency_key_in_use") return paymentUnavailable(id, "provider_unreachable", "Stripe is still working on this request", true);
     if (type === "idempotency_error") return paymentFailed(id, "idempotency_conflict", "the idempotency key was used before with a different request");
     if (status === 404 || code === "resource_missing") return paymentFailed(id, "not_found", `Stripe: ${code ?? "not found"}`);
     if (code === "payment_intent_unexpected_state" || code === "charge_already_refunded" || code === "payout_not_cancelable" || code === "payouts_not_allowed") {
@@ -394,7 +412,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const malformed = (what: string) => paymentFailed(id, "provider_error", `Stripe answered with a ${what} this adapter cannot read, or one this platform did not create`, true);
 
   /** The intent with its charge expanded and the platform's application fee read: the only way to know the refunded and fee counters. */
-  const readIntentFull = async (h: IntentHandle, updatedAt = nowIso()): Promise<PaymentResult<PaymentIntentSnapshot>> => {
+  const readIntentFull = async (h: IntentHandle, updatedAt = nowIso(), onFee?: (feeId: string) => unknown): Promise<PaymentResult<PaymentIntentSnapshot>> => {
     if (h.chargeModel !== "direct" || !h.recipientRef) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
     const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge"]], account: h.recipientRef });
     if (!r.ok) return r.refusal;
@@ -405,6 +423,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       // Application fees live on the PLATFORM's account: no Stripe-Account header.
       const f = await send("GET", `/v1/application_fees/${encodeURIComponent(feeId)}`);
       if (!f.ok) return f.refusal;
+      onFee?.(feeId);
       fee = { collectedMinor: int(f.body["amount"]) ?? 0, refundedMinor: int(f.body["amount_refunded"]) ?? 0 };
     }
     const snap = intentSnapshot(r.body, h.recipientRef, fee, updatedAt);
@@ -489,6 +508,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       refundRef,
       intentRef,
       recipientRef,
+      requestKey: str(meta[META.refundRequest]),
       state,
       amount: { amountMinor: amount, currency: currency.toUpperCase() },
       platformFeeRefundedMinor: extra.feeRefundedMinor,
@@ -642,8 +662,18 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       // STATED every time (docs: "Application fees aren't automatically refunded").
       form.push(["refund_application_fee", req.refundPlatformFee ? "true" : "false"]);
       if (req.reason === "duplicate") form.push(["reason", "duplicate"]);
-      form.push([`metadata[${META.refundReason}]`, req.reason]);
-      const r = await send("POST", "/v1/refunds", { form, account: req.intent.recipientRef, idempotencyKey: req.idempotencyKey });
+      form.push([`metadata[${META.refundReason}]`, req.reason], [`metadata[${META.refundRequest}]`, req.idempotencyKey]);
+      // Stripe answers a repeated key only for a day. A charge with money already gone back may hold THIS refund: look before asking.
+      let made: Obj | null = null;
+      if (before.value.amountRefundedMinor > 0) {
+        const list = await send("GET", "/v1/refunds", { query: [["payment_intent", req.intent.intentRef], ["limit", "100"]], account: req.intent.recipientRef });
+        if (!list.ok) return list.refusal;
+        made = (Array.isArray(list.body["data"]) ? (list.body["data"] as unknown[]) : []).filter(isObj)
+          .find((x) => isObj(x["metadata"]) && x["metadata"][META.refundRequest] === req.idempotencyKey) ?? null;
+        if (!made && list.body["has_more"] === true) return paymentFailed(id, "provider_error", "this charge has more refunds than can be searched for the original request");
+        if (made && req.amountMinor !== "full" && int(made["amount"]) !== req.amountMinor) return paymentFailed(id, "idempotency_conflict", "this request already made a refund of another amount");
+      }
+      const r: Call = made ? { ok: true, body: made } : await send("POST", "/v1/refunds", { form, account: req.intent.recipientRef, idempotencyKey: req.idempotencyKey });
       if (!r.ok) return r.refusal;
       // The fee refunded by THIS refund is what the platform's application fee says now, less what it said before.
       const after = await readIntentFull(req.intent);
@@ -654,6 +684,25 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         reason: req.reason,
       }, nowIso());
       return snap ? paymentOk(id, snap) : malformed("refund");
+    },
+
+    async returnPlatformFee(req: ReturnPlatformFeeRequest): Promise<PaymentResult<PaymentIntentSnapshot>> {
+      const refused = validateReturnPlatformFee(id, req);
+      if (refused) return refused;
+      const feeIds: string[] = [];
+      const before = await readIntentFull(req.intent, nowIso(), (f) => feeIds.push(f));
+      if (before.status !== "ok") return before;
+      const invalid = validateFeeReturnAgainstIntent(id, before.value, req);
+      if (invalid) return invalid;
+      const returned = before.value.platformFeeRefundedMinor, missing = req.totalReturnedMinor - returned;
+      if (missing <= 0 || !feeIds[0]) return before;
+      // The key names the step as well as the request: two workers that read the same total ask for ONE step, and a later
+      // step after the total moved is a new one. Once a step has landed the read above sees it, however old its key is.
+      const r = await send("POST", `/v1/application_fees/${encodeURIComponent(feeIds[0])}/refunds`, {
+        form: [["amount", String(missing)], [`metadata[${META.refundRequest}]`, req.idempotencyKey]],
+        idempotencyKey: `${req.idempotencyKey}:${returned}`, // application fees live on the PLATFORM's account: no Stripe-Account header
+      });
+      return r.ok ? readIntentFull(req.intent) : r.refusal;
     },
 
     async createRecipient(req: CreateRecipientRequest): Promise<PaymentResult<RecipientSnapshot>> {
@@ -783,10 +832,21 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
       // Intents and charges: the event's object lacks the refunded and fee counters, so the intent is RE-READ
       // (providerRegistry.ts checklist item 7), stamped with the event's own time.
-      const intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") ? str(object["payment_intent"]) : null;
+      let intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") ? str(object["payment_intent"]) : null;
+      let chargedOn = accountRef;
+      if (type === "application_fee.refunded") {
+        // On the PLATFORM endpoint: the fee names its charge and the account it was taken from.
+        const charge = str(object["charge"]);
+        chargedOn = str(object["account"]);
+        if (!charge || !chargedOn) return done({ kind: "ignored" });
+        const c = await send("GET", `/v1/charges/${encodeURIComponent(charge)}`, { account: chargedOn });
+        if (!c.ok) return c.status === 404 ? done({ kind: "ignored" }) : c.refusal;
+        intentRef = str(c.body["payment_intent"]);
+        if (!intentRef) return done({ kind: "ignored" }); // a charge made without an intent: not one of this adapter's
+      }
       if (intentRef) {
-        if (!accountRef) return done({ kind: "ignored" }); // a platform-account charge: not one this direct-charge adapter makes
-        const read = await readIntentFull({ intentRef, chargeModel: "direct", recipientRef: accountRef }, occurredAt);
+        if (!chargedOn) return done({ kind: "ignored" }); // a platform-account charge: not one this direct-charge adapter makes
+        const read = await readIntentFull({ intentRef, chargeModel: "direct", recipientRef: chargedOn }, occurredAt);
         if (read.status === "ok") return done({ kind: "payment_intent", intent: read.value });
         if (read.status === "failed" && (read.reason === "not_found" || read.reason === "provider_error")) return done({ kind: "ignored" });
         return read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent could not be re-read", true);

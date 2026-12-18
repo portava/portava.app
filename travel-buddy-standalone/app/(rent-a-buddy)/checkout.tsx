@@ -20,8 +20,10 @@ import {
   type BuddyBooking, type BuddyProfile, type BuddyPackage, type BuddyCategory, type BuddyBlockedRange,
   type BookingRefusalAction,
 } from '../../src/services/rentABuddy';
+import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
@@ -162,6 +164,7 @@ export default function RentABuddyCheckout() {
   const pendingKeys=useRef(new Map<string,string>());
   const [offers, setOffers] = useState<{options: AppointmentOption[]; acceptSafety: boolean} | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const once = useOneAtATime();
 
   const [category, setCategory] = useState<BuddyCategory>(params.layoverSessionId ? 'layover' : (params.exactService as BuddyCategory ?? 'city'));
   const [date, setDate] = useState(params.exactDate ?? '');
@@ -348,6 +351,12 @@ export default function RentABuddyCheckout() {
     setSubmitting(false);
 
     if (!res.ok) {
+      if (noReply(res)) {
+        Alert.alert('No reply yet', openKey
+          ? 'Your request may have been sent. You can send this offer again: it will not book twice.'
+          : 'Your request may have been sent. Check your bookings before you send it again.');
+        return;
+      }
       if (res.error === 'invalid_appointment_time') {
         Alert.alert('Check the meeting time', 'Choose a future time in the meeting time zone. For a repeated clock hour, select the first or second occurrence.');
         return;
@@ -746,7 +755,7 @@ export default function RentABuddyCheckout() {
             (!policyAccepted || submitting || !!unavailableReason || !!ineligibleReason) && styles.confirmBtnDisabled,
             pressed && { opacity: layout.pressedOpacity },
           ]}
-          onPress={handleBook}
+          onPress={() => void once(handleBook)}
           disabled={!policyAccepted || reviewedTotalMinor === null || submitting || !!unavailableReason || !!ineligibleReason}
           testID="checkout-confirm-btn"
         >
@@ -794,7 +803,7 @@ export default function RentABuddyCheckout() {
               {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required {key} · {level}/5</Text>)}
               {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>Preferred {key} · {level}/5</Text>)}
               <Pressable accessibilityRole="button" style={styles.pkgOption} disabled={submitting}
-                onPress={() => submitBooking(offers!.acceptSafety,option)}>
+                onPress={() => void once(() => submitBooking(offers!.acceptSafety,option))}>
                 <Text style={styles.pkgOptionText}>Request this offer</Text>
               </Pressable>
             </View>
@@ -811,7 +820,7 @@ export default function RentABuddyCheckout() {
           if (pendingBook) {
             setPendingBook(false);
             // acceptSafety=true records first_booking_safety_acknowledged_at server-side
-            await submitBooking(true);
+            await once(() => submitBooking(true));
           }
         }}
       />

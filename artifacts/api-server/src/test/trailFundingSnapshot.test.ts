@@ -20,8 +20,9 @@ import {isDeepStrictEqual} from 'node:util';
 import {createClient} from '@supabase/supabase-js';
 import {_setTestServiceClient} from '../lib/supabase.js';
 import {shadowReplanReviewedTrip} from '../lib/masterRanking/tripsHandoff.js';
-import {FUNDING_SNAPSHOT_PASSES,decideFare,fareHistory,recordFareDispute,personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
+import {FUNDING_SNAPSHOT_PASSES,decideFare,fareHistory,planFareChargeback,recordFareDispute,recoverFareChargebacks,personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
   type TrailFundingSnapshot} from '../services/payments/trailFareAuthority.js';
+import {planChargebackRecovery,recoverTrailChargebacks} from '../scripts/lib/trailChargebackRecoveryCore.ts';
 import {intentHandle,type PaymentProvider} from '../services/payments/PaymentProvider.js';
 import {createFakePaymentProvider} from '../services/payments/FakePaymentProvider.js';
 import {rankingDigest} from '../lib/masterRanking/rank.js';
@@ -874,7 +875,7 @@ it('refuses a refund and withdraws the refund offer while a charge is disputed o
 
 describe('a processor dispute on a trail fare charge, through the payment webhook',()=>{
   const PAYER=randomUUID(), TRIP=randomUUID();
-  type Sent={disputeRef:string;state:string;amount:{amountMinor:number;currency:string};updatedAt:string};
+  type Sent={disputeRef:string;state:string;amount:{amountMinor:number;currency:string};updatedAt:string;postsLoss?:boolean};
   type Recorded={provider:string;p:Sent};
   // A captured platform charge on the fake processor, referenced to one trail fare instruction.
   async function setup(t:TestContext) {
@@ -892,7 +893,8 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
       paymentsOperational:()=>({operational:true,reason:'ok'}),bookingParties:async()=>({allowed:true}),
       personVerified:async()=>'verified',newId:()=>randomUUID(),now:()=>new Date()} as unknown as PaymentSliceDeps;
     const calls:Recorded[]=[];
-    // 4320's recorder, as rows: lost outranks won, a closed state is final, then the newest report.
+    // 4347's recorder, as rows: lost outranks won, a closed state is final, then the newest report. A worker that
+    // does not post losses is refused one after it is recorded, and contradictory closed reports are held.
     const rows:{dispute:string;at:string;rank:number;state:string;amount:number;currency:string}[]=[];
     const rank=(state:string)=>state==='needs_response' ? 0 : state==='under_review' ? 1 : 2;
     const recorder=(p:Sent)=>{
@@ -900,7 +902,11 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
       if(!rows.some(r=>isDeepStrictEqual(r,row))) rows.push(row);
       const d=rows.filter(r=>r.dispute===p.disputeRef).sort((a,b)=>b.rank-a.rank || Number(b.state==='lost')-Number(a.state==='lost')
         || Date.parse(b.at)-Date.parse(a.at))[0]!;
-      return {state:d.state,amount_minor:d.amount,currency:d.currency,at:d.at,...(d.state==='lost' ? {chargeback:{instruction,payer:PAYER,trip:TRIP}} : {})};
+      const answer={state:d.state,amount_minor:d.amount,currency:d.currency,at:d.at};
+      if(d.state!=='lost') return answer;
+      if(p.postsLoss!==true) return {error:'worker_outdated'};
+      const closed=new Set(rows.filter(r=>r.dispute===p.disputeRef && r.rank===2).map(r=>[r.state,r.amount,r.currency].join()));
+      return {...answer,...(closed.size>1 ? {held:'conflicting_reports'} : {chargeback:{instruction,payer:PAYER,trip:TRIP}})};
     };
     let reply:(p:Sent)=>unknown=recorder;
     let down=false;
@@ -930,7 +936,7 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
     const [first]=await deliver();
     assert.deepEqual([first!.httpStatus,first!.body],[200,{received:true,outcome:'applied'}]);
     assert.deepEqual(calls[0],{provider:'fake',p:{disputeRef:opened.disputeRef,intentRef:paid.intentRef,recipientRef:null,
-      state:'needs_response',amount:{amountMinor:paid.amountCapturedMinor,currency:'USD'},updatedAt:opened.updatedAt}});
+      state:'needs_response',amount:{amountMinor:paid.amountCapturedMinor,currency:'USD'},updatedAt:opened.updatedAt,postsLoss:true}});
     assert.equal(chargebacks().length,0,'an open dispute posts nothing');
     fake.control.resolveDispute(opened.disputeRef,'lost');
     const [second]=await deliver();
@@ -982,8 +988,8 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
     assert.equal(chargebacks().length,1);
   });
 
-  it('replays the chargeback when its acknowledgement was lost, and refuses different money under the same dispute',async t=>{
-    const {fake,paid,ledger,chargebacks,answer}=await setup(t);
+  it('replays the chargeback when its acknowledgement was lost, and holds different money under the same dispute',async t=>{
+    const {fake,paid,ledger,instruction,chargebacks,answer}=await setup(t);
     const opened=fake.control.openDispute(paid.intentRef);
     const lost=fake.control.resolveDispute(opened.disputeRef,'lost');
     assert.equal(await recordFareDispute(fake,lost,ledger),'recorded');
@@ -992,8 +998,12 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
     assert.deepEqual([chargebacks().length,ledger.replays()],[1,1]);
     // A later report of the same loss for less is evidence to reconcile, not a second chargeback.
     const less={...lost,amount:{...lost.amount,amountMinor:lost.amount.amountMinor-1},updatedAt:new Date(Date.parse(lost.updatedAt)+1000).toISOString()};
+    assert.equal(await recordFareDispute(fake,less,ledger),'held');
+    assert.deepEqual([chargebacks().map(p=>p.entries[0]!.amountMinor),ledger.replays()],[[lost.amount.amountMinor],1]);
+    // Even if the store did not notice, the journal refuses other money under the same key and the webhook is retried.
+    answer(p=>({state:'lost',amount_minor:p.amount.amountMinor,currency:'USD',at:p.updatedAt,chargeback:{instruction,payer:PAYER,trip:TRIP}}));
     assert.equal(await recordFareDispute(fake,less,ledger),'unposted');
-    assert.deepEqual(chargebacks().map(p=>p.entries[0]!.amountMinor),[lost.amount.amountMinor]);
+    assert.equal(chargebacks().length,1);
     // A lost answer that names no fare, or a fare on an open dispute, is not trusted.
     answer(p=>({state:'lost',amount_minor:p.amount.amountMinor,currency:'USD',at:p.updatedAt}));
     assert.equal(await recordFareDispute(fake,lost,ledger),'invalid');
@@ -1001,6 +1011,34 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
       chargeback:{instruction:randomUUID(),payer:PAYER,trip:TRIP}}));
     assert.equal(await recordFareDispute(fake,lost,ledger),'invalid');
     assert.equal(chargebacks().length,1);
+  });
+
+  it('acknowledges a held loss without posting it, and does not trust an answer that both holds and charges back',async t=>{
+    const {fake,paid,ledger,chargebacks,answer,recorded,process}=await setup(t);
+    const opened=fake.control.openDispute(paid.intentRef);
+    fake.control.resolveDispute(opened.disputeRef,'lost');
+    const at=opened.updatedAt, base={state:'lost',amount_minor:60,currency:'USD',at};
+    const [opening,loss]=fake.control.webhooks.deliver();
+    for(const bad of [base,{...base,held:'exceeds_fare',chargeback:{instruction:randomUUID(),payer:PAYER,trip:TRIP}},{...base,held:'because'},
+      {...base,state:'won',held:'exceeds_fare'},{error:'worker_outdated'}]) {
+      answer(()=>bad);
+      assert.deepEqual((await process([loss!])).map(d=>d.httpStatus),[503],JSON.stringify(bad));
+    }
+    answer(()=>({...base,held:'exceeds_fare'}));
+    const [held]=await process([opening!]);
+    assert.deepEqual([held!.httpStatus,held!.body],[200,{received:true,outcome:'applied'}]);
+    assert.equal(chargebacks().length,0);
+    // The recorder still allowed it, but the journal found it held by the time it was posted. Any other refusal is retried.
+    recorded();
+    const journal=async(reason:'held'|'rejected')=>{
+      const refusing=t.mock.method(ledger,'post',async()=>({ok:false as const,reason,detail:'conflicting_reports'}));
+      const status=(await process([loss!])).map(d=>d.httpStatus);
+      assert.equal(refusing.mock.callCount(),1);
+      refusing.mock.restore();
+      return status;
+    };
+    assert.deepEqual([await journal('rejected'),await journal('held')],[[503],[200]]);
+    assert.equal(chargebacks().length,0);
   });
 
   it('ignores an intent no trail fare holds, and retries a mismatch or an unavailable store',async t=>{
@@ -1018,5 +1056,171 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
     const [unavailable]=await deliver();
     assert.notEqual(unavailable!.httpStatus,200,'the processor retries until the dispute is stored');
     assert.equal(chargebacks().length,0);
+  });
+});
+
+describe('recovering trail fare losses the journal lacks, with no webhook',()=>{
+  type Owed={processor:string;recipient:string|null;dispute:string;amount_minor:number;currency:string;at:string;
+    chargeback:{instruction:string;payer:string;trip:string};journal_key:string};
+  // trail_unposted_fare_losses over a real in-memory journal: a loss is owed exactly while its key is not posted.
+  function setup(t:TestContext,count:number,held:{fare:string;reason:string}[]=[]) {
+    const ledger=createMemoryLedger();
+    const losses:Owed[]=Array.from({length:count},(_,i)=>{
+      const base={processor:'fake',recipient:i%2 ? 'acct_'+i : null,dispute:'dp_'+i,amount_minor:10+i,currency:'USD',at:'2026-12-16T12:00:00.000+00:00',
+        chargeback:{instruction:randomUUID(),payer:randomUUID(),trip:randomUUID()}};
+      return {...base,journal_key:planFareChargeback(base.processor,base.recipient,base.dispute,{...base,state:'lost'}).key};
+    }).sort((a,b)=>a.journal_key<b.journal_key ? -1 : 1);
+    const reads:(string|null)[]=[];
+    const page=2;
+    let down=false;
+    const owed=()=>losses.filter(l=>!ledger.postings.has(l.journal_key));
+    _setTestServiceClient({rpc:async(fn:string,args:{after_key:string|null;page:number})=>{
+      assert.equal(fn,'trail_unposted_fare_losses','recovery reads nothing else');
+      reads.push(args.after_key);
+      if(down) return {data:null,error:{message:'unavailable'}};
+      const rest=owed().filter(l=>args.after_key===null || l.journal_key>args.after_key);
+      return {data:structuredClone({losses:rest.slice(0,Math.min(page,args.page)),owed:owed().length,posted:losses.length-owed().length,held}),error:null};
+    }} as never);
+    t.after(()=>_setTestServiceClient(null));
+    const entries=()=>[...ledger.postings.values()].flatMap(p=>p.entries);
+    return {ledger,losses,reads,owed,entries,fail:(v:boolean)=>{down=v;}};
+  }
+
+  it('reports without posting, then posts each owed loss once across pages, and a repeat finds nothing',async t=>{
+    const held=[{fare:randomUUID(),reason:'conflicting_reports'}];
+    const {ledger,losses,entries}=setup(t,5,held);
+    const dry=await recoverFareChargebacks(ledger,false);
+    assert.deepEqual(dry,{found:5,posted:0,replayed:0,refused:{},after:{owed:5,posted:0},held});
+    assert.equal(ledger.postings.size,0);
+    const run=await recoverFareChargebacks(ledger,true);
+    assert.deepEqual(run,{found:5,posted:5,replayed:0,refused:{},after:{owed:0,posted:5},held});
+    for(const l of losses) {
+      const p=ledger.postings.get(l.journal_key)!;
+      assert.deepEqual([p.kind,p.subjectId,p.fare,p.currency,p.externalRef],['chargeback',l.chargeback.instruction,
+        {payer:l.chargeback.payer,trip:l.chargeback.trip},'USD',l.dispute]);
+      assert.deepEqual(p.entries.map(e=>[e.account,e.amountMinor]),[['user_receivable',l.amount_minor],['processor_clearing',-l.amount_minor]]);
+    }
+    assert.equal(entries().reduce((sum,e)=>sum+e.amountMinor,0),0);
+    assert.deepEqual(await recoverFareChargebacks(ledger,true),{found:0,posted:0,replayed:0,refused:{},after:{owed:0,posted:5},held});
+    assert.equal(ledger.replays(),0);
+  });
+
+  it('a refused loss does not hide the ones after it, and stays owed',async t=>{
+    const {ledger,losses}=setup(t,5);
+    const bad=losses[1]!.journal_key;
+    const port={post:async(p:Parameters<typeof ledger.post>[0])=>p.key===bad ? {ok:false as const,reason:'rejected' as const,detail:'fixture'} : ledger.post(p)};
+    const run=await recoverFareChargebacks(port,true);
+    assert.deepEqual([run.posted,run.refused,run.after],[4,{rejected:1},{owed:1,posted:4}]);
+    assert.deepEqual([...ledger.postings.keys()].includes(bad),false);
+    const again=await recoverFareChargebacks(ledger,true);
+    assert.deepEqual([again.found,again.posted,again.after.owed],[1,1,0]);
+  });
+
+  it('a loss the journal finds held while the run is posting is not booked, and is returned as held, not refused',async t=>{
+    const held:{fare:string;reason:string}[]=[];
+    const {ledger,losses}=setup(t,3,held);
+    const late=losses[0]!;
+    const port={post:async(p:Parameters<typeof ledger.post>[0])=>{
+      if(p.key!==late.journal_key) return ledger.post(p);
+      losses.splice(losses.indexOf(late),1);held.push({fare:late.chargeback.instruction,reason:'conflicting_reports'});
+      return {ok:false as const,reason:'held' as const,detail:'conflicting_reports'};
+    }};
+    assert.deepEqual(await recoverFareChargebacks(port,true),{found:3,posted:2,replayed:0,refused:{},after:{owed:0,posted:2},held});
+    assert.equal(held.length,1);
+    assert.equal(ledger.postings.has(late.journal_key),false);
+  });
+
+  it('stops at an unavailable journal, and a restart after a lost acknowledgement finishes without a second posting',async t=>{
+    const {ledger,reads}=setup(t,5);
+    ledger.setAvailable(false);
+    const stopped=await recoverFareChargebacks(ledger,true);
+    assert.deepEqual([stopped.posted,stopped.refused,stopped.after],[0,{ledger_unavailable:1},{owed:5,posted:0}]);
+    assert.equal(reads.length,2,'it did not walk the remaining pages');
+    ledger.setAvailable(true);
+    // The third posting lands, but its answer never arrives and the run dies there.
+    let n=0;
+    const dies={post:async(p:Parameters<typeof ledger.post>[0])=>{const r=await ledger.post(p);if(++n===3) throw Error('connection lost');return r;}};
+    await assert.rejects(recoverFareChargebacks(dies,true),/connection lost/);
+    assert.equal(ledger.postings.size,3);
+    const resumed=await recoverFareChargebacks(ledger,true);
+    assert.deepEqual([resumed.found,resumed.posted,resumed.replayed,resumed.after],[2,2,0,{owed:0,posted:5}]);
+    assert.equal(ledger.replays(),0);
+  });
+
+  it('two runners that read the same owed losses book each one once',async t=>{
+    const {ledger}=setup(t,5);
+    let nested:Awaited<ReturnType<typeof recoverFareChargebacks>>|null=null;
+    // The second runner starts and finishes between the first one's read and its first posting.
+    const slow={post:async(p:Parameters<typeof ledger.post>[0])=>{nested??=await recoverFareChargebacks(ledger,true);return ledger.post(p);}};
+    const first=await recoverFareChargebacks(slow,true);
+    assert.deepEqual([nested!.posted,nested!.after.owed],[5,0]);
+    assert.deepEqual([first.found,first.posted,first.replayed,first.after],[5,0,2,{owed:0,posted:5}],'its first page replays, then nothing is left');
+    assert.equal(ledger.postings.size,5);
+  });
+
+  it('the operator script reads unless told to apply, exits 0 only when nothing is owed or held, and prints no payer or reference',async t=>{
+    const held=[{fare:randomUUID(),reason:'exceeds_fare'}];
+    const {ledger,losses}=setup(t,3,held);
+    const lines:string[]=[];
+    let connected=0;
+    const script=(...args:string[])=>recoverTrailChargebacks([...args,'--target=cifixture'],'https://cifixture.supabase.co',()=>{connected++;return ledger;},l=>lines.push(l));
+    assert.equal(await script('--aply'),2);
+    assert.equal(connected,0,'a refused run builds no client');
+    assert.equal(await script(),1);
+    assert.equal(ledger.postings.size,0);
+    assert.equal(await script('--apply'),1,'a held loss still needs a person');
+    assert.equal(ledger.postings.size,3);
+    held.length=0;
+    assert.equal(await script(),0);
+    assert.deepEqual(lines.slice(1).map(l=>JSON.parse(l).mode),['read only','apply','read only']);
+    for(const l of losses) for(const secret of [l.dispute,l.journal_key,l.chargeback.payer,l.chargeback.trip]) assert.ok(!lines.join().includes(secret));
+  });
+
+  it('the operator script reads nothing until the operator has named the configured project, and builds no client before that',async t=>{
+    const {ledger}=setup(t,2);
+    const lines:string[]=[];
+    let connected=0;
+    const run=(args:readonly string[],url='https://cifixture.supabase.co',connect:()=>typeof ledger|null=()=>ledger)=>
+      recoverTrailChargebacks(args,url,()=>{connected++;return connect();},l=>lines.push(l));
+    const refused:Array<{args:string[];url?:string;why:RegExp}>=[
+      {args:[],why:/No --target/},
+      {args:['--apply'],why:/No --target/},
+      {args:['--target=cifixture','--target=cifixture'],why:/more than once/},
+      {args:['--target=cifixture','--apply','--apply'],why:/--apply is given more than once/},
+      {args:['--target=cifixture','--dry-run'],why:/Unknown argument "--dry-run"/},
+      {args:['--target='],why:/bare project ref/},
+      {args:['--target=CIFIXTURE'],why:/bare project ref/},
+      {args:['--target=https://cifixture.supabase.co'],why:/bare project ref/},
+      {args:['--target=prodfixture','--apply'],why:/not the one named/},
+      {args:['--target=cifixture','--apply'],url:'https://prodfixture.supabase.co',why:/not the one named/},
+      {args:['--target=cifixture'],url:'',why:/cannot be compared/},
+      {args:['--target=cifixture'],url:'http://127.0.0.1:9',why:/cannot be compared/},
+      {args:['--target=cifixture'],url:'https://cifixture.supabase.co.elsewhere.test',why:/cannot be compared/},
+    ];
+    for(const r of refused) {
+      lines.length=0;
+      assert.equal(await run(r.args,r.url),2,JSON.stringify(r.args));
+      assert.match(lines.join(),r.why,JSON.stringify(r.args));
+      assert.match(lines.join(),/Nothing was read or posted/);
+    }
+    assert.deepEqual([connected,ledger.postings.size],[0,0],'no refusal built a client, read or posted');
+    assert.deepEqual(planChargebackRecovery(['--apply','--target=cifixture'],'https://cifixture.supabase.co/'),{ok:true,apply:true,target:'cifixture'});
+    assert.equal(await run(['--target=cifixture'],undefined,()=>null),2,'a confirmed target with no client is refused too');
+    assert.deepEqual([connected,ledger.postings.size],[1,0]);
+    assert.equal(await run(['--target=cifixture']),1,'confirmed: it reads, and two losses are owed');
+    assert.deepEqual([connected,ledger.postings.size],[2,0]);
+  });
+
+  it('never posts under a key the database did not look for, and throws when the store is unavailable or malformed',async t=>{
+    const {ledger,losses,fail}=setup(t,2);
+    const real=losses[0]!.journal_key;
+    losses[0]!.journal_key='0'.repeat(64);
+    const run=await recoverFareChargebacks(ledger,true);
+    assert.deepEqual([run.posted,run.refused,run.after.owed],[1,{key_differs:1},1]);
+    assert.equal(ledger.postings.has(real),false);
+    fail(true);
+    await assert.rejects(recoverFareChargebacks(ledger,true));
+    _setTestServiceClient({rpc:async()=>({data:{losses:[],owed:0,posted:0},error:null})} as never);
+    await assert.rejects(recoverFareChargebacks(ledger,true));
   });
 });

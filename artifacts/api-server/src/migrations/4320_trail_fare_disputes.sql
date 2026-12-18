@@ -18,8 +18,6 @@ REVOKE ALL ON public.trail_fare_disputes FROM PUBLIC,anon,authenticated,service_
 -- Bound to the instruction whose processor intent it names. Serialized with
 -- funded claims on the same trip, which recheck each payer's budget snapshot.
 -- NULL: no trail fare holds this intent, so the event belongs to another owner.
--- A lost dispute also names the fare's payer and trip, which Payments needs to
--- post the chargeback. The journal key is the dispute's, so one is posted.
 CREATE FUNCTION public.trail_record_fare_dispute(provider text,p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 DECLARE link public.trail_fare_intent_links; fare public.trail_fare_instructions; at timestamptz;
@@ -46,8 +44,6 @@ BEGIN
  INSERT INTO public.trail_fare_disputes VALUES(link.instruction,provider,p->>'disputeRef',at,
    CASE claimed WHEN 'needs_response' THEN 0 WHEN 'under_review' THEN 1 ELSE 2 END,claimed,amount,unit) ON CONFLICT DO NOTHING;
  RETURN (SELECT jsonb_build_object('state',d.state,'amount_minor',d.amount_minor,'currency',d.currency,'at',d.provider_time)
-   ||CASE WHEN d.state='lost' THEN jsonb_build_object('chargeback',jsonb_build_object('instruction',link.instruction,
-     'payer',fare.payer,'trip',fare.trip_id)) ELSE '{}'::jsonb END
    FROM public.trail_fare_disputes d WHERE d.processor=provider AND d.dispute=p->>'disputeRef'
    ORDER BY d.state_rank DESC,(d.state='lost') DESC,d.provider_time DESC LIMIT 1);
 END; $$;

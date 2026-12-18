@@ -17,6 +17,7 @@ export {
   bookingErrorCopy,
   bookingRefusalAction,
   classifyBookingRefusal,
+  noReply,
 } from './rentABuddyBookingErrors.ts';
 export type { BookingRefusalAction, BookingRefusal } from './rentABuddyBookingErrors.ts';
 
@@ -257,7 +258,7 @@ export interface BuddyDashboardSummary {
   profile: BuddyProfile | null;
   upcomingBookings: number;
   pendingRequests: number;
-  totalEarningsUsd: number;
+  totalEarningsUsd: number | null; // after commission, refunds and disputes; null when it could not be totalled
   averageRating: number | null;
   reviewCount: number;
 }
@@ -266,7 +267,7 @@ export interface BuddyEarnings {
   totalUsd: number;
   thisMonthUsd: number;
   completedBookings: number;
-  breakdown: Array<{ month: string; totalUsd: number; bookingCount: number }>;
+  breakdown: Array<{ month: string; totalUsd: number; bookingCount: number }>; bookings?: Array<{ bookingId: string; netUsd: number }>; // what the Buddy keeps from each
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -300,8 +301,8 @@ async function apiFetch<T>(
       const body = await res.json().catch(() => ({}));
       return { ok: false, ...(includeTransportStatus?{httpStatus:res.status}:{}), error: (body as any)?.error ?? `HTTP ${res.status}`, ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}) };
     }
-    const data = await res.json() as T;
-    return { ok: true, data };
+    try { return { ok: true, data: await res.json() as T }; }
+    catch { return { ok: false, error: 'network_error', ...(includeTransportStatus?{transportFailed:true}:{}) }; } // accepted, but the reply was cut short
   } catch (err: any) {
     return { ok: false, error: err?.message ?? 'network_error' };
   }
@@ -503,7 +504,7 @@ export async function createBooking(payload: {
   return apiFetch('/api/rent-a-buddy/bookings', {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }, true);
 }
 
 export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooking[] }>> {
@@ -521,7 +522,7 @@ export async function cancelBooking(
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/cancel`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
-  });
+  }, true);
 }
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
@@ -982,7 +983,7 @@ export async function addExtraTime(bookingId: string, hours: number): Promise<Ap
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/add-time`, {
     method: 'POST',
     body: JSON.stringify({ hours }),
-  });
+  }, true);
 }
 
 export async function confirmCashBalance(
@@ -1253,14 +1254,14 @@ export interface EarningsSummary {
     /** What the completed bookings say WOULD be charged in app. */
     depositScheduled: number;
     /**
-     * Collected in app. Always 0 — `pay-deposit` / `pay-full` are 503s, so no
-     * charge ever executes, and `rent_buddy_earnings_ledger` records 0 for the
-     * same bookings. These two fields used to carry the deposit SUM, which told
-     * a buddy a full_in_app booking's entire value had been taken.
+     * Credited to the Buddy for bookings paid in app, after commission, refunds
+     * and lost disputes, from the payment journal. 0 until a booking is paid in app.
      */
     depositCollected: number;
     cashBalanceDue: number; cashBalanceConfirmed: number; inAppAmountCollected: number;
   };
+  /** Credited and not yet paid out. Negative when a lost dispute took back more. */
+  awaitingPayoutUsd?: number;
   tips: { total: number; count: number };
   estimatedPlatformFeeUsd: number;
   estimatedBuddyEarningsUsd: number;
@@ -1294,7 +1295,9 @@ export interface LedgerEntry {
   inAppAmountCollected: number;
   cashBalanceDue: number;
   cashBalanceConfirmed: boolean;
+  /** false once the booking was paid in app: the amount is then the credited one. */
   isEstimated: boolean;
+  warning?: string;
   createdAt: string;
 }
 
@@ -1735,7 +1738,7 @@ export interface EarningsBreakdownSummary {
     month: string;
     totalUsd: number;
     bookingCount: number;
-    /** Collected in app that month. Always 0. */
+    /** Credited that month for bookings paid in app. */
     inApp: number;
     inAppScheduled: number;
     cash: number;
@@ -2036,7 +2039,7 @@ export async function openDispute(
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/dispute`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
-  });
+  }, true);
 }
 
 export async function reportNoShow(
@@ -2101,7 +2104,7 @@ export async function rebookBooking(
   return apiFetch(`/api/buddy-bookings/${originalBookingId}/rebook`, {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }, true);
 }
 
 // ── Testing-mode wiring (lane tm-rab, WP-01) ──────────────────────────────────
