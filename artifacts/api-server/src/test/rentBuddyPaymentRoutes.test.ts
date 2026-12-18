@@ -26,8 +26,8 @@ import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps
 import { createMemoryLedger, createMemoryStore, partyIdFor, type MemoryLedger, type MemoryStore } from "./helpers/memoryBookingPayments.js";
 
 const LOCAL = { NODE_TEST_CONTEXT: "child-v8" } as unknown as NodeJS.ProcessEnv; // the test runner: a dev host no longer counts (N-2)
-const TOKENS: Record<string, string> = { "t-traveler": "traveler-1", "t-buddy": "buddy-user-1", "t-admin": "admin-1", "t-stranger": "stranger-9" };
-const ROLES: Record<string, string> = { "traveler-1": "user", "buddy-user-1": "user", "admin-1": "admin", "stranger-9": "user" };
+const TOKENS: Record<string, string> = { "t-traveler": "traveler-1", "t-buddy": "buddy-user-1", "t-admin": "admin-1", "t-second": "admin-2", "t-stranger": "stranger-9" };
+const ROLES: Record<string, string> = { "traveler-1": "user", "buddy-user-1": "user", "admin-1": "admin", "admin-2": "admin", "stranger-9": "user" };
 
 let flags: Record<string, boolean>;
 let fake: FakePaymentProvider;
@@ -246,6 +246,27 @@ describe("resolve-payout executable through the mounted API", () => {
     seed(windowMs);
     assert.equal((await invoke(args("paid"), "t-traveler")).exit, 1);
     assert.equal(store.payouts.get(id)?.state, "planned");
+    assert.equal(ledger.postings.size, 0);
+  });
+  it("two administrators reporting opposite outcomes leave one decision and its matching posting", async () => {
+    seed(windowMs);
+    const results = await Promise.all([invoke(args("paid")), invoke(args("failed"), "t-second")]);
+    assert.deepEqual(results.map(r => r.exit).sort(), [0, 1]);
+    const winner = results[0]!.exit === 0 ? "paid" : "failed";
+    const payout = store.payouts.get(id)!;
+    assert.equal(payout.state, winner);
+    assert.equal(payout.resolution?.outcome, winner);
+    assert.equal(payout.resolution?.actor, winner === "paid" ? "admin-1" : "admin-2");
+    assert.equal([...ledger.postings.values()].filter(p => p.kind === "payout").length, winner === "paid" ? 1 : 0);
+  });
+  it("a retry finishes an interrupted release without overwriting the decision", async () => {
+    seed(windowMs);
+    store.failNext("releasePayoutPayments");
+    assert.equal((await invoke(args("failed"))).exit, 1);
+    const recorded = structuredClone(store.payouts.get(id)?.resolution);
+    assert.equal(recorded?.outcome, "failed");
+    assert.equal((await invoke(args("failed"))).exit, 0);
+    assert.deepEqual(store.payouts.get(id)?.resolution, recorded);
     assert.equal(ledger.postings.size, 0);
   });
   it("rejects missing or mismatched confirmations without resending", async () => {
