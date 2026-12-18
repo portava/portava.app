@@ -9,20 +9,25 @@
 --   * Every confirmed payment withdrawal ends the permission of the payments already sent to the
 --     processor for that request. Before this, only the fare's own door did, and a hold survived
 --     the other three. A payment whose capture is pending is left alone: it was not confirmed.
+--     That is for good, so approving the same payment again is refused ('payment_ended') instead
+--     of being accepted and leading nowhere. Other fares (a new quote) have a payment of their own.
 --   * trail_fare_due_releases is the list of what is still held although its permission ended.
---     It is worked out from the records, so a hold that lands late is on it too. Whoever takes a
---     row asks the processor to cancel and reads the answer back. Nothing here says it is released.
+--     It is worked out from the records, so a hold that lands late is on it too, and so is a payment
+--     whose creation the processor never answered. Whoever takes a row asks the processor to cancel
+--     and reads the answer back. Nothing here says it is released.
 --   * trail_fare_pending_payers tells who has to hear, when a trip ends for them, that a payment
 --     they started may still go through.
 --
--- Unchanged: 4385's file, its mark and its definition of pending; what each door refuses; every
+-- Unchanged: 4385's file, its mark and its definition of pending; what each withdrawal refuses; every
 -- signature, owner and grant; the budget snapshot the claim compares; disputes, refunds, the
 -- journal and payouts. A payment ended here is never charged again: one payment per booking and
 -- payer, and the processor does not take a cancelled one.
 --
--- Apply after 4385. Nothing between the two touches what this replaces. No drain: a process from before this file
--- keeps its answers, and what it leaves held is on the list. Roll back BEFORE 4385, whose own
--- rollback refuses while these definitions are installed.
+-- Apply after 4385. Nothing between the two touches what this replaces. No drain: a process from
+-- before this file keeps its answers. A withdrawal in the review that the old text confirmed, before
+-- or while this is installed, left its payment's permission standing: trail_fare_end_withdrawn ends
+-- it, here for everything on record and then with every run of the list. Roll back BEFORE 4385, whose
+-- own rollback refuses while these definitions are installed.
 -- Rollback: db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql.
 --
 -- The postcondition below repeats every check of 4385's, with the two definitions replaced here.
@@ -66,12 +71,56 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
   WHERE o.instruction = $1 AND (o.captured > 0 OR o.state = 'canceled'));
 $$;
 
+-- A payment of this review that a withdrawal would end for good. Nobody has ended it yet.
+CREATE FUNCTION public.trail_fare_sent(payer_id uuid, target uuid, request uuid) RETURNS boolean
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ SELECT EXISTS (SELECT FROM public.trail_fare_instructions g
+  WHERE g.payer = $1 AND g.trip_id = $2 AND g.request_id = $3 AND g.claimed_at IS NOT NULL AND g.withdrawn_at IS NULL
+   AND g.capture_claimed_at IS NULL AND NOT public.trail_fare_settled(g.id));
+$$;
+
+-- A payment for these fares that ended without money being taken. It cannot be started again.
+CREATE FUNCTION public.trail_fare_ended(payer_id uuid, target uuid, request uuid, quote uuid) RETURNS boolean
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ SELECT EXISTS (SELECT FROM public.trail_fare_instructions g
+  WHERE g.payer = $1 AND g.trip_id = $2 AND g.request_id = $3 AND g.quote_id = $4 AND g.claimed_at IS NOT NULL
+   AND (g.withdrawn_at IS NOT NULL OR public.trail_fare_settled(g.id))
+   AND NOT EXISTS (SELECT FROM public.trail_fare_observations o WHERE o.instruction = g.id AND o.captured > 0));
+$$;
+
+-- The trip, the review or its terms have ended for this payer, so the payment cannot be taken any more.
+CREATE FUNCTION public.trail_fare_over(instruction_id uuid) RETURNS boolean
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ SELECT NOT EXISTS (SELECT FROM public.trail_fare_instructions g
+  JOIN public.trips t ON t.id = g.trip_id AND t.status::text IN ('draft','planning','upcoming','active')
+  JOIN public.trail_itinerary_requests r ON r.id = g.request_id AND r.active
+  JOIN public.trail_itinerary_quotes q ON q.id = g.quote_id AND q.current
+  JOIN public.trail_itinerary_versions v ON v.id = g.version_id AND v.current
+  WHERE g.id = $1 AND g.valid_until > extract(epoch FROM statement_timestamp()) AND EXISTS (SELECT FROM public.trip_members m
+   WHERE m.trip_id = g.trip_id AND m.user_id = g.payer AND m.role::text IN ('owner','member')));
+$$;
+
 -- For a payment withdrawal that is being confirmed, in its transaction and under its trip lock.
 CREATE FUNCTION public.trail_fare_end_permission(payer_id uuid, target uuid, request uuid) RETURNS void
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  UPDATE public.trail_fare_instructions g SET withdrawn_at=statement_timestamp()
   WHERE g.payer = $1 AND g.trip_id = $2 AND g.request_id = $3 AND g.claimed_at IS NOT NULL AND g.withdrawn_at IS NULL
    AND g.capture_claimed_at IS NULL AND NOT public.trail_fare_settled(g.id);
+$$;
+
+-- The same for withdrawals that the text before this file confirmed. Only where the payer's last word on
+-- paying for that review was a withdrawal. One whose capture was started was not confirmed.
+CREATE FUNCTION public.trail_fare_end_withdrawn() RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ UPDATE public.trail_fare_instructions g SET withdrawn_at=statement_timestamp()
+ FROM (SELECT h.id FROM public.trail_fare_instructions h
+  WHERE h.claimed_at IS NOT NULL AND h.withdrawn_at IS NULL AND h.capture_claimed_at IS NULL AND NOT public.trail_fare_settled(h.id)
+   AND (SELECT d.action FROM public.trail_itinerary_decisions d JOIN public.trail_itinerary_versions v ON v.id=d.version
+     JOIN public.trail_itinerary_quotes q ON q.id=v.quote
+     WHERE q.request=h.request_id AND d.person=h.payer AND d.action IN ('approve','approve_payment','withdraw','withdraw_payment','decline_payment')
+     ORDER BY d.decided_at DESC,d.revision DESC LIMIT 1) IN ('withdraw','withdraw_payment','decline_payment')
+  FOR UPDATE OF h SKIP LOCKED) due
+ WHERE g.id=due.id;
 $$;
 
 CREATE OR REPLACE FUNCTION public.trail_fare_instruction_internal(actor uuid, target uuid, request_id uuid, op text, p jsonb)
@@ -109,6 +158,7 @@ BEGIN
 END; $$;
 
 -- Both review answers that confirm a payment withdrawal, and the whole review's whether or not it can confirm one.
+-- An approval of a payment that ended is refused, and the review says beforehand what a withdrawal would end.
 DO $patch$
 DECLARE owner_id oid; body text; change record;
 BEGIN
@@ -124,7 +174,16 @@ BEGIN
  ELSE RETURN conflict; END IF;$old$,
    $new$   revision=revision+1 WHERE version=v.id AND person=actor;
   IF op IN ('withdraw_payment','decline_payment') THEN PERFORM public.trail_fare_end_permission(actor,target,r.id); END IF;
- ELSE RETURN conflict; END IF;$new$)
+ ELSE RETURN conflict; END IF;$new$),
+  ($old$  IF op IN ('approve','approve_payment') AND (r.binding->>'currency' IS DISTINCT FROM$old$,
+   $new$  IF op IN ('approve','approve_payment') AND is_payer AND public.trail_fare_ended(actor,target,r.id,q.id) THEN
+   RETURN '{"error":"payment_ended"}';
+  END IF;
+  IF op IN ('approve','approve_payment') AND (r.binding->>'currency' IS DISTINCT FROM$new$),
+  ($old$   'can_allocate',actor=r.viewer AND$old$,
+   $new$   'payment_sent',is_payer AND public.trail_fare_sent(actor,target,r.id),
+   'payment_ended',is_payer AND public.trail_fare_ended(actor,target,r.id,q.id),
+   'can_allocate',actor=r.viewer AND$new$)
  ) AS v(source, replacement) LOOP
   IF length(body)-length(replace(body,change.source,''))<>length(change.source) THEN
    RAISE EXCEPTION '4395: the Trail review owner does not read as expected';
@@ -134,13 +193,15 @@ BEGIN
  EXECUTE body;
 END $patch$;
 
--- Payments whose permission ended and that the processor has not said it captured or cancelled.
+-- Payments whose permission ended and that the processor has not said it captured or cancelled. One
+-- without a reference is among them: its creation is repeated under the same key, and then cancelled.
 -- Taking a row only spaces out the tries. `only_instruction` asks about one of them, at any time.
 CREATE FUNCTION public.trail_fare_due_releases(most integer, only_instruction uuid) RETURNS SETOF jsonb
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ SELECT public.trail_fare_end_withdrawn();
  UPDATE public.trail_fare_instructions g SET release_tried_at=statement_timestamp(),release_tries=g.release_tries+1
- FROM (SELECT h.id FROM public.trail_fare_instructions h JOIN public.trail_fare_intent_links l ON l.instruction=h.id
-  WHERE h.withdrawn_at IS NOT NULL AND ($2 IS NULL OR h.id=$2) AND NOT public.trail_fare_settled(h.id)
+ FROM (SELECT h.id FROM public.trail_fare_instructions h
+  WHERE h.claimed_at IS NOT NULL AND h.withdrawn_at IS NOT NULL AND ($2 IS NULL OR h.id=$2) AND NOT public.trail_fare_settled(h.id)
    AND ($2 IS NOT NULL OR h.release_tried_at IS NULL OR
     h.release_tried_at<=statement_timestamp()-least(interval '30 seconds'*power(2,least(h.release_tries,12)),interval '1 hour'))
   ORDER BY h.release_tried_at NULLS FIRST,h.withdrawn_at,h.id
@@ -149,24 +210,33 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  RETURNING jsonb_build_object('instruction',g.id,'payer',g.payer,'trip',g.trip_id,'request',g.request_id);
 $$;
 
--- For operators: payments with no outcome whose capture was started or whose permission ended.
--- `linked` false means that the processor's reference never came back. Only its webhook can bring it.
+-- How many are still on that list, whoever took them last, and since when the oldest waits.
+CREATE FUNCTION public.trail_fare_unreleased() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ SELECT jsonb_build_object('waiting',count(*),'since',min(g.withdrawn_at)) FROM public.trail_fare_instructions g
+  WHERE g.claimed_at IS NOT NULL AND g.withdrawn_at IS NOT NULL AND NOT public.trail_fare_settled(g.id);
+$$;
+
+-- For operators: payments with no outcome whose capture was started, whose permission ended, or that
+-- cannot be taken any more because the trip, the review or its terms have ended (`over`).
+-- `linked` false means that the processor's reference has not come back yet.
 CREATE FUNCTION public.trail_fare_open_payments(after_id uuid) RETURNS SETOF jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
  SELECT jsonb_build_object('instruction',g.id,'trip',g.trip_id,'request',g.request_id,'payer',g.payer,'provider',g.issuer,
-  'amount',g.material->'amount_minor','currency',g.material->'currency','linked',l.instruction IS NOT NULL,
+  'amount',g.material->'amount_minor','currency',g.material->'currency','linked',l.instruction IS NOT NULL,'over',public.trail_fare_over(g.id),
   'capture_started_at',g.capture_claimed_at,'permission_ended_at',g.withdrawn_at,'cancel_requested_at',g.cancel_requested_at,
   'operator_canceled_at',g.operator_canceled_at,'operator_case',g.operator_case,'release_tries',g.release_tries,'release_tried_at',g.release_tried_at,
   'last_verified',(SELECT jsonb_build_object('at',o.provider_time,'state',o.state) FROM public.trail_fare_observations o
    WHERE o.instruction=g.id ORDER BY o.provider_time DESC,o.state_rank DESC LIMIT 1))
  FROM public.trail_fare_instructions g LEFT JOIN public.trail_fare_intent_links l ON l.instruction=g.id
- WHERE g.claimed_at IS NOT NULL AND (g.capture_claimed_at IS NOT NULL OR g.withdrawn_at IS NOT NULL)
+ WHERE g.claimed_at IS NOT NULL AND (g.capture_claimed_at IS NOT NULL OR g.withdrawn_at IS NOT NULL OR public.trail_fare_over(g.id))
   AND ($1 IS NULL OR g.id>$1) AND NOT public.trail_fare_settled(g.id)
  ORDER BY g.id LIMIT 50;
 $$;
 
--- An operator asks to cancel one of those. It records who asked and under which case, once. It says
--- nothing about the outcome, and it refuses a payment that nobody withdrew and no capture was started for.
+-- An operator asks to cancel one of those. The payment keeps who asked first and under which case; the
+-- admin access log has every request. It says nothing about the outcome, and it refuses a payment whose
+-- permission still stands and can still be used.
 CREATE FUNCTION public.trail_fare_operator_cancel(operator uuid, instruction_id uuid, case_ref text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE trip uuid; g public.trail_fare_instructions; scope jsonb;
@@ -178,7 +248,7 @@ BEGIN
  SELECT * INTO g FROM public.trail_fare_instructions i WHERE i.id=instruction_id FOR UPDATE;
  scope:=jsonb_build_object('instruction',g.id,'payer',g.payer,'trip',g.trip_id,'request',g.request_id);
  IF public.trail_fare_settled(g.id) THEN RETURN scope; END IF;
- IF g.claimed_at IS NULL OR (g.capture_claimed_at IS NULL AND g.withdrawn_at IS NULL) THEN RETURN '{"error":"conflict"}'; END IF;
+ IF g.claimed_at IS NULL OR (g.capture_claimed_at IS NULL AND g.withdrawn_at IS NULL AND NOT public.trail_fare_over(g.id)) THEN RETURN '{"error":"conflict"}'; END IF;
  UPDATE public.trail_fare_instructions i SET withdrawn_at=coalesce(i.withdrawn_at,statement_timestamp()),
   cancel_requested_at=coalesce(i.cancel_requested_at,statement_timestamp()),
   operator_canceled_at=coalesce(i.operator_canceled_at,statement_timestamp()),
@@ -195,11 +265,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_permission(uuid,uuid,uuid),
+ public.trail_fare_sent(uuid,uuid,uuid), public.trail_fare_ended(uuid,uuid,uuid,uuid), public.trail_fare_over(uuid),
+ public.trail_fare_end_withdrawn(), public.trail_fare_unreleased(),
  public.trail_fare_due_releases(integer,uuid), public.trail_fare_open_payments(uuid),
  public.trail_fare_operator_cancel(uuid,uuid,text), public.trail_fare_pending_payers(uuid) FROM PUBLIC, anon, authenticated, service_role;
 -- The review runs as its caller, the service role.
 GRANT EXECUTE ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_permission(uuid,uuid,uuid), public.trail_fare_due_releases(integer,uuid),
+ public.trail_fare_sent(uuid,uuid,uuid), public.trail_fare_ended(uuid,uuid,uuid,uuid), public.trail_fare_unreleased(),
  public.trail_fare_open_payments(uuid), public.trail_fare_operator_cancel(uuid,uuid,text), public.trail_fare_pending_payers(uuid) TO service_role;
+
+-- What was withdrawn before this file. Nobody else can use the table until this commits.
+SELECT public.trail_fare_end_withdrawn();
 
 DO $post$
 DECLARE item record; role_name text;
@@ -208,8 +284,13 @@ BEGIN
     ('public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)', true, false, '1e7885b0fadceb9a20196c286fd9ecc998336a978d8dd65d1891619239973dfe'),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, false, '99e5e2e165a7db8c965eed2862b7bf0fd7ce6d500859e5db2d3c9f68e5bbd15f'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true, 'f6bef3d8e3fc56ba9e41ac562378ad59efb2bed85dffba0c54aa11c49e62db55'),
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true, '4efecff55b9db778c8a865cf18a63501d31eb16c37a0fad7660eed30551e189f'),
     ('public.trail_fare_settled(uuid)', true, true, NULL),
+    ('public.trail_fare_sent(uuid,uuid,uuid)', true, true, NULL),
+    ('public.trail_fare_ended(uuid,uuid,uuid,uuid)', true, true, NULL),
+    ('public.trail_fare_over(uuid)', true, false, NULL),
+    ('public.trail_fare_end_withdrawn()', true, false, NULL),
+    ('public.trail_fare_unreleased()', true, true, NULL),
     ('public.trail_fare_end_permission(uuid,uuid,uuid)', true, true, NULL),
     ('public.trail_fare_due_releases(integer,uuid)', true, true, NULL),
     ('public.trail_fare_open_payments(uuid)', true, true, NULL),

@@ -139,10 +139,10 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   reserve: (scope, expected) => fares.reservePartyFunding(scope, expected, owners),
   snapshot: (request, visits) => fares.readTrailFundingSnapshot(request, visits, owners),
   /** The background release, as lib/trailFareReleaseSweep.ts runs it. */
-  sweep: (most?: number) => fares.releaseDueHolds(owners, most),
+  sweep: async (most?: number, limitMs?: number) => { const { since: _, ...run } = await fares.releaseDueHolds(owners, { most, limitMs }); return run; },
   open: (after: string | null = null) => fares.openFarePayments(after),
   operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
-  pendingPayers: async (trip: string) => [...(await fares.pendingFarePayers(trip))!],
+  pendingPayers: async (trip: string) => [...(await fares.pendingFarePayers(trip, "00000000-0000-4000-8000-000000000000"))!.payers],
   departure: (scope, version) => fares.trailDeparture(scope, version, true, owners),
   webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
   /** `at` is the time this worker believes it is, in ISO form. */

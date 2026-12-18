@@ -78,7 +78,7 @@ it('the owner is told when the lifecycle could not be read, with a retry', async
 
 it.each([
   ['cancel', 'pending', 'Trail payment still pending', 'Your Trail payment is still pending and may still go through. It was not cancelled or refunded.'],
-  ['archive', 'unknown', 'Trail payments not checked', 'We could not check your Trail payments. One that was already started may still go through. Nothing was cancelled or refunded.'],
+  ['archive', 'unknown', 'Trail payments not checked', 'We could not check your Trail payments. One that was already started may still go through. This did not cancel or refund any payment.'],
   ['delete', 'pending', 'Trail payment still pending', 'Your Trail payment is still pending and may still go through. It was not cancelled or refunded.'],
 ] as const)('%s goes ahead while a Trail payment is %s, and that is said apart, before the screen may close', async (action, payment, title, text) => {
   const order: string[] = [], notify = jest.fn(() => { order.push('told'); }), onChanged = jest.fn(() => { order.push('changed'); });

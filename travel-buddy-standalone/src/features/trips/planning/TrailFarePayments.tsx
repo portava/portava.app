@@ -18,14 +18,18 @@ const states = {
 // What the card processor may still reserve. It is not the permission, and it is not money taken.
 const holds = {
   released:'Hold released. Nothing is reserved for this payment.',
-  releasing:'The hold is not confirmed as released yet. We keep asking the card processor to release it.',
+  releasing:'The hold is not confirmed as released yet. Until then the amount may stay reserved.',
 };
+// Once a payment was sent, ending its permission ends it for good (4395).
+export const endsForGood=(step:string)=>step+' ends the payment you started for these fares. It cannot be started again for them.';
+const unsent: readonly string[] = ['authorized_by_payer','expired'];
 // Why a held payment is not offered. Only the first two are for good.
 const blocked = {
   terms_changed:'. What was agreed has changed since you approved it.', expired:'. The time for it has passed.',
   not_now:' now. An approval may be missing, somebody\'s plans may have changed, or the plan may be closed.',
+  unavailable:' right now. Payments are being updated. Nothing was taken by this. Try again later.',
 };
-const blockedReason = z.enum(['terms_changed','expired','not_now']).optional().catch(undefined);
+const blockedReason = z.enum(['terms_changed','expired','not_now','unavailable']).optional().catch(undefined);
 const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),can_request_cancel:z.boolean().optional(),
   hold:z.enum(['none','held','releasing','released','unknown']).optional().catch(undefined),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),can_place_hold:z.boolean().optional(),can_capture:z.boolean().optional(),capture_blocked:blockedReason,hold_blocked:blockedReason,refund_offer:z.object({token:z.string().regex(/^[a-f0-9]{64}$/),amount_minor:n.positive()}).nullable().optional(),
@@ -42,19 +46,21 @@ type Result = {next?:Cursor|null;instructions:z.infer<typeof instruction>[];offe
 const time = (seconds:number) => new Date(seconds*1000).toLocaleString();
 const money = (value:number,code:string) => code+' '+displayAmount(value,code);
 
-export function TripFareFollowup({tripId}:{tripId:string}) {
+/** `open`: read them at once, for a screen that shows nothing else. */
+export function TripFareFollowup({tripId,open=false}:{tripId:string;open?:boolean}) {
   const viewer=usePrivateSurfaceKey();
-  return <TrailFarePayments key={viewer+'/'+tripId} base={'/api/trips/'+encodeURIComponent(tripId)+'/plan/whole-trails'} recoveryOnly/>;
+  return <TrailFarePayments key={viewer+'/'+tripId} base={'/api/trips/'+encodeURIComponent(tripId)+'/plan/whole-trails'} recoveryOnly open={open}/>;
 }
 
-export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:string;head?:Head;names?:ReadonlyMap<string,string>;recoveryOnly?:boolean}) {
+export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false}:{base:string;head?:Head;names?:ReadonlyMap<string,string>;recoveryOnly?:boolean;open?:boolean}) {
   const [data,setData] = useState<Result|null>(null);
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
   const active = useRef<ReturnType<typeof captureMessagingOwnerRequest>>(null);
   const running = useRef(false);
   const page = useRef<Cursor|null>(null);
-  useEffect(()=>()=>{active.current?.invalidate();},[]);
+  const first = useRef(open ? update : null);
+  useEffect(()=>{void first.current?.();return ()=>{active.current?.invalidate();};},[]);
   async function update(change?:{request:string;body:object},requestedPage:Cursor|null=page.current) {
     if(running.current) return;
     const previous=active.current;
@@ -135,7 +141,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:str
       {row.capture_blocked && <Text>You cannot {row.capture_pending?'try this again':'pay this'}{blocked[row.capture_blocked]} {row.can_void
         ? row.provider+' has released it. Ask for the release below to end the hold.'
         : row.capture_pending ? row.can_request_cancel ? 'You can ask to cancel this payment below.' : 'It stays pending until its outcome is confirmed.'
-        : 'Withdraw your permission below to release the hold.'}</Text>}
+        : row.capture_blocked==='unavailable' ? '' : row.hold!==undefined ? 'Withdraw your permission below to release the hold.' : 'You can withdraw your permission below.'}</Text>}
       {row.void_requested && <Text>{(row.captured ?? row.last_verified?.captured) ? 'A release was requested, but the payment was taken.' : 'Release of the uncaptured payment requested'}</Text>}
       {!!row.refund_rejected_count && <Text>Declined fare refund requests: {row.refund_rejected_count}</Text>}
       {!!row.refund_pending_minor && <Text>Fare refund awaiting reconciliation {money(row.refund_pending_minor,row.currency)}</Text>}
@@ -152,6 +158,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:str
         <Button label={'Ask to cancel this payment '+row.id.slice(-6)} onPress={()=>void update({
           request:row.request,body:{action:'request_cancel',instruction:row.id}})}/>
       </>}
+      {!row.withdrawn && !row.capture_pending && !unsent.includes(row.state) && !row.captured && row.state!=='canceled' && <Text>{endsForGood('Withdrawing')}</Text>}
       {!row.withdrawn && !row.capture_pending && <Button label={'Withdraw fare permission '+row.id.slice(-6)} onPress={()=>void update({
         request:row.request,body:{action:'withdraw',instruction:row.id}})}/>}
     </View>)}

@@ -41,7 +41,7 @@ export interface AttentionEvent {
   /** ISO. When the viewer's ability to act runs out, if it does. */
   deadlineAt?: string | null;
   /** A safety event (§17.4). Always INTERRUPT. */
-  safety?: boolean;
+  safety?: boolean; /** Other trip pushes cannot use this one up: the hourly budget does not hold it back. Quiet hours do. */ unbudgeted?: boolean;
 }
 
 export interface AttentionContext {
@@ -126,7 +126,7 @@ export function decideAttention(e: AttentionEvent, ctx: AttentionContext): Atten
 
   const unbudgetedLevel = level;
   if (level === "NOTIFY") {
-    if (ctx.recentNotifyCount >= NOTIFY_BUDGET_PER_HOUR) { reasons.push("RATE_BUDGET_EXHAUSTED"); level = "SURFACE"; }
+    if (!e.unbudgeted && ctx.recentNotifyCount >= NOTIFY_BUDGET_PER_HOUR) { reasons.push("RATE_BUDGET_EXHAUSTED"); level = "SURFACE"; }
     else if (ctx.quietHours && !reasons.includes("ACTIONABLE_DEADLINE_SOON")) { reasons.push("QUIET_HOURS"); level = "SURFACE"; }
   }
   return { level, reasons, unbudgetedLevel, kind: e.kind };
@@ -152,9 +152,7 @@ export const TRIP_PUSH_EVENT_PROFILES: Readonly<Record<string, Omit<AttentionEve
   trip_join_approved:         { significance: "high",   affectsViewer: true,  actionable: false },
   trip_join_declined:         { significance: "high",   affectsViewer: true,  actionable: false },
   // Changes the recipient's plans.
-  trip_cancelled:             { significance: "critical", affectsViewer: true, actionable: false },
-  // Money the recipient may still be charged, after the trip or their place on it ended.
-  trail_payment_pending:      { significance: "critical", affectsViewer: true, actionable: true },
+  trip_cancelled:             { significance: "critical", affectsViewer: true, actionable: false }, trail_payment_pending: { significance: "critical", affectsViewer: true, actionable: true, unbudgeted: true }, // money they may still be charged after the trip, or their place on it, ended
   trip_24h_reminder:          { significance: "high",   affectsViewer: true,  actionable: true },
   // Informational; the trip's own surfaces carry it. §21.3: not screen time.
   trip_archived:              { significance: "medium", affectsViewer: true,  actionable: false },

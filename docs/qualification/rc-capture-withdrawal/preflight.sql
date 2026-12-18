@@ -34,7 +34,7 @@ BEGIN
       CASE WHEN later THEN '99e5e2e165a7db8c965eed2862b7bf0fd7ce6d500859e5db2d3c9f68e5bbd15f' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true,
-      CASE WHEN later THEN 'f6bef3d8e3fc56ba9e41ac562378ad59efb2bed85dffba0c54aa11c49e62db55' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
+      CASE WHEN later THEN '4efecff55b9db778c8a865cf18a63501d31eb16c37a0fad7660eed30551e189f' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
   ) AS v(owner, definer, service, body) LOOP
     IF NOT EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure(item.owner) AND prosecdef = item.definer
         AND encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') = item.body) THEN
@@ -60,7 +60,7 @@ SELECT CASE WHEN to_regprocedure('public.trail_fare_capture_pending(uuid,uuid,uu
 -- Claimed, at the processor, and no outcome on record. Before 4385 a hold and a
 -- capture look the same here, so both are listed. `mark` is null until 4385.
 -- With 4395, also a payment whose permission ended and that the processor never confirmed creating:
--- `processor_intent` is null, and only its webhook can bring the reference.
+-- `processor_intent` is null until the sweep has created it under the same key, or its webhook came.
 \echo 'payments with no outcome on record: capture or release each one, and read it back'
 SELECT g.id AS instruction, l.intent AS processor_intent, g.claimed_at,
   to_jsonb(g)->>'capture_claimed_at' AS mark,
@@ -78,7 +78,7 @@ SELECT pid, state, now() - xact_start AS open_for FROM pg_stat_activity
  AND pid IN (SELECT pid FROM pg_locks WHERE relation IN ('public.trail_fare_instructions'::regclass, 'public.trail_fare_observations'::regclass));
 
 DO $$
-DECLARE open_claims bigint; unreleased bigint;
+DECLARE open_claims bigint; unreleased bigint; standing bigint;
 BEGIN
  SELECT count(*) INTO open_claims FROM public.trail_fare_instructions g JOIN public.trail_fare_intent_links l ON l.instruction = g.id
   WHERE g.claimed_at IS NOT NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
@@ -92,6 +92,15 @@ BEGIN
    WHERE g.claimed_at IS NOT NULL AND g.withdrawn_at IS NOT NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
     WHERE o.instruction = g.id AND (o.captured > 0 OR o.state = 'canceled'));
   IF unreleased > 0 THEN RAISE EXCEPTION 'Not ready: % payment(s) whose permission ended have no outcome', unreleased; END IF;
+  -- A process from before 4395 confirmed these withdrawals and left the permission standing. The sweep ends it.
+  SELECT count(*) INTO standing FROM public.trail_fare_instructions g
+   WHERE g.claimed_at IS NOT NULL AND g.withdrawn_at IS NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
+    WHERE o.instruction = g.id AND (o.captured > 0 OR o.state = 'canceled'))
+   AND (SELECT d.action FROM public.trail_itinerary_decisions d JOIN public.trail_itinerary_versions v ON v.id = d.version
+     JOIN public.trail_itinerary_quotes q ON q.id = v.quote
+     WHERE q.request = g.request_id AND d.person = g.payer AND d.action IN ('approve','approve_payment','withdraw','withdraw_payment','decline_payment')
+     ORDER BY d.decided_at DESC, d.revision DESC LIMIT 1) IN ('withdraw','withdraw_payment','decline_payment');
+  IF standing > 0 THEN RAISE EXCEPTION 'Not ready: % payment(s) were withdrawn and their permission still stands', standing; END IF;
  END IF;
 END $$;
 \echo 'ready'

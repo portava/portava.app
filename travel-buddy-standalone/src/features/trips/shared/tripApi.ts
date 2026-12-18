@@ -19,8 +19,7 @@
  * (see `intentKey`) and reused when that intent is retried, so a retry after
  * a lost response is a duplicate receipt, not a second transition.
  */
-import { isConfigured, apiBase, bearerToken } from './auth.ts';
-import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts';
+import { isConfigured, apiBase, bearerToken } from './auth.ts'; import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts';
 
 export type ApiRead<T> =
   | { state: 'ok'; data: T }
@@ -28,8 +27,7 @@ export type ApiRead<T> =
   | { state: 'unavailable'; detail: string; status?: number; reason?: string };
 
 export type ApiWrite<T> =
-  /** `payment`: a Trail payment of the person acting that this write did not end (X-Trail-Payment). */
-  | { state: 'done'; data: T; status: number; payment?: TrailPaymentNotice }
+  | { state: 'done'; data: T; status: number; /** A Trail payment of the person acting that this write did not end (X-Trail-Payment). */ payment?: TrailPaymentNotice }
   | { state: 'refused'; status: number; reason: string; detail: string }
   | { state: 'unavailable'; detail: string };
 

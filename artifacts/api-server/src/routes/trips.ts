@@ -34,7 +34,7 @@ import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdPriv
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripStatusEventId, tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripStatusEventId, tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
 import { awardStamp, type StampLogger } from "../services/passport/StampAwardEngine.js"; import { readTripPresenceEvidence, countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js";
 import { placelessAward, TRIP_CREATION_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
@@ -1114,7 +1114,7 @@ router.patch("/trips/:tripId", async (req, res) => {
     }
   }
 
-  res.json(updated);
+  await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(updated);
 });
 
 

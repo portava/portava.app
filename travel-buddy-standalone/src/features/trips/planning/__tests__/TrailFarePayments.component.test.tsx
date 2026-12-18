@@ -148,6 +148,16 @@ it('the trip screen gives a new account its own empty fares, and the new account
   expect(await screen.findByText('No fare payment permissions recorded.')).toBeTruthy();
 });
 
+it('a screen that shows nothing else reads the payments at once, and offers no new payment there', async () => {
+  call.mockResolvedValueOnce(ok({ ...held, can_place_hold: true }) as never);
+  await render(<TripFareFollowup tripId={trip} open/>);
+  expect(await screen.findByText('Funds held')).toBeTruthy();
+  expect(reads()).toBe(1);
+  expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Place fare hold/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Withdraw fare permission/ })).toBeTruthy();
+});
+
 describe('a payment that was started and has no outcome yet', () => {
   const started = { ...held, capture_pending: true };
   const STARTED = /was started and its outcome is not confirmed yet/, WITHDRAW = /^Withdraw fare permission/;
@@ -184,7 +194,7 @@ describe('a payment that was started and has no outcome yet', () => {
 });
 
 describe('a held payment that cannot be taken', () => {
-  const because = (capture_blocked: string, more: object = {}) => ({ ...held, captured: 0, refunded: 0, can_capture: false, capture_blocked, ...more });
+  const because = (capture_blocked: string, more: object = {}) => ({ ...held, captured: 0, refunded: 0, can_capture: false, hold: 'held', capture_blocked, ...more });
   const ENDS = ' Withdraw your permission below to release the hold.', ASK = ' You can ask to cancel this payment below.', WAIT = ' It stays pending until its outcome is confirmed.';
   const CHANGED = '. What was agreed has changed since you approved it.';
   const NOT_NOW = " now. An approval may be missing, somebody's plans may have changed, or the plan may be closed.";
@@ -200,6 +210,8 @@ describe('a held payment that cannot be taken', () => {
     ['terms_changed', {}, 'You cannot pay this' + CHANGED + ENDS],
     ['expired', {}, 'You cannot pay this. The time for it has passed.' + ENDS],
     ['not_now', {}, 'You cannot pay this' + NOT_NOW + ENDS],
+    ['not_now', { hold: undefined }, 'You cannot pay this' + NOT_NOW + ' You can withdraw your permission below.'], // an older server, whose withdrawal releases nothing
+    ['unavailable', {}, 'You cannot pay this right now. Payments are being updated. Nothing was taken by this. Try again later. '],
     ['terms_changed', { capture_pending: true, can_request_cancel: true }, 'You cannot try this again' + CHANGED + ASK],
     ['not_now', { capture_pending: true, can_request_cancel: true }, 'You cannot try this again' + NOT_NOW + ASK],
     ['terms_changed', { capture_pending: true, cancel_requested: true, can_request_cancel: false }, 'You cannot try this again' + CHANGED + WAIT],
@@ -211,6 +223,18 @@ describe('a held payment that cannot be taken', () => {
     expect(!!screen.queryByText(/It may still go through\./)).toBe('capture_pending' in more);
     expect(!!screen.queryByRole('button', { name: /^Ask to cancel this payment/ })).toBe('can_request_cancel' in more && more.can_request_cancel === true);
     expect(!!screen.queryByRole('button', { name: /^Request release of fare hold/ })).toBe('can_void' in more);
+  });
+
+  it('says before a withdrawal that it ends a payment which was sent, and only then', async () => {
+    const ENDS_IT = 'Withdrawing ends the payment you started for these fares. It cannot be started again for them.', row = { ...held, captured: 0, refunded: 0, can_capture: false };
+    const { captured: _, refunded: __, ...unread } = row;
+    for (const [sent, shown] of [[row, true], [{ ...unread, state: 'reconciling' }, true], [{ ...row, state: 'pending' }, true], [{ ...unread, state: 'authorized_by_payer' }, false], [{ ...unread, state: 'expired' }, false],
+      [{ ...row, withdrawn: true }, false], [{ ...row, capture_pending: true }, false], [{ ...row, state: 'canceled' }, false], [captured, false]] as const) {
+      await open(sent);
+      await screen.findByText(/^Test transit · Fare/);
+      expect([sent.state, !!screen.queryByText(ENDS_IT)]).toEqual([sent.state, shown]);
+      await screen.unmount();
+    }
   });
 
   it('is offered again once the record allows it, and a reason this version does not know does not hide the history', async () => {
@@ -276,7 +300,7 @@ describe('asking to cancel a payment that was started', () => {
   it('a withdrawn permission and a hold that is still being released are two statements', async () => {
     await open({ ...held, captured: 0, refunded: 0, can_capture: false, withdrawn: true, hold: 'releasing' });
     expect(await screen.findByText('Permission withdrawn')).toBeTruthy();
-    expect(screen.getByText('The hold is not confirmed as released yet. We keep asking the card processor to release it.')).toBeTruthy();
+    expect(screen.getByText('The hold is not confirmed as released yet. Until then the amount may stay reserved.')).toBeTruthy();
     expect(screen.getByText('Funds held')).toBeTruthy();
   });
 

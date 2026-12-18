@@ -65,7 +65,7 @@ it('keeps the payment warning after withdrawing shared constraints and refreshin
 });
 it.each([
   ['released', 'The hold on your funds was released.'],
-  ['releasing', 'The hold on your funds is not confirmed as released yet. We keep asking for it.'],
+  ['releasing', 'The hold on your funds is not confirmed as released yet. Until then the amount may stay reserved.'],
   ['unknown', 'We could not check whether funds are still held. Check your fare payment history.'],
   ['something newer', 'We could not check whether funds are still held. Check your fare payment history.'],
 ])('a confirmed withdrawal states the hold (%s) apart from the permission', async (hold, text) => {
@@ -107,6 +107,29 @@ it.each([['Withdraw share approval', true], ['Decline proposed share', false]])(
   expect(await screen.findByText(/This was not confirmed. Your payment was already started and may go through/)).toBeTruthy();
   expect(screen.queryByText(/Review the latest terms before deciding again/)).toBeNull();
   expect(screen.queryByText('Share approval withdrawn')).toBeNull();
+  expect(write()).toHaveLength(1);
+});
+const ENDS_IT = 'Withdrawing or declining ends the payment you started for these fares. It cannot be started again for them.';
+const ENDED = 'Your payment for these fares has ended and cannot be started again. Paying for this review takes new fares.';
+it.each([[{payment_sent:true}, true], [{payment_sent:false}, false], [{}, false]])('%j: says before a withdrawal that it ends a payment which was sent', async (more, shown) => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:true, ...more}));
+  await open();
+  expect(await screen.findByRole('button', {name:'Withdraw share approval'})).toBeTruthy();
+  expect(!!screen.queryByText(ENDS_IT)).toBe(shown);
+});
+it.each([[false, false], [true, true]])('a payment that ended is said, and its approval is not offered again (approved %s)', async (payment_approved, reapprove_payment) => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved, reapprove_payment, payment_sent:false, payment_ended:true}));
+  await open();
+  expect(await screen.findByText(ENDED)).toBeTruthy();
+  for (const name of ['Approve my proposed share','Approve my replacement share']) expect(screen.queryByRole('button', {name})).toBeNull();
+  expect(screen.getByRole('button', {name:'Approve my attendance'})).toBeTruthy();
+});
+it('an approval refused because the payment ended says that, and not to try again', async () => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head))
+    .mockResolvedValueOnce({ok:false, status:409, json:async () => ({error:'conflict', message:'ended', reason:'payment_ended'})} as never).mockResolvedValueOnce(ok({...head, payment_ended:true}));
+  await open(); await tap('Approve my proposed share');
+  expect((await screen.findAllByText(ENDED)).length).toBe(2);
+  expect(screen.queryByText(/before deciding again|may go through/)).toBeNull();
   expect(write()).toHaveLength(1);
 });
 it('keeps its own wording for a refusal that has another reason', async () => {

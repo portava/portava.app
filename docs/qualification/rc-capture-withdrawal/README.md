@@ -83,6 +83,7 @@ payer approved with what the review says now, as the claim does (F31):
 | `terms_changed` | The review carries other terms: limits shared again, the split changed, the fares quoted again, the whole review taken back | Yes |
 | `expired` | The deadline passed | Yes |
 | `not_now` | An approval is missing, somebody's calendar moved, or the review cannot be read: replaced, the trip closed, or a block or suspension in the party | Not always, so it is not called final |
+| `unavailable` | 4395 is not installed yet, so every claim would be refused | No |
 
 The payer also reads what ends the hold: it expires, the payer withdraws, or the carrier releases
 it. The wording for `not_now` does not say which cause it is, because one of them is that
@@ -113,14 +114,28 @@ refused. No answer, or "no such payment", proves nothing, and the payment stays 
 | Who | Can | Cannot |
 | --- | --- | --- |
 | The payer | Ask to cancel a payment that is being taken, as often as they like | Undo it: the same booking is not charged again |
-| An operator (administrator) | List payments without an outcome (`GET /admin/trail-payments`), and ask to cancel one under a case reference. Who asked first, and the case, stay on record | Declare an outcome, or end a payment that nobody withdrew or started taking |
-| Either of them | | Cancel a payment whose reference never came back. It is listed with `linked: false`, and ends when its webhook arrives (K6) |
+| An operator (administrator) | List payments without an outcome (`GET /admin/trail-payments`), and ask to cancel one under a case reference: one that is being taken, one that was withdrawn, or one that can't be taken any more because the trip, the review, its terms, its time or the payer's place ended (`over: true`, K19) | Declare an outcome, or end a payment that is still permitted and can still be taken |
+
+The payment keeps who asked first and under which case. The admin access log has every read of the list
+and every request, refused ones too.
+
+**A payment the processor never answered about.** Its creation may or may not have happened, so there is
+no reference to cancel by. Once the permission has ended, the creation is repeated under the same key,
+which gives the same payment, and that is cancelled (K6). Such a payment was never confirmed, so it holds
+no money. It is listed with `linked: false` until then.
+
+**A withdrawal after the payment was sent is final for those fares.** One payment belongs to one booking
+and one payer, and a cancelled one can't be charged again. So the review says so before the withdrawal
+(`payment_sent`), refuses a new approval of the same fares afterwards with `payment_ended` (409), and
+shows that instead of the button. Fares that are quoted again have a payment of their own (K20).
 
 **A withdrawal releases the hold.** All four withdrawals end the permission of what was already sent
 to the processor and ask for the release at once. If that fails, or a hold lands after the withdrawal,
 the next one to see it releases it: the worker that placed it, the webhook, or the sweep (K7 to K10).
 Two workers can do this at once: each uses its own key, the processor cancels once, and both read the
 same result back. A failed release is tried again after 30 seconds, and then less often, at least once an hour.
+Each payment has 15 seconds in a run, so one that never answers holds up no other (K9). The reason why one
+was not released is logged, and `/healthz/schedulers` shows how many are left and since when.
 
 **Four facts, each told by itself.**
 
@@ -138,11 +153,17 @@ same result back. A failed release is tried again after 30 seconds, and then les
 | Take back the whole review | `payment: "capture_started"`, as since 4385 |
 | Leave the review (`withdraw_attendance`, `decline_attendance`) | `payment: "pending"` or `"unknown"` |
 | Replace the review | `previous_payment: "pending"` or `"unknown"`. The old payment stays in the payment history and is settled there |
-| Cancel, archive or delete the trip | Header `X-Trail-Payment: pending` or `unknown` for the person acting. Other payers get a push notification |
-| Be removed from the trip | A push notification |
+| Cancel, archive or delete the trip, also by editing its status | Header `X-Trail-Payment: pending` or `unknown` for the person acting |
+| Be removed from the trip | |
+
+Every payer of such a payment gets a notice in the app, the person acting too, because an older app does
+not read the header. It stays there whatever happens to the push. Everyone but the person acting also gets
+the push. The hourly limit on trip pushes does not hold it back, quiet hours do. Both open
+`/trip-payments/<trip>`, a screen that needs neither the trip nor a place on it. An older app opens the trip.
 
 `unknown` means that the payments could not be read, and the person acting is told that rather than
-nothing. The other payers cannot be named then, so nobody else is notified and the server logs it. No
+nothing. The other payers cannot be named then, so nobody else is notified and the server logs it. Without
+4395 the same holds for the other payers, and the person acting hears what 4385 can say about their own. No
 wording says cancelled, refunded or released for a payment that is none of these.
 
 ### Scope
@@ -219,6 +240,11 @@ the processor's file, not from what a worker says.
 | An earlier quote of the same request | K11: it blocks both payment answers of the review, and not the new quote's own permission |
 | A replaced review, and no second charge | K12 |
 | Leaving, and a whole withdrawal with two payments | K13, K14 |
+| A payment whose creation was never answered | K6: created again under the same key, then cancelled |
+| A processor that never answers about one payment | K9: the others are released in the same run |
+| A payment that can't be taken any more, without a withdrawal | K19: the trip, the review, the payer's place or the time ended. No capture after the time, and the operator can end it |
+| The same fares approved again after the withdrawal | K20: refused with the reason, and new fares work |
+| Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
 | Old implementation still wrong | N1, N2, S2 |
 
@@ -228,16 +254,17 @@ unresolved is worked out from what the schedule did and from the recorded outcom
 database's own answer is compared with that.
 
 `src/test/trailPaymentNotice.test.ts` and `tripsExpansion.test.ts` cover what the trip and review
-routes say about a payment, who is notified, who may use the operator's routes, and the sweep's clock.
+routes say about a payment, who is notified and how that is stored, who may use the operator's routes and
+what the access log keeps, and the sweep's clock.
 
 In the app, `TrailFarePayments.component.test.tsx` and `WholeTrailReviews.component.test.tsx`
 cover what the payer reads: a started payment, a withdrawal refused because of it at each
 button, any other refusal, each reason why a held payment is not offered, a release that met a
 payment already taken, a request to cancel and each answer to it, and the hold apart from the
-payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a payment is open.
+payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a payment is open, and
+`tripPayments.component.test.tsx` the screen that the notice opens.
 
-Nine deliberate faults in 4395 and nine in the server code were each caught by at least one of
-these tests.
+Deliberate faults, 14 in 4395 and 15 in the server code, were each caught by at least one of these tests.
 
 ## Run it
 
@@ -299,10 +326,13 @@ payments on any other than the synthetic one.
   "pending". The payer can ask to cancel it.
 - A payment that ended by a withdrawal is not charged again: a payment belongs to one booking and
   one payer. To pay after all, the booking has to be quoted as a new one.
-- A payment whose reference never came back cannot be cancelled by anybody. It stays pending and
-  listed until its webhook arrives.
-- The app cannot open the payment history of a trip that was deleted, or archived. The notice at that moment
-  and the operator's list still cover such a payment.
+- A payment whose creation the processor refuses for good, each time it is repeated, can't be cancelled
+  by anybody. It stays pending and listed until the processor says something about it.
+- A plain hold on a trip or review that ended, which nobody withdrew, is not released by itself and nobody
+  is told about it. The operator's list has it, and an operator can have it released. Whether that should
+  happen by itself is an open question to the owner.
+- The screen for such payments opens from the notice. There is no other way to it in the app once the
+  trip is gone.
 - The sweep runs in every API process, one batch of 20 a minute in each.
 - 4385 and 4395 pin the definitions they replace. A later migration that changes the same two
   functions has to be rolled back first.

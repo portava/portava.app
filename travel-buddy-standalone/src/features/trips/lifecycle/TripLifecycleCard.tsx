@@ -8,17 +8,14 @@
  * complete, unless the screen already offers it). Each action is confirmed,
  * sent once with a key minted for that confirmation, and reported as the
  * server answered it: done, refused by name (a kernel refusal keeps its
- * reason), or not reached — with a retry that reuses the same key. When the
- * owner's own Trail payment is still pending, that is said as well, apart from
- * the trip's own outcome: in an alert, because the screen may close.
+ * reason), or not reached — with a retry that reuses the same key. The owner's own pending Trail payment is said apart, in an alert: the screen may close.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable, Alert } from 'react-native';
 import { Archive, Ban, Trash2, CheckCircle2, CloudOff, Flag } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { TRAIL_PAYMENT_TEXT, TRAIL_PAYMENT_TITLE } from '../shared/trailPaymentNotice.ts';
-import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
+import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { TRAIL_PAYMENT_TEXT, TRAIL_PAYMENT_TITLE } from '../shared/trailPaymentNotice.ts';
 import {
   lifecycleActions, runLifecycleAction, fetchTripLifecycle, lifecycleLabel, ACTION_COPY,
   type LifecycleAction, type TripLifecycleRead,
@@ -35,8 +32,7 @@ interface Props {
   /** Test seams. */
   load?: typeof fetchTripLifecycle;
   act?: typeof runLifecycleAction;
-  confirm?: (title: string, body: string, destructive: boolean) => Promise<boolean>;
-  notify?: (title: string, body: string) => void;
+  confirm?: (title: string, body: string, destructive: boolean) => Promise<boolean>; notify?: (title: string, body: string) => void;
 }
 
 function alertConfirm(title: string, body: string, destructive: boolean): Promise<boolean> {

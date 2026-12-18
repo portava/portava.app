@@ -83,6 +83,8 @@ async function reply(res: Response, pending: ReturnType<typeof read>) {
   const result = await pending;
   if (!result || result.error === 'forbidden') return sendError(res, 'forbidden', 'This itinerary is unavailable');
   if (result.error === 'capture_started') return captureStarted(res);
+  // 4395: these fares had a payment that was withdrawn or cancelled. It cannot be started again, so approving it would lead nowhere.
+  if (result.error === 'payment_ended') return sendError(res, 'conflict', 'Your payment for these fares has ended and cannot be started again. It takes new fares to pay for this review.', { reason: 'payment_ended' });
   if (result.error) return sendError(res, 'conflict', 'The reviewed itinerary changed');
   res.json(result);
 }

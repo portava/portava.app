@@ -87,7 +87,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `6818e41789f4b009d4463318f892baa65bf8bdac45777c6fa67c132fcd9e6375` for 4395. The preflight
+   `32c04fdb6f7e75497f278909fc09f2683e6efee7f87b91d60276464e1ce74d6f` for 4395. The preflight
    does not read these rows. Without 4395's, new processes refuse every hold and capture, so install
    it too. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
@@ -112,19 +112,25 @@ Two things it still gets wrong, so do not leave one running and do not start one
   capture. The payer can then capture it or ask to cancel it, or wait for the carrier or the processor.
 
 A process from between 4385 and 4395 may keep running while 4395 is installed. It leaves the hold in
-place after a withdrawal, and a newer process releases that within a minute or so.
+place after a withdrawal, and a newer process releases that within a minute or so. The same goes for a
+review withdrawal that was confirmed before 4395, or while it was being installed: it left the payment's
+permission standing. The migration ends that permission for everything on record, and every run of the
+sweep does it for what came after.
 
 ## Rolling back 4395
 
 1. Close `authorize`, `place_hold` and `capture`, as in step 1 above. Keep one new process running:
    its sweep releases what is still held.
-2. Run the preflight until it says `ready`. It refuses while a capture is on its way, and while a
-   payment whose permission ended has no outcome on record. An operator can ask to cancel each one
-   (`GET` and `POST /admin/trail-payments`). One without a `processor_intent` can only be ended by
-   its webhook.
+2. Run the preflight until it says `ready`. It refuses while a capture is on its way, while a payment
+   whose permission ended has no outcome on record, and while a withdrawn payment's permission still
+   stands (the sweep ends that within a minute). An operator can ask to cancel each one (`GET` and
+   `POST /admin/trail-payments`). One without a `processor_intent` was never answered by the
+   processor: the sweep repeats its creation under the same key and then cancels it. If the processor
+   refuses that for good, only the processor's own word ends it, through its webhook.
 3. Stop every API process, run the preflight once more, and run
-   `db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql`. It checks the same things
-   again and takes its lock at once or fails at once.
+   `db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql`. It refuses for the same three
+   reasons and takes its lock at once or fails at once. The one difference: it ends a standing
+   permission itself, and then refuses because that payment has no outcome yet.
 4. Start new processes. They open, hold and capture nothing while 4395 is missing. Withdrawals, the
    payment history, releases through the carrier, refunds and webhooks work as they did with 4385 alone.
    A payer's request to cancel, the operator's list and the sweep do not.

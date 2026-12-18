@@ -28,7 +28,7 @@ import {
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName } from "../lib/publicIdentity.js";
 import { truncateDisplayName } from "../lib/displayName.js";
 import {
@@ -589,7 +589,7 @@ router.patch("/trips/:tripId/settings", async (req, res) => {
 
   await logActivity(sc, tripId, user.id, "trip_updated", { fields: Object.keys(patch) });
 
-  res.json(toAuthorizedTripView(updated as any));
+  await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(toAuthorizedTripView(updated as any));
 });
 
 // ===========================================================================

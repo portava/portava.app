@@ -13,7 +13,7 @@ export const TRAIL_PAYMENT_TITLE: Record<TrailPaymentNotice, string> = {
 };
 export const TRAIL_PAYMENT_TEXT: Record<TrailPaymentNotice, string> = {
   pending: 'Your Trail payment is still pending and may still go through. It was not cancelled or refunded.',
-  unknown: 'We could not check your Trail payments. One that was already started may still go through. Nothing was cancelled or refunded.',
+  unknown: 'We could not check your Trail payments. One that was already started may still go through. This did not cancel or refund any payment.',
 };
 /** Only the two words the server uses. Anything else says nothing. */
 export const trailPaymentNotice = (value: unknown): TrailPaymentNotice | undefined =>

@@ -68,9 +68,7 @@ interface State {
   route_stops: any[];
   route_legs: any[];
   plan_editors: any[];
-  rpcCalls: Array<{ name: string; args: any }>;
-  /** Trips asked about a removed member's pending Trail payment (4395). A read, kept apart from the commands counted above. */
-  paymentReads: string[];
+  rpcCalls: Array<{ name: string; args: any }>; /** Trips asked about a removed member's pending Trail payment (4395). A read, kept apart from the commands counted here. */ paymentReads: string[];
   rpcFail: boolean;
 }
 
@@ -125,8 +123,7 @@ function baseState(kernelOn: boolean): State {
     route_stops: [],
     route_legs: [],
     plan_editors: [],
-    rpcCalls: [],
-    paymentReads: [],
+    rpcCalls: [], paymentReads: [],
     rpcFail: false,
   };
 }

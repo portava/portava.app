@@ -3,11 +3,12 @@
 --
 -- What comes back: a capture that was claimed and never sent waits for the carrier again, and a
 -- withdrawal in the review no longer ends the permission of a payment already sent to the processor.
+-- An approval of a payment that ended is accepted again, although the payment cannot be started again.
 --
--- Stop the payment workers first. Refused while a payment whose permission ended has no outcome on
--- record: nothing would release its hold once the list is gone. Let the sweep finish, or cancel each
--- one as an operator, and read it back. Payments the processor never confirmed creating are not on
--- that list, so they are refused too.
+-- Stop the payment workers first. Refused, as the preflight does, while one of these has no outcome on
+-- record: a payment whose permission ended, because nothing would release its hold once the list is
+-- gone, and a capture on its way, because the payer and the operator could not ask to cancel it any
+-- more. Let the sweep finish, or cancel each one as an operator, and read it back.
 --
 -- The columns are kept on purpose: they say who asked to cancel what, and 4395 reads them again if
 -- it returns.
@@ -16,16 +17,24 @@ SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.trail_fare_instructions IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 DO $guard$
-DECLARE held bigint; item record;
+DECLARE held bigint; taking bigint; item record;
 BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '99e5e2e165a7db8c965eed2862b7bf0fd7ce6d500859e5db2d3c9f68e5bbd15f'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'f6bef3d8e3fc56ba9e41ac562378ad59efb2bed85dffba0c54aa11c49e62db55')
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', '4efecff55b9db778c8a865cf18a63501d31eb16c37a0fad7660eed30551e189f')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
     END IF;
   END LOOP;
+  -- A process from before 4395 may have confirmed one more withdrawal without ending the permission.
+  PERFORM public.trail_fare_end_withdrawn();
+  SELECT count(*) INTO taking FROM public.trail_fare_instructions g
+   WHERE g.claimed_at IS NOT NULL AND g.capture_claimed_at IS NOT NULL AND NOT public.trail_fare_settled(g.id);
+  IF taking > 0 THEN
+    RAISE EXCEPTION '4395 rollback: Unresolved Trail fare captures: % payment(s) may have a capture on its way', taking
+      USING HINT = 'Stop the payment workers, then capture or cancel each one and read it back.';
+  END IF;
   SELECT count(*) INTO held FROM public.trail_fare_instructions g
    WHERE g.claimed_at IS NOT NULL AND g.withdrawn_at IS NOT NULL AND NOT public.trail_fare_settled(g.id);
   IF held > 0 THEN
@@ -43,6 +52,13 @@ BEGIN
   ($new$  PERFORM public.trail_fare_end_permission(actor,target,r.id);
 $new$),
   ($new$  IF op IN ('withdraw_payment','decline_payment') THEN PERFORM public.trail_fare_end_permission(actor,target,r.id); END IF;
+$new$),
+  ($new$  IF op IN ('approve','approve_payment') AND is_payer AND public.trail_fare_ended(actor,target,r.id,q.id) THEN
+   RETURN '{"error":"payment_ended"}';
+  END IF;
+$new$),
+  ($new$   'payment_sent',is_payer AND public.trail_fare_sent(actor,target,r.id),
+   'payment_ended',is_payer AND public.trail_fare_ended(actor,target,r.id,q.id),
 $new$)
  ) AS v(added) LOOP
   IF length(body)-length(replace(body,change.added,''))<>length(change.added) THEN
@@ -84,6 +100,11 @@ DROP FUNCTION public.trail_fare_due_releases(integer,uuid);
 DROP FUNCTION public.trail_fare_open_payments(uuid);
 DROP FUNCTION public.trail_fare_operator_cancel(uuid,uuid,text);
 DROP FUNCTION public.trail_fare_pending_payers(uuid);
+DROP FUNCTION public.trail_fare_unreleased();
+DROP FUNCTION public.trail_fare_end_withdrawn();
+DROP FUNCTION public.trail_fare_over(uuid);
+DROP FUNCTION public.trail_fare_ended(uuid,uuid,uuid,uuid);
+DROP FUNCTION public.trail_fare_sent(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_settled(uuid);
 
 DO $restored$

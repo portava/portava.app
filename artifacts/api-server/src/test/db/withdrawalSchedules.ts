@@ -147,7 +147,7 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
     const p = await heldPayment(w, await seat("other"), `Run ${++runs}`);
     const effects = () => processor.attempts(p.instruction).filter((a) => a.effect);
     let flying: { slow: Promise<unknown>; release: (how?: Release) => void } | null = null;
-    let terms: Pick<Booking, "version" | "quote" | "requote" | "share" | "agree"> = p.booking;
+    let terms: Pick<Booking, "read" | "version" | "quote" | "requote" | "share" | "agree"> = p.booking;
     /**
      * A capture was claimed and nothing on record says how it ended. Worked out here, from what this schedule did and
      * from the recorded outcomes, so that the database's own answer (`pending`) is compared with something else.
@@ -199,8 +199,10 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
         say(`released by the carrier${gone ? ", and the worker that asked is gone before the processor heard of it" : ": nothing left to send"}`);
       } else if (step.do === "change") {
         if (step.what === "quote") terms = await terms.requote();
-        await terms.share({ ben: 1200 }); await terms.agree();
-        say(`${step.what} changed, approved again`);
+        await terms.share({ ben: 1200 });
+        // With 4395, fares whose payment has ended cannot be approved again. Other fares can.
+        if ((await terms.read("ben")).payment_ended) { await assert.rejects(terms.agree(), /payment_ended/); say(`${step.what} changed, and the payment for these fares stays ended`); }
+        else { await terms.agree(); say(`${step.what} changed, approved again`); }
       }
       else if (step.do === "look") {
         const r = await p.row(other);
@@ -252,8 +254,8 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
       if (seen) assert.equal(again?.state === "captured", seen.can_capture, `offered ${seen.can_capture}, ${seen.capture_blocked ?? "not blocked"}:\n${story()}`);
     }
     if (await unresolved() && opts.settledBy) say(`the payer asks to cancel at the end: ${JSON.stringify(await p.act("request_cancel", other))}`);
+    if (opts.settledBy) assert.equal(await unresolved(), false, `the payer alone did not settle it:\n${story()}`);
     if (await unresolved()) say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
-    if (opts.settledBy) assert.ok(!log.at(-1)!.startsWith("released by the carrier"), `the payer alone did not settle it:\n${story()}`);
     assert.equal(await unresolved(), false, `still unresolved:\n${story()}`);
     await w.deliver(other, { duplicates: 1 });
     const captured = effects().length;
