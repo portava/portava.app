@@ -13,6 +13,34 @@ BEGIN;
 -- Rolling forward: re-apply 4347 and run the recovery. It finds what the
 -- previous worker acknowledged in between, because it compares the recorded
 -- disputes with the journal.
+--
+-- WHEN IT REFUSES, changing nothing
+--   a loss is owed          step 1 is not finished. The functions dropped here are the only thing that names an owed
+--                           loss, and 4320's recorder lets the previous worker acknowledge its next report.
+--   another recorder        the installed recorder is neither 4347's nor 4320's, so a later change owns it and would
+--                           be lost without a word.
+-- A held loss (conflicting reports, beyond the fare, or not what the journal holds) does not stop it: its reports and
+-- postings stay, and 4347 holds it again when it is back. It names how many there are.
+SET LOCAL lock_timeout = '3s';
+LOCK TABLE public.trail_fare_disputes IN SHARE ROW EXCLUSIVE MODE;
+DO $guard$
+DECLARE owed bigint; held text;
+BEGIN
+ IF coalesce((SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=to_regprocedure('public.trail_record_fare_dispute(text,jsonb)')),'')
+   NOT IN ('8a9f0676d134fec99a7dfd3741a3899a4e406c55328b61d3b6784fc6b6256df6','97ec6f6d795294c9396d66cfa7e7bb3964277757dea9e8edc205a649d15c801e') THEN
+  RAISE EXCEPTION 'ROLLBACK REFUSED (4347): trail_record_fare_dispute is neither 4347''s nor 4320''s';
+ END IF;
+ -- Already rolled back: there is nothing left to ask, and running this again changes nothing.
+ IF to_regprocedure('public.trail_fare_losses(uuid)') IS NULL THEN RETURN; END IF;
+ SELECT count(*) FILTER (WHERE status='owed') INTO owed FROM public.trail_fare_losses(NULL);
+ IF owed>0 THEN
+  RAISE EXCEPTION 'ROLLBACK REFUSED (4347): % lost fare dispute(s) owed and not booked',owed
+   USING HINT='Run src/scripts/recoverTrailChargebacks.ts until it reports nothing owed.';
+ END IF;
+ SELECT string_agg(h.status||'='||h.n,', ' ORDER BY h.status) INTO held
+  FROM (SELECT status,count(*) AS n FROM public.trail_fare_losses(NULL) WHERE status NOT IN ('owed','posted') GROUP BY status) h;
+ IF held IS NOT NULL THEN RAISE WARNING '4347 rollback: held for a person, and not listed again until 4347 is back: %',held; END IF;
+END $guard$;
 CREATE OR REPLACE FUNCTION public.trail_record_fare_dispute(provider text,p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 DECLARE link public.trail_fare_intent_links; fare public.trail_fare_instructions; at timestamptz;
@@ -47,5 +75,10 @@ GRANT EXECUTE ON FUNCTION public.trail_record_fare_dispute(text,jsonb) TO servic
 DROP FUNCTION IF EXISTS public.trail_post_fare_chargeback(jsonb);
 DROP FUNCTION IF EXISTS public.trail_unposted_fare_losses(text,integer);
 DROP FUNCTION IF EXISTS public.trail_fare_losses(uuid);
-DELETE FROM public.schema_migration_ledger WHERE filename='4347_trail_fare_chargeback_recovery.sql';
+DO $receipt$
+BEGIN
+ IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
+  DELETE FROM public.schema_migration_ledger WHERE filename='4347_trail_fare_chargeback_recovery.sql';
+ END IF;
+END $receipt$;
 COMMIT;

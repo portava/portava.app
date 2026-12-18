@@ -161,6 +161,14 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
   };
 
   return Object.freeze({
+    async booked(key: string): Promise<{ ok: true; value: boolean } | { ok: false }> {
+      try {
+        const { data, error } = await sc.from("payment_transactions").select("id").eq("scope", scope).eq("idempotency_key", key).maybeSingle();
+        return error ? { ok: false } : { ok: true, value: data !== null };
+      } catch {
+        return { ok: false };
+      }
+    },
     async post(posting: LedgerPosting): Promise<LedgerPostResult> {
       const entries: Array<{ accountId: string; amountMinor: number; entryReason: PaymentEntryReason }> = [];
       const netByAccount = new Map<string, number>();
