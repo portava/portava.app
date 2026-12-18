@@ -163,7 +163,7 @@ export class NotificationRouter {
       this.logAttempt(notification.id, userId, 'in_app', activeChannels.includes('in_app') ? 'sent' : 'suppressed'),
       // push
       activeChannels.includes('push')
-        ? this.sendPush(notification, userId)
+        ? this.sendPush(notification, userId, beforeDispatch !== undefined)
         : this.logAttempt(notification.id, userId, 'push', declinedStatus, unreadableReason),
       // telegraph — only dispatched when the channel is active after preference filtering
       activeChannels.includes('telegraph')
@@ -180,7 +180,7 @@ export class NotificationRouter {
     for (const result of results) if (result.status === 'rejected' && result.reason instanceof UnconfirmedPushRetry) throw result.reason;
   }
 
-  private async sendPush(notification: NotificationRow, userId: string): Promise<void> {
+  private async sendPush(notification: NotificationRow, userId: string, audienceChecked = false): Promise<void> {
     try {
       // ── Admin kill switch ──────────────────────────────────────────────────
       // push_notifications_enabled is a CAPABILITY gate: true = push on.
@@ -371,8 +371,9 @@ export class NotificationRouter {
         const queued = await retryQueue.enqueue({
           notificationId:     notification.id,
           userId,
-          tokens:             tokens as string[],
+          tokens:             pushResult.retryTokens ?? (tokens as string[]),
           payload:            pushPayload,
+          audienceChecked, outcomeUnknown: pushResult.outcomeUnknown,
           deliveryAttemptId:  attemptId, retryAfterMs: pushResult.retryAfterMs,
           lastError:          'transient failure on initial attempt',
         });

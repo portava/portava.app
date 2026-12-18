@@ -95,6 +95,8 @@ export interface IncomingPushDeps {
     eventType: "call.incoming";
     sourceType: "call";
     sourceId: string;
+    /** The caller, so a late retry can see that the callee has since blocked them. */
+    actorId: string;
     params: Record<string, string>;
   }) => Promise<void>;
 }
@@ -134,6 +136,7 @@ export async function deliverIncomingCallPush(
     eventType: "call.incoming",
     sourceType: "call",
     sourceId: session.id,
+    actorId: session.startedBy,
     params: {
       actor: callerLabel,
       callKind: session.callType === "video" ? "video call" : "call",

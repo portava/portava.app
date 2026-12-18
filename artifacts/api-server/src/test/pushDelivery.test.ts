@@ -30,6 +30,7 @@ import http from "node:http";
 import express from "express";
 
 import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS } from "../lib/push.js";
+import { RETRY_RATE_LIMITED_SAFETY_PUSH, _setTestRetryRateLimited } from "../lib/push.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
@@ -1183,7 +1184,7 @@ describe("sendPushNotification — a provider that does not answer in time", () 
     let signal: AbortSignal | undefined;
     _setTestFetch((_url, init) => { signal = init?.signal ?? undefined; return new Promise<Response>(() => {}); });
     const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
-    assert.deepEqual(result, { sent: 0, errors: [], retryable: true });
+    assert.deepEqual(result, { sent: 0, errors: [], retryable: true, outcomeUnknown: true });
     assert.equal(signal?.aborted, true, "the request itself is cancelled, not only abandoned");
   });
 
@@ -1254,5 +1255,56 @@ describe("sendPushNotification — a 2xx reply without a ticket for every messag
     reply({ data: [{ status: "ok", id: "t1" }, { status: "ok", id: "t2" }] });
     const result = await sendPushNotification(TWO, { title: "t", body: "b" });
     assert.deepEqual([result.sent, result.unconfirmed, pushEvidence(result).pushTicketAccepted], [2, undefined, true]);
+  });
+});
+
+describe("sendPushNotification — one limit for the whole provider exchange, and rate-limited messages", () => {
+  afterEach(() => { _setTestFetch(null); _setTestPushTimeoutMs(null); _setTestRetryRateLimited(null); });
+
+  it("headers that arrive late leave the body only the rest of the one limit, and the request is aborted", async () => {
+    _setTestPushTimeoutMs(60);
+    let aborted = false;
+    const started = Date.now();
+    _setTestFetch((async (_url: unknown, init: { signal: AbortSignal }) => {
+      init.signal.addEventListener("abort", () => { aborted = true; });
+      await new Promise((r) => setTimeout(r, 40));
+      return { ok: true, status: 200, json: () => new Promise(() => {}) };
+    }) as never);
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    const took = Date.now() - started;
+    assert.deepEqual(result, { sent: 1, errors: [], unconfirmed: true }, "the request was accepted; only the tickets are missing");
+    assert.ok(took < 110, `ended after ${took} ms: one limit of 60 ms, not one for the headers and another for the body`);
+    assert.equal(aborted, true, "the connection is not left open");
+  });
+
+  const limited = async () => new Response(JSON.stringify({ data: [
+    { status: "ok", id: "t-1" },
+    { status: "error", message: "rate", details: { error: "MessageRateExceeded" } },
+  ] }), { status: 200 });
+  const TOKENS = ["ExponentPushToken[one]", "ExponentPushToken[two]"];
+
+  it("as shipped, a rate-limited safety push is not retried either (the existing pinned behaviour)", async () => {
+    assert.equal(RETRY_RATE_LIMITED_SAFETY_PUSH, false);
+    _setTestFetch(limited);
+    const result = await sendPushNotification(TOKENS, { title: "T", body: "B", data: { category: "safe_return", priority: "urgent" } });
+    assert.equal(result.retryable, undefined);
+  });
+
+  it("with the setting on, a safety push the provider rate-limited asks for a retry of that address only", async () => {
+    _setTestFetch(limited);
+    _setTestRetryRateLimited(true);
+    const result = await sendPushNotification(TOKENS, { title: "T", body: "B", data: { category: "safe_return", priority: "urgent" } });
+    assert.equal(result.sent, 1);
+    assert.equal(result.retryable, true);
+    assert.deepEqual(result.retryTokens, [TOKENS[1]]);
+    assert.equal(result.outcomeUnknown, undefined, "a definite refusal: sending again cannot duplicate");
+  });
+
+  it("with the setting on, an ordinary push the provider rate-limited is still not retried", async () => {
+    _setTestFetch(limited);
+    _setTestRetryRateLimited(true);
+    const result = await sendPushNotification(TOKENS, { title: "T", body: "B", data: { category: "trips", priority: "normal" } });
+    assert.equal(result.retryable, undefined);
+    assert.equal(result.retryTokens, undefined);
   });
 });

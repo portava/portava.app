@@ -90,12 +90,12 @@ export async function sendPushWithRetry(
         userId: r.userId,
         tokens,
         payload,
-        deliveryAttemptId: null, retryAfterMs: result.retryAfterMs,
+        deliveryAttemptId: null, retryAfterMs: result.retryAfterMs, outcomeUnknown: result.outcomeUnknown,
         lastError: "transient failure on initial attempt",
       });
     }
-    // Each enqueue reports its own confirmation or failure.
-    return result;
+    // Each enqueue reports its own confirmation or failure. Fall through: the requests
+    // that did get an answer may still have named dead addresses to clear.
   }
 
   // Clear tokens Expo reports as permanently dead so we stop pushing to them.

@@ -16,7 +16,7 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "./logger.js";
-import { pushEvidence, sendPushNotification, type PushPayload } from "./push.js";
+import { pushEvidence, pushRetryClass, sendPushNotification, type PushPayload, type PushRetryClass } from "./push.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { isFlagEnabled } from "./featureFlags.js";
@@ -137,12 +137,42 @@ function providerWait(retryAfterMs: number | undefined): number {
  * is the one place they live.
  */
 export const PUSH_USEFUL_FOR_MS: Readonly<Record<string, number>> = {
-  "call.incoming": 60 * 1_000,
+  // A call stops ringing after 45 seconds.
+  "call.incoming": 45 * 1_000,
   default: 60 * 60 * 1_000,
 };
 
-function stillUseful(payload: PushPayload | undefined, queuedAt: unknown, now: string): boolean {
-  const queued = typeof queuedAt === "string" ? Date.parse(queuedAt) : NaN;
+export { pushRetryClass, type PushRetryClass };
+
+/**
+ * NOT DECIDED, ONE SETTING PER CLASS. When no reply came back from the
+ * provider (network error, or the request limit ran out) the push may already
+ * have been accepted. `true` sends it again and risks a duplicate; `false`
+ * ends it with the outcome recorded as unknown. Both are `true` because that
+ * is what the server did before this setting existed. The owner decides.
+ */
+export const RESEND_WHEN_ACCEPTANCE_UNKNOWN: Readonly<Record<PushRetryClass, boolean>> = {
+  safety: true,
+  other: true,
+};
+
+export const OUTCOME_UNKNOWN = "outcome unknown: the provider may have accepted this push";
+
+/**
+ * A safety push that the provider definitely refused for now (429, 5xx,
+ * MessageRateExceeded) is asked again until its useful time runs out, not
+ * three times: an outage of a few minutes must not lose it. Seconds before
+ * each further attempt; the last value repeats.
+ */
+const SAFETY_RETRY_DELAYS_SECONDS = [5, 15, 30, 60, 120, 300] as const;
+
+function hasOwnUsefulTime(payload: PushPayload | undefined): boolean {
+  const kind = (payload?.data as { eventType?: unknown } | undefined)?.eventType;
+  return typeof kind === "string" && kind !== "default" && Object.hasOwn(PUSH_USEFUL_FOR_MS, kind);
+}
+
+function stillUseful(payload: PushPayload | undefined, since: unknown, now: string): boolean {
+  const queued = typeof since === "string" ? Date.parse(since) : NaN;
   if (!Number.isFinite(queued)) return true;
   const kind = (payload?.data as { eventType?: unknown } | undefined)?.eventType;
   const limit = (typeof kind === "string" && Object.hasOwn(PUSH_USEFUL_FOR_MS, kind) ? PUSH_USEFUL_FOR_MS[kind] : undefined)
@@ -151,6 +181,7 @@ function stillUseful(payload: PushPayload | undefined, queuedAt: unknown, now: s
 }
 
 interface RetryNotice {
+  created_at?: string | null;
   user_id: string; actor_id?: string | null; category?: string | null; source_type?: string | null; source_id?: string | null;
   dismissed_at?: string | null; expires_at?: string | null;
 }
@@ -168,6 +199,10 @@ function audienceStillAllowed(db: SupabaseClient, notice: RetryNotice): Promise<
   }, {});
 }
 
+let _testAlarmFn: ((fields: Record<string, unknown>, message: string) => void) | null = null;
+/** @internal Only call from tests. Pass null to restore the logger. */
+export function _setTestRetryAlarm(fn: typeof _testAlarmFn): void { _testAlarmFn = fn; }
+
 let _testAudienceFn: ((db: SupabaseClient, notice: RetryNotice) => Promise<boolean>) | null = null;
 /** @internal Only call from tests. Pass null to restore the real audience readers. */
 export function _setTestRetryAudience(fn: typeof _testAudienceFn): void { _testAudienceFn = fn; }
@@ -178,19 +213,35 @@ export function _setTestRetryAudience(fn: typeof _testAudienceFn): void { _testA
  * when the notice or the audience cannot be read, so the caller counts the
  * attempt and tries again instead of sending blind.
  */
-async function noticeStillCurrent(db: SupabaseClient, notificationId: string, now: string): Promise<string | null> {
+async function noticeStillCurrent(
+  db: SupabaseClient, notificationId: string, now: string, askAudience: boolean,
+): Promise<{ stop: string | null; createdAt: string | null }> {
   const GONE = "notice dismissed, expired or gone before the retry";
   const { data, error } = await db.from("notifications")
-    .select("id, user_id, actor_id, category, source_type, source_id, dismissed_at, expires_at").eq("id", notificationId).maybeSingle();
+    .select("id, user_id, actor_id, category, source_type, source_id, created_at, dismissed_at, expires_at").eq("id", notificationId).maybeSingle();
   if (error) throw new Error("push retry: notice state unreadable");
   const notice = data as RetryNotice | null;
-  if (!notice || notice.dismissed_at) return GONE;
-  if (notice.expires_at && Date.parse(notice.expires_at) <= Date.parse(now)) return GONE;
-  if (!notice.user_id) return null;
-  return await (_testAudienceFn ?? audienceStillAllowed)(db, notice) ? null : "recipient may no longer receive this notice";
+  if (!notice || notice.dismissed_at) return { stop: GONE, createdAt: null };
+  const createdAt = notice.created_at ?? null;
+  if (notice.expires_at && Date.parse(notice.expires_at) <= Date.parse(now)) return { stop: GONE, createdAt };
+  if (!askAudience || !notice.user_id) return { stop: null, createdAt };
+  const allowed = await (_testAudienceFn ?? audienceStillAllowed)(db, notice);
+  return { stop: allowed ? null : "recipient may no longer receive this notice", createdAt };
 }
 
+/** A read that failed before anything was sent. The row goes back without using up an attempt. */
+class RetryCheckUnreadable extends Error {}
+
 export interface EnqueueOpts {
+  /**
+   * True when the first dispatch asked the audience check (the internal send
+   * path). A retry asks it again. False or absent for producers that route a
+   * notice directly: there a safety retry must not refuse somebody the first
+   * dispatch reached.
+   */
+  audienceChecked?: boolean;
+  /** True when the first send got no reply, so the provider may already have accepted it. */
+  outcomeUnknown?: boolean;
   notificationId: string | null;
   userId: string;
   tokens: string[];
@@ -262,7 +313,9 @@ export class PushRetryQueue {
         notification_id:     opts.notificationId,
         user_id:             opts.userId,
         tokens:              opts.tokens,
-        payload:             opts.payload,
+        // The two markers travel in the stored payload; only title, body, data and
+        // the delivery options are ever sent to the provider.
+        payload:             { ...opts.payload, ...(opts.audienceChecked ? { audienceChecked: true } : {}), ...(opts.outcomeUnknown ? { outcomeUnknown: true } : {}) },
         attempt_count:       1,
         max_attempts:        MAX_ATTEMPTS,
         next_retry_at:       nextRetryAt,
@@ -383,17 +436,45 @@ export class PushRetryQueue {
       // id the router put in the payload is read as well.
       const carried = payload?.data?.notificationId;
       const noticeId = notificationId ?? (typeof carried === "string" && UUID.test(carried) ? carried : null);
-      if (!stillUseful(payload, item.created_at, getNow())) {
-        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, "queued too long ago to be worth sending");
+      const retryClass = pushRetryClass(payload);
+      // A safety retry is never stricter than its first dispatch: the audience is asked
+      // again only if the first dispatch asked it. Every other retry asks it.
+      const askAudience = payload?.audienceChecked === true || retryClass !== "safety";
+      let notice: { stop: string | null; createdAt: string | null } = { stop: null, createdAt: null };
+      if (noticeId) {
+        try { notice = await noticeStillCurrent(this.db, noticeId, getNow(), askAudience); }
+        catch (err) { throw new RetryCheckUnreadable(String(err)); }
+      }
+      // A kind with its own limit (a call rings for 45 s) is timed from when its notice was made,
+      // on the database's clock. Everything else is timed from when the retry was queued.
+      const since = hasOwnUsefulTime(payload) ? notice.createdAt ?? item.created_at : item.created_at;
+      if (!stillUseful(payload, since, getNow())) {
+        if (retryClass === "safety") {
+          (_testAlarmFn ?? logger.error.bind(logger))({ id, userId, notificationId: noticeId, attempt: prevAttemptCount },
+            "push retry: ALARM — a safety push ended undelivered because its useful time ran out");
+        }
+        await this.finalise(id, claim, "failed", deliveryAttemptId, prevAttemptCount, "queued too long ago to be worth sending");
         return;
       }
-      const stopped = noticeId ? await noticeStillCurrent(this.db, noticeId, getNow()) : null;
-      if (stopped) {
-        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, stopped);
+      if (notice.stop) {
+        await this.finalise(id, claim, "failed", deliveryAttemptId, prevAttemptCount, notice.stop);
+        return;
+      }
+      if (payload?.outcomeUnknown === true && !RESEND_WHEN_ACCEPTANCE_UNKNOWN[retryClass]) {
+        await this.finalise(id, claim, "failed", deliveryAttemptId, prevAttemptCount, OUTCOME_UNKNOWN, { pushOutcome: "unknown" });
+        return;
+      }
+      // The reads above take time. A worker that stalled past the stale threshold has
+      // lost its claim to another worker, which will send; this one must not.
+      const held = await this.db.from("push_retry_queue").select("id")
+        .eq("id", id).eq("status", "processing").eq("claim_nonce", claim).maybeSingle();
+      if (held.error || !held.data || (Array.isArray(held.data) && held.data.length === 0)) {
+        logger.warn({ id }, "push retry: claim no longer held before sending — nothing sent");
         return;
       }
       const doSend = _testSendPushFn ?? sendPushNotification;
-      const result = await doSend(sendable, payload as PushPayload);
+      const { audienceChecked: _a, outcomeUnknown: _o, ...sendPayload } = payload as PushPayload & { audienceChecked?: boolean; outcomeUnknown?: boolean };
+      const result = await doSend(sendable, sendPayload as PushPayload);
 
       // Clear any tokens that became permanently invalid since the item was enqueued
       // (DeviceNotRegistered = device gone; InvalidCredentials = always undeliverable).
@@ -427,16 +508,25 @@ export class PushRetryQueue {
         return;
       }
 
-      if (result.sent > 0 || (!result.retryable && result.errors.length === 0)) {
+      if ((result.sent > 0 && !result.retryable) || (!result.retryable && result.errors.length === 0)) {
         // Success (or all tokens had per-device errors — nothing to retry)
         await this.finalise(id, claim, "sent", deliveryAttemptId, newAttemptCount, undefined, pushEvidence(result));
         return;
       }
 
-      if (result.retryable && newAttemptCount < maxAttempts) {
+      // A definite refusal (429, 5xx, MessageRateExceeded) of a safety push is asked
+      // again until its useful time runs out; the age check at the next claim ends it.
+      const definite = result.retryable && !result.outcomeUnknown;
+      const untilUseless = definite && retryClass === "safety";
+      if (result.retryable && result.outcomeUnknown && !RESEND_WHEN_ACCEPTANCE_UNKNOWN[retryClass]) {
+        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, OUTCOME_UNKNOWN, { pushOutcome: "unknown" });
+        return;
+      }
+      if (result.retryable && (untilUseless || newAttemptCount < maxAttempts)) {
         // Still retryable and haven't exhausted attempts — re-queue
         const delayIdx = newAttemptCount - 1; // 0-based index into RETRY_DELAYS_SECONDS
-        const delaySec = RETRY_DELAYS_SECONDS[delayIdx] ?? RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 1];
+        const delays: readonly number[] = untilUseless ? SAFETY_RETRY_DELAYS_SECONDS : RETRY_DELAYS_SECONDS;
+        const delaySec = delays[delayIdx] ?? delays[delays.length - 1]!;
         // Single clock read — next_retry_at and updated_at derive from the same
         // instant so they can never disagree (split-clock risk).
         const nowMs = _testNowFn ? Date.parse(getNow()) : Date.now();
@@ -450,6 +540,9 @@ export class PushRetryQueue {
             next_retry_at: nextRetryAt,
             last_error:    "retryable failure",
             updated_at:    new Date(nowMs).toISOString(),
+            // Only the addresses the provider refused go again; the rest were accepted.
+            ...(result.retryTokens ? { tokens: result.retryTokens } : {}),
+            ...(result.outcomeUnknown && payload?.outcomeUnknown !== true ? { payload: { ...payload, outcomeUnknown: true } } : {}),
           })
           .eq("id", id).eq("status", "processing").eq("claim_nonce", claim);
 
@@ -461,6 +554,11 @@ export class PushRetryQueue {
       }
 
       // Exhausted all attempts
+      if (result.retryable && result.outcomeUnknown) {
+        await this.finalise(id, claim, "failed", deliveryAttemptId, newAttemptCount, OUTCOME_UNKNOWN, { pushOutcome: "unknown" });
+        logger.warn({ id, userId, notificationId, attempt: newAttemptCount }, "push retry: ended with the outcome unknown");
+        return;
+      }
       const lastErr = result.retryable
         ? `failed after ${newAttemptCount} attempts`
         : deadErrors.length > 0
@@ -473,6 +571,20 @@ export class PushRetryQueue {
         "push retry: exhausted all attempts — delivery failed",
       );
     } catch (err) {
+      if (err instanceof RetryCheckUnreadable) {
+        // Nothing was sent, so no attempt is used up. The age check ends a row that can never be read.
+        const nowMs = _testNowFn ? Date.parse(getNow()) : Date.now();
+        logger.warn({ id, userId }, "push retry: notice or audience unreadable — put back without counting an attempt");
+        const { error: putBackErr } = await this.db.from("push_retry_queue")
+          .update({
+            status: "queued", next_retry_at: new Date(nowMs + RETRY_DELAYS_SECONDS[1] * 1_000).toISOString(),
+            last_error: "could not check the notice or its audience; nothing sent", updated_at: new Date(nowMs).toISOString(),
+          })
+          .eq("id", id).eq("status", "processing").eq("claim_nonce", claim);
+        // Left in processing, the row is taken up again by stale recovery, which counts no attempt either.
+        if (putBackErr) logger.warn({ err: putBackErr, id }, "push retry: could not put the unchecked row back; stale recovery will");
+        return;
+      }
       logger.warn({ err, id, userId }, "push retry: unexpected error processing item");
 
       if (newAttemptCount < maxAttempts) {
@@ -509,7 +621,7 @@ export class PushRetryQueue {
     deliveryAttemptId: string | null,
     attemptCount: number,
     errorMessage?: string,
-    evidence: ReturnType<typeof pushEvidence> = {},
+    evidence: ReturnType<typeof pushEvidence> | { pushOutcome: "unknown" } = {},
   ): Promise<void> {
     const now = new Date().toISOString();
 

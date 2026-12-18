@@ -43,6 +43,8 @@ import notifications from "../../routes/notifications.ts";
 import { _markPostgrestBackedForTest } from "../../lib/supabase.ts";
 import { insertInAppNotice } from "../../services/notifications/insertInAppNotice.ts";
 import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.ts";
+import { notifyTrustedCircle } from "../../services/safeReturn/SafeReturnNotificationService.ts";
+import type { SafeReturnContact, SafeReturnSession } from "../../services/safeReturn/SafeReturnService.ts";
 import { legacyInboxRouter } from "./fixtures/legacyNotificationInbox.ts";
 import { PushRetryQueue as MainPushRetryQueue, _setTestNow as _setMainTestNow } from "./fixtures/legacyPushRetryQueue.ts";
 
@@ -166,6 +168,20 @@ app.post("/__control/retry", async (req, res) => {
   try { await (old ? new MainPushRetryQueue(client) : new PushRetryQueue(client)).processQueue(); res.json({ ok: true }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
   finally { (old ? _setMainTestNow : _setTestNow)(null); }
+});
+// The real Safe Return producer: it stores the alert and hands it straight to the router, with no
+// audience check, as it does in production. The session is synthetic and exists only in this request.
+app.post("/__control/trusted-circle", async (req, res) => {
+  const { travellerId, contactId, sessionId } = req.body as { travellerId: string; contactId: string; sessionId: string };
+  const now = new Date().toISOString();
+  const session = {
+    id: sessionId, userId: travellerId, planItemId: null, tripId: null, status: "missed", triggerReason: null, escalationLevel: 1,
+    timerStartAt: now, timerEndAt: now, lastPromptAt: null, lastSafeConfirmationAt: null, trustedCircleEnabled: true,
+    liveShareEnabled: false, notifyHostEnabled: false, notifyTripCrewEnabled: false, emergencyNote: null, closedAt: null, createdAt: now, updatedAt: now,
+  } as SafeReturnSession;
+  const contact = { id: sessionId, sessionId, contactUserId: contactId, contactName: null, contactMethod: "in_app" } as unknown as SafeReturnContact;
+  try { res.json({ ok: true, outcome: await notifyTrustedCircle(client, session, [contact]) }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
 });
 if (cfg.inbox === "offset") app.use("/api", legacyInboxRouter());
 app.use("/api", notifications);

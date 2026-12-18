@@ -964,6 +964,62 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(retryRow(late.id), [{ status: "failed", last_error: "queued too long ago to be worth sending" }]);
   });
 
+  it("S9 a real trusted-circle alert outlives a provider outage of several minutes, and its retry asks nothing the first dispatch did not", async () => {
+    const queueRow = (id: string) => rows<{ status: string; attempt_count: number; last_error: string | null; next_retry_at: string; marker: string | null; category: string | null }>(
+      `SELECT status, attempt_count, last_error, next_retry_at, payload->>'audienceChecked' AS marker, payload->'data'->>'category' AS category
+         FROM public.push_retry_queue WHERE user_id='${id}'`)[0]!;
+    const waiting = (id: string) => until("the alert's retry to be queued", () =>
+      count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${id}' AND status='queued'`) === 1);
+    /** Runs the retry worker at each due time until the row leaves the queue. Returns how often it ran. */
+    const drain = async (id: string): Promise<number> => {
+      for (let runs = 1; runs <= 40; runs++) {
+        await control(G1, "retry", { now: new Date(Date.parse(queueRow(id).next_retry_at) + 1).toISOString() });
+        if (queueRow(id).status !== "queued") return runs;
+      }
+      return assert.fail("the retry never left the queue");
+    };
+    const alert = (contact: string) => control(G1, "trusted-circle", { travellerId: person("sr_traveller").id, contactId: contact, sessionId: randomUUID() });
+
+    try {
+      // The provider answers 503 to the first dispatch and to the next five attempts: about nine minutes.
+      const contact = person("sr_contact");
+      sinkRefusals = 6;
+      await alert(contact.id);
+      await waiting(contact.id);
+      assert.deepEqual([queueRow(contact.id).category, queueRow(contact.id).marker], ["safe_return", null],
+        "queued as a safety push whose first dispatch asked no audience check");
+      // Something the audience check would refuse, and the first dispatch never looked at.
+      exec(`UPDATE public.profiles SET account_status='deactivated' WHERE id='${contact.id}';`);
+      assert.equal(await drain(contact.id), 6, "five more refusals, then the delivery");
+      const done = queueRow(contact.id);
+      assert.deepEqual([done.status, done.attempt_count], ["sent", 7], "an ordinary push would have ended as failed at attempt 3");
+      assert.equal(sunk().filter((r) => contact.tokens.includes(r.to)).length, 1, "the contact is told once");
+
+      // Control: a safety notice that went through the audience check the first time is asked again on its retry.
+      const checked = person("sr_checked");
+      sinkRefusals = 1;
+      assert.equal((await send(G1, { userId: checked.id, eventType: "safe_return.missed", category: "safe_return", priority: "urgent",
+        title: "Synthetic safety alert", body: "Synthetic safety alert", sourceType: "safe_return", sourceId: randomUUID() })).status, 201);
+      await waiting(checked.id);
+      assert.equal(queueRow(checked.id).marker, "true");
+      exec(`UPDATE public.profiles SET account_status='deactivated' WHERE id='${checked.id}';`);
+      await drain(checked.id);
+      assert.deepEqual([queueRow(checked.id).status, queueRow(checked.id).last_error], ["failed", "recipient may no longer receive this notice"]);
+      assert.equal(sunk().filter((r) => checked.tokens.includes(r.to)).length, 0);
+
+      // A provider that never comes back: the alert is asked again for its whole useful hour, then ended.
+      const lost = person("sr_never");
+      sinkRefusals = 1_000;
+      await alert(lost.id);
+      await waiting(lost.id);
+      const runs = await drain(lost.id);
+      const ended = queueRow(lost.id);
+      assert.deepEqual([ended.status, ended.last_error], ["failed", "queued too long ago to be worth sending"]);
+      assert.ok(runs > 10 && ended.attempt_count > 10, `asked ${ended.attempt_count} times over the hour, not three`);
+      assert.equal(sunk().filter((r) => lost.tokens.includes(r.to)).length, 0);
+    } finally { sinkRefusals = 0; }
+  });
+
   it("S7 a six-hour Retry-After holds a retry for five minutes, not six hours", async () => {
     const who = person("longwait");
     const start = Date.now();

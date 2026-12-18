@@ -415,6 +415,16 @@ describe("PushRetryQueue — a retry is not delivered to a token another account
       updated,
       failOn,
     });
+    // This double records writes and does not apply them, so the seed row never shows the claim the
+    // worker has just written. The worker reads its claim back directly before the provider request;
+    // that one read ("id" of its own claimed row) is answered here as the claimed row would answer it.
+    const from = db.from.bind(db);
+    (db as { from: unknown }).from = (table: string) => {
+      const builder = from(table);
+      if (table !== "push_retry_queue") return builder;
+      const held = { eq: () => held, maybeSingle: async () => ({ data: { id: "q1" }, error: null }) };
+      return { ...builder, select: (columns: string) => (columns === "id" ? held : builder.select(columns)) };
+    };
     return { db, updated };
   }
 

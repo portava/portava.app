@@ -104,25 +104,12 @@ export async function sendPushNotification(
     fetchImpl?: typeof fetch;
   },
 ): Promise<PushResult> {
-  const all = tokens.filter(
+  const valid = tokens.filter(
     (t): t is string =>
       typeof t === "string" && t.startsWith("ExponentPushToken["),
   );
-  if (all.length <= PUSH_MAX_MESSAGES_PER_REQUEST) return sendOnePushRequest(all, payload, opts);
-  const parts: Array<{ tokens: string[]; result: PushResult }> = [];
-  for (let i = 0; i < all.length; i += PUSH_MAX_MESSAGES_PER_REQUEST) {
-    const batch = all.slice(i, i + PUSH_MAX_MESSAGES_PER_REQUEST);
-    parts.push({ tokens: batch, result: await sendOnePushRequest(batch, payload, opts) });
-  }
-  return mergePushResults(parts);
-}
 
-async function sendOnePushRequest(
-  valid: string[],
-  payload: PushPayload,
-  opts?: { fetchImpl?: typeof fetch },
-): Promise<PushResult> {
-  if (valid.length === 0) return { sent: 0, errors: [] };
+  if (valid.length === 0) return { sent: 0, errors: [] }; if (valid.length > PUSH_MAX_MESSAGES_PER_REQUEST) return sendPushInBatches(valid, payload, opts); // one line: the census cites lines below by number
 
   const messages = valid.map((to) => ({
     to,
@@ -143,13 +130,28 @@ async function sendOnePushRequest(
 
   const doFetch = opts?.fetchImpl ?? _testFetch ?? fetch;
 
+  // One limit and one abort for the whole exchange, body included. `answered`
+  // tells a request that never got a reply from one whose reply was accepted
+  // but whose body did not arrive.
+  let answered = false;
   try {
-    const res = await withinPushTimeout((signal) => doFetch(EXPO_PUSH_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(messages),
-      signal,
-    }));
+    const exchange = await withinPushTimeout(async (signal) => {
+      const reply = await doFetch(EXPO_PUSH_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(messages),
+        signal,
+      });
+      if (!reply.ok) return { reply, json: undefined as { data?: PushTicket[] } | undefined };
+      answered = true;
+      return { reply, json: await reply.json() as { data?: PushTicket[] } };
+    }).catch((err: unknown) => {
+      if (!answered) throw err;
+      logger.warn("expo push: failed to parse response body");
+      return null;
+    });
+    if (exchange === null) return { sent: valid.length, errors: [], unconfirmed: true };
+    const res = exchange.reply;
 
     if (!res.ok) {
       logger.warn({ status: res.status }, "expo push: non-2xx response");
@@ -159,20 +161,15 @@ async function sendOnePushRequest(
       return refusedPush(res);
     }
 
-    let tickets: PushTicket[] = [];
-    try {
-      const json = await withinPushTimeout(() => res.json()) as { data?: PushTicket[] };
-      if (!Array.isArray(json?.data) || json.data.length < valid.length) return withoutTickets(valid, json?.data);
-      tickets = json.data;
-    } catch {
-      logger.warn("expo push: failed to parse response body");
-      return { sent: valid.length, errors: [], unconfirmed: true };
-    }
+    const json = exchange.json;
+    if (!Array.isArray(json?.data) || json.data.length < valid.length) return withoutTickets(valid, json?.data);
+    const tickets: PushTicket[] = json.data;
 
     let sent = 0;
     const errors: PushResult["errors"] = [];
 
     const ticketIds: string[] = [];
+    const rateLimited: string[] = [];
     tickets.forEach((ticket, i) => {
       if (ticket.status === "ok") {
         sent++;
@@ -180,6 +177,7 @@ async function sendOnePushRequest(
       } else {
         const token  = valid[i] ?? "unknown";
         const errCode = ticket.details?.error ?? "unknown";
+        if (errCode === "MessageRateExceeded" && valid[i]) rateLimited.push(valid[i]!);
         const errMsg  = ticket.message;
         const code = pushTicketCodes.has(errCode) ? errCode : "unknown";
         logger.warn({
@@ -201,10 +199,16 @@ async function sendOnePushRequest(
       );
     }
 
-    return { sent, errors, ...(ticketIds.length ? { ticketIds } : {}) };
+    return {
+      sent, errors, ...(ticketIds.length ? { ticketIds } : {}),
+      // The provider took the request and refused these messages for now: not accepted, so sending
+      // again cannot duplicate. See RETRY_RATE_LIMITED_SAFETY_PUSH: off, because a test pins "no retry".
+      ...(rateLimited.length && retryRateLimitedSafetyPush && pushRetryClass(payload) === "safety" ? { retryable: true, retryTokens: rateLimited } : {}),
+    };
   } catch (err) {
     logger.warn({ err }, "expo push: network error");
-    return { sent: 0, errors: [], retryable: true };
+    // No reply at all: the provider may or may not have taken the messages.
+    return { sent: 0, errors: [], retryable: true, outcomeUnknown: true };
   }
 }
 
@@ -297,6 +301,13 @@ export interface PushResult {
   retryTokens?: string[];
   /** A 2xx reply that carried fewer tickets than messages. What happened to the rest is unknown. */
   ticketsMissing?: number;
+  /**
+   * Set with `retryable` when no reply arrived (network error or the request
+   * limit): the provider may already have accepted the push. Absent on a
+   * definite refusal (429, 5xx, MessageRateExceeded), where sending again
+   * cannot duplicate anything.
+   */
+  outcomeUnknown?: boolean;
 }
 
 /**
@@ -310,6 +321,15 @@ function withoutTickets(valid: string[], data: unknown): PushResult {
   return { sent: valid.length, errors: [], unconfirmed: true, ticketsMissing: valid.length - seen };
 }
 
+async function sendPushInBatches(all: string[], payload: PushPayload, opts?: { fetchImpl?: typeof fetch }): Promise<PushResult> {
+  const parts: Array<{ tokens: string[]; result: PushResult }> = [];
+  for (let i = 0; i < all.length; i += PUSH_MAX_MESSAGES_PER_REQUEST) {
+    const batch = all.slice(i, i + PUSH_MAX_MESSAGES_PER_REQUEST);
+    parts.push({ tokens: batch, result: await sendPushNotification(batch, payload, opts) });
+  }
+  return mergePushResults(parts);
+}
+
 function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>): PushResult {
   const merged: PushResult = { sent: 0, errors: [] };
   const ticketIds: string[] = [];
@@ -319,7 +339,9 @@ function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>
     merged.errors.push(...result.errors);
     ticketIds.push(...(result.ticketIds ?? []));
     if (result.retryable) {
-      retryTokens.push(...tokens);
+      retryTokens.push(...(result.retryTokens ?? tokens));
+      if (result.outcomeUnknown) merged.outcomeUnknown = true;
+      if (result.retryTokens) merged.sent += result.sent;
       merged.retryAfterMs = Math.max(merged.retryAfterMs ?? 0, result.retryAfterMs ?? 0) || undefined;
       continue;
     }
@@ -332,3 +354,23 @@ function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>
   if (refused.length === parts.length) merged.refusedStatus = refused[0]!.result.refusedStatus;
   return merged;
 }
+
+/** The two classes a retry is treated by. Safety is what must not be lost: safety categories and anything urgent. */
+export type PushRetryClass = "safety" | "other";
+export function pushRetryClass(payload: PushPayload | undefined): PushRetryClass {
+  const data = payload?.data as { category?: unknown; priority?: unknown } | undefined;
+  return data?.category === "safety" || data?.category === "safe_return" || data?.priority === "urgent" ? "safety" : "other";
+}
+
+/**
+ * OFF, AND NOT DECIDED. A 200 reply can refuse single messages with
+ * MessageRateExceeded. Today such a push is not retried, safety alerts
+ * included, and notificationRouterCredentials.test.ts pins that ("does NOT
+ * delete tokens or enqueue when Expo returns MessageRateExceeded", with an
+ * urgent safety notice). `true` queues a retry of the refused addresses for a
+ * safety push; turning it on means changing that pinned expectation.
+ */
+export const RETRY_RATE_LIMITED_SAFETY_PUSH = false;
+let retryRateLimitedSafetyPush: boolean = RETRY_RATE_LIMITED_SAFETY_PUSH;
+/** @internal Only call from tests. Pass null to restore the setting. */
+export function _setTestRetryRateLimited(on: boolean | null): void { retryRateLimitedSafetyPush = on ?? RETRY_RATE_LIMITED_SAFETY_PUSH; }

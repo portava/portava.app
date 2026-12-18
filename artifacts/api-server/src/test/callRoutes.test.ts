@@ -1104,6 +1104,7 @@ describe("incoming-call push preference gate", () => {
       assert.equal(sent, true);
       assert.equal(notified[0].params.callKind, "video call");
       assert.equal(notified[0].params.actor, "@ana");
+      assert.equal(notified[0].actorId, CALLER_ID, "the caller is stored on the notice, so a late retry can see a block");
 
       _setTestPushDeps({
         getPrefs: async () => ({

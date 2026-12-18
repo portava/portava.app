@@ -18,7 +18,8 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, PUSH_USEFUL_FOR_MS, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
+import { _setTestRetryAlarm } from "../lib/pushRetryQueue.js";
+import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, PUSH_USEFUL_FOR_MS, OUTCOME_UNKNOWN, RESEND_WHEN_ACCEPTANCE_UNKNOWN, pushRetryClass, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
 import { _setTestFetch, _setTestPushTimeoutMs } from "../lib/push.js";
 import { _setTestRetryAudience as _allowRetryAudience } from "../lib/pushRetryQueue.js";
 // The fakes in this file do not model accounts, blocks or trips. The retry's audience check is
@@ -4405,7 +4406,9 @@ describe("PushRetryQueue — a provider that never answers", () => {
 
     const last = client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).at(-1);
     assert.equal(last?.patch.status, "failed");
-    assert.equal(last?.patch.last_error, "failed after 3 attempts");
+    assert.equal(last?.patch.last_error, OUTCOME_UNKNOWN, "no reply ever came, so whether the provider took it is not known");
+    const attempt = client.updateCalls.filter((c) => c.table === "notification_delivery_attempts").at(-1);
+    assert.equal((attempt?.patch.metadata as { pushOutcome?: string }).pushOutcome, "unknown");
   });
 });
 
@@ -4486,10 +4489,10 @@ describe("PushRetryQueue — a retry is sent only while its notice is still curr
     assert.equal(r.last?.patch.status, "sent");
   });
 
-  it("a notice that cannot be read is not sent blind: the attempt is counted and the row waits", async () => {
+  it("a notice that cannot be read is not sent blind: the row waits, and no attempt is used up", async () => {
     const r = await run({ noticeError: { message: "connection reset" } });
     assert.equal(r.sends, 0);
-    assert.deepEqual([r.last?.patch.status, r.last?.patch.attempt_count], ["queued", 2]);
+    assert.deepEqual([r.last?.patch.status, "attempt_count" in (r.last?.patch ?? {})], ["queued", false]);
   });
 
   it("a push with no notice (a call, a direct alert) is sent without that check", async () => {
@@ -4554,12 +4557,12 @@ describe("PushRetryQueue — a retry asks again who may receive it, and how old 
     assert.deepEqual([out.sends, out.status], [0, "queued"]);
   });
 
-  it("an incoming-call push is ended once it is more than a minute old; other pushes after an hour", async () => {
-    assert.equal(PUSH_USEFUL_FOR_MS["call.incoming"], 60_000);
+  it("an incoming-call push is ended once it is older than its ring (45 s); other pushes after an hour", async () => {
+    assert.equal(PUSH_USEFUL_FOR_MS["call.incoming"], 45_000);
     assert.equal(PUSH_USEFUL_FOR_MS.default, 3_600_000);
     const TOO_OLD = "queued too long ago to be worth sending";
-    assert.deepEqual(await run(row({ eventType: "call.incoming" }), at(61)), { sends: 0, status: "failed", error: TOO_OLD });
-    assert.equal((await run(row({ eventType: "call.incoming" }), at(59))).sends, 1);
+    assert.deepEqual(await run(row({ eventType: "call.incoming" }), at(46)), { sends: 0, status: "failed", error: TOO_OLD });
+    assert.equal((await run(row({ eventType: "call.incoming" }), at(44))).sends, 1);
     assert.equal((await run(row({ eventType: "trip.updated" }), at(3_599))).sends, 1);
     assert.deepEqual(await run(row({ eventType: "trip.updated" }), at(3_601)), { sends: 0, status: "failed", error: TOO_OLD });
     assert.deepEqual(await run(row({}, null), at(3_601)), { sends: 0, status: "failed", error: TOO_OLD }, "a push with no notice behind it has the limit too");
@@ -4638,5 +4641,163 @@ describe("PushRetryQueue — a retry that waited while push was switched off", (
 
   it("push back on inside the useful time with nothing changed: sent", async () => {
     assert.equal((await tick(true, SOON)).sends, 1);
+  });
+});
+
+describe("PushRetryQueue — a safety push is not lost to a provider outage", () => {
+  // One row lives through the whole outage: the fake applies the worker's own updates to it.
+  const QUEUED_AT = "2026-12-18T10:00:00.000Z";
+  const SAFETY = { category: "safe_return", eventType: "safe_return.trusted_circle_alert", priority: "urgent" };
+  const OTHER = { category: "trips", eventType: "trip.updated", priority: "normal" };
+  function outage(data: Record<string, unknown>, providerBackAfterSeconds: number, reply: () => Record<string, unknown>) {
+    const item: Record<string, unknown> = {
+      id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data },
+      attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", created_at: QUEUED_AT, next_retry_at: QUEUED_AT,
+    };
+    const db = makeFakeClient([item]);
+    const sendsAt: number[] = [];
+    let clock = Date.parse(QUEUED_AT);
+    _setTestNow(() => new Date(clock).toISOString());
+    _setTestSendPush(async (tokens) => {
+      const elapsed = (clock - Date.parse(QUEUED_AT)) / 1_000;
+      sendsAt.push(elapsed);
+      return elapsed >= providerBackAfterSeconds ? { sent: tokens.length, errors: [] } : reply() as never;
+    });
+    return {
+      item, sendsAt,
+      async run(forSeconds: number) {
+        const queue = new PushRetryQueue(db as never);
+        let applied = 0;
+        for (let s = 0; s <= forSeconds && item.status === "queued"; s += 5) {
+          clock = Date.parse(QUEUED_AT) + s * 1_000;
+          await queue.processQueue();
+          // The double records a worker's later updates without applying them. Apply the ones it
+          // wrote to this row under its claim, as the database would.
+          for (const call of db.updateCalls.slice(applied)) {
+            if (call.table === "push_retry_queue" && call.filters.id === QUEUE_ROW_ID && call.filters.claim_nonce === item.claim_nonce) Object.assign(item, call.patch);
+          }
+          applied = db.updateCalls.length;
+        }
+      },
+    };
+  }
+  const refused503 = () => ({ sent: 0, errors: [], retryable: true, refusedStatus: 503 });
+  const noReply = () => ({ sent: 0, errors: [], retryable: true, outcomeUnknown: true });
+  afterEach(() => { _setTestNow(null); _setTestSendPush(null); });
+
+  it("the classes: safety categories and anything urgent are safety, the rest is not", () => {
+    assert.equal(pushRetryClass({ ...BASE_PAYLOAD, data: SAFETY } as never), "safety");
+    assert.equal(pushRetryClass({ ...BASE_PAYLOAD, data: { category: "safety", priority: "normal" } } as never), "safety");
+    assert.equal(pushRetryClass({ ...BASE_PAYLOAD, data: { category: "admin", priority: "urgent" } } as never), "safety");
+    assert.equal(pushRetryClass({ ...BASE_PAYLOAD, data: OTHER } as never), "other");
+    assert.equal(pushRetryClass(BASE_PAYLOAD as never), "other");
+  });
+
+  it("a five-minute 503 outage: the safety alert is delivered when the provider is back", async () => {
+    const o = outage(SAFETY, 300, refused503);
+    await o.run(900);
+    assert.equal(o.item.status, "sent");
+    assert.ok(o.sendsAt.length > 3, `asked ${o.sendsAt.length} times: more than three attempts`);
+    assert.ok(o.sendsAt.at(-1)! >= 300 && o.sendsAt.at(-1)! <= 600, `delivered ${o.sendsAt.at(-1)} s after queueing`);
+    const gaps = o.sendsAt.slice(1).map((t, i) => t - o.sendsAt[i]!);
+    assert.deepEqual(gaps, [...gaps].sort((a, b) => a - b), `the waits grow: ${gaps.join(", ")}`);
+  });
+
+  it("the same outage for an ordinary push: three attempts, then failed (unchanged)", async () => {
+    const o = outage(OTHER, 300, refused503);
+    await o.run(900);
+    assert.deepEqual([o.item.status, o.item.last_error, o.sendsAt.length], ["failed", "failed after 3 attempts", 2]);
+  });
+
+  it("a provider that never comes back: the safety alert ends when its hour is over, with an alarm", async () => {
+    const alarms: string[] = [];
+    _setTestRetryAlarm((_fields, message) => { alarms.push(message); });
+    try {
+      const o = outage(SAFETY, Infinity, refused503);
+      await o.run(4_000); // the last wait is five minutes, so the claim that ends it can come that long after the hour
+      assert.deepEqual([o.item.status, o.item.last_error], ["failed", "queued too long ago to be worth sending"]);
+      assert.ok(o.sendsAt.length >= 12 && o.sendsAt.length <= 20, `asked ${o.sendsAt.length} times in the hour`);
+      assert.ok(o.sendsAt.at(-1)! <= 3_600);
+      assert.ok(alarms.some((m) => m.includes("ALARM") && m.includes("safety push")), alarms.join(" | "));
+    } finally { _setTestRetryAlarm(null); }
+  });
+
+  it("no reply at all (the push may have been accepted): still three attempts, and the end state says unknown", async () => {
+    assert.deepEqual(RESEND_WHEN_ACCEPTANCE_UNKNOWN, { safety: true, other: true }, "today's behaviour until the owner decides");
+    const o = outage(SAFETY, Infinity, noReply);
+    await o.run(900);
+    assert.deepEqual([o.item.status, o.item.last_error, o.sendsAt.length], ["failed", OUTCOME_UNKNOWN, 2]);
+  });
+});
+
+describe("PushRetryQueue — a retry is not stricter than the first dispatch for a safety push", () => {
+  const NOTICE = { id: NOTIF_ID, user_id: USER_ID, actor_id: null, source_type: null, source_id: null, created_at: null, dismissed_at: null, expires_at: null };
+  async function run(payloadExtra: Record<string, unknown>, data: Record<string, unknown>) {
+    let asked = 0, sends = 0;
+    _allowRetryAudience(async () => { asked++; return false; });
+    _setTestSendPush(async (tokens) => { sends++; return { sent: tokens.length, errors: [] }; });
+    const db = makeFakeClient([{
+      id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: NOTIF_ID, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data, ...payloadExtra },
+      attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+    }], { notice: NOTICE });
+    await new PushRetryQueue(db as never).processQueue();
+    return { asked, sends };
+  }
+  afterEach(() => { _allowRetryAudience(async () => true); _setTestSendPush(null); });
+  const SAFETY = { category: "safe_return", eventType: "safe_return.trusted_circle_alert", priority: "urgent" };
+
+  it("a safety alert routed directly (no audience check the first time) is retried without one", async () => {
+    assert.deepEqual(await run({}, SAFETY), { asked: 0, sends: 1 });
+  });
+
+  it("a safety notice whose first dispatch did ask the audience asks it again", async () => {
+    assert.deepEqual(await run({ audienceChecked: true }, SAFETY), { asked: 1, sends: 0 });
+  });
+
+  it("an ordinary push asks the audience on every retry", async () => {
+    assert.deepEqual(await run({}, { category: "trips", eventType: "trip.updated", priority: "normal" }), { asked: 1, sends: 0 });
+  });
+
+  it("the markers stored with the retry are not sent to the provider", async () => {
+    let seen: Record<string, unknown> = {};
+    _setTestSendPush(async (tokens, payload) => { seen = payload as never; return { sent: tokens.length, errors: [] }; });
+    const db = makeFakeClient([{
+      id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, audienceChecked: true, outcomeUnknown: true },
+      attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+    }]);
+    await new PushRetryQueue(db as never).processQueue();
+    assert.deepEqual(Object.keys(seen).sort(), Object.keys(BASE_PAYLOAD).sort());
+  });
+});
+
+describe("PushRetryQueue — claim held, and only refused addresses go again", () => {
+  const SECOND = "ExponentPushToken[second-device-xxxxxxxxxxxx]";
+  afterEach(() => { _allowRetryAudience(async () => true); _setTestSendPush(null); });
+
+  it("a worker that lost its claim while checking sends nothing and writes nothing", async () => {
+    let sends = 0;
+    const item: Record<string, unknown> = {
+      id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: NOTIF_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD,
+      attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+    };
+    // Another worker recovers the row and claims it while this one is still reading the audience.
+    _allowRetryAudience(async () => { item.claim_nonce = "another-worker"; return true; });
+    _setTestSendPush(async (tokens) => { sends++; return { sent: tokens.length, errors: [] }; });
+    const db = makeFakeClient([item], { notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: null, expires_at: null } });
+    await new PushRetryQueue(db as never).processQueue();
+    assert.equal(sends, 0);
+    assert.equal(db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).length, 0, "no completion and no requeue");
+  });
+
+  it("when the provider took one address and rate-limited the other, only the other is queued again", async () => {
+    const item: Record<string, unknown> = {
+      id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN, SECOND], payload: BASE_PAYLOAD,
+      attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+    };
+    _setTestSendPush(async () => ({ sent: 1, errors: [{ token: SECOND, error: "MessageRateExceeded" }], retryable: true, retryTokens: [SECOND] }));
+    const db = makeFakeClient([item]);
+    await new PushRetryQueue(db as never).processQueue();
+    const last = db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).at(-1);
+    assert.deepEqual([last?.patch.status, last?.patch.tokens], ["queued", [SECOND]]);
   });
 });
