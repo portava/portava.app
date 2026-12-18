@@ -8,9 +8,11 @@ name: Migration crosswalk
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/rc-migration-crosswalk']
+    branches: ['claude/rc-migration-crosswalk', 'rumazi/master-v2-upgrade']
     paths:
       - '.github/workflows/migration-crosswalk.yml'
+      - 'artifacts/api-server/src/migrations/**'
+      - 'db/rollback/**'
       - 'docs/qualification/migration-crosswalk-dec18/**'
 
 permissions:
@@ -64,6 +66,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Check verifier and suite evidence handling
+        run: node --test "$CROSSWALK/verifier-evidence.test.mjs" "$CROSSWALK/compare-suites.test.mjs"
       - name: Install PostgreSQL ${{ matrix.pg }} and the pinned schema differ
         shell: bash
         env:

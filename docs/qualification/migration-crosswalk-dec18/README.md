@@ -1,6 +1,8 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
-Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 183 that exist only in the release branch (`6b60c992b`, files 4075, 4076 and 4200 to 4384). Both trees share the same 902 files through 4043, byte for byte.
+Roadmap 36 and 387. The [current replay through 4385](evidence/README.md#payment-fence-at-4385) covers 184 release files. The original comparison below covers the earlier revision.
+
+The original run compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 183 that exist only in the release branch (`6b60c992b`, files 4075, 4076 and 4200 to 4384). Both trees share the same 902 files through 4043, byte for byte.
 
 Everything ran on disposable PostgreSQL clusters in GitHub Actions with synthetic rows. No shared or production database was read or written. The SQL under `proposals/` is not a migration, claims no number and has been applied to nothing.
 
@@ -121,7 +123,7 @@ I have not chosen any of these.
 1. Stop if [verify-target.sql](verify-target.sql) prints STOP for anything other than the known D1 grant conflict.
 2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and shared CI still has exactly 65 pending files. Keep every existing ledger row.
 3. Merge the server code under D3 before any server from either branch runs against a database that holds both histories.
-4. Settle D1. The chosen proposal needs a new number, taken from the latest migration inventory, and must sort after 4384.
+4. Settle D1. The chosen proposal needs a new number, taken from the latest migration inventory, and must sort after the latest release migration.
 5. Replay `shared-ci` and the order chosen in D2 again with that file included.
 
 | Proposal | What it does | Tested result |
@@ -186,13 +188,15 @@ One command repeats everything: all six orders on PostgreSQL 16 and 17, the targ
 gh workflow run migration-crosswalk.yml --repo portava/portava.app --ref <branch>
 ```
 
-`<branch>` must hold this directory and the final set of migrations. New release files, from 4385 on, are picked up without any edit. If PR 827 moves, change `PR827_SHA` in both workflow files.
+`<branch>` must hold this directory and the final set of migrations. Pushes to the release candidate that change migrations, rollback scripts, this directory or the replay workflow run the six orders and comparisons on PostgreSQL 16 and 17. The full suite matrix requires manual dispatch. New release files enter the replay automatically. If PR 827 moves, change `PR827_SHA` in both workflow files.
 
 A rerun on a changed set is meant to fail the first time, because the committed evidence is the record:
 
 1. Read every `::error::` line. Each is a result that is new or gone, a file nobody recorded, or work that did not run.
 2. If the change is right, copy the CSV files and `verify-target.sql` from the `crosswalk-summary-pg16` artifact over the committed ones.
 3. Run the command again. It must pass, because the first run tested the old verifier.
+
+The replay rejects an unknown, drifted or unproven receipt for the two input trees. The six controlled changes must produce their specific stop reasons and the original verdict must return after undo. Expected findings about the mixed permissions and payout fixture remain visible.
 
 A suite job fails when a suite file is missing or reports nothing, when a test is skipped, when the runner stops without naming a failure, and on any failure not in [known-suite-failures.csv](known-suite-failures.csv). An entry there that no longer fails is an error too. Nothing in that list is waived. Each entry names the finding or decision that explains it.
 
