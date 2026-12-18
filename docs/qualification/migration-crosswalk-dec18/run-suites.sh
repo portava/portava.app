@@ -11,11 +11,14 @@ root=$(cd "$here/../../.." && pwd)
 [ "$tree" = release ] && api="$root/artifacts/api-server" || api="$root/pr827/artifacts/api-server"
 out="$OUT/suites/$tree/$arm"; mkdir -p "$out"
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/suites.XXXXXX")
-opts="-c shared_preload_libraries=pg_cron -c cron.database_name=portava_local -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024 -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
-start() { mkdir -p "$1.sock"; pg_ctl -D "$1" -l "$1.log" -w start -o "-h 127.0.0.1 -p $2 -k $1.sock $opts" >/dev/null; }
+opts="-c shared_preload_libraries=pg_cron -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024 -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+# The cron launcher stays connected to its database. Several suites copy portava_local
+# with CREATE DATABASE ... TEMPLATE, which that connection blocks, so it moves to
+# "postgres" once the migrations have run (as scripts/local-db/prepare-ci-template.sh does).
+start() { mkdir -p "$1.sock"; pg_ctl -D "$1" -l "$1.log" -w start -o "-h 127.0.0.1 -p $2 -k $1.sock -c cron.database_name=$3 $opts" >/dev/null; }
 
 initdb -U postgres -D "$work/base" --auth=trust --locale=C.UTF-8 -E UTF8 >/dev/null
-start "$work/base" 54340
+start "$work/base" 54340 portava_local
 export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:54340/portava_local"
 LOCAL_DB_TO=4044 LOCAL_DB_WORK="$work/up" bash "$root/artifacts/api-server/scripts/local-db/up.sh" | tail -n 1
 CROSSWALK_FIXTURE=off node "$here/replay.mjs" "$arm" --pr827 "$root/pr827/artifacts/api-server/src/migrations" --out "$work/replay"
@@ -36,7 +39,7 @@ pids=()
 for ((s = 0; s < shards; s++)); do
   (
     cp -a "$work/base" "$work/s$s"; rm -f "$work/s$s/postmaster.pid"
-    start "$work/s$s" $((54341 + s))
+    start "$work/s$s" $((54341 + s)) postgres
     export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$((54341 + s))/portava_local"
     PORTAVA_TEST_CLUSTER_ID=$(psql -X -At "$LOCAL_DB_URL" -c 'SELECT system_identifier FROM pg_control_system()'); export PORTAVA_TEST_CLUSTER_ID
     export SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy LOCAL_DB_WORK="$work/t$s" TMPDIR="$work/t$s"
