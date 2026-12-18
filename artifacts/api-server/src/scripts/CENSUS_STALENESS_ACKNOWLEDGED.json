@@ -1035,7 +1035,6 @@
       "review20261016": "2026-10-16 bounded review, census-telegraph T398 read-honesty note; NO ROW MOVES. Reviewed the changed artifacts/api-server/src/services/telegraph/threadNotificationState.ts, already named here, with its malformed-shape suite and existing real-route notification policy. Rejected/non-list/malformed/duplicate/unrequested membership responses become unreadable, not NO_THREAD_CHOICE; OFF keeps the old selected columns, ON validates migration3760's level/nullable timestamp contract. The actual dispatch passes null and suppresses ordinary delivery on unreadability while valid empty lists and safety policy remain compatible. Independent40 focused tests and30 in-memory route probes passed, not external push, device, hosted schema or rollout evidence. The unchanged write payload's citation moved by11lines. No row, census head, flag or historical reason change.",
       "review20261218Inventory": "The generator counted 1081 migrations instead of 1076. The same 64 files reference messaging tables. The denominator is the only change.",
       "files": [
-        "travel-buddy-standalone/src/features/telegraph/__tests__/recommendationCardThread.component.test.tsx",
         "artifacts/api-server/src/compass/CompassNotificationEngine.ts",
         "artifacts/api-server/src/compass/CompassTools.ts",
         "artifacts/api-server/src/compass/TelegraphConversationTools.ts",
@@ -1863,7 +1862,6 @@
       },
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. T9, T34, T41, T46, T164, T211, T227, T320, T346 and T390. Pair serialization and interrupted acceptance recovery preserve the original participants and receipt. Call admission and history guards recheck authority. Header, settings and accessible switches preserve consent and preferences. Diagnostic filtering changes no SLO target. No device or transport rollout follows from these tests.",
       "reviewedBlobs": {
-        "travel-buddy-standalone/src/features/telegraph/__tests__/recommendationCardThread.component.test.tsx": "9d206b5af073d77002832341ef07ae0b88c80dc4",
         "artifacts/api-server/src/lib/calls/callReconciler.ts": "453aba373fc9bacda163e7ae173fbdaa9c493f0d",
         "artifacts/api-server/src/lib/calls/callStoreAdapter.ts": "f42b60f344897bb84fded2c8fb4976aa2367d9b8",
         "artifacts/api-server/src/lib/calls/callTypes.ts": "c2dd299e4bd89213c56581b4483adb35be59bb13",
