@@ -526,8 +526,6 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   ["src/services/hiddenGems/HiddenGemService.ts|select|payload partially resolvable", 1],
 
   // ── Truly unresolvable select lists (dynamic variable / runtime value) ────
-  // stamps.ts: one select via runtime `colSet` variable (owner vs public branch).
-  ["src/routes/stamps.ts|select|select list not statically resolvable", 1],
   // HiddenGemService: 5 sites use select lists composed at runtime (dynamic
   // field arrays keyed by gem tier). Columns verified by the surrounding service logic.
   ["src/services/hiddenGems/HiddenGemService.ts|select|select list not statically resolvable", 5],

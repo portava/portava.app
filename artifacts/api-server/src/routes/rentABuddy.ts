@@ -48,7 +48,7 @@ import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
   isOneOf,
-} from "../lib/rentBuddyBookingStatus.js"; import { ANSWER_WINDOW_COLUMNS, answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
+} from "../lib/rentBuddyBookingStatus.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { readSlotFit, type SlotFit } from "../domain/trips/services/TripFreedomConsumers.js";
@@ -66,12 +66,8 @@ import {
 // zero (owner decision 2026-10-04) and that module's header says what was
 // deleted to make it so.
 import { splitBookingPayment } from "../services/rentBuddy/PricingService.js";
-import {
-  collectedInAppUsd,
-  NOTHING_COLLECTED_WARNING,
-  withNothingCollected,
-  type EarningsMonthAgg,
-} from "../lib/rentBuddyCollectedMoney.js";
+import { collectedInAppUsd, NOTHING_COLLECTED_WARNING,
+  withNothingCollected, type EarningsMonthAgg } from "../lib/rentBuddyCollectedMoney.js";
 import {
   findLaunchControlRow,
   normalizeLaunchControlKey,
@@ -112,6 +108,10 @@ import { isBlockedBetween } from "../lib/blockGuard.js";
 import { logger } from "../lib/logger.js";
 
 export { POLICY_TEXT, CATEGORY_RISK_LEVELS, getCategoryRiskLevel };
+
+/** The booking columns the window reads. Select these wherever it is applied. */
+const ANSWER_WINDOW_COLUMNS =
+  "status, expires_at, rab_starts_at, booking_date, rab_quote_version, rab_accepted_version, rab_quote_retired";
 
 const router = Router();
 

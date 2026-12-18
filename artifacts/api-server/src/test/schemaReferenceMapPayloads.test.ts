@@ -326,3 +326,25 @@ describe("the real tree, so the ledger's claims stay true", () => {
     }
   });
 });
+
+describe("conditional select projections", () => {
+  it("checks columns in both alternatives, including an explicit column beside a wildcard", () => {
+    const { sites, skipped } = extractFixture("projection", `
+      const base = "id, name";
+      sc.from("items").select(full ? base + ", details" : "id, summary");
+      sc.from("items").select(head ? "id" : "*");
+    `);
+    assert.deepEqual(skipped, []);
+    assert.deepEqual(sites.map(s => s.columns), [["id", "name", "details", "summary"], ["id"]]);
+    assert.ok(sites.every(s => !s.unresolved));
+  });
+
+  it("retains the blind spot when either whole projection is unknown", () => {
+    const { sites, skipped } = extractFixture("unknownProjection", `
+      sc.from("items").select(full ? dynamic() : "*");
+      sc.from("items").select(full ? "id" : dynamic());
+    `);
+    assert.equal(sites.length, 0);
+    assert.equal(skipped.length, 2);
+  });
+});

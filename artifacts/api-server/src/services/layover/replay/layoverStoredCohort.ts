@@ -197,9 +197,9 @@ export async function collectStoredCohort(
     return refuse("empty_cohort", "the scope names no session: a filter that admits nothing is not a cohort");
   }
 
-  const base = (select: string, head: boolean) => {
+  const base = (head: boolean) => {
     let q = db.from("layover_certified_computations")
-      .select(select, { count: "exact", head })
+      .select(head ? "snapshot_id" : COHORT_COLUMNS, { count: "exact", head })
       .gte("computed_at", scope.fromIso)
       .lt("computed_at", scope.toIso);
     if (scope.sessionIds) q = q.in("session_id", [...scope.sessionIds]);
@@ -225,7 +225,7 @@ export async function collectStoredCohort(
       return refuse("interrupted", `collection stopped before page ${pages + 1}: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    let q = base(COHORT_COLUMNS, false);
+    let q = base(false);
     if (cursor) {
       q = q.or(`computed_at.gt.${quote(cursor.computedAt)},and(computed_at.eq.${quote(cursor.computedAt)},snapshot_id.gt.${quote(cursor.snapshotId)})`);
     }
@@ -278,7 +278,7 @@ export async function collectStoredCohort(
   // The closing count: a row added or removed BEHIND the cursor is invisible to
   // the per-page equation, so the whole scope is counted once more.
   let closing: { count?: unknown; error?: unknown };
-  try { closing = await base("snapshot_id", true); } catch (err) { return failed(err); }
+  try { closing = await base(true); } catch (err) { return failed(err); }
   if (closing.error) return failed(closing.error);
   if (closing.count !== total) {
     return refuse("count_drift", `the scope counted ${total} row(s) when collection began and ${String(closing.count)} when it ended`);
