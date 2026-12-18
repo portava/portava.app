@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { psql, HAVE_DB, jsonLiteral } from "../localDb.ts";
+import { exec, psql, HAVE_DB, jsonLiteral } from "./localDb.ts";
 
 // Run only on a disposable release database. Keep both DDL scripts and all rows
 // inside the same outer transaction, including when a rollback guard fires.
@@ -15,8 +15,10 @@ function body(file: string) {
 for (const state of ["pending", "approved", "held", "waitlisted", "checked_in"]) {
   const approved = state === "approved";
   it(`Roam rollback cannot reinstate a guest after withdrawal from a request in state ${state}`, { skip: !HAVE_DB }, () => {
-    const install = body("roam_withdrawal_hold.sql");
-    const rollback = body("roam_withdrawal_hold.rollback.sql");
+    // A release database already has the migration.
+    const install = exec("SELECT to_regprocedure('public.roam_my_withdrawals(uuid)') IS NULL")[0] === "t"
+      ? body("../../migrations/4391_roam_withdrawal_hold.sql") : "";
+    const rollback = body("../../../../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql");
     const host = randomUUID(), owner = randomUUID(), guest = randomUUID();
     const place = randomUUID(), post = randomUUID(), trip = randomUUID(), stop = randomUUID(), outing = randomUUID();
     const first = randomUUID();

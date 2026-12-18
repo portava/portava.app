@@ -69,7 +69,7 @@ import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { useTripClock } from '../../src/features/trips/shared/useTripClock.ts'; import { settleThen } from '../../src/lib/settleThen.ts';
 import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
-import { TripRoamPanel } from '../../src/features/trips/TripRoamPanel';
+import { TripRoamPanel } from '../../src/features/trips/TripRoamPanel'; import { InterruptedRoamActions } from '../../src/features/roam/InterruptedRoamActions.tsx'; // withdrawing stays possible while the panel is switched off
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 import { useEventMenuRevision } from '../../src/services/eventMenuRevision.ts';
 import { useVisibleEvent } from '../../src/features/eventMenu/useVisibleEvent';
@@ -787,7 +787,7 @@ function TripDetailScreen() {
             Places list below. Removed, as was a Trip Circle card hardwired to
             "0 buddies" (the Find Your Circle banner further down is the real
             entry) and a Trip Stamps card hardwired to "No stamps yet". */}
-        {live && userId && flagOn('roam_public_live_plans_enabled') && flagOn('shared_moments_enabled') && <TripRoamPanel key={userId+trip.id} trip={trip.id} viewer={userId} />}
+        {live && userId && (flagOn('roam_public_live_plans_enabled') && flagOn('shared_moments_enabled') ? <TripRoamPanel key={userId+trip.id} trip={trip.id} viewer={userId} /> : <InterruptedRoamActions />)}
         <TripSavedPlacesSection tripId={trip.id} />{live && trip.id ? <View onLayout={(e: LayoutChangeEvent) => { sectionY.current.documents = e.nativeEvent.layout.y; }}><TripSharedContentSection tripId={trip.id} isHost={realTrip.ownerId === userId || memberRole === 'co_host'} /></View> : null}
 
         {live && trip.id ? (

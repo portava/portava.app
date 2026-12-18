@@ -491,6 +491,17 @@ router.get(
   }),
 );
 router.get(
+  "/roam/my-withdrawals",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (ctx)
+      respond(
+        res,
+        await ctx.client.rpc("roam_my_withdrawals", { actor: ctx.actor }),
+      );
+  }),
+);
+router.get(
   ["/roam/outings/:id", "/roam/outings/:id/receipts/:key"],
   asyncHandler(async (req, res) => {
     const ctx = await context(req, res);

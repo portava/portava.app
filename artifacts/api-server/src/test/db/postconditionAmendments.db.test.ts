@@ -202,15 +202,15 @@ describe("certify:migrations stage 4 — every declared amendment, at the chain 
   });
 });
 
-describe("committed release owners through 4386", { skip: !HAVE_DB }, () => {
+describe("committed release owners through 4391", { skip: !HAVE_DB }, () => {
   const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
   const plan = planPostconditionAmendments({
-    files: files.filter(f => /^(4323|4336|4341|4364|4373|4374|4376|4384)_/.test(f)),
+    files: files.filter(f => /^(4323|4336|4341|4364|4373|4374|4376|4384|4391)_/.test(f)),
     applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
   });
-  it("runs all nine committed checks at the end of the chain", () => {
+  it("runs all ten committed checks at the end of the chain", () => {
     assert.deepEqual(plan.refused, []);
-    assert.equal(plan.blocks.length, 9);
+    assert.equal(plan.blocks.length, 10);
     for (const b of plan.blocks) {
       const result = run(b.text);
       assert.equal(result.status, 0, b.file + ": " + result.stderr);
@@ -225,9 +225,34 @@ describe("committed release owners through 4386", { skip: !HAVE_DB }, () => {
     ["4374", "ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER rab_use_cash_response;", "Unexpected cash response trigger"],
     ["4376", "ALTER FUNCTION public.account_deletion_terminal_ready(integer) SET work_mem='8MB';", "Unexpected committed definition"],
     ["4384", "DROP INDEX public.roam_current_trip_review; CREATE UNIQUE INDEX roam_current_trip_review ON public.roam_trip_links(id);", "Unexpected committed Roam review index"],
+    ...[
+      "trip_action(uuid,uuid,text,jsonb)", "admission_command(uuid,uuid,uuid,jsonb)", "coordinate(uuid,uuid,text,jsonb)",
+      "calendar(uuid,text,uuid)", "resolve_interruption(uuid,uuid,uuid)", "host_invites(uuid,uuid,jsonb)", "my_withdrawals(uuid)",
+      "party_view(roam_parties,roam_occurrences,timestamptz)", "party_conflict(roam_occurrences,uuid,uuid)",
+      "transition_guard(roam_occurrences,text,uuid,jsonb,uuid)", "recovery_candidates(uuid,uuid,uuid,uuid,text,timestamptz,jsonb)",
+      "retire_competing_reviews(uuid,uuid,uuid)", "record_withdrawal(roam_trip_links,roam_occurrences,uuid)",
+      "person_freed(uuid,uuid)", "block_ends_delegation()", "trip_scope(roam_trip_links)", "store_review_endings(uuid[])", "settle_withdrawal()",
+    ].map(owner => ["4391", `ALTER FUNCTION public.roam_${owner} SET work_mem='8MB';`, `grants: public.roam_${owner.split("(")[0]}(`] as const),
+    ["4391", "GRANT EXECUTE ON FUNCTION public.roam_person_freed(uuid,uuid) TO service_role;", "Unexpected committed definition"],
+    ["4391", "ALTER TABLE public.blocks DISABLE TRIGGER roam_block_ends_delegation;", "Unexpected committed block trigger"],
+    ["4391", `CREATE OR REPLACE TRIGGER roam_retire_alternates AFTER UPDATE OF state ON public.roam_parties
+      FOR EACH ROW WHEN (NEW.state IN ('withdrawn','closed') AND OLD.state NOT IN ('withdrawn','closed'))
+      EXECUTE FUNCTION public.roam_release_review_authority();`, "Unexpected committed review retirement trigger"],
+    ["4391", "GRANT SELECT ON public.roam_block_endings TO service_role;", "Unexpected access to a committed withdrawal table"],
+    ["4391", "ALTER TABLE public.roam_consent_withdrawals DISABLE ROW LEVEL SECURITY;", "Unexpected access to a committed withdrawal table"],
+    ["4391", "GRANT TRUNCATE ON public.roam_consent_withdrawals TO authenticated;", "Unexpected access to a committed withdrawal table"],
+    ["4391", "GRANT SELECT(review) ON public.roam_review_endings TO anon;", "Unexpected access to a committed withdrawal table"],
+    ["4391", "ALTER TABLE public.roam_parties DISABLE TRIGGER roam_settle_withdrawal;", "Unexpected committed withdrawal trigger"],
+    ["4391", "ALTER TABLE public.roam_consent_withdrawals DROP CONSTRAINT roam_consent_withdrawals_person_fkey;", "A withdrawal would outlive its review or its person"],
+    ["4391", `ALTER TABLE public.roam_consent_withdrawals DROP CONSTRAINT roam_consent_withdrawals_link_fkey,
+      ADD CONSTRAINT roam_consent_withdrawals_link_fkey FOREIGN KEY(link) REFERENCES public.roam_trip_links;`, "A withdrawal would outlive its review or its person"],
+    ["4391", "DROP FUNCTION public.roam_withdrawal_hold_seconds();", "Unexpected definition or grants of the hold length"],
+    ["4391", "GRANT EXECUTE ON FUNCTION public.roam_withdrawal_hold_seconds() TO PUBLIC;", "Unexpected definition or grants of the hold length"],
+    ...["NULL::integer", "0", "86401"].map(length => ["4391", `CREATE OR REPLACE FUNCTION public.roam_withdrawal_hold_seconds() RETURNS integer
+      LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$ SELECT ${length} $$;`, "The hold length is not a number of seconds up to a day"] as const),
   ] as const;
   for (const [prefix, change, reason] of probes) {
-    it(prefix + " rejects drift and accepts the restored owner", () => {
+    it(prefix + " rejects drift and accepts the restored owner: " + change.slice(0, 90), () => {
       const blocks = plan.blocks.filter(b => b.file.startsWith(prefix));
       assert.equal(blocks.length, prefix === "4323" ? 2 : 1);
       for (const b of blocks) {

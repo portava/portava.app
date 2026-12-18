@@ -8,6 +8,9 @@ import { captureMessagingOwnerRequest } from "../../../services/messagingOwnerRe
 import Recap from "../../../../app/roam/recap/[id].tsx";
 import NamedOffer from "../../../../app/roam/offer/[token].tsx";
 import { VenueChoice, CohostInvitations } from "../PublicHosting.tsx";
+import { WithdrawableRoam } from "../WithdrawableRoam.tsx";
+import { pendingRoamOutings, pendingSubmissions } from "../../../services/roamRecovery.ts";
+import { fetchOwnedApi } from "../../../services/ownedApiRequest.ts";
 import { RoamMediaMatches } from "../RoamMediaMatches.tsx";
 import { router } from "expo-router";
 import { TripRoamPanel } from "../../trips/TripRoamPanel.tsx";
@@ -26,6 +29,10 @@ import {
   openLivePlans,
   openUpcomingPlans,
   myLivePlans,
+  myRoamWithdrawals,
+  resolveRoamAction,
+  type RoamWithdrawal,
+  type TripPartyReview,
   tripOutingPanel,
   tripPartyAction,
   reviewTripCoordinator,
@@ -44,7 +51,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("../../../context/SessionContext.tsx", () => ({
   ...jest.requireActual("../../../context/SessionContext.tsx"),
-  useSession: () => ({ userId: "me" }),
+  useSession: () => ({ userId: mockUser }),
 }));
 jest.mock("../../../context/FeatureFlagsContext.tsx", () => ({
   ...jest.requireActual("../../../context/FeatureFlagsContext.tsx"),
@@ -53,6 +60,15 @@ jest.mock("../../../context/FeatureFlagsContext.tsx", () => ({
 jest.mock("../../../services/messagingOwnerRequest.ts", () => ({
   ...jest.requireActual("../../../services/messagingOwnerRequest.ts"),
   captureMessagingOwnerRequest: jest.fn(jest.requireActual("../../../services/messagingOwnerRequest.ts").captureMessagingOwnerRequest),
+}));
+jest.mock("../../../services/roamRecovery.ts", () => ({
+  ...jest.requireActual("../../../services/roamRecovery.ts"),
+  pendingRoamOutings: jest.fn(),
+  pendingSubmissions: jest.fn(),
+}));
+jest.mock("../../../services/ownedApiRequest.ts", () => ({
+  ...jest.requireActual("../../../services/ownedApiRequest.ts"),
+  fetchOwnedApi: jest.fn(),
 }));
 jest.mock("../../../services/friends.ts", () => ({
   ...jest.requireActual("../../../services/friends.ts"),
@@ -73,11 +89,14 @@ jest.mock("../../../services/roamOutings.ts", () => ({
   findRoamVenues: jest.fn(),
   searchRoamMedia: jest.fn(),
   myLivePlans: jest.fn(),
+  myRoamWithdrawals: jest.fn(),
+  resolveRoamAction: jest.fn(),
   tripOutingPanel: jest.fn(),
   tripPartyAction: jest.fn(),
   reviewTripCoordinator: jest.fn(),
   dispatchTripRoam: jest.fn(),
 }));
+let mockUser = "me";
 async function tap(text: string) {
   await act(async () => {
     fireEvent.press(screen.getByText(text));
@@ -90,6 +109,7 @@ async function edit(label: string, text: string) {
 }
 beforeEach(() => {
   jest.resetAllMocks();
+  mockUser = "me";
   jest
     .spyOn(AppState, "addEventListener")
     .mockReturnValue({ remove: jest.fn() });
@@ -777,5 +797,176 @@ describe("Checking a filed offer without applying again", () => {
     await tap("Check application status");
     expect(screen.getByText("Approved for 2 places.")).toBeTruthy();
     expect(assistance).toHaveBeenLastCalledWith({action:"status",token:shown.token});
+  });
+});
+
+describe("A party after someone withdrew", () => {
+  const until = "2040-06-01T10:00:00Z";
+  const review: TripPartyReview = { id: "link", outing: "out", title: "Museum", meeting: "Arch", checkpoint: 1,
+    reviewedCheckpoint: 1, memberCheckpoint: 1, booker: "me", attendees: ["friend", "me"], consentCount: 1,
+    myConsent: true, currentState: "approved", wholePartyApproved: false, heldUntil: until,
+    meetUntil: "2040-06-01T12:00:00Z", receipt: { outcome: "pending" } };
+  async function open(changes: Partial<TripPartyReview>) {
+    jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"] });
+    jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [] } });
+    jest.mocked(tripPartyAction).mockResolvedValue({ ...review, ...changes });
+    await render(<TripRoamPanel trip="trip" viewer="me" />);
+    await tap("Review Roam outings for this trip");
+  }
+  it("shows how long the places are held", async () => {
+    await open({});
+    expect(screen.getByText(
+      `Someone withdrew. Places are held until ${new Date(until).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`,
+    )).toBeTruthy();
+    expect(screen.getByText(/Current booking: not confirmed\./)).toBeTruthy();
+    expect(screen.queryByText(/were released/)).toBeNull();
+  });
+  it("shows released places and still lets the booker close the request", async () => {
+    await open({ currentState: "expired" });
+    expect(screen.getByText("Someone withdrew and these places were released.")).toBeTruthy();
+    expect(screen.queryByText(/are held until/)).toBeNull();
+    jest.mocked(actOnOuting).mockResolvedValue({ outcome: "withdrawn" });
+    await tap("Withdraw this party request");
+    expect(actOnOuting).toHaveBeenCalledWith({ id: "out", checkpoint: 1 }, { action: "withdraw", requestId: "link" });
+  });
+  it.each(["ended", "withdrawn"])("does not claim places are held once the request is %s", async currentState => {
+    await open({ currentState });
+    expect(screen.getByText(/Request receipt: pending/)).toBeTruthy();
+    expect(screen.queryByText(/Someone withdrew/)).toBeNull();
+    expect(screen.queryByText("Withdraw this party request")).toBeNull();
+  });
+  it("lets a guest who is still counted leave without a current approval", async () => {
+    await open({ booker: "friend", myConsent: false, stillCounted: true, currentState: "reconfirm", heldUntil: null });
+    expect(screen.queryByText("Revoke my consent")).toBeNull();
+    await tap("Leave this party");
+    expect(tripPartyAction).toHaveBeenCalledWith("link", { action: "revoke" });
+  });
+  it("offers nothing to leave once the guest is freed", async () => {
+    await open({ booker: "friend", myConsent: false, stillCounted: false });
+    expect(screen.queryByText("Leave this party")).toBeNull();
+    expect(screen.queryByText("Revoke my consent")).toBeNull();
+  });
+});
+
+describe("Withdrawing from an outing that is no longer shown", () => {
+  const startsAt = "2040-06-01T10:00:00Z", when = new Date(startsAt).toLocaleString();
+  const consent: RoamWithdrawal = { kind: "consent", id: "link", outing: "one", checkpoint: 2, startsAt };
+  const request: RoamWithdrawal = { kind: "request", id: "party", outing: "two", checkpoint: 3, startsAt };
+  const actual = jest.requireActual<typeof import("../../../services/roamOutings.ts")>("../../../services/roamOutings.ts");
+  const answer = (status: number, body: unknown = {}) =>
+    ({ ok: status < 400, status, json: async () => body }) as Awaited<ReturnType<typeof fetchOwnedApi>>;
+
+  it("withdraws an approval", async () => {
+    jest.mocked(myRoamWithdrawals).mockResolvedValueOnce({ items: [consent] }).mockResolvedValue({ items: [] });
+    await render(<WithdrawableRoam />);
+    await tap(`Withdraw my approval · ${when}`);
+    expect(tripPartyAction).toHaveBeenCalledWith("link", { action: "revoke" });
+    expect(actOnOuting).not.toHaveBeenCalled();
+    expect(screen.getByText("Your approval was withdrawn.")).toBeTruthy();
+    expect(screen.queryByText(/You can withdraw/)).toBeNull();
+  });
+  it("withdraws a request, and keeps it when the withdrawal did not go through", async () => {
+    jest.mocked(myRoamWithdrawals).mockResolvedValue({ items: [request] });
+    jest.mocked(actOnOuting).mockRejectedValueOnce(new Error("Reply lost")).mockResolvedValueOnce({ outcome: "withdrawn" });
+    await render(<WithdrawableRoam />);
+    await tap(`Withdraw this request · ${when}`);
+    expect(screen.getByText("Reply lost")).toBeTruthy();
+    jest.mocked(myRoamWithdrawals).mockResolvedValue({ items: [] });
+    await tap(`Withdraw this request · ${when}`);
+    expect(actOnOuting).toHaveBeenLastCalledWith({ id: "two", checkpoint: 3 }, { action: "withdraw", requestId: "party" });
+    expect(screen.getByText("Your request was withdrawn.")).toBeTruthy();
+    expect(screen.queryByText(`Withdraw this request · ${when}`)).toBeNull();
+  });
+  it("shows nothing on a server without the list, and a retry when the list could not be read", async () => {
+    jest.mocked(myRoamWithdrawals).mockImplementation(actual.myRoamWithdrawals);
+    jest.mocked(fetchOwnedApi).mockResolvedValueOnce(answer(404));
+    const view = await render(<WithdrawableRoam />);
+    expect(view.toJSON()).toBeNull();
+    expect(fetchOwnedApi).toHaveBeenCalledWith("/api/roam/my-withdrawals");
+    await view.unmount();
+    jest.mocked(fetchOwnedApi).mockResolvedValueOnce(answer(500)).mockResolvedValueOnce(answer(200, { items: [consent] }));
+    await render(<WithdrawableRoam />);
+    await tap("Check for requests I can withdraw");
+    expect(screen.getByText(`Withdraw my approval · ${when}`)).toBeTruthy();
+    expect(screen.queryByText("Check for requests I can withdraw")).toBeNull();
+  });
+  it("checks again on return and ignores an older answer that arrives late", async () => {
+    let late!: (value: { items: RoamWithdrawal[] }) => void;
+    jest.mocked(myRoamWithdrawals)
+      .mockReturnValueOnce(new Promise(resolve => { late = resolve; }))
+      .mockResolvedValueOnce({ items: [consent] });
+    await render(<WithdrawableRoam />);
+    await appState("background");
+    await appState("active");
+    expect(screen.getByText(`Withdraw my approval · ${when}`)).toBeTruthy();
+    await act(async () => late({ items: [] }));
+    expect(screen.getByText(`Withdraw my approval · ${when}`)).toBeTruthy();
+    expect(myRoamWithdrawals).toHaveBeenCalledTimes(2);
+  });
+  it("sends one withdrawal for two taps in a row", async () => {
+    let finish!: (value: TripPartyReview) => void;
+    jest.mocked(myRoamWithdrawals).mockResolvedValue({ items: [consent] });
+    jest.mocked(tripPartyAction).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await render(<WithdrawableRoam />);
+    const button = screen.getByRole("button", { name: `Withdraw my approval · ${when}` });
+    await act(async () => {
+      fireEvent.press(button);
+      fireEvent.press(button);
+    });
+    expect(tripPartyAction).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: `Withdraw my approval · ${when}` })).toBeDisabled();
+    await act(async () => finish({} as TripPartyReview));
+    expect(screen.getByRole("button", { name: `Withdraw my approval · ${when}` })).toBeEnabled();
+  });
+  it("does not read the list again when the withdrawal ends after the screen closed", async () => {
+    let finish!: (value: TripPartyReview) => void;
+    jest.mocked(myRoamWithdrawals).mockResolvedValue({ items: [consent] });
+    jest.mocked(tripPartyAction).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const view = await render(<WithdrawableRoam />);
+    await tap(`Withdraw my approval · ${when}`);
+    await view.unmount();
+    await act(async () => finish({} as TripPartyReview));
+    expect(myRoamWithdrawals).toHaveBeenCalledTimes(1);
+  });
+  it("does not keep an old message after leaving and returning", async () => {
+    jest.mocked(myRoamWithdrawals).mockResolvedValueOnce({ items: [consent] }).mockResolvedValue({ items: [] });
+    jest.mocked(tripPartyAction).mockRejectedValue(new Error("Reply lost"));
+    const view = await render(<WithdrawableRoam />);
+    await tap(`Withdraw my approval · ${when}`);
+    expect(screen.getByText("Reply lost")).toBeTruthy();
+    await appState("background");
+    await appState("active");
+    expect(view.toJSON()).toBeNull();
+  });
+  it("starts empty for another user and drops the first user's late list", async () => {
+    const { InterruptedRoamActions } = jest.requireActual<typeof import("../InterruptedRoamActions.tsx")>("../InterruptedRoamActions.tsx");
+    let late!: (value: { items: RoamWithdrawal[] }) => void;
+    jest.mocked(pendingRoamOutings).mockResolvedValue([]);
+    jest.mocked(pendingSubmissions).mockResolvedValue([]);
+    jest.mocked(myRoamWithdrawals)
+      .mockResolvedValueOnce({ items: [consent] })
+      .mockReturnValueOnce(new Promise(resolve => { late = resolve; }))
+      .mockResolvedValue({ items: [] });
+    const view = await render(<InterruptedRoamActions />);
+    expect(screen.getByText(`Withdraw my approval · ${when}`)).toBeTruthy();
+    await appState("background");
+    await appState("active");
+    mockUser = "someone-else";
+    await view.rerender(<InterruptedRoamActions />);
+    expect(view.toJSON()).toBeNull();
+    await act(async () => late({ items: [consent] }));
+    expect(view.toJSON()).toBeNull();
+    expect(myRoamWithdrawals).toHaveBeenCalledTimes(3);
+  });
+  it("reports an interrupted result when the outing is no longer open, beside what can be withdrawn", async () => {
+    const { InterruptedRoamActions } = jest.requireActual<typeof import("../InterruptedRoamActions.tsx")>("../InterruptedRoamActions.tsx");
+    jest.mocked(pendingRoamOutings).mockResolvedValue(["abcdefgh-outing"]);
+    jest.mocked(pendingSubmissions).mockResolvedValue([]);
+    jest.mocked(myRoamWithdrawals).mockResolvedValue({ items: [request] });
+    jest.mocked(resolveRoamAction).mockResolvedValue({ receipt: { outcome: "checked_in" }, current: null });
+    await render(<InterruptedRoamActions />);
+    expect(screen.getByText(`Withdraw this request · ${when}`)).toBeTruthy();
+    await tap("Check interrupted request · abcdefgh");
+    expect(screen.getByText("Recorded result: checked_in. This outing is no longer open to you.")).toBeTruthy();
   });
 });

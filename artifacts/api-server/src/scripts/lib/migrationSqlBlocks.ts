@@ -679,7 +679,8 @@ export function planPostconditionAmendments(args: {
 // subsequent Roam and account-deletion revision that is actually installed.
 // Hashes are pg_get_functiondef on PG16 after each file in the 4386 replay.
 // Never infer an exemption from an error message, a tag or a numeric prefix.
-type CommittedOwner = readonly [signature: string, digest: string];
+// 4391 was read the same way on a replay through 4391. "private" means that no API role may execute it.
+type CommittedOwner = readonly [signature: string, digest: string, access?: "private"];
 const committedChecks: Record<string, { sha256: string; line: number; owners: CommittedOwner[] }> = {
   "4323_roam_coordinator_expiry.sql": {
     sha256: "bdb213c72161dff4d7bf141a2a566748833bb67d1ae06cb08b52e17f683d3863", line: 4,
@@ -739,9 +740,35 @@ const committedChecks: Record<string, { sha256: string; line: number; owners: Co
     owners: [
     ],
   },
+  // Its guard expects the twelve owners it replaces. Afterwards, check what it installed.
+  // The length of the hold is still to be decided, so roam_withdrawal_hold_seconds() is checked below without its value.
+  "4391_roam_withdrawal_hold.sql": {
+    sha256: "0aed2c92ea5c963aa77f8c7806d4ad6a0aae83c52e584d3c1a62673e29ca825a", line: 18,
+    owners: [
+      ["public.roam_trip_action(uuid,uuid,text,jsonb)", "d0a89361d87046aea4f3ff7a76b652ffc52868a0f4f96e30b5a995cc34964791"],
+      ["public.roam_admission_command(uuid,uuid,uuid,jsonb)", "ed2a8a34336643923e68e568a2b4f52ffaa3c7ed01fbc2ba0618e45620f52b99"],
+      ["public.roam_coordinate(uuid,uuid,text,jsonb)", "1b4da8ecfc0daff2b158e7424df1362ee29425211c542b35a717a9a80f28e0e6"],
+      ["public.roam_calendar(uuid,text,uuid)", "124c33c3382f58c84ee6dfe40365eb8619d8bd68f387b41fdfcdc9b26abbf0b5"],
+      ["public.roam_resolve_interruption(uuid,uuid,uuid)", "f95be4ae716546ee718cdb8d18ecae3b23cf1c4e988edcdfb6785f03f200fffd"],
+      ["public.roam_host_invites(uuid,uuid,jsonb)", "d095e03e50604bce77707eb2bd8e61f0419a3a2cd03eff47a4008a3010852295"],
+      ["public.roam_my_withdrawals(uuid)", "015597f24846d73febd1f29438f4fc65e23c270d308afe40e525f7a8f3bf80b5"],
+      ["public.roam_party_view(public.roam_parties,public.roam_occurrences,timestamptz)", "06e998f4af9ccb40b231233ed83cc835ee4e10ccee9c431eb32ba604e2ee6900", "private"],
+      ["public.roam_party_conflict(public.roam_occurrences,uuid,uuid)", "c03b554ba6deafd778a0431b84746de133e81ff3f0db28c023fe80a4e94be05d", "private"],
+      ["public.roam_transition_guard(public.roam_occurrences,text,uuid,jsonb,uuid)", "1c0a64af8f5ec7b92ee7dac475dea818d422df03106069334c3229dd1859509e", "private"],
+      ["public.roam_recovery_candidates(uuid,uuid,uuid,uuid,text,timestamptz,jsonb)", "b76d315d252f8d2c6127ebe6a1e25b18de8b8ee4e1eda9a84f0e3cc6b90abe4f", "private"],
+      ["public.roam_retire_competing_reviews(uuid,uuid,uuid)", "126200da3c78d0c2edd2ed4510da825cc2bfdd344f3fea8f5377671cd2801d96", "private"],
+      ["public.roam_record_withdrawal(public.roam_trip_links,public.roam_occurrences,uuid)", "b07549242f08c128ed854989672fe1dbc4845ec12c0c48594ae06292473a6637", "private"],
+      ["public.roam_person_freed(uuid,uuid)", "515dd7d81d0e2ccf8b65c31fedd2a85dda091e9970161dbdac83225e5b17baaa", "private"],
+      ["public.roam_block_ends_delegation()", "0e5524a17bb5480bdd17106e611ec88d0af3d2a2fe02f1715a9d61f4be065d5d", "private"],
+      ["public.roam_trip_scope(public.roam_trip_links)", "9d8a72ec0094a142c04def874f78448901c772ab66eac02816c36f8c2d23b7c5", "private"],
+      ["public.roam_store_review_endings(uuid[])", "d5b205f25111e0384408ae5b311ab2dd5b184c89e5d02df790e9883167e2ce09", "private"],
+      ["public.roam_settle_withdrawal()", "544a94cd11568c997e8e202c9dbd83e09f33b99c04a0aa5d2b1734e74e6f113c", "private"],
+    ],
+  },
 };
 const laterOwners: Record<string, readonly (readonly [string, string])[]> = {
   "4323_roam_coordinator_expiry.sql": [
+    ["4391_roam_withdrawal_hold.sql", "1b4da8ecfc0daff2b158e7424df1362ee29425211c542b35a717a9a80f28e0e6"],
     ["4363_roam_dispatch_withdrawal.sql", "a9efc98fbbd64326ca7ae561a3e15f3a3b0b24bc6eab75c0fc62bbfea3f67cf5"],
     ["4343_roam_trip_access.sql", "e51ac01aa75cc25607ed68c4550b3fc065561afb0e99c4b1754f33a0af168530"],
     ["4334_trail_dispatch_owner.sql", "6acdc28db5cbff4fd779cacb4e1d17e31587321cc8c323525d0d31efaee6bdfa"],
@@ -763,13 +790,13 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
   if (!spec || (block.firstLine !== spec.line && !(file === "4323_roam_coordinator_expiry.sql" && block.firstLine === 77))) return;
   if (createHash("sha256").update(sql).digest("hex") !== spec.sha256) return;
   const successor = laterOwners[file]?.find(([name]) => applied.has(name));
-  const assertions = spec.owners.map(([signature, hash]) => {
+  const assertions = spec.owners.map(([signature, hash, access]) => {
     const expected = successor?.[1] ?? hash;
     return `IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('${signature}')
       AND encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') = '${expected}'
       AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
       AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
-      AND has_function_privilege('service_role',p.oid,'EXECUTE'))
+      AND ${access === "private" ? "NOT " : ""}has_function_privilege('service_role',p.oid,'EXECUTE'))
       THEN RAISE EXCEPTION 'Unexpected committed definition or grants: ${signature}'; END IF;`;
   });
   if (file === "4374_rab_outer_write_deadline.sql") {
@@ -791,6 +818,35 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
         ON p.outing_id=l.outing_id AND p.booker_id=l.booker AND p.request_id=l.id
         WHERE l.receipt->>'outcome' IN ('joining_closed','party_unavailable','full','waitlist'))
       THEN RAISE EXCEPTION '4384 found an admission with a refusal receipt'; END IF;`);
+  }
+  if (file === "4391_roam_withdrawal_hold.sql") {
+    assertions.push(`IF NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid='public.roam_parties'::regclass
+      AND t.tgname='roam_retire_alternates' AND t.tgfoid='public.roam_release_review_authority()'::regprocedure
+      AND t.tgenabled IN ('O','A') AND pg_get_triggerdef(t.oid) LIKE '%AND (NOT ((old.state = ''reconfirm''::text) AND (old.deadline <= clock_timestamp()))))) EXECUTE %')
+      THEN RAISE EXCEPTION 'Unexpected committed review retirement trigger'; END IF;
+      IF NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid='public.blocks'::regclass
+      AND t.tgname='roam_block_ends_delegation' AND t.tgfoid='public.roam_block_ends_delegation()'::regprocedure
+      AND t.tgtype=5 AND t.tgqual IS NULL AND t.tgenabled IN ('O','A'))
+      THEN RAISE EXCEPTION 'Unexpected committed block trigger'; END IF;
+      IF NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid='public.roam_parties'::regclass
+      AND t.tgname='roam_settle_withdrawal' AND t.tgfoid='public.roam_settle_withdrawal()'::regprocedure
+      AND t.tgtype=17 AND t.tgenabled IN ('O','A') AND pg_get_triggerdef(t.oid) LIKE '%WHEN ((((old.state = ''reconfirm''::text) AND (new.state = ''approved''::text)) OR ((new.state = ANY (ARRAY[''withdrawn''::text, ''closed''::text])) AND (old.state <> ALL (ARRAY[''withdrawn''::text, ''closed''::text]))))) EXECUTE %')
+      THEN RAISE EXCEPTION 'Unexpected committed withdrawal trigger'; END IF;
+      IF EXISTS (SELECT FROM unnest(ARRAY['public.roam_consent_withdrawals','public.roam_block_endings','public.roam_review_endings']) AS r(name)
+        LEFT JOIN pg_class c ON c.oid=to_regclass(r.name)
+        WHERE c.relrowsecurity IS NOT TRUE OR EXISTS (SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) AS api(role)
+          WHERE has_any_column_privilege(api.role,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+            OR has_table_privilege(api.role,c.oid,'DELETE,TRUNCATE,TRIGGER')))
+      THEN RAISE EXCEPTION 'Unexpected access to a committed withdrawal table'; END IF;
+      IF (SELECT count(*) FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND c.conkey=ARRAY[a.attnum]
+        WHERE c.conrelid='public.roam_consent_withdrawals'::regclass AND c.contype='f' AND c.confdeltype='c' AND c.convalidated
+          AND ((a.attname='person' AND c.confrelid='public.profiles'::regclass) OR (a.attname='link' AND c.confrelid='public.roam_trip_links'::regclass))) <> 2
+      THEN RAISE EXCEPTION 'A withdrawal would outlive its review or its person'; END IF;
+      IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('public.roam_withdrawal_hold_seconds()') AND p.prorettype='integer'::regtype
+        AND NOT EXISTS (SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) AS api(role) WHERE has_function_privilege(api.role,p.oid,'EXECUTE')))
+      THEN RAISE EXCEPTION 'Unexpected definition or grants of the hold length'; END IF;
+      IF public.roam_withdrawal_hold_seconds() BETWEEN 1 AND 86400 IS NOT TRUE
+      THEN RAISE EXCEPTION 'The hold length is not a number of seconds up to a day'; END IF;`);
   }
   return `DO $committed$ BEGIN\n${assertions.join("\n")}\nEND $committed$;`;
 }
