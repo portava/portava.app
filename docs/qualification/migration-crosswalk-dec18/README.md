@@ -1,6 +1,6 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
-Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 185 that exist only in the release branch (`29d37d3ed`, files 4075, 4076 and 4200 to 4386). Both trees share the same 901 migrations through 4043 and the same `ORDER_OVERRIDES.json`, byte for byte.
+Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 186 that exist only in the release branch (`746b29612`, files 4075, 4076 and 4200 to 4387). Both trees share the same 901 migrations through 4043 and the same `ORDER_OVERRIDES.json`, byte for byte.
 
 Replays use disposable PostgreSQL clusters and synthetic rows, locally and in GitHub Actions. The runs table distinguishes the tested revisions. No shared or production database was read or written. The SQL under `proposals/` is not a migration, claims no number and has been applied to nothing.
 
@@ -8,26 +8,26 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 
 - **The two histories apply together.** The six original orders applied through 4385 on PostgreSQL 16 and 17 in GitHub Actions. The seventh order separately tests the planner’s handling of 4383.
 - **One real schema conflict.** Release 4383 gives the server role back four privileges that PR 827 removes on purpose. Which side wins depends only on whether 4383 runs after the PR 827 files. On shared CI it would, so PR 827's protection would be lost. The release branch's planner now refuses that, using this comparison's first results.
-- **The planner refuses three situations, and all are right.** It refuses shared CI's 67 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
+- **The planner refuses three situations, and all are right.** It refuses shared CI's 68 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
 - **PR 827's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail in `pr827-first` and `shared-ci`, and pass on PR 827 alone. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
-- **There is no SQL rollback for the whole set.** All 67 pending files have rollback scripts through 4386. Running all 67 on the paused disposable database left 227 catalog differences and 41 receipts. A restore is the only complete way back. [The ordered plan is below](#rollback).
-- **The ledger check stays red on shared CI until PR 827's files are in the tree.** Applying the 67 files does not fix it. [Details below](#what-keeps-the-ledger-check-red).
-- **Do not apply the 67 pending files to shared CI yet.** Decisions D1 to D3 below come first. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
+- **There is no SQL rollback for the whole set.** The 68 pending files share 67 rollback scripts because 4362 and 4387 roll back together. Running all 67 on the paused disposable database left 261 catalog differences and 41 receipts. A restore is the only complete way back. [The ordered plan is below](#rollback).
+- **The ledger check stays red on shared CI until PR 827's files are in the tree.** Applying the 68 files does not fix it. [Details below](#what-keeps-the-ledger-check-red).
+- **Do not apply the 68 pending files to shared CI yet.** Decisions D1 to D3 below come first. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
 
 ## What ran
 
-The following counts include 4386. The hosted runs listed below identify their own migration sets. Stop older payout workers before upgrading. Review [the payout recovery procedure](../../../artifacts/api-server/src/scripts/resolve-payout.md) before restarting them.
+The following counts include 4387. The hosted runs listed below identify their own migration sets. Stop older payout workers before upgrading. Review [the payout recovery procedure](../../../artifacts/api-server/src/scripts/resolve-payout.md) before restarting them.
 
 | Order | Files applied | Why it was tested |
 | --- | --- | --- |
-| `release` | 185 | Clean replay of the candidate. The control. |
+| `release` | 186 | Clean replay of the candidate. The control. |
 | `pr827` | 53 | PR 827 alone. The second reference. |
-| `pr827-first` | 53, then 185 | The candidate on top of the other branch's history |
-| `shared-ci` | 118 (4200 to 4317), 53, then 67 | The order the CI logs show for the shared CI project |
-| `release-first` | 185, then 53 | The other way to apply a merged tree to a fresh target |
-| `merged` | All 238 in filename order | What `local-db/up.sh` runs from a merged checkout |
-| `shared-ci-g` | 118, 53, then 66 | What proposal G does on shared CI: one tree with both sets of files, and 4383 left out |
+| `pr827-first` | 53, then 186 | The candidate on top of the other branch's history |
+| `shared-ci` | 118 (4200 to 4317), 53, then 68 | The order the CI logs show for the shared CI project |
+| `release-first` | 186, then 53 | The other way to apply a merged tree to a fresh target |
+| `merged` | All 239 in filename order | What `local-db/up.sh` runs from a merged checkout |
+| `shared-ci-g` | 118, 53, then 67 | What proposal G does on shared CI: one tree with both sets of files, and 4383 left out |
 
 In earlier rehearsals the release branch's own database suites and the 11 suite files that only PR 827 has, then ran on the clean orders, on `shared-ci` and on `pr827-first`. PR 827 also changed 24 suite files that both trees have. Only the release versions of those ran. The PR 827 suites on `pr827-first` gave [21 passes and the five known failures](https://github.com/portava/portava.app/actions/runs/50271803076/job/155055776376) through 4384. The full run on the current files is pending, as listed under [Runs](#runs).
 
@@ -87,6 +87,7 @@ The full lists are in [evidence/](evidence/).
 | `rent_buddy_booking_payments` | 4072, 4076, 4079 | 4204, 4207, 4209, 4211, 4232, 4287, 4317, 4344 |
 | `payment_transactions` | 4074 | 4344 |
 | `rent_buddy_monthly_payouts` | 4079, 4082 | 4386 |
+| `notifications` | 4067, 4071 | 4387 |
 | `profiles` | 4056, 4058, 4067, 4071, 4085, 4087, 4089 | 4205 |
 | `blocks` | 4056 | 4202, 4212, 4352, 4355 |
 | `rank_events` | 4055 | 4297, 4355 |
@@ -196,16 +197,16 @@ I have not chosen any of these.
 ## Forward-only reconciliation
 
 1. Stop if [verify-target.sql](verify-target.sql) prints STOP for anything other than the known D1 grant conflict.
-2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and shared CI still has exactly 67 pending files. Keep every existing ledger row. `check:migration-prefixes` then fails on the 4075 and 4076 pairs. Under D2, either record both exact pairs in `DOCUMENTED_COLLISIONS` (`src/scripts/checkMigrationPrefixes.ts`) and in `docs/migrations.md`, or renumber only the two release files. Never rename a PR 827 file, because its receipt is recorded under that name.
+2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and shared CI still has exactly 68 pending files. Keep every existing ledger row. `check:migration-prefixes` then fails on the 4075 and 4076 pairs. Under D2, either record both exact pairs in `DOCUMENTED_COLLISIONS` (`src/scripts/checkMigrationPrefixes.ts`) and in `docs/migrations.md`, or renumber only the two release files. Never rename a PR 827 file, because its receipt is recorded under that name.
 3. Merge the server code under D3 before any server from either branch runs against a database that holds both histories.
-4. Settle D1. Proposal G is one entry in `ORDER_OVERRIDES.json` and needs no migration number. With it the planner accepts shared CI's other 66 files. The same change must update the five tests in `scripts/src/migration-order-overrides.test.ts` that fix the list at four entries, and describe the entry in `docs/migrations.md`. The `_rule` text in `ORDER_OVERRIDES.json` does not allow a skip for a policy choice, so its owner must agree to the exception first. Proposals A to F are SQL. Any that are adopted need new numbers, taken from the latest migration inventory, and must sort after the latest release migration.
+4. Settle D1. Proposal G is one entry in `ORDER_OVERRIDES.json` and needs no migration number. With it the planner accepts shared CI's other 67 files. The same change must update the five tests in `scripts/src/migration-order-overrides.test.ts` that fix the list at four entries, and describe the entry in `docs/migrations.md`. The `_rule` text in `ORDER_OVERRIDES.json` does not allow a skip for a policy choice, so its owner must agree to the exception first. Proposals A to F are SQL. Any that are adopted need new numbers, taken from the latest migration inventory, and must sort after the latest release migration.
 5. Replay `shared-ci` and the order chosen in D2 again with those changes included. The scripts here accept a release tree that already holds PR 827's files or proposal G.
 
 The merged server has to go live together with the release files. Four of them (4329, 4337, 4356 and 4358) break trip chat or event seating for an older server, and the server on `main` has the same code as PR 827 there (findings N12 to N14).
 
 ### What keeps the ledger check red
 
-`check:migration-ledger` fails while any recorded file is missing from the tree. Shared CI records 53 such files, so the check stays red after all 67 pending files are applied. `certify:migrations` runs that check first, so it fails too.
+`check:migration-ledger` fails while any recorded file is missing from the tree. Shared CI records 53 such files, so the check stays red after all 68 pending files are applied. `certify:migrations` runs that check first, so it fails too.
 
 Step 2 above is the way forward: add the 53 files from `6417cb3cc` with the same names and bytes. Their recorded checksums already match that commit. Do not delete, edit or re-mark the 53 receipts, and do not relax the check.
 
@@ -221,7 +222,7 @@ Step 2 above is the way forward: add the 53 files from `6417cb3cc` with the same
 
 B is the alternative to A and G. Each SQL proposal ran twice in a transaction that was rolled back, followed by every behaviour check. A and G need more than that. The merged server must first read Trail audit rows through PR 827's reader (`services/trails/trailAdmin.ts`). That reader refuses everyone until a database administrator adds a row with an expiry date to `trail_audit_staff_assignments` for each admin and Trail. PR 827's changes to `auditMigrationsVsLive.ts`, `auditShadowAppendOnly.ts` and `reportDiscoveryDivergence.ts` must come too, or `audit:schema` reports the removed privileges as missing. `serviceGrantRepair.db.test.ts` expects the four privileges to be present, so it has to change as well.
 
-C replaces the function 4362 creates, and [PR 838](https://github.com/portava/portava.app/pull/838) (Task 4) is qualifying 4362. If C is adopted, give it a number after 4362, and run it again whenever 4362 is applied again, because 4362 would put the old answer back. Task 4 owns that decision.
+Release 4387 implements proposal C. On all four mixed orders a withheld notice returned `duplicate` with no id and no stored row. The dispatching overload also returned `duplicate` and an allowed notice returned `created`. Restore 4362 and 4387 together after rollback.
 
 F touches the same marks as release's payout window, so decide it together with D3. A merged payout sender must use 4082's claim alone. The claim then writes release's mark as well, so a second write that compares the earlier mark matches no row and the payout is not sent. Both branches' suites also ran with A, C, D, E and F applied: that result is pending, as listed under [Runs](#runs).
 
@@ -256,7 +257,7 @@ It accepts proposal G: 4383 recorded as `backfill` counts as left out, not as ap
 
 ## Rollback
 
-**There is no working SQL rollback for this set.** With writers paused, all 67 rollback steps ran locally. Afterwards 227 catalog facts still differed from the earlier state and 41 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+**There is no working SQL rollback for this set.** With writers paused, all 67 rollback steps ran locally. Afterwards 261 catalog facts still differed from the earlier state and 41 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
 
 For release 4075 and 4076, save the individual JSON results of the [distribution](../../../db/rollback/2026-12-18-4075-distribution-before.sql) and [stamp](../../../db/rollback/2026-12-18-4076-stamps-before.sql) queries immediately before their respective files. Check the full migration names because PR 827 uses the same numbers. Keep the snapshots with the backup.
 
@@ -286,7 +287,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
    pnpm --filter @workspace/scripts run db:apply-migrations:dry-run
    ```
 
-   It needs `SUPABASE_URL`, `SUPABASE_PROJECT_TOKEN` (or `SUPABASE_ACCESS_TOKEN`), `CI_SUPABASE_PROJECT_REF` and `KNOWN_PROD_PROJECT_REF`, and refuses any project except the sanctioned CI one. It must exit 0. On shared CI expect 66 files with proposal G, or 67 if D1 keeps release's access, plus one for each adopted SQL proposal. Then apply. The planner has no option to apply only some of them.
+   It needs `SUPABASE_URL`, `SUPABASE_PROJECT_TOKEN` (or `SUPABASE_ACCESS_TOKEN`), `CI_SUPABASE_PROJECT_REF` and `KNOWN_PROD_PROJECT_REF`, and refuses any project except the sanctioned CI one. It must exit 0. On shared CI expect 67 files with proposal G, or 68 if D1 keeps release's access, plus one for each adopted SQL proposal. Then apply. The planner has no option to apply only some of them.
 
    ```bash
    pnpm --filter @workspace/scripts run db:apply-migrations
