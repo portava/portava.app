@@ -715,9 +715,10 @@ describe('saved hashtag read failures', () => {
   ] as const) {
     it(`${method} ${suffix || 'details'} treats a failed lookup as unavailable even with partial data`, async () => {
       const id = 'dddddddd-1111-4444-8888-000000000004';
-      const store = makeStore();
-      store.hashtags.push({ id, slug: 'foodtour', name: 'Food Tour', is_blocked: false });
-      store.user_hashtag_follows = method === 'DELETE' ? [{ user_id: UID, hashtag_id: id }] : [];
+      const store = makeStore({
+        hashtags: [{ id, slug: 'foodtour', name: 'Food Tour', is_blocked: false }],
+        user_hashtag_follows: method === 'DELETE' ? [{ user_id: UID, hashtag_id: id }] : [],
+      });
       const before = JSON.stringify(store);
       const c = makeClient(store, { userId: UID, failedRead });
       _setTestClient(c, true);
