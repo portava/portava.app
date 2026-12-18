@@ -1,0 +1,129 @@
+/**
+ * Artwork refresh — the collapsed owner's strip must recover when a stamp's
+ * definition artwork changes in place after an earlier load failure.
+ */
+import React from 'react';
+import { render, screen, act } from '@testing-library/react-native';
+import { PassportStampCollection } from '../PassportStampCollection.tsx';
+import type { PassportStamp } from '../../../types/models.ts';
+
+const A = 'https://cdn.example.test/art/a.png';
+const B = 'https://cdn.example.test/art/b.png';
+
+function stamp(overrides: Partial<PassportStamp>): PassportStamp {
+  return {
+    id: 's1',
+    kind: 'city',
+    label: 'DA NANG',
+    earnedAt: '2026-01-02T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+type Node = { type: string; props?: Record<string, any>; children?: Node[] | null };
+function collect(n: Node | Node[] | null, out: Node[] = []): Node[] {
+  if (!n) return out;
+  if (Array.isArray(n)) { n.forEach((c) => collect(c, out)); return out; }
+  if (n.type === 'Image') out.push(n);
+  collect(n.children ?? null, out);
+  return out;
+}
+const images = () => collect(screen.toJSON() as Node | Node[] | null) as Array<{ props: any }>;
+const uris = () => images().map((i) => (i.props.source as { uri: string }).uri);
+const fail = async (img: { props: { onError?: (e?: unknown) => void } }) =>
+  act(async () => { img.props.onError?.({ nativeEvent: { error: "x" } }); });
+
+const ui = (stamps: PassportStamp[]) => <PassportStampCollection stamps={stamps} isOwner />;
+
+describe('PassportStampCollection — artwork changes in place', () => {
+  it('recovers when corrected artwork replaces a failed one, and ignores A\'s late error', async () => {
+    const view = await render(ui([stamp({ universalArtworkUrl: A })]));
+    const imgA = images()[0];
+    const lateA = imgA.props.onError;
+    await fail(imgA);
+    expect(images()).toHaveLength(0); // existing fallback
+
+    await view.rerender(ui([stamp({ universalArtworkUrl: B })]));
+    expect(uris()).toEqual([B]);
+
+    await act(async () => { lateA({ nativeEvent: { error: 'late' } }); });
+    expect(uris()).toEqual([B]);
+    expect(screen.getByLabelText('DA NANG stamp, Decorative')).toBeTruthy();
+  });
+
+  it('ignores a late error for old artwork when the stamp never failed before', async () => {
+    const view = await render(ui([stamp({ universalArtworkUrl: A })]));
+    const lateA = images()[0].props.onError;
+    await view.rerender(ui([stamp({ universalArtworkUrl: B })]));
+    await act(async () => { lateA({ nativeEvent: { error: 'late' } }); });
+    expect(uris()).toEqual([B]);
+  });
+
+  it('does not retry an unchanged failed source across rerenders', async () => {
+    const view = await render(ui([stamp({ universalArtworkUrl: A })]));
+    await fail(images()[0]);
+    await view.rerender(ui([stamp({ universalArtworkUrl: A, label: 'DA NANG' })]));
+    await view.rerender(ui([stamp({ universalArtworkUrl: A })]));
+    expect(images()).toHaveLength(0);
+  });
+
+  it('handles A → B → A: stale A error is ignored, restored A can fail itself', async () => {
+    const view = await render(ui([stamp({ universalArtworkUrl: A })]));
+    const firstA = images()[0];
+    const staleA = firstA.props.onError;
+    await fail(firstA);
+    await view.rerender(ui([stamp({ universalArtworkUrl: B })]));
+    await view.rerender(ui([stamp({ universalArtworkUrl: A })]));
+    expect(uris()).toEqual([A]);
+    await act(async () => { staleA({ nativeEvent: { error: 'stale' } }); });
+    expect(uris()).toEqual([A]);
+    await fail(images()[0]);
+    expect(images()).toHaveLength(0);
+  });
+
+  it('removes withdrawn artwork immediately and shows restored artwork', async () => {
+    const view = await render(ui([stamp({ universalArtworkUrl: A })]));
+    expect(uris()).toEqual([A]);
+    await view.rerender(ui([stamp({ universalArtworkUrl: undefined })]));
+    expect(images()).toHaveLength(0);
+    await view.rerender(ui([stamp({ universalArtworkUrl: B })]));
+    expect(uris()).toEqual([B]);
+  });
+
+  it('keeps failures independent between two stamps', async () => {
+    const two = (a: string, b: string) => [
+      stamp({ id: 's1', label: 'ONE', universalArtworkUrl: a }),
+      stamp({ id: 's2', label: 'TWO', universalArtworkUrl: b }),
+    ];
+    const view = await render(ui(two(A, B)));
+    await fail(images()[0]);
+    expect(uris()).toEqual([B]);
+    await view.rerender(ui(two(A, 'https://cdn.example.test/art/c.png')));
+    expect(uris()).toEqual(['https://cdn.example.test/art/c.png']);
+    await fail(images()[0]);
+    expect(images()).toHaveLength(0);
+    await view.rerender(ui(two(B, 'https://cdn.example.test/art/c.png')));
+    expect(uris()).toEqual([B]);
+  });
+
+  it('keeps label, provenance and press action on the refreshed stamp', async () => {
+    const onStampPress = jest.fn();
+    const view = await render(
+      <PassportStampCollection
+        isOwner
+        onStampPress={onStampPress}
+        stamps={[stamp({ universalArtworkUrl: A, verification: 'verified' })]}
+      />,
+    );
+    await fail(images()[0]);
+    await view.rerender(
+      <PassportStampCollection
+        isOwner
+        onStampPress={onStampPress}
+        stamps={[stamp({ universalArtworkUrl: B, verification: 'verified' })]}
+      />,
+    );
+    expect(screen.getByLabelText('DA NANG stamp, Verified')).toBeTruthy();
+    expect(screen.getByLabelText('Verified stamp')).toBeTruthy();
+  });
+});
