@@ -149,4 +149,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4367_compass_memory_commit.sql", "a1ff711d53be01a45495d13a4e3b782f01bca7fb61ec1e9f6bb059bfe9f32d14", ["compass_commit_memory()"]],
   ["4368_trail_confirmed_generation.sql", "1d8128c41036df89874a57f30ced4ded7450cab457abc1fe4825f5d8c787f6e6", ["roam_coordinate()", "roam_trip_action()", "trail_departure_facts()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()", "trail_mixed_status()"]],
   ["4369_trail_retired_replacement.sql", "1178181d280d63329afc7dd5578da41bd5ada2ce4dd1a989f3bc6580d3c0cc90", ["trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_register()", "trail_mixed_status()"]],
+  ["4371_trip_reservation_plan_cancellation.sql", "ce2db245ebb5d3498c194a22d7268b97f07bfe2346eefaf5f3e91801c19720a7", ["trip_cancel_reviewed_reservation()"]],
 ];

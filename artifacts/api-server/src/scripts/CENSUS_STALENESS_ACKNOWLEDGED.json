@@ -3535,6 +3535,7 @@
     {
       "census": "census-trips.md",
       "review20261209": "2026-12-09 #826 CI repair: names memoryKernelTransactionLive.test.ts. Test-only change: every edit command in that live suite now carries the `expected` field bases 4042 (#826) requires, read from the canonical row, and the concurrent-writers case asserts one same-base winner with MEMORY_FIELD_CONFLICT for the rest. No production code changed and no trip path is touched, so it cannot move a verdict in this census. NO ROW MOVES in this pass.",
+      "review20261217reservation": "TR297 and TR298 retain W. New tests exercise the linked plan, version conflict and missing receipt. An unlinked DELETE still hard-deletes with the flag off. Compensation remains separately gated.",
       "review20261024telegraphPrivateState": "2026-10-24 Telegraph lane (branch claude/telegraph-archived-write-guard-20261024): the one file added here is a Telegraph db suite (migration 3941, message_thread_members client column privileges) that sits under this census's src/test/db scope only by directory. It touches no Trips table, route or verdict. NO ROW MOVES; nothing re-measured.",
       "review20261022readinessFix": "2026-10-22 iPhone fix (PR #770): TripReadinessCard.tsx \u2014 category rows that are incomplete/action_needed become buttons (onFix) that scroll the trip page to where the category is added, and a row the traveller cannot add here shows why (`unavailable`). What readiness COMPUTES, its seven categories, statuses, explanation header (the :148 ExplanationHeader citation is unchanged) and critical rows are untouched. No row in this census grades whether a readiness row is tappable \u2014 TR140-TR143, TR188 and TR314 are graded on the server computation/projection \u2014 so no verdict can have moved. NO ROW MOVES; not re-measured.",
       "since": "1fe72289b",
@@ -3547,6 +3548,7 @@
       "review20261019timingRoute": "2026-10-19 bounded continuation: sourced stage/joint-journey evidence, activity commitment and linked flight terminal context have explicit migrated and falsifying tests; current-position preview, selected-plan geometry and durable route fanout are undergoing final integration. All original165 LayoverW rows and Trips grades remain unchanged. No production activation, paid feed, airport data population, offline map permission or native-device proof is inferred. Requirement-level status and open dependencies are recorded in the Layover165 tracker; this acknowledgement covers the named implementation/test delta only.",
       "review20261020resume": "2026-10-20 Layover 165 resume: two db suites under this census's src/test/db scope. layoverExperienceGeometry.db.test.ts gains the between-stop geometry binding cases (moved place before and during routing, plan compiled before the input hash, canonical change ordering); layoverRouteMigrations.db.test.ts registers the previously scratch-only 3895/3908 full-catalog rollback proofs. Both are layover tests that replay the migration chain; neither touches a Trips object or grades a Trips row. No row moves.",
       "files": [
+        "artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts",
         "artifacts/api-server/scripts/UNREGISTERED_TESTS_ALLOWLIST.json",
         "artifacts/api-server/src/compass/CompassTools.ts",
         "artifacts/api-server/src/domain/trips/commands/tripKernel.ts",
@@ -4265,6 +4267,7 @@
       "review20261217Community": "The two local Discovery suites coordinate block, mute, moderation, bookmark and visibility writes and verify count and receipt consistency. A synthetic trip_add receipt exercises ranking only. Neither suite changes an itinerary, a booking or Trips authorization.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts": "003a4a75c97f522c431db891f8b81bf5f0ef0b39",
         "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts": "71a85945ef2aee0c435b7081223ccc425f46a5c9",
         "artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts": "ae466d7f2bbd2cb700d10a4748b0bf389fda1b59",
         "artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts": "fbdef18bcfe084f9308cecb42da13a4bbb284ed8",
