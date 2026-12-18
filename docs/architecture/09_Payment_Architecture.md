@@ -127,7 +127,7 @@ shape, and each one is a reason section 5 chooses double-entry instead:
    aggregates over the same table were not, so for a while the ledger row said 0 while every
    dashboard built from `rent_buddy_bookings` still said a deposit had been taken. All five now
    answer through one producer,
-   `artifacts/api-server/src/lib/rentBuddyCollectedMoney.ts:71#export function collectedInAppUsd(`:
+   `artifacts/api-server/src/lib/rentBuddyCollectedMoney.ts:75#export function collectedInAppUsd(`:
    - the writer — `artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:247#    in_app_amount_collected: fromMinor(0),`,
      derived from entries `2901` CHECK-constrains to record no settlement;
    - `GET /rent-a-buddy/me/earnings/summary` — `completed.depositCollected` and

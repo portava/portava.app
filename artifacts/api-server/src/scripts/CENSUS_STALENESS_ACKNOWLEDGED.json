@@ -192,6 +192,7 @@
     },
     {
       "census": "census-discovery.md",
+      "review20261218PaymentIntegration": "b7513b89e The combined test command retains every prior registration and adds the Payments recovery guard and database tests. Discovery scripts and assertions are unchanged.",
       "review20261218VenueAccess": "146592fe2 registers the venue schedule suite in the API test command. No Discovery script was removed.",
       "review20261218PlanPicker": "871973e8c passes the originating rank surface through Add to Plan, preserving explicit null for unranked sources and retaining the Compass fallback for omitted values. Discovery fallback and recommendation client suites passed locally. Device and deployed evidence remain open.",
       "review20261217SelectedMentions": "The span type also accepts position-bound event and place IDs without changing the user tag parser. Place previews use the current active Discovery ID and moderation check. The existing picker and user mention visibility rules remain in effect.",
@@ -954,7 +955,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "6ef33655d9e1051382aa908a5b7670a88258f631",
-        "artifacts/api-server/package.json": "9e3ade38703ba2803bf60d7ec6ab18c916c4a370",
+        "artifacts/api-server/package.json": "056ce8dd457175ca0f7c54aa2f328b72c456ba70",
         "travel-buddy-standalone/app/search.tsx": "4719f0b9a8947fcb1e0c3f8869b095f94b5d62f1",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
@@ -3584,6 +3585,7 @@
     },
     {
       "census": "census-trips.md",
+      "review20261218PaymentIntegration": "b7513b89e The Payments suites exercise dispute journal recovery, lost answers, replacement and funding races, fee and claim behavior and mixed paid days. The 4347 recorder supersedes 4320 while preserving its original checksum. Proposal SQL under test/db is fixture-only. Local unit tests do not establish PostgreSQL or rollout readiness.",
       "review20261218VenueAccess": "a0d8be1c6 makes recipient responses private and non-cacheable, avoids stamping checked-in notices, checks current access before sharing and labels the freshness of a coarse area. Local share, presence and venue tests passed. Hosted and device checks remain open. The mounted location test now checks that a concurrent newer fix retains its city and coordinates. The Buddy offer and Safe Return database suites test settlement races and current access. Their inclusion adds no deployed evidence.",
       "review20261217RABPlanDeadlines": "The added local RAB test covers late coordinator execution, plan decisions, Layover and the cash response. Trip membership, invitation permissions and trip receipts are unchanged.",
       "review20261217SelectedMentions": "Current event and place links are attached after the existing Pulse post read. Trip membership, eligibility and expiry remain unchanged.",
@@ -4359,7 +4361,7 @@
         "artifacts/api-server/src/test/db/proposals/trail_review_withdrawal.rollback.sql": "bebe56b40e8db32206535399327964dd6322b2b7",
         "artifacts/api-server/src/test/db/proposals/trail_review_withdrawal.sql": "19c7bad31136869385dad2c0b13308c40316270a",
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "010787c9cf37c7bb8058fe4a9cdebff2fe7d9208",
-        "artifacts/api-server/src/test/db/trailFareDisputes.db.test.ts": "dc02375eb4acf4b8df9496c91bf37f93d1003f07",
+        "artifacts/api-server/src/test/db/trailFareDisputes.db.test.ts": "11af63bd0f58cb4bd00d8c004c6ad7f688cba34f",
         "artifacts/api-server/src/test/db/tripInviteResponse.db.test.ts": "d98ce7f654a5fc39ca094e47089a54ff3dbdbe4a",
         "artifacts/api-server/src/test/tripCrewLocation.test.ts": "3b2be8b998477d1504a69be76b1f302ca90d839f",
         "artifacts/api-server/src/test/tripWritePathInventory.test.ts": "1e0015dc4e050a009e156dd6d81694e08e988dba",
