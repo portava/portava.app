@@ -108,6 +108,12 @@ for (const a of ARMS) {
 const relLedger = new Map(json('release', `ledger-${last.release}.json`).map((r) => [r.filename, r.checksum]));
 for (const a of HYBRIDS) { const m = new Map(json(a, `ledger-${last[a]}.json`).map((r) => [r.filename, r.checksum])); ledger[a].extraVsRelease = [...m.keys()].filter((f) => !relLedger.has(f)); ledger[a].missingVsRelease = [...relLedger.keys()].filter((f) => !m.has(f)); ledger[a].checksumDiffers = [...m].filter(([f, c]) => relLedger.has(f) && relLedger.get(f) !== c).map(([f]) => f); }
 
+// Readiness probes and behaviour checks whose answer depends on the history.
+const answers = (file) => { const all = Object.fromEntries(ARMS.map((a) => [a, existsSync(join(IN, a, file(a))) ? json(a, file(a)) : {}])); const names = [...new Set(ARMS.flatMap((a) => Object.keys(all[a])))]; return names.map((n) => [n, ...ARMS.map((a) => all[a][n] ?? '(absent)')]); };
+const probeRows = answers((a) => `probes-${last[a]}.json`).filter((r) => new Set(r.slice(1)).size > 1);
+const checkRows = answers(() => 'scenarios.json');
+writeFileSync(join(OUT, 'readiness.csv'), csv([['probe', ...ARMS], ...probeRows]));
+writeFileSync(join(OUT, 'behaviour.csv'), csv([['check', ...ARMS], ...checkRows]));
 writeFileSync(join(OUT, 'summary.json'), JSON.stringify({ summary, stages: Object.fromEntries(ARMS.map((a) => [a, { server: result[a].server, completed: result[a].completed, stages: result[a].stages.map(({ pending, orphaned, ...s }) => ({ ...s, pending: pending.length, orphaned: orphaned.length })) }])), versusRelease, ledger }, null, 1));
 writeFileSync(join(OUT, 'overlaps.json'), JSON.stringify(real, null, 1));
 writeFileSync(join(OUT, 'overlaps.csv'), csv([['hybrid order', 'kind', 'object', 'result', 'release files', 'PR 827 files', 'files that changed it in the hybrid'], ...real.map((d) => [d.arm, d.kind, d.key, d.verdict, d.release.join(' '), d.pr827.join(' '), d.applied.join(' ')])]));
@@ -118,3 +124,5 @@ const perFile = (arm) => files[arm].map((f) => [f.filename, f.status, f.changes.
 for (const a of ['release', 'pr827']) writeFileSync(join(OUT, `files-${a}.csv`), csv([['file', 'status', 'facts added', 'facts changed', 'facts removed', 'changes to existing objects', 'rows written (inserted ~updated -deleted)'], ...perFile(a)]));
 console.log(JSON.stringify({ summary, completed: Object.fromEntries(ARMS.map((a) => [a, result[a].completed])), overlaps: real.length, columnOrder: cosmetic.length, sharedTables: sharedTables.length, dataTables: dataDiffs.length }, null, 1));
 for (const d of real) console.log(`${d.arm}\t${d.verdict}\t${d.kind}\t${d.key}\trelease=${d.release.map((f) => f.slice(0, 4))}\tpr827=${d.pr827.map((f) => f.slice(0, 4))}`);
+for (const r of [...probeRows, ...checkRows]) console.log(r.join('\t'));
+for (const d of dataDiffs) console.log(`data\t${d.arm}\t${d.table}\tlost=${d.missing.length}\tresurrected=${d.resurrected.length}\textra=${d.extraVsRelease}\tabsent=${d.missingVsRelease}`);

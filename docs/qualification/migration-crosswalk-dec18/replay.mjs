@@ -146,7 +146,12 @@ const quote = (s) => `'${s.replace(/'/g, "''")}'`;
 psql(`INSERT INTO public.schema_migration_ledger(filename, checksum, applied_by, notes) VALUES
 ${common.filter((f) => !skips.has(f)).map((f) => `(${quote(f)}, ${quote(checksumOf(readFileSync(join(dirs.release, f), 'utf8')))}, 'manual', 'disposable replay: shared history')`).join(',\n')}
 ON CONFLICT (filename) DO NOTHING;`);
-if (existsSync(join(HERE, 'fixture.sql'))) psql(readFileSync(join(HERE, 'fixture.sql'), 'utf8'));
+const blocks = (file, marker) => readFileSync(join(HERE, file), 'utf8').split(new RegExp(`^-- ${marker}: `, 'm')).slice(1).map((b) => { const i = b.indexOf('\n'); return [b.slice(0, i), b.slice(i + 1)]; });
+const withFixture = process.env.CROSSWALK_FIXTURE !== 'off';
+result.fixtureRefused = [];
+if (withFixture) for (const [name, sql] of blocks('fixture.sql', 'row')) {
+  try { psql(`BEGIN;\nSET LOCAL session_replication_role = replica;\n${sql}\nCOMMIT;`); } catch (e) { result.fixtureRefused.push({ name, error: e.message }); console.error(`::error::fixture row "${name}" was refused: ${e.message}`); }
+}
 psql(OBSERVE);
 // The fingerprint must carry whole definitions. An earlier version cut them at 63
 // bytes and reported a rewritten function as unchanged.
@@ -190,5 +195,14 @@ for (const [i, stage] of ARMS[arm].entries()) {
 }
 result.completed = !failed;
 save();
+if (withFixture) {
+  const checks = {};
+  for (const [name, sql] of blocks('scenarios.sql', 'check')) {
+    try { checks[name] = psql(`BEGIN;\n${sql}\nROLLBACK;`, ['-v', 'VERBOSITY=verbose']).trim().split('\n').join(' / '); } catch (e) { checks[name] = `error ${/ERROR:\s+(.*?)(?= \| |$)/.exec(e.message)?.[1] ?? e.message}`; }
+  }
+  writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(checks, null, 1));
+}
 console.log(`${arm}: ${failed ? 'STOPPED' : 'completed'}; ${files.filter((f) => f.status === 'applied').length} files applied`);
 // A stop is a finding about the ordering, not a harness failure; compare.mjs decides.
+// A refused fixture row is a harness failure: some data step ran against nothing.
+if (result.fixtureRefused.length) process.exitCode = 1;
