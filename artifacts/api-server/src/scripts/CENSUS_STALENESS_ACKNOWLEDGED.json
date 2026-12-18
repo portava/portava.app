@@ -1020,6 +1020,7 @@
     },
     {
       "census": "census-telegraph.md",
+      "review20261218Withdrawal": "d4b2a2802 adds foreground rereads for pending outgoing requests after missed broadcasts. Banner tests cover stale polls, access loss, backgrounding and preserving an unchanged prompt. Ten local two-worker scenarios passed with a simulated channel. Hosted device evidence remains open.",
       "review20261218Card": "1f4c7fbb3 adds mounted thread coverage for named recommendation actions, repeated taps, pending actions and retry feedback. The two suites passed 45 tests. Physical accessibility and delivery remain unverified.",
       "review20261218Schema": "a949561ca The attendance receipt now selects both timestamps internally and returns only the requested one. The staff actor and first-write behavior are unchanged. Event route and admission tests passed.",
       "review20261217RABPlanInventory": "Regenerated after 4374 and 4375. Of 1073 migrations, the same 64 reference messaging. Neither deadline rechecks nor post links change message visibility, sends or membership.",
@@ -1896,7 +1897,7 @@
         "artifacts/api-server/src/routes/events.ts": "91c791324827529ee9ca261b23e0778d6fb70af6",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f42dd44cd4954872fcc98303a298ab28e89c43be",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "cc75f4736940de37032bfff417568b58a133a08d",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "0c104076dfd5fbec17c698f20b9326d28231305e",
         "artifacts/api-server/src/routes/safeReturn.ts": "25bae9a2c1128e9269f2215eb4f843696f7e8e4d",
         "artifacts/api-server/src/services/safeReturn/SafeReturnService.ts": "a3ead4f80d3491919e69846da5266312c1fd15f3",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",

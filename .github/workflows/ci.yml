@@ -1165,6 +1165,20 @@ jobs:
           set -euo pipefail
           pnpm install --frozen-lockfile
 
+      # Uses the actual mobile hook, two API processes and an isolated Unix socket.
+      - name: Telegraph recovery after a missed withdrawal broadcast
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          export PG_BIN=/usr/lib/postgresql/16/bin
+          if [ ! -x "$PG_BIN/initdb" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-16
+          fi
+          python3 docs/qualification/telegraph/pair/replay.py --observer
+
       - name: 'check:all and report totals'
         shell: bash
         env:

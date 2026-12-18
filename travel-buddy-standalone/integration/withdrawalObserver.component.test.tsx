@@ -1,7 +1,7 @@
 /**
  * A connected observer while another session's withdrawal loses its event.
  *
- * Not part of the ordinary suite (src/test is excluded from it): docs/qualification/telegraph/pair/replay.py
+ * The standalone CI job runs this separately from unit tests. docs/qualification/telegraph/pair/replay.py
  * --observer starts PostgreSQL and two API processes, then runs this file. The
  * request-status hook, its HTTP client and the stream client are the app's own
  * over loopback. Only the auth SDK, the session provider and the socket shims
@@ -11,17 +11,17 @@ import React from 'react';
 import http from 'node:http';
 import { render } from '@testing-library/react-native';
 import { AppState, Text, type AppStateStatus } from 'react-native';
-import { useOutgoingRequestStatus } from '../hooks/useMessaging.ts';
-import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
-import { setDiscoveryViewerFromSession } from '../services/discoveryViewerScope.ts';
+import { useOutgoingRequestStatus } from '../src/hooks/useMessaging.ts';
+import { telegraphRealtime } from '../src/services/telegraphRealtimeService.ts';
+import { setDiscoveryViewerFromSession } from '../src/services/discoveryViewerScope.ts';
 import {
   disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession,
-} from '../services/__tests__/observedOwnerSessionFixture.ts';
+} from '../src/services/__tests__/observedOwnerSessionFixture.ts';
 
 const mockViewer = 'a1a1a1a1-0000-4000-8000-000000000001';
 const mockToken = observedOwnerAccessToken(mockViewer, 'observer');
 // NOTE: intentional SDK transport stub; the API process verifies the token itself.
-jest.mock('../lib/supabase.ts', () => {
+jest.mock('../src/lib/supabase.ts', () => {
   const listeners = new Set();
   const session = () => ({ data: { session: { access_token: mockToken, expires_at: 4_000_000_000, user: { id: mockViewer } } } });
   return { isSupabaseConfigured: true, supabase: { auth: {
@@ -33,7 +33,7 @@ jest.mock('../lib/supabase.ts', () => {
   } } };
 });
 // NOTE: intentional provider stub.
-jest.mock('../context/SessionContext.tsx', () => ({
+jest.mock('../src/context/SessionContext.tsx', () => ({
   useSession: () => ({ isAuthed: true, userId: mockViewer, sessionRevision: 1 }),
 }));
 

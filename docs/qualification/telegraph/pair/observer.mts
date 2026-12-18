@@ -78,7 +78,7 @@ await once(control, "listening");
 try {
   const jest = spawn(process.execPath, ["node_modules/jest/bin/jest.js", "--runInBand", "--forceExit", "--colors=false",
     ...(process.argv[2] ? ["-t", process.argv[2]] : []),
-    "--testPathIgnorePatterns", "/node_modules/", "--runTestsByPath", "src/test/withdrawalObserver.component.test.tsx"], {
+    "--testMatch=<rootDir>/integration/**/*.component.test.tsx", "--runTestsByPath", "integration/withdrawalObserver.component.test.tsx"], {
     cwd: mobile, stdio: "inherit",
     env: { ...process.env, CI: "true", EXPO_NO_DOTENV: "1", LAB_CONTROL: `http://127.0.0.1:${(control.address() as AddressInfo).port}` },
   });
