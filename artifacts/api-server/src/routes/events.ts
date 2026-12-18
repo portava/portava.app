@@ -211,7 +211,7 @@ import {
 } from "../lib/gateAge.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
-import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion } from "../lib/exclusionSet.js";
+import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js";
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
 import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
@@ -244,7 +244,7 @@ const UUID_RE = /^[0-9a-f-]{36}$/i;
  * `state` filter from it — an unvalidated value used to reach the query
  * directly.
  */
-const BROWSE_STATES = ["open", "full", "waitlist", "started", "completed"];
+export const BROWSE_STATES = ["open", "full", "waitlist", "started", "completed"];
 function isUuid(s: string) { return UUID_RE.test(s); }
 
 // ── Permission helpers ────────────────────────────────────────────────────────
@@ -1052,9 +1052,9 @@ router.post("/events", async (req, res) => {
 // Saved cards and browse cards share the host, ban and eligibility checks.
 // A saved card can also have a private invitation or a scoped membership.
 async function filterEventCards(
-  req: import("express").Request, res: import("express").Response,
+  req: import("express").Request, res: import("express").Response | null,
   sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
-  rows: any[], saved?: Map<string, string>,
+  rows: any[], saved?: Map<string, string>, knownBlocks?: ExclusionSet,
 ) {
   // ── Batched visibility filtering ────────────────────────────────────────────
   // Same rules as the old per-row loop (block → friends_only → eligibility with
@@ -1073,9 +1073,9 @@ async function filterEventCards(
   // the page unfiltered leaks, and showing an empty page is a false statement
   // ("there are no events") that the client renders and caches as fact. This is
   // shape 3 in lib/exclusionSet — refuse, retryably.
-  const blockExclusions = await readBlockExclusions(sc, user.id, { among: otherHostIds });
+  const blockExclusions = knownBlocks ?? await readBlockExclusions(sc, user.id, { among: otherHostIds });
   if (!blockExclusions.ok) {
-    sendExclusionsUnavailable(req, res, blockExclusions, saved ? "GET /events/saved host filter" : "GET /events feed host filter");
+    if (res) sendExclusionsUnavailable(req, res, blockExclusions, saved ? "GET /events/saved host filter" : "GET /events feed host filter");
     return;
   }
   const blockedHosts = blockExclusions.ids;
@@ -1128,7 +1128,7 @@ async function filterEventCards(
       .select("event_id, role").eq("user_id", user.id).in("event_id", allEventIds);
     if (rolesErr || !Array.isArray(roles)) {
       req.log?.error({ err: rolesErr }, "list events: event_roles unreadable — refusing");
-      sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
+      if (res) sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
       return;
     }
     for (const r of roles) {
@@ -1177,7 +1177,7 @@ async function filterEventCards(
       //
       // The three now agree: unreadable is refused, absent is 50.
       if (tpRes.state === "unavailable") {
-        sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
+        if (res) sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
         return;
       }
       viewerTrust = (tpRes.state === "ok" ? tpRes.profile.overall_score : null) ?? TRUST_SCORE_WHEN_NO_PROFILE;
@@ -1932,6 +1932,14 @@ router.post("/events/saved/status", async (req, res) => {
   res.json({ bookmarks: allowed.map(id => ({ id, saved: saved.has(id) })) });
 });
 
+export async function visibleMentionEvents(
+  req: import("express").Request, sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  user: { id: string }, rows: Array<{ id: string }>, blocks: ExclusionSet) {
+  if (!rows.length || !blocks.ok) return [];
+  const rsvps = await readViewerEventRsvps(sc, user, rows.map(row => row.id));
+  return await filterEventCards(req, null, sc, user, rows, rsvps, blocks) ?? [];
+}
+
 async function readBookmarkCards(
   req: import("express").Request, res: import("express").Response,
   sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
@@ -1951,15 +1959,7 @@ async function readBookmarkCards(
   if (!Array.isArray(events)) throw new EventAccessUnavailableError("events", "missing event page");
 
   // For saved events, determine per-event whether viewer is a participant (going/maybe or host)
-  const { data: savedRsvps, error: savedRsvpsErr } = await sc.from("event_rsvps").select("event_id, status")
-    .eq("user_id", user.id).in("event_id", ids); if (savedRsvpsErr) throw new EventAccessUnavailableError("event_rsvps", savedRsvpsErr);
-  const rsvps = new Map<string, string>();
-  if (!Array.isArray(savedRsvps)) throw new EventAccessUnavailableError("event_rsvps", "missing RSVP page");
-  for (const row of savedRsvps) {
-    if (!row.event_id || typeof row.status !== "string" || !row.status || rsvps.has(row.event_id))
-      throw new EventAccessUnavailableError("event_rsvps", "ambiguous RSVP");
-    rsvps.set(row.event_id, row.status);
-  }
+  const rsvps = await readViewerEventRsvps(sc, user, ids);
   // IN does not preserve bookmark order. A withdrawn item leaves a gap in
   // this page, never an extra unbounded scan or a shift into the next page.
   const byId = new Map((events ?? []).map(event => [event.id, event]));
@@ -7946,3 +7946,18 @@ function sendBanSeatUnremoved(res: import("express").Response): void {
 }
 
 export { pushOfferWithdrawals };
+
+async function readViewerEventRsvps(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string }, ids: string[],
+) {
+  const { data: savedRsvps, error: savedRsvpsErr } = await sc.from("event_rsvps").select("event_id, status")
+    .eq("user_id", user.id).in("event_id", ids); if (savedRsvpsErr) throw new EventAccessUnavailableError("event_rsvps", savedRsvpsErr);
+  const rsvps = new Map<string, string>();
+  if (!Array.isArray(savedRsvps)) throw new EventAccessUnavailableError("event_rsvps", "missing RSVP page");
+  for (const row of savedRsvps) {
+    if (!row.event_id || typeof row.status !== "string" || !row.status || rsvps.has(row.event_id))
+      throw new EventAccessUnavailableError("event_rsvps", "ambiguous RSVP");
+    rsvps.set(row.event_id, row.status);
+  }
+  return rsvps;
+}

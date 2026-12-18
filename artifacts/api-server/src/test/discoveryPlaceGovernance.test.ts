@@ -174,6 +174,25 @@ describe('Reviews/votes HTTP moderation admission and reads', () => {
       assert.equal(db._observed.inserts.length + db._observed.upserts.length, 0);
     });
   }
+  it('keeps a Gem review on its own ID and checks the linked canonical place again on later reads', async () => {
+    const db = fixture();
+    db._store.places![0]!.moderation_status = 'visible';
+    const body = { entityType: 'place', entityId: id(10), rating: 5, body: 'Quiet in the morning' };
+    const created = await call(harness.base, 'POST', '/reviews', id(20), body);
+    assert.equal(created.status, 201);
+    const review = db._store.reviews!.find(row => row.entity_id === id(10));
+    assert.equal(review?.reviewer_id, id(20));
+    assert.equal(review?.entity_type, 'place');
+    assert.equal(db._store.reviews!.filter(row => row.entity_id === id(1)).length, 1);
+    const readMine = () => call(harness.base, 'GET', `/reviews/my-review?entityType=place&entityId=${id(10)}`, id(20));
+    const mine = await readMine();
+    assert.equal(mine.status, 200);
+    assert.match(JSON.stringify(mine.body), /Quiet in the morning/);
+    db._store.places![0]!.moderation_status = 'withheld';
+    assert.equal((await readMine()).status, 404);
+    assert.equal(db._store.reviews!.find(row => row.entity_id === id(10)), review);
+  });
+
   it('refuses owner edits and my-review reads while a place is held', async () => {
     const db = fixture();
     assert.equal((await call(harness.base, 'PATCH', `/reviews/${id(30)}`, id(20), { rating: 2 })).status, 404);
@@ -270,7 +289,7 @@ describe('Saved place collection previews use current catalog and moderation', (
     const db = fixture();
     assert.equal((await saved())[0].title, 'Community 2');
     db._store.places![0]!.moderation_status = 'withheld';
-    assert.deepEqual((await saved())[0], { id: id(40), entityType: 'place', entityId: id(2), savedAt: '2026-11-05T00:00:00Z', title: null, coverUrl: null, placeId: null });
+    assert.deepEqual((await saved())[0], { id: id(40), entityType: 'place', entityId: id(2), savedAt: '2026-11-05T00:00:00Z', title: null, coverUrl: null, placeId: null, placeKey: null });
     db._store.places![0]!.moderation_status = 'visible';
     assert.equal((await saved())[0].coverUrl, 'https://example.test/cover.jpg');
   });
@@ -289,11 +308,14 @@ describe('Saved place collection previews use current catalog and moderation', (
       collection_items: [
         { id: id(40), collection_id: id(30), entity_type: 'place', entity_id: id(2), saved_at: '2026-11-05T00:00:00Z' },
         { id: id(41), collection_id: id(30), entity_type: 'hashtag', entity_id: id(2), saved_at: '2026-11-05T00:00:00Z' },
-      ], hashtags: [{ id: id(2), slug: 'public-tag' }],
+      ], hashtags: [{ id: id(2), slug: 'publictag', is_blocked: false }],
     });
     const rows = await saved();
     assert.equal(rows.find((row: any) => row.entityType === 'place').title, null);
-    assert.equal(rows.find((row: any) => row.entityType === 'hashtag').title, '#public-tag');
+    const tag = rows.find((row: any) => row.entityType === 'hashtag');
+    assert.equal(tag.title, '#publictag');
+    assert.equal(tag.hashtagSlug, 'publictag');
+    assert.equal(rows.find((row: any) => row.entityType === 'place').placeKey, null);
   });
 });
 

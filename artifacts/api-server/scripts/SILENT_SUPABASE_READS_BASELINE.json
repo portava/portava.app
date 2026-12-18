@@ -43,7 +43,7 @@
   "artifacts/api-server/src/routes/rentABuddy.ts::S2": 1,
   "artifacts/api-server/src/routes/reviews.ts::S2": 1,
   "artifacts/api-server/src/routes/safeReturn.ts::S2": 3,
-  "artifacts/api-server/src/routes/tags.ts::S2": 6,
+  "artifacts/api-server/src/routes/tags.ts::S2": 5,
   "artifacts/api-server/src/routes/tags.ts::S4": 1,
   "artifacts/api-server/src/routes/telegraph.ts::S2": 2,
   "artifacts/api-server/src/routes/telegraph.ts::S4": 1,

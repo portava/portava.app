@@ -59,7 +59,7 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
   // livingPageId in its metadata — then it routes to the canonical Living
   // Destination Page at /place/:livingPageId instead.
   const hiddenGemMatch = destinationRoute.match(/^\/hidden-gem\/(.+)$/);
-  if (hiddenGemMatch) return `/gems/${hiddenGemMatch[1]}`;
+  if (hiddenGemMatch) return gemDetailRoute(hiddenGemMatch[1]);
 
   const placeMatch = destinationRoute.match(/^\/place\/(.+)$/);
   if (placeMatch) {
@@ -122,4 +122,9 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
 
   // All others: /passport/:handle, /event/:id, /trip/:id, /hashtag/:slug, /post/:id, …
   return destinationRoute;
+}
+
+/** Shared with the creation picker. Only the app route uses the plural name. */
+export function gemDetailRoute(id: string): string {
+  return `/gems/${id}`;
 }

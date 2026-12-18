@@ -11197,8 +11197,8 @@ is a scratch script, not committed.
 1. **Four nested modal sheets.** The comment sheet opens them from inside
    itself, so a user reaches each one without leaving the Media flow. No
    lane has measured any of them.
-   - TagPreviewSheet opens on tapping an @mention or #hashtag
-     (`travel-buddy-standalone/src/components/RichText.tsx:263#<TagPreviewSheet`).
+   - TagPreviewSheet opens on long-pressing an interactive @mention or #hashtag
+     (`travel-buddy-standalone/src/components/RichText.tsx:257#<TagPreviewSheet`).
    - ProfilePreviewCard opens on tapping an author
      (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1481#<ProfilePreviewCard`).
    - EngagementUserListSheet opens on tapping a like count
@@ -11444,7 +11444,7 @@ showed.
 
 - **Opacity no longer dims an active control.**
   - TagPreviewSheet's report link was drawn at `opacity: 0.6`
-    (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:410#opacity: 1, // was 0.6`).
+    (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:412#opacity: 1, // was 0.6`).
   - MediaSourceSheet's denied rows were drawn at `opacity: 0.7`
     (`travel-buddy-standalone/src/components/ui/MediaSourceSheet.tsx:411#opacity: 1, // was 0.7`).
   - Both are active controls: one reports a hashtag, one opens Settings. So

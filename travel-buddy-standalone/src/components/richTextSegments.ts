@@ -102,7 +102,7 @@ export function mentionNavigationRoute(tag: RichTextTag): string | null {
     case 'user':   return `/u/${tag.matchToken}`;
     case 'trip':   return `/trip/${tag.id}`;
     case 'place':  return `/gems/${tag.id}`;
-    case 'event':  return `/meetup/${tag.id}`;
+    case 'event':  return /^[a-zA-Z0-9_-]+$/.test(tag.id) ? `/event/${tag.id}` : null;
     default:       return null;
   }
 }

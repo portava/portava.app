@@ -11,6 +11,9 @@ import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { freshToken } from '../../../src/services/apiToken.ts';
 import HashtagFeedScreen from '../[slug].tsx';
+import { router } from 'expo-router';
+import { RichText } from '../../../src/components/RichText.tsx';
+import { mentionNavigationRoute } from '../../../src/components/richTextSegments.ts';
 
 const id = 'dddddddd-1111-4444-8888-000000000001';
 const path = `/api/hashtags/foodwalk/by-id/${id}`;
@@ -21,6 +24,7 @@ let mockCity: string | null;
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useLocalSearchParams: () => mockParams,
+  router: { ...jest.requireActual('expo-router').router, push: jest.fn() },
 }));
 jest.mock('../../../src/context/LocationContext.tsx', () => ({
   ...jest.requireActual('../../../src/context/LocationContext.tsx'),
@@ -222,4 +226,44 @@ it('retires the retry and all actions if the saved tag is withdrawn before retry
   expect(screen.queryByText('Follow')).toBeNull();
   expect(calls()).toEqual([['GET', path], ['GET', path]]);
   expect(console.warn).toHaveBeenCalledTimes(1);
+});
+
+describe('stored event mentions', () => {
+  const event = {
+    id: 'e1e1e1e1-0000-4000-a000-000000000001', type: 'event' as const, matchToken: 'Harbor 1', startChar: 0, endChar: 9,
+  };
+  const route = '/event/' + event.id;
+  beforeEach(() => { jest.mocked(router.push).mockClear(); });
+
+  it('opens the Events owner on a short press and from the preview', async () => {
+    await render(<RichText content="@Harbor 1" tags={[event]} />);
+    await fireEvent.press(screen.getByText('@Harbor 1'));
+    expect(router.push).toHaveBeenCalledWith(route);
+    expect(mentionNavigationRoute(event)).toBe(route);
+    await fireEvent(screen.getByText('@Harbor 1'), 'longPress');
+    await fireEvent.press(await screen.findByRole('button', { name: 'View event' }));
+    expect(screen.queryByText('View event')).toBeNull();
+    await waitFor(() => expect(jest.mocked(router.push).mock.calls).toEqual([[route], [route]]));
+  });
+
+  it('withdraws the open preview when the event becomes private', async () => {
+    const view = await render(<RichText content="@Harbor 1" tags={[event]} />);
+    await fireEvent(screen.getByText('@Harbor 1'), 'longPress');
+    expect(await screen.findByRole('button', { name: 'View event' })).toBeTruthy();
+    await view.rerender(<RichText content="@Harbor 1" tags={[{ ...event, isPrivate: true }]} />);
+    expect(screen.queryByRole('button', { name: 'View event' })).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('does not navigate blocked, deleted or private mentions or a disabled short press', async () => {
+    const view = await render(<RichText content="@Harbor 1" tags={[event]} disableNavigation />);
+    await fireEvent.press(screen.getByText('@Harbor 1'));
+    for (const flag of ['isBlocked', 'isDeleted', 'isPrivate'] as const) {
+      await view.rerender(<RichText content="@Harbor 1" tags={[{ ...event, [flag]: true }]} />);
+      await fireEvent.press(screen.getByText('@Harbor 1'));
+      await fireEvent(screen.getByText('@Harbor 1'), 'longPress');
+      expect(screen.queryByText('View event')).toBeNull();
+    }
+    expect(router.push).not.toHaveBeenCalled();
+  });
 });
