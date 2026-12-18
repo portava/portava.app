@@ -1910,7 +1910,7 @@
         "travel-buddy-standalone/app/messages/[id].tsx": "5f2412810d2622436f05db6ae7f6d0c372cdcc52",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "27d537f64b5e144c590dc97961437309941c7ced",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
-        "artifacts/api-server/src/routes/notifications.ts": "0712d4f22f417033c891755308eaeae8d226edd4",
+        "artifacts/api-server/src/routes/notifications.ts": "3649a380f86e69571843790cfe45388baec6df25",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "7b8b1abec7b90f6ed46ab3c0547c507fa02909f8",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
         "artifacts/api-server/src/routes/events.ts": "91c791324827529ee9ca261b23e0778d6fb70af6",
@@ -6799,7 +6799,7 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "1a7f24281c8b0fec5c69a635a77eea666cf6839d",
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
-        "artifacts/api-server/src/routes/notifications.ts": "0712d4f22f417033c891755308eaeae8d226edd4",
+        "artifacts/api-server/src/routes/notifications.ts": "3649a380f86e69571843790cfe45388baec6df25",
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "7269453fd9154462d0c805fbe8d1f9b0e754a37f",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "2db12a7f1e84b955ee262937dff2fcd1bcb0d9ad",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
