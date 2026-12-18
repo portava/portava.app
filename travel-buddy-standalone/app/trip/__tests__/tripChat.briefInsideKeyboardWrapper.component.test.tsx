@@ -15,7 +15,8 @@
  */
 import React from 'react';
 import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // The shared expo-router stub (moduleNameMapper), with the trip id param.
 jest.mock('expo-router', () => ({
@@ -39,10 +40,23 @@ jest.mock('../../../src/components/ui/KeyboardSafeView', () => {
   return { KeyboardSafeScrollView: Wrapper, KeyboardSafeView: Wrapper };
 });
 
-// NOTE: intentionally exhaustive — the brief's own content has its own suite (DailyBriefCard.tmLive).
+// NOTE: spreading requireActual — only the brief's two reads are answered here; the card and its access rules are real.
+const mockFetchBrief = jest.fn();
+const mockRefreshBrief = jest.fn();
+jest.mock('../../../src/services/intelligence.ts', () => ({
+  ...jest.requireActual('../../../src/services/intelligence.ts'),
+  fetchDailyBrief: (...args: unknown[]) => mockFetchBrief(...args),
+  refreshDailyBrief: (...args: unknown[]) => mockRefreshBrief(...args),
+}));
+let mockRealBrief = false;
+// NOTE: intentionally exhaustive — the brief's own content has its own suite (DailyBriefCard.tmLive). The last case here
+// mounts the real card.
 jest.mock('../../../src/components/DailyBriefCard', () => {
   const { View: V } = require('react-native');
-  return { DailyBriefCard: (p: { tripId: string; compact?: boolean }) => <V testID={`daily-brief:${p.tripId}:${p.compact ? 'compact' : 'full'}`} /> };
+  return { DailyBriefCard: (p: { tripId: string; compact?: boolean }) => {
+    const { DailyBriefCard: Real } = jest.requireActual('../../../src/components/DailyBriefCard');
+    return mockRealBrief ? <Real {...p} /> : <V testID={`daily-brief:${p.tripId}:${p.compact ? 'compact' : 'full'}`} />;
+  } };
 });
 
 // NOTE: intentionally exhaustive — a trip thread with no messages, in the state each test sets; the hook's transport
@@ -176,5 +190,31 @@ it('keeps a voice payload out of group text, actions and reply drafts', async ()
     await fireEvent.press(view.getByRole('button', { name: 'Cancel reply' }));
   } finally {
     mockMessages.length = 0;
+  }
+});
+
+it('a refusal on returning to the app empties the compact brief and leaves the chat usable', async () => {
+  mockRealBrief = true;
+  const listeners: Array<(s: string) => void> = [];
+  const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, cb: (s: string) => void) => {
+    listeners.push(cb);
+    return { remove: () => {} };
+  }) as any);
+  mockFetchBrief.mockResolvedValueOnce({ ok: true, data: { access: 'full', brief: {
+    briefType: 'trip_context', date: '2026-08-02', summaryText: 'A calm day',
+    planPreview: [{ id: 'p', title: 'Private dinner' }], suggestions: [{ id: 'rec_culture', title: 'Old Town walk' }],
+  } } });
+  mockFetchBrief.mockResolvedValue({ ok: true, data: { access: 'access_denied', denialReason: 'not_a_member', brief: null } });
+  try {
+    const view = await render(<TripChatScreen />);
+    expect(await view.findByText('Next: Private dinner')).toBeTruthy();
+    await act(async () => { for (const cb of listeners) { cb('background'); cb('active'); } });
+    expect(await view.findByText(/only available to accepted trip members/)).toBeTruthy();
+    expect(view.queryByText(/Private dinner/)).toBeNull();
+    expect(view.queryByText('Old Town walk')).toBeNull();
+    expect(view.getByPlaceholderText('Write a Telegraph…')).toBeTruthy();
+  } finally {
+    spy.mockRestore();
+    mockRealBrief = false;
   }
 });
