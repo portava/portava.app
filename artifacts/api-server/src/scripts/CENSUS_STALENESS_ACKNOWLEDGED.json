@@ -196,7 +196,6 @@
       "census": "census-discovery.md",
       "review20261218DatabaseRegistration": "Fourteen payment suites skip without PostgreSQL. The mandatory SQL job retains each one and rejects skipped tests. Removing duplicate no-database invocations leaves Discovery registrations unchanged.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
-      "review20261218PayoutReceipts": "Five disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
       "review20261218PaymentIntegration": "b7513b89e The combined test command retains every prior registration and adds the Payments recovery guard and database tests. Discovery scripts and assertions are unchanged.",
       "review20261218VenueAccess": "146592fe2 registers the venue schedule suite in the API test command. No Discovery script was removed.",
       "review20261218PlanPicker": "871973e8c passes the originating rank surface through Add to Plan, preserving explicit null for unranked sources and retaining the Compass fallback for omitted values. Discovery fallback and recommendation client suites passed locally. Device and deployed evidence remain open.",
@@ -3606,6 +3605,7 @@
       "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round."
     },
     {
+      "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
       "census": "census-trips.md",
       "review20261218Foreground": "61bd6dd4f rechecks focused trip reads after one minute and scopes co-host controls to the returned trip, account and read revision. No change to Layover links, Trip permissions or service writes.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -3636,6 +3636,8 @@
       "review20261218MobileControls": "The Trip screen reads display status and window expiry via useTripClock and preserves cleanup via settleThen. TripDetail.compiled covers the uncached clock, a midnight transition, compilation and cleanup on success and failure. It keeps the same status, end date, time zone and existing service calls. All 42 mounted Trip Detail and compiler checks passed. No native timing claim.",
       "review20261218Inventory": "The static checker now counts only the two expressions installed by the pinned 4349 Trail title transform. No deployed owner or SQL changed. All eight transform cases passed.",
       "files": [
+        "artifacts/api-server/src/test/db/rabLostDisputeReconciliation.db.test.ts",
+        "artifacts/api-server/src/test/db/rabPayoutReceipts.db.test.ts",
         "artifacts/api-server/src/test/db/serviceGrantRepair.db.test.ts",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.compiled.component.test.tsx",
         "travel-buddy-standalone/src/features/trips/shared/useTripClock.ts",
@@ -4405,6 +4407,8 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/db/rabLostDisputeReconciliation.db.test.ts": "c7ece304a49f22bf68e7dfc8bc6ba1db3a95ea61",
+        "artifacts/api-server/src/test/db/rabPayoutReceipts.db.test.ts": "847051e278a41fac0ea14fa137d39dbc3011d746",
         "travel-buddy-standalone/src/features/trips/planning/tripDecisions.ts": "d8171e6f803889fdf2892298a9036dc704a34491",
         "travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts": "58e75e717d82f44a8d8dbd430e2475bdeb13ccad",
         "travel-buddy-standalone/src/features/trips/shared/tripPanelRead.ts": "21391a6bd3525c8d77d3023ecd2709e354353f6e",
