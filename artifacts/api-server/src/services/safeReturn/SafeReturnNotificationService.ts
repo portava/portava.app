@@ -472,8 +472,15 @@ export const CHECKED_IN: AlertOutcome = { attempted: 0, delivered: 0, failed: 0,
 async function checkedInSince(db: SupabaseClient, session: SafeReturnSession): Promise<boolean> {
   try {
     const { data, error } = await db.from("safe_return_sessions").select("status").eq("id", session.id).maybeSingle();
-    return !error && ["safe", "cancelled"].includes(String((data as any)?.status));
-  } catch { return false; }
+    if (error || !data?.status) {
+      logger.warn({ reason: error ? "read_error" : "missing_status" }, "checkedInSince: session status unreadable, continuing alert");
+      return false;
+    }
+    return ["safe", "cancelled"].includes(String(data.status));
+  } catch {
+    logger.warn({ reason: "read_threw" }, "checkedInSince: session status unavailable, continuing alert");
+    return false;
+  }
 }
 
 /**
