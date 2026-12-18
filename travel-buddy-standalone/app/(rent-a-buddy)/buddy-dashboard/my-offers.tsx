@@ -6,12 +6,13 @@
  * buddy's own offers (GET /rent-a-buddy/me/offers, newest 50) and lets them
  * withdraw a PENDING one. The server withdraws compare-and-set on `pending`, so
  * an offer the traveller has already accepted (a booking exists) answers 409
- * and is not withdrawn; the screen says so and reloads.
+ * and is not withdrawn; the screen says so and reloads. It also re-reads on
+ * return, because the traveller answers from another device.
  *
  * States: loading · error with retry · a gate refusal as its own state · a
  * true empty.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +22,8 @@ import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../..
 import { getMyOffers, withdrawOffer, bookingErrorCopy, type BuddyOffer } from '../../../src/services/rentABuddy';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
+import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadlineClock';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 
 const OFFER_STATUS_LABEL: Record<string, string> = {
   pending: 'Waiting for the traveller',
@@ -37,6 +40,10 @@ function when(iso: string | null): string {
 }
 
 export default function MyOffers() {
+  return <BuddyOffers key={usePrivateSurfaceKey()} />;
+}
+
+function BuddyOffers() {
   const insets = useSafeAreaInsets();
   const [offers, setOffers] = useState<BuddyOffer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,32 +52,42 @@ export default function MyOffers() {
   const [gate, setGate] = useState<GateRefusal | null>(null);
   const [acting, setActing] = useState<string | null>(null);
   const lock = useRef(false);
+  const reads = useRef(0); // the newest read wins
+  const visits = useRef(0);
+  const loaded = useRef(false);
+  const now = useDeadlineClock(offers.map((offer) => offer.expiresAt));
 
   const load = useCallback(async (silent = false) => {
+    const read = ++reads.current;
     if (!silent) setLoading(true);
-    setError(null); setGate(null);
     const res = await getMyOffers();
-    if (!silent) setLoading(false);
-    if (res.ok) { setOffers(res.data.offers ?? []); return; }
+    if (read !== reads.current) return;
+    setLoading(false); setRefreshing(false);
+    setError(null); setGate(null);
+    if (res.ok) { loaded.current = true; setOffers(res.data.offers ?? []); return; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return; }
     setError(bookingErrorCopy(res.error, "Couldn't load your offers."));
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  usePrivateFocusEffect(useCallback(() => {
+    void load(loaded.current);
+    return () => { reads.current++; visits.current++; };
+  }, [load]));
 
-  const onRefresh = useCallback(async () => {
+  const onRefresh = useCallback(() => {
     setRefreshing(true);
-    await load(true);
-    setRefreshing(false);
+    void load(true);
   }, [load]);
 
   const doWithdraw = useCallback(async (offer: BuddyOffer) => {
     if (lock.current) return;
     lock.current = true;
     setActing(offer.id);
+    const visit = visits.current;
     try {
       const res = await withdrawOffer(offer.id);
+      if (visit !== visits.current) return; // left meanwhile: coming back re-reads the result
       if (res.ok) {
         Alert.alert('Offer withdrawn', 'The traveller can no longer accept it.');
         await load(true);
@@ -79,11 +96,12 @@ export default function MyOffers() {
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setGate(g); return; }
       if (res.error === 'invalid_transition') {
-        Alert.alert('Already answered', 'The traveller has already answered this offer, so it can no longer be withdrawn.');
+        Alert.alert('Offer already settled', 'This offer was already answered or has expired, so it can no longer be withdrawn.');
         await load(true);
         return;
       }
       Alert.alert("Couldn't withdraw", bookingErrorCopy(res.error, 'Please try again.'));
+      await load(true); // the withdrawal may have been recorded and only its reply lost
     } finally {
       lock.current = false;
       setActing(null);
@@ -106,7 +124,7 @@ export default function MyOffers() {
   else {
     body = (
       <FlatList
-        data={offers}
+        data={offers.map((o) => (o.status === 'pending' && deadlinePassed(o.expiresAt, now) ? { ...o, status: 'expired' as const } : o))}
         keyExtractor={(o) => o.id}
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}

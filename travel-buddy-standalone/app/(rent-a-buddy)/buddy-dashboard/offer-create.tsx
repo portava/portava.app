@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, Send, DollarSign } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
-import { TravelChip, TravelLoadingState } from '../../../src/components/primitives';
+import { TravelChip, TravelErrorState, TravelLoadingState } from '../../../src/components/primitives';
 import {
   rabProduct,submitOffer, getRequest, getPricingSuggestion,
   getMyBuddyProfile, type BuddyRequest, type PricingSuggestion, bookingErrorCopy
@@ -33,6 +33,7 @@ export default function OfferCreate() {
   const [priceSuggestion, setPriceSuggestion] = useState<PricingSuggestion | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const [route,setRoute]=useState({start:'',end:'',required:'',optional:'',fallback:'',expenses:''});
   const [effort,setEffort]=useState('');const effortId=useRef('');
@@ -70,7 +71,7 @@ export default function OfferCreate() {
       if (suggRes.ok) setPriceSuggestion(suggRes.data);
     }
     init();
-  }, [requestId]);
+  }, [requestId, attempt]);
 
   const submit = useCallback(async () => {
     if (submitLockRef.current) return;
@@ -95,6 +96,7 @@ export default function OfferCreate() {
         paymentMode,
         expiresInHours:request?.gap?Math.min(expiresInHours,(Date.parse(route.start)-Date.now()-60000)/3600000):expiresInHours,
       });
+      if (!result.ok && result.error === 'not_found') { Alert.alert('Request no longer open', 'This request was filled, cancelled or expired, so the offer was not sent.', [{ text: 'Back to Inbox', onPress: () => router.back() }]); return; }
       if (!result.ok) { Alert.alert('Error', bookingErrorCopy(result.error)); return; }
       const diary=await recordEffort('submitted');
       Alert.alert('Offer Sent!', diary&&!diary.ok?'The offer was sent. Your optional time entry could not be saved.':'Your proposal is available for the traveler to review.', [
@@ -107,6 +109,18 @@ export default function OfferCreate() {
   }, [request,effort,route,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
 
   if (loading) return <TravelLoadingState label="Loading request…" />;
+  // Without the request there is nothing to price, so the form is not offered.
+  if (!request) return (
+    <View style={[s.root, { paddingTop: insets.top }]}>
+      <View style={s.header}>
+        <Pressable onPress={() => router.back()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
+          <ArrowLeft size={20} color={color.ink} />
+        </Pressable>
+        <Text style={s.title}>Create Offer</Text>
+      </View>
+      <TravelErrorState title="Request unavailable" sub="It may have been filled, cancelled or expired. If you're offline, try again." onRetry={() => { setLoading(true); setAttempt((n) => n + 1); }} />
+    </View>
+  );
 
   const cashDue = paymentMode === 'deposit_plus_cash'
     ? Math.max(0, Number(proposedPriceUsd || 0) - Number(depositAmountUsd || 0))

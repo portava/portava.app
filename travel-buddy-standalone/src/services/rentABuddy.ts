@@ -1416,7 +1416,7 @@ export async function getMatchingRequests(): Promise<ApiResult<{ requests: Buddy
   return apiFetch('/api/rent-a-buddy/me/matching-requests');
 }
 
-export async function getRequestOffers(requestId: string): Promise<ApiResult<{ offers: BuddyOffer[] }>> {
+export async function getRequestOffers(requestId: string): Promise<ApiResult<{ offers: BuddyOffer[]; unavailable?: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/requests/${requestId}/offers`);
 }
 

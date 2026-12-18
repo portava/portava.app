@@ -226,7 +226,7 @@ function mapOffer(row: any) {
     gapPlan:row.rab_gap_plan??null,
     paymentMode: row.payment_mode,
     expiresAt: row.expires_at,
-    status: row.status,
+    status: offerStatus(row),
     acceptedBookingId: row.accepted_booking_id,
     createdAt: row.created_at,
   };
@@ -1454,13 +1454,13 @@ router.get("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   const { requestId } = req.params;
 
   // Only traveler who owns the request can view all offers
-  const { data: requestRow } = await svc
+  const { data: requestRow, error: requestErr } = await svc
     .from("rent_buddy_requests")
     .select("traveler_id")
     .eq("id", requestId)
     .maybeSingle();
 
-  if (!requestRow || (requestRow as any).traveler_id !== auth.user.id) {
+  if (requestErr) return sendError(res, 'degraded_unavailable', "Offers unavailable."); if (!requestRow || (requestRow as any).traveler_id !== auth.user.id) {
     return sendError(res, 'forbidden', "Not authorized to view offers for this request.");
   }
 
@@ -1470,7 +1470,7 @@ router.get("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   // with their name, photo and rating. The offer row is left alone rather than
   // rejected: it simply is not shown, and expires on its own `expires_at`.
   const blockedSet = await fetchBlockedSet(svc as any, auth.user.id);
-  if (blockedSet === null) { res.json({ offers: [] }); return; }
+  if (blockedSet === null) { res.json({ offers: [], unavailable: true }); return; } // still nobody exposed; the flag keeps the app from reading it as "no offers yet"
 
   // The buddy embed is an EXPLICIT column list, already narrower than
   // BUDDY_PUBLIC_COLUMNS — no private column is read here, so this endpoint
@@ -1539,7 +1539,7 @@ router.post("/rent-a-buddy/offers/:offerId/accept", async (req, res) => {
     .eq("id", offerId)
     .maybeSingle();
 
-  if (offerErr || !offer) return sendError(res, 'not_found', "Offer not found.");
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   const o = offer as any;
   if (o.status !== "pending") return sendError(res, 'invalid_payload', `Offer is already ${o.status}.`);
   if (o.request.traveler_id !== user.id) return sendError(res, 'forbidden', "Only the traveler can accept offers.");
@@ -1626,13 +1626,13 @@ router.post("/rent-a-buddy/offers/:offerId/decline", async (req, res) => {
   if (!await requireRentBuddyEnabled(svc, res)) return;
   const { offerId } = req.params;
 
-  const { data: offer } = await svc.from("rent_buddy_offers").select("*, request:rent_buddy_requests(traveler_id)").eq("id", offerId).maybeSingle();
-  if (!offer) return sendError(res, 'not_found', "Offer not found.");
+  const { data: offer, error: offerErr } = await svc.from("rent_buddy_offers").select("*, request:rent_buddy_requests(traveler_id)").eq("id", offerId).maybeSingle();
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   const o = offer as any;
   if (o.request.traveler_id !== auth.user.id) return sendError(res, 'forbidden', "Only the traveler can decline offers.");
 
-  const { error: declineErr } = await svc.from("rent_buddy_offers").update({ status: "declined", updated_at: new Date().toISOString() }).eq("id", offerId);
-  if (declineErr) return sendError(res, 'db_error', declineErr.message);
+  const { data: declinedRows, error: declineErr } = await svc.from("rent_buddy_offers").update({ status: "declined", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "pending").select("id"); // compare-and-set like /withdraw: another device may have accepted it into a booking
+  if (declineErr) return sendError(res, 'db_error', declineErr.message); if (!declinedRows?.length) return sendOfferSettled(svc, res, offerId, "declined");
   emitAnalyticsEvent(svc, "offer_declined", { userId: auth.user.id });
   res.json({ ok: true });
 });
@@ -1644,13 +1644,13 @@ router.post("/rent-a-buddy/offers/:offerId/withdraw", async (req, res) => {
   if (!await requireRentBuddyEnabled(svc, res)) return;
   const { offerId } = req.params;
 
-  const { data: offer } = await svc.from("rent_buddy_offers").select("buddy_user_id, status").eq("id", offerId).maybeSingle();
-  if (!offer) return sendError(res, 'not_found', "Offer not found.");
+  const { data: offer, error: offerErr } = await svc.from("rent_buddy_offers").select("buddy_user_id, status").eq("id", offerId).maybeSingle();
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   if ((offer as any).buddy_user_id !== auth.user.id) return sendError(res, 'forbidden', "Only the Buddy can withdraw their offer.");
   // Compare-and-set on `pending` (testing-mode lane tm-rab): an ACCEPTED offer has a live booking behind it, and withdrawing it used to flip it to `withdrawn` anyway.
   const { data: withdrawnRows, error: withdrawErr } = await svc.from("rent_buddy_offers").update({ status: "withdrawn", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "pending").select("id");
   if (withdrawErr) return sendError(res, 'db_error', withdrawErr.message);
-  return (Array.isArray(withdrawnRows) && withdrawnRows.length > 0) ? res.json({ ok: true }) : res.status(409).json({ error: "invalid_transition", message: "Only a pending offer can be withdrawn.", currentStatus: (offer as any).status });
+  return (Array.isArray(withdrawnRows) && withdrawnRows.length > 0) ? res.json({ ok: true }) : sendOfferSettled(svc, res, offerId, "withdrawn");
 });
 
 // ── Packages (v2) ─────────────────────────────────────────────────────────────
@@ -3231,3 +3231,29 @@ router.post("/rent-a-buddy/sources/bookings/:id/:event",async(req,res)=>{
   return res.json({ok:true});
 });
 
+// ── Offers open on more than one device ───────────────────────────────────────
+// At the foot of the file so the cited lines above keep their numbers.
+
+/**
+ * The status an offer has NOW. The sweeper writes `expired` on its own schedule
+ * (and only while the master flag is on), so a row can still say `pending` after
+ * its deadline. Checkout already refuses it there (rab_market_offer_terms:
+ * `expires_at > now`); the two lists use the same boundary and never write.
+ */
+function offerStatus(row: any): string {
+  return row.status === "pending" && row.expires_at && Date.parse(row.expires_at) <= Date.now() ? "expired" : row.status;
+}
+
+/**
+ * A decline or withdraw found the offer no longer pending. Re-read it: the row
+ * loaded before the write may be the state that just lost. When the answer asked
+ * for is already recorded this is a retry whose first reply was lost, so confirm
+ * it; otherwise refuse with the state that won.
+ */
+async function sendOfferSettled(svc: any, res: any, offerId: string, wanted: "declined" | "withdrawn") {
+  const { data, error } = await svc.from("rent_buddy_offers").select("status").eq("id", offerId).maybeSingle();
+  if (error) return sendError(res, "degraded_unavailable", "The offer could not be read.");
+  if (!data) return sendError(res, "not_found", "Offer not found.");
+  if (data.status === wanted) return res.json({ ok: true });
+  return res.status(409).json({ error: "invalid_transition", message: "Only a pending offer can be answered or withdrawn.", currentStatus: data.status });
+}
