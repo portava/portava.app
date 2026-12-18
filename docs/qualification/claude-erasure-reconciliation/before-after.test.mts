@@ -82,7 +82,8 @@ it('objects whose removal was refused are still reported after the retry', async
 });
 it('unknown earlier counts stay unknown after two more attempts', async () => {
   const r = await h.requested();
-  await db.exec(`UPDATE user_deletion_requests SET status='failed',retry_count=1,execution_started_at=now() WHERE recovery_generation='${r.generation}'`);
+  await db.exec(`UPDATE user_deletion_requests SET status='failed',retry_count=1,execution_started_at=now() WHERE recovery_generation='${r.generation}';
+    INSERT INTO media_event_erasure_fences(user_id) VALUES('${r.user}')`); // It had begun to erase.
   await execute(r, refuse('rpc/erase_memory_for_user'));
   const last = await execute(r);
   assert.equal(last.ok, true); assert.ok(last.warnings.some((text: string) => text.includes('unknown')));

@@ -177,14 +177,14 @@ Record one real reply for a missing key from a sandbox bucket before relying on 
 1. Run [target-check.sql](target-check.sql) on each target as the database owner. It is a read-only transaction that returns counts and object names. It stops with an error rather than count under row-level security. Open every receipt it counts in the report.
 2. Settle the two grants and the Storage reply above. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person stops before the identity. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
 3. Deploy one version at a time, and no older worker beside it, the merged version included. That one goes on after a vendor refuses, and erases an open dispute. Start no new attempt, wait until no request is `executing`, then stop the older workers. Stopping one in the middle leaves a claim that nothing can release (decision 1).
-4. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal would stop that person's deletion every time), Supabase Auth error shapes and timing, and the report on a device. The admin screens do not show it yet.
+4. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal would stop that person's deletion every time), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
 5. `intel_evidence.media_asset_id` would also refuse to be emptied, because that table is append-only. No application code writes the column today.
 
 ## Rollback
 
 Turn deletion off first, and open the report of every unfinished request before anything is reverted. The report goes with the code.
 
-- To undo this follow-up only, revert its merge. That returns to the version in PR 850, with the five faults listed at the top.
+- To undo this follow-up only, revert its merge. That returns to the version in PR 850, with the faults listed at the top.
 - To undo all of it, revert the changes under `src/services/accountDeletion`, in `providerErasure.ts`, and in `routes/admin.ts`, `routes/adminDeletionReconciliation.ts` and the lines of `routes/index.ts` that mount it. They go together: `admin.ts` does not load without the new files. The release merges also carry other work, so do not revert those whole.
 
 There is no schema to undo. The vendor records stay in the admin audit table, older code ignores them, and they go with the profile.
@@ -197,7 +197,7 @@ There is no schema to undo. The vendor records stay in the admin audit table, ol
 
 ## Commands and results
 
-From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4387. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
+From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4390. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
 
 ```bash
 node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
@@ -205,27 +205,31 @@ node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
 
 | Check | Result |
 |---|---|
-| `accountDeletionInterruption.db.test.ts` | 63 pass. The same suite with 61 cases also passed four repeats in a row on a loaded machine |
-| `accountDeletionTargetCheck.db.test.ts` | 8 pass |
-| `accountDeletionRecovery.db.test.ts` and `accountRecovery.db.test.ts` | 81 and 58 pass |
-| `accountDeletionReconciliation.test.ts` | 32 pass |
-| Those 32, the other deletion, media, identity and admin unit files, and two citation scans | 30 files, 559 pass |
-| 186 test files that scan the source | Pass. `schemaColumnProductionScan` failed on payments names until `18673bcab`; its failing case was run again there and passes |
+| `accountDeletionInterruption.db.test.ts` | 81 pass. It also passed six repeats in a row, two at a time |
+| `accountDeletionTargetCheck.db.test.ts` | 10 pass, two of them from the release branch |
+| `accountDeletionRecovery.db.test.ts` and `accountRecovery.db.test.ts` | 82 and 58 pass |
+| The deletion, media, identity and admin unit files | 24 files, 396 pass |
+| 193 unit files that scan the source, among them those that read a changed file | 5,054 pass, 2 fail. `docCitations` and `frozenDirCheck` run two of the guards below and fail on the same files |
+| The failing case of `schemaColumnProductionScan`, run alone | Passes. The whole file was not run; it spins when a case fails |
 | Source typecheck | Clean |
-| Test typecheck | 867 errors, none in these files |
-| `before-after.test.mts` | 0 of 11 at `6b60c992b`, 8 of 11 at `746b29612`, 11 of 11 now |
+| Test typecheck | 860 errors. Two are in `adminProfileActions.test.ts` and were there before |
+| `before-after.test.mts` | 0 of 14 at `6b60c992b`, 7 at `746b29612`, 10 at `ad229d2e4`, 14 now |
 
-To check that the tests can fail, the code behind a protection was removed in a throwaway copy. Each of 33 removals made the test for that protection fail, 14 of them on the final code.
+To check that the tests can fail, the code behind a protection was removed in a throwaway copy. All 19 removals for this follow-up made the test for that protection fail. One had survived at first, so a test was added for it.
 
-58 of 61 repository guards pass. The other three are not caused by this work:
+53 of 61 repository guards pass. The other eight:
 
-- `check:telegraph-inventory`: its migration count is one short since 4386.
-- `check:silent-supabase-writes`: its baseline still counts a write in `routes/events.ts` that has been fixed.
+- `check:census-freshness` names `accountDeletionInterruption.db.test.ts`. That one is from this change, and the acknowledgement is Codex's to renew.
+- `check:doc-citations`: nine citations of `portavaRoutes.ts`, whose lines moved on the release branch.
+- `check:production-drift`: `roam_calendar_links` (4389) is not on its list.
+- `check:frozen-dir`, `check:test-registration`, `check:writerless-reads` and `check:silent-supabase-writes` name files of other work.
 - `check:layover-stored-replay` needs an argument, so it was not run.
 
-**For Codex.** The release branch already has the census acknowledgement for the two database suites. Nothing else is owed for this change.
+**Changes to existing tests.** Each one follows a rule that changed, and no threshold moved.
 
-**Changes to existing tests.** Seven older fakes gained one `.is()` builder method. Two ordering assertions now say exactly what may come before the first erasure: reading the receipt and the holds. One warning list in `accountDeletionRecovery.db.test.ts` is fuller. The fake in `mediaEventPrivacy.test.ts` also answers the second hold read. `routesIndexMounting.test.ts` counts the report route. The two schema scans have a ceiling for the new `erasureHolds.ts` file; no existing ceiling moved.
+- `accountDeletionRecovery.db.test.ts`: the attempt from before counts were recorded now carries the erasure marker, as every worker that could claim a request wrote it first. Its assertions are the same. A new case covers the same attempt without the marker.
+- `accountDeletionInterruption.db.test.ts` and `accountDeletionReconciliation.test.ts`: earlier attempts that had erased something carry the marker too. A vendor that did not answer now stops the deletion before the identity, so the cases that expected a finished deletion expect that stop. The report offers another attempt there instead of telling the reader to wait.
+- `adminProfileActions.test.ts`: its fake can hold a verification and refuse one database function.
 
 **MSW was not added.** It is not installed, and CI installs from a frozen lockfile. Every worker process installs the same local handlers before it loads the service, and any other host is refused.
 
