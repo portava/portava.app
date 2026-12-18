@@ -1,0 +1,754 @@
+/**
+ * Mixed-version notification delivery around migration 4362, and its rollback.
+ *
+ * Real pieces: the notifications router, NotificationService, the dispatcher,
+ * the router's channels and the push retry queue, each in its own API process
+ * (notificationCutoverWorker.ts), over supabase-js and a PostgREST gateway on a
+ * throwaway clone of the harness database. Synthetic pieces: the people, the
+ * sessions file that stands for Auth, and the sink that stands for the push
+ * provider. The sink appends every message it accepts to a file, with an id of
+ * its own, before it answers; that file is what "delivered" means here.
+ *
+ * Old versions are stood up beside the new ones, never simulated in SQL:
+ *   client   offsetWalk  the mobile hook before a1602c863 (offset += limit)
+ *            cursorWalk  the hook at e124fac18 (cursor, with its refusal rules)
+ *   API      inbox "offset" / "cursor", writer "unguarded" / "guarded"
+ *
+ * Schema-changing cases (the 4362 rollback and re-apply) run last, on the
+ * clone only. The harness database other suites share is never altered.
+ */
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { closeSync, fsyncSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { createServer as createHttpServer, type Server } from "node:http";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase } from "./localDb.ts";
+
+const WORKER = fileURLToPath(new URL("./notificationCutoverWorker.ts", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
+const ROLLBACK = readFileSync(join(ROOT, "db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql"), "utf8");
+const MIGRATION = readFileSync(fileURLToPath(new URL("../../migrations/4362_notification_atomic_delivery.sql", import.meta.url)), "utf8");
+const EVIDENCE = join(ROOT, "docs/qualification/rc-notification-cutover");
+const RECONCILE = readFileSync(join(EVIDENCE, "reconcile-started-deliveries.sql"), "utf8");
+const DUPLICATES = readFileSync(join(EVIDENCE, "overlap-duplicate-candidates.sql"), "utf8");
+
+const CLONE = `rc_notification_cutover_${process.pid}`;
+// A loopback URL (CI) or a bare database name beside PGHOST=/socket (local labs).
+const bare = /^[a-z0-9_]+$/.test(LOCAL_DB_URL);
+const urlFor = (db: string): string => bare ? db : LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const SECRET = randomBytes(24).toString("hex");
+// Not a template and not on the attention ladder, so the general 30 minute
+// rule decides it; "report_confirmed" makes the router's push decision the
+// safety-alert one, which no preference or quiet hour can change.
+const EVENT = "trip.report_confirmed_review";
+
+type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
+interface Worker {
+  label: string;
+  url: string;
+  store: "guarded-store" | "plain-store";
+  arm(point: string, mode: Mode): void;
+  reached(point: string): Promise<void>;
+  release(point: string): void;
+  exited: Promise<number | null>;
+}
+interface Page { notifications: Array<{ id: string }>; total: number; nextCursor?: string | null }
+type Read = (query: string, page: number, attempt: number) => Promise<{ status: number; body: Page }>;
+interface SinkRecord { attempt: string; notification: string | null; to: string; worker: string }
+
+describe("notification delivery across versions and the 4362 rollback", { skip: !HAVE_DB && "LOCAL_DB_URL not set" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "rc-notification-cutover-"));
+  const sessionsFile = join(dir, "sessions.json");
+  const sinkFile = join(dir, "sink.ndjson");
+  const sessions: Record<string, string> = {};
+  const children: ChildProcess[] = [];
+  let gateway: ChildProcess | undefined;
+  let gatewayUrl = "";
+  let serviceKey = "";
+  let sink: Server | undefined;
+  let sinkUrl = "";
+  let sinkRefusals = 0;
+  let G1: Worker, G2: Worker, U1: Worker, U2: Worker, GRACE: Worker;
+
+  // ── the database ────────────────────────────────────────────────────────────
+  const admin = (sql: string): void => { useDatabase(urlFor("postgres")); try { exec(sql); } finally { useDatabase(urlFor(CLONE)); } };
+  const count = (sql: string): number => Number(scalar(sql));
+
+  async function freePort(): Promise<number> {
+    const probe = createNetServer().listen(0, "127.0.0.1");
+    await once(probe, "listening");
+    const { port } = probe.address() as AddressInfo;
+    await new Promise<void>((done) => probe.close(() => done()));
+    return port;
+  }
+
+  /** What the gateway currently says about the guarded writer: there, or not. */
+  async function gatewayHasWriter(): Promise<boolean> {
+    const res = await fetch(`${gatewayUrl}/rpc/notification_insert_unless_duplicate`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ p_row: {}, p_fence: [] }),
+    });
+    const body = await res.json() as { code?: string };
+    return body.code !== "PGRST202" && body.code !== "42883";
+  }
+  async function untilGateway(present: boolean): Promise<void> {
+    for (let i = 0; i < 200; i++) { if (await gatewayHasWriter() === present) return; await sleep(50); }
+    assert.fail(`the gateway never ${present ? "found" : "lost"} the guarded writer`);
+  }
+
+  // ── the sink ────────────────────────────────────────────────────────────────
+  const sunk = (): SinkRecord[] => readFileSync(sinkFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as SinkRecord);
+  const deliveredTo = (user: string): SinkRecord[] => {
+    const mine = new Set(rows<{ id: string }>(`SELECT id FROM public.notifications WHERE user_id='${user}'`).map((r) => r.id));
+    return sunk().filter((r) => r.notification !== null && mine.has(r.notification));
+  };
+
+  // ── workers ─────────────────────────────────────────────────────────────────
+  async function startWorker(label: string, opts: { writer?: "guarded" | "unguarded"; inbox?: "cursor" | "offset"; env?: Record<string, string> } = {}): Promise<Worker> {
+    const writer = opts.writer ?? "guarded";
+    const cfg = { label, gateway: gatewayUrl, serviceKey, sink: sinkUrl, sessions: sessionsFile, writer, inbox: opts.inbox ?? "cursor" };
+    const child = spawn(process.execPath, ["--import", "tsx/esm", WORKER, JSON.stringify(cfg)], {
+      env: { ...process.env, LOG_LEVEL: "silent", INTERNAL_API_SECRET: SECRET, NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: "", ...opts.env },
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+    });
+    children.push(child);
+    let stderr = "";
+    child.stderr!.on("data", (chunk) => { stderr = (stderr + chunk).slice(-4000); });
+    const arrived = new Map<string, number>();
+    const waiting = new Map<string, Array<() => void>>();
+    let ready: (port: number) => void = () => {};
+    const port = new Promise<number>((resolve, reject) => {
+      ready = resolve;
+      child.once("exit", (code) => reject(new Error(`worker ${label} exited ${code} before it was ready\n${stderr}`)));
+    });
+    child.on("message", (message: { ready?: number; at?: string }) => {
+      if (message.ready) ready(message.ready);
+      if (!message.at) return;
+      const next = waiting.get(message.at)?.shift();
+      if (next) next(); else arrived.set(message.at, (arrived.get(message.at) ?? 0) + 1);
+    });
+    const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+    return {
+      label, url: `http://127.0.0.1:${await port}`, store: writer === "guarded" ? "guarded-store" : "plain-store", exited,
+      arm: (point, mode) => { child.send({ arm: point, mode }); },
+      release: (point) => { child.send({ release: point }); },
+      reached: (point) => new Promise<void>((resolve, reject) => {
+        const seen = arrived.get(point) ?? 0;
+        if (seen > 0) { arrived.set(point, seen - 1); resolve(); return; }
+        const timer = setTimeout(() => reject(new Error(`worker ${label} never reached ${point}\n${stderr}`)), 30_000);
+        const queue = waiting.get(point) ?? [];
+        queue.push(() => { clearTimeout(timer); resolve(); });
+        waiting.set(point, queue);
+      }),
+    };
+  }
+
+  // ── people, sessions, requests ──────────────────────────────────────────────
+  function signIn(user: string, device: string): string {
+    const token = `${device}-${randomUUID()}`;
+    sessions[token] = user;
+    writeFileSync(sessionsFile, JSON.stringify(sessions));
+    return token;
+  }
+  function endSession(token: string): void {
+    delete sessions[token];
+    writeFileSync(sessionsFile, JSON.stringify(sessions));
+  }
+  function person(label: string, devices: string[] = ["phone"]): { id: string; tokens: string[] } {
+    const id = seedUser(label);
+    const tokens = devices.map((device) => `ExponentPushToken[${device}-${randomUUID()}]`);
+    for (const token of tokens) exec(`INSERT INTO public.notification_devices(user_id, push_token, platform) VALUES ('${id}', '${token}', 'expo');`);
+    return { id, tokens };
+  }
+  const notice = (user: string, source: string = randomUUID()) => ({
+    userId: user, eventType: EVENT, category: "trips", priority: "normal",
+    title: "Synthetic review", body: "Synthetic review notice", sourceType: "trip", sourceId: source,
+  });
+  async function send(worker: Worker, body: object): Promise<{ status: number; body: any }> {
+    const res = await fetch(`${worker.url}/api/internal/notifications/send`, {
+      method: "POST", headers: { "content-type": "application/json", "x-internal-secret": SECRET }, body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  }
+  const control = async (worker: Worker, action: string, body: object = {}): Promise<void> => {
+    const res = await fetch(`${worker.url}/__control/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    assert.equal(res.status, 200, await res.text());
+  };
+  const stored = (user: string): number => count(`SELECT count(*) FROM public.notifications WHERE user_id='${user}'`);
+  const queued = (user: string, started?: boolean): number => count(
+    `SELECT count(*) FROM public.notification_dispatch_pending WHERE recipient_id='${user}'` +
+    (started === undefined ? "" : ` AND started_at IS ${started ? "NOT NULL" : "NULL"}`));
+  const pushAttempts = (user: string, status?: string): number => count(
+    `SELECT count(*) FROM public.notification_delivery_attempts WHERE user_id='${user}' AND channel='push'` + (status ? ` AND status='${status}'` : ""));
+  async function until(what: string, check: () => boolean): Promise<void> {
+    for (let i = 0; i < 300; i++) { if (check()) return; await sleep(50); }
+    assert.fail(`timed out waiting for ${what}`);
+  }
+  /** Every stored notice for this person has left the queue and has its push outcome. */
+  const settled = (user: string) => until(`dispatch to settle for ${user}`, () => queued(user) === 0 && pushAttempts(user) === stored(user));
+  const reconcile = (user: string) => rows<{ notification_id: string; claim_id: string | null; disposition: string }>(
+    `SELECT * FROM (${RECONCILE.trim().replace(/;$/, "")}) r WHERE r.recipient_id='${user}'`);
+
+  /**
+   * The same frozen input to two API processes. Each is held immediately
+   * before its write, so both have already passed the duplicate read; then
+   * they are released in the stated order, or together.
+   */
+  async function race(first: Worker, second: Worker, body: object, together = false): Promise<number[]> {
+    first.arm(first.store, "hold");
+    second.arm(second.store, "hold");
+    const a = send(first, body), b = send(second, body);
+    await Promise.all([first.reached(first.store), second.reached(second.store)]);
+    if (together) { first.release(first.store); second.release(second.store); return [(await a).status, (await b).status]; }
+    first.release(first.store);
+    const ra = await a;
+    second.release(second.store);
+    return [ra.status, (await b).status];
+  }
+
+  // ── the two mobile clients ──────────────────────────────────────────────────
+  /** useNotifications before a1602c863: a page counter, and `offset >= total` ends the walk. */
+  async function offsetWalk(read: Read, limit: number, between?: (page: number) => Promise<void>) {
+    const seen = new Set<string>(), lengths: number[] = [], totals: number[] = [];
+    let offset = 0, total = 0;
+    for (let page = 0; page === 0 || offset < total; page++) {
+      assert.ok(page < 40, "the walk ends");
+      if (page > 0) await between?.(page);
+      const res = await read(`limit=${limit}${offset ? `&offset=${offset}` : ""}`, page, 0);
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      for (const item of res.body.notifications) seen.add(item.id);
+      lengths.push(res.body.notifications.length); totals.push(res.body.total);
+      total = res.body.total; offset += limit;
+    }
+    return { seen, lengths, totals };
+  }
+  /**
+   * useNotifications and listNotifications at e124fac18. `nextCursor`
+   * undefined selects offset paging, null ends the walk; a continuation that
+   * comes back without a cursor, or with the one that was sent, is refused and
+   * the page is offered again.
+   */
+  async function cursorWalk(read: Read, limit: number, between?: (page: number) => Promise<void>) {
+    const seen = new Set<string>(), lengths: number[] = [];
+    let offset = 0, total = 0, refused = 0, usedOffset = false;
+    let nextCursor: string | null | undefined;
+    for (let page = 0, attempt = 0; ; ) {
+      if (page > 0 && (nextCursor === undefined ? offset >= total : nextCursor === null)) break;
+      assert.ok(page < 40 && attempt < 5, "the walk ends");
+      if (page > 0 && attempt === 0) await between?.(page);
+      const cursor = page > 0 ? nextCursor ?? undefined : undefined;
+      const from = page > 0 ? offset : 0;
+      if (!cursor && from) usedOffset = true;
+      const res = await read(`limit=${limit}${cursor ? `&cursor=${cursor}` : from ? `&offset=${from}` : ""}`, page, attempt);
+      const data = res.body;
+      const accepted = res.status === 200 && Array.isArray(data?.notifications) && Number.isSafeInteger(data.total) && data.total >= 0
+        && !(cursor && (data.nextCursor === undefined || data.nextCursor === cursor))
+        && !(data.nextCursor != null && (typeof data.nextCursor !== "string" || !data.notifications.length));
+      if (!accepted) { refused++; attempt++; continue; }
+      for (const item of data.notifications) seen.add(item.id);
+      lengths.push(data.notifications.length);
+      total = data.total; offset = from + limit; nextCursor = data.nextCursor;
+      page++; attempt = 0;
+    }
+    return { seen, lengths, refused, usedOffset };
+  }
+  const inboxRead = (token: string, route: (page: number, attempt: number) => Worker): Read => async (query, page, attempt) => {
+    const res = await fetch(`${route(page, attempt).url}/api/me/notifications?${query}`, { headers: { authorization: `Bearer ${token}` } });
+    return { status: res.status, body: await res.json() as Page };
+  };
+  async function dismiss(worker: Worker, token: string, id: string): Promise<number> {
+    const res = await fetch(`${worker.url}/api/me/notifications/${id}/dismiss`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    await res.arrayBuffer();
+    return res.status;
+  }
+  /** 45 notices at ONE instant, to the microsecond: only the id orders them. Returned newest first, as the inbox serves them. */
+  function inbox(label: string): { phone: string; tablet: string; ids: string[]; user: string } {
+    const user = seedUser(label);
+    exec(`INSERT INTO public.notifications(user_id, category, event_type, title, body, created_at)
+      SELECT '${user}', 'trips', 'trip.status_changed', 'Fixture', 'Fixture ' || n, '2026-12-01T10:00:00.123456Z'::timestamptz FROM generate_series(1, 45) n;`);
+    const ids = rows<{ id: string }>(`SELECT id FROM public.notifications WHERE user_id='${user}' ORDER BY created_at DESC, id DESC`).map((r) => r.id);
+    return { user, ids, phone: signIn(user, "phone"), tablet: signIn(user, "tablet") };
+  }
+  const missing = (ids: string[], seen: Set<string>, retired: string[] = []) => ids.filter((id) => !seen.has(id) && !retired.includes(id));
+
+  before(async () => {
+    const binary = process.env["TRIPS_LOCAL_POSTGREST"];
+    assert.ok(binary, "Set TRIPS_LOCAL_POSTGREST to the installed local PostgREST executable");
+    let uri: string;
+    if (bare) {
+      const socket = process.env["PGHOST"], port = process.env["PGPORT"];
+      assert.ok(socket?.startsWith("/") && port && /^\d+$/.test(port), "a bare database name needs PGHOST=/socket and PGPORT");
+      uri = `postgresql:///${CLONE}?host=${encodeURIComponent(socket!)}&port=${port}`;
+    } else {
+      const target = new URL(urlFor(CLONE));
+      assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) && !target.search && !target.hash, "a loopback throwaway server only");
+      uri = target.toString();
+    }
+    const template = bare ? LOCAL_DB_URL : new URL(LOCAL_DB_URL.replace(/^postgres(ql)?:\/\//, "http://")).pathname.slice(1);
+    admin(`DROP DATABASE IF EXISTS "${CLONE}";`);
+    admin(`CREATE DATABASE "${CLONE}" TEMPLATE "${template}";`);
+    useDatabase(urlFor(CLONE));
+    exec(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('push_notifications_enabled', true) ON CONFLICT (flag) DO UPDATE SET enabled = true;`);
+    writeFileSync(sessionsFile, "{}");
+    writeFileSync(sinkFile, "");
+
+    sink = createHttpServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => { body += chunk; });
+      req.on("end", () => {
+        if (sinkRefusals > 0) { sinkRefusals--; res.writeHead(503).end(); return; }
+        const messages = JSON.parse(body) as Array<{ to: string; data?: { notificationId?: string } }>;
+        const tickets = messages.map((message) => {
+          const record: SinkRecord = { attempt: randomUUID(), notification: message.data?.notificationId ?? null, to: message.to, worker: String(req.headers["x-worker"]) };
+          const fd = openSync(sinkFile, "a");
+          try { writeSync(fd, `${JSON.stringify(record)}\n`); fsyncSync(fd); } finally { closeSync(fd); }
+          return { status: "ok", id: record.attempt };
+        });
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: tickets }));
+      });
+    }).listen(0, "127.0.0.1");
+    await once(sink, "listening");
+    sinkUrl = `http://127.0.0.1:${(sink.address() as AddressInfo).port}`;
+
+    const port = await freePort();
+    const jwtSecret = randomBytes(32).toString("hex");
+    const unsigned = [{ alg: "HS256", typ: "JWT" }, { role: "service_role", exp: Math.floor(Date.now() / 1000) + 3600 }]
+      .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".");
+    serviceKey = `${unsigned}.${createHmac("sha256", jwtSecret).update(unsigned).digest("base64url")}`;
+    gatewayUrl = `http://127.0.0.1:${port}`;
+    gateway = spawn(binary!, [], { stdio: "ignore", env: { ...process.env, PGRST_DB_URI: uri, PGRST_DB_ANON_ROLE: "anon",
+      PGRST_SERVER_HOST: "127.0.0.1", PGRST_SERVER_PORT: String(port), PGRST_JWT_SECRET: jwtSecret } });
+    let up = false;
+    for (let i = 0; i < 200 && gateway.exitCode === null && !up; i++) {
+      try { up = (await fetch(`${gatewayUrl}/feature_flags?limit=0`, { headers: { authorization: `Bearer ${serviceKey}` } })).ok; } catch { /* not listening yet */ }
+      if (!up) await sleep(50);
+    }
+    assert.ok(up, "the local gateway is serving the clone");
+    assert.equal(await gatewayHasWriter(), true, "4362 is applied on the clone");
+
+    [G1, G2, U1, U2, GRACE] = await Promise.all([
+      startWorker("new-1"), startWorker("new-2"),
+      startWorker("old-1", { writer: "unguarded", inbox: "offset" }), startWorker("old-2", { writer: "unguarded", inbox: "offset" }),
+      startWorker("new-grace", { env: { NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: "300" } }),
+    ]);
+  });
+
+  after(async () => {
+    for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    if (gateway && gateway.exitCode === null) { const gone = once(gateway, "exit"); gateway.kill("SIGTERM"); await gone; }
+    await new Promise<void>((done) => sink ? sink.close(() => done()) : done());
+    try { admin(`DROP DATABASE IF EXISTS "${CLONE}" WITH (FORCE);`); } finally { useDatabase(null); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  // ══ Inbox paging: old and new clients, old and new API processes ═══════════
+
+  it("P1 reproduces the skipped notice: an offset client loses one row when another device dismisses between pages, on the old API and on the new one", async () => {
+    for (const [label, api] of [["old API", U1], ["new API", G1]] as const) {
+      const box = inbox("skip");
+      const walk = await offsetWalk(inboxRead(box.phone, () => api), 20, async (page) => {
+        if (page === 1) assert.equal(await dismiss(G2, box.tablet, box.ids[0]!), 200);
+      });
+      // Row 21 moved up into the place the client had already counted.
+      assert.deepEqual(missing(box.ids, walk.seen), [box.ids[20]], `${label}: exactly the first older notice is never shown`);
+      assert.deepEqual(walk.lengths, [20, 20, 4], label);
+    }
+  });
+
+  it("P2 the cursor client sees every notice once across two API processes, at one shared timestamp, through a dismissal and a new arrival", async () => {
+    const box = inbox("cursor");
+    let arrived = "";
+    const walk = await cursorWalk(inboxRead(box.phone, (page) => page % 2 ? G2 : G1), 20, async (page) => {
+      if (page !== 1) return;
+      assert.equal(await dismiss(G2, box.tablet, box.ids[0]!), 200);
+      arrived = scalar(`INSERT INTO public.notifications(user_id, category, event_type, title, body) VALUES ('${box.user}', 'trips', 'trip.status_changed', 'Later', 'Later') RETURNING id`)!;
+    });
+    assert.deepEqual(missing(box.ids, walk.seen), []);
+    assert.deepEqual(walk.lengths, [20, 20, 5]);
+    assert.equal(walk.refused, 0);
+    assert.equal(walk.usedOffset, false);
+    assert.equal(walk.seen.has(arrived), false, "a notice that arrived above the walk waits for the next refresh");
+  });
+
+  it("P3 a new arrival alone never costs an offset client a notice", async () => {
+    const box = inbox("arrival");
+    const walk = await offsetWalk(inboxRead(box.phone, () => G1), 20, async (page) => {
+      if (page === 1) exec(`INSERT INTO public.notifications(user_id, category, event_type, title, body) VALUES ('${box.user}', 'trips', 'trip.status_changed', 'Later', 'Later');`);
+    });
+    assert.deepEqual(missing(box.ids, walk.seen), []);
+  });
+
+  it("P4 the new client on a rolled-back API falls back to offsets and loses the same notice", async () => {
+    const box = inbox("rolledback");
+    const walk = await cursorWalk(inboxRead(box.phone, () => U1), 20, async (page) => {
+      if (page === 1) assert.equal(await dismiss(G2, box.tablet, box.ids[0]!), 200);
+    });
+    assert.equal(walk.usedOffset, true, "no nextCursor on the first page selects offset paging");
+    assert.deepEqual(missing(box.ids, walk.seen), [box.ids[20]]);
+  });
+
+  it("P5 in a mixed fleet the new client refuses an old process's answer to its cursor and completes on a new one", async () => {
+    const box = inbox("fleet");
+    // Page two is routed to an old process first, then retried on a new one.
+    const walk = await cursorWalk(inboxRead(box.phone, (page, attempt) => page === 1 && attempt === 0 ? U1 : G1), 20, async (page) => {
+      if (page === 1) assert.equal(await dismiss(G2, box.tablet, box.ids[0]!), 200);
+    });
+    assert.equal(walk.refused, 1, "the old process answered page one again, without a cursor");
+    assert.deepEqual(missing(box.ids, walk.seen), []);
+    assert.deepEqual(walk.lengths, [20, 20, 5]);
+  });
+
+  it("P6 with the grace window set, an offset client keeps its place through dismissals before and after its boundary", async () => {
+    const box = inbox("grace");
+    const walk = await offsetWalk(inboxRead(box.phone, () => GRACE), 20, async (page) => {
+      if (page !== 1) return;
+      assert.equal(await dismiss(G2, box.tablet, box.ids[0]!), 200);  // already shown
+      assert.equal(await dismiss(G2, box.tablet, box.ids[25]!), 200); // not shown yet
+    });
+    assert.deepEqual(missing(box.ids, walk.seen, [box.ids[25]!]), [], "no surviving notice is skipped");
+    assert.equal(walk.seen.has(box.ids[25]!), false, "a dismissed notice is not served");
+    assert.deepEqual(walk.lengths, [20, 19, 5], "a retired row keeps its place and is left out");
+    assert.deepEqual(walk.totals, [45, 45, 45], "later pages count retired places so the client walks to the end");
+    // The first page and the cursor walk are unchanged by the setting.
+    const first = await inboxRead(box.phone, () => GRACE)("limit=20", 0, 0);
+    assert.equal(first.body.total, 43);
+    const cursor = await cursorWalk(inboxRead(box.phone, () => GRACE), 20);
+    assert.equal(cursor.seen.size, 43);
+    assert.equal(cursor.usedOffset, false);
+  });
+
+  it("P7 a dismissal whose reply is lost is confirmed once by the retry", async () => {
+    const box = inbox("receipt");
+    G1.arm("receipt", "lose-reply");
+    assert.equal(await dismiss(G1, box.phone, box.ids[3]!), 503);
+    await G1.reached("receipt");
+    const stamp = scalar(`SELECT dismissed_at FROM public.notifications WHERE id='${box.ids[3]}'`);
+    assert.ok(stamp, "the write had committed");
+    assert.equal(await dismiss(G2, box.phone, box.ids[3]!), 200);
+    assert.equal(scalar(`SELECT dismissed_at FROM public.notifications WHERE id='${box.ids[3]}'`), stamp, "the retry does not stamp it again");
+  });
+
+  // ══ Producers: simultaneous inserts, old and new writers ═══════════════════
+
+  it("W1 two new writers store one notice and deliver it once, in each order and together", async () => {
+    for (const [first, second, together] of [[G1, G2, false], [G2, G1, false], [G1, G2, true]] as const) {
+      const who = person("guarded");
+      const statuses = await race(first, second, notice(who.id), together);
+      assert.deepEqual([...statuses].sort(), [200, 201]);
+      await settled(who.id);
+      assert.equal(stored(who.id), 1);
+      assert.equal(deliveredTo(who.id).length, 1);
+      assert.equal(pushAttempts(who.id, "sent"), 1);
+    }
+  });
+
+  it("W2 an old writer that commits first is seen by the new one", async () => {
+    const who = person("oldfirst");
+    assert.deepEqual(await race(U1, G1, notice(who.id)), [201, 200]);
+    await settled(who.id);
+    assert.equal(stored(who.id), 1);
+    assert.equal(deliveredTo(who.id).length, 1);
+  });
+
+  it("W3 reproduces the cutover duplicate: an old writer that writes last stores and delivers the notice twice", async () => {
+    const who = person("oldlast");
+    const from = scalar("SELECT clock_timestamp()")!;
+    assert.deepEqual(await race(G1, U1, notice(who.id)), [201, 201]);
+    await settled(who.id);
+    assert.equal(stored(who.id), 2, "the old process never takes the recipient lock and never looks again");
+    assert.equal(deliveredTo(who.id).length, 2);
+    // Two old processes: the behaviour before 4362, and of any process after its rollback.
+    const both = person("oldboth");
+    assert.deepEqual(await race(U1, U2, notice(both.id)), [201, 201]);
+    await settled(both.id);
+    assert.equal(stored(both.id), 2);
+    // The reconciliation query finds exactly these two people in the overlap.
+    const to = scalar("SELECT clock_timestamp()")!;
+    const found = rows<{ user_id: string; stored: number }>(
+      DUPLICATES.trim().replace(/;$/, "").replace(":'overlap_from'", `'${from}'`).replace(":'overlap_to'", `'${to}'`));
+    assert.deepEqual(found.map((r) => [r.user_id, Number(r.stored)]).sort(), [[who.id, 2], [both.id, 2]].sort());
+  });
+
+  it("W4 different events for one person, and one event for two people, are all stored by racing writers", async () => {
+    const a = person("distinct"), b = person("distinct");
+    G1.arm(G1.store, "hold"); G2.arm(G2.store, "hold");
+    const first = send(G1, notice(a.id)), second = send(G2, notice(a.id));
+    await Promise.all([G1.reached(G1.store), G2.reached(G2.store)]);
+    G1.release(G1.store); G2.release(G2.store);
+    assert.deepEqual([(await first).status, (await second).status], [201, 201]);
+    const shared = randomUUID();
+    assert.deepEqual(await race(G1, G2, notice(a.id, shared)).then((s) => [...s].sort()), [200, 201]);
+    assert.equal((await send(G1, notice(b.id, shared))).status, 201);
+    await settled(a.id); await settled(b.id);
+    assert.equal(stored(a.id), 3);
+    assert.equal(stored(b.id), 1);
+  });
+
+  // ══ Dispatch: lost replies, worker death, reconciliation ═══════════════════
+
+  it("D1 a stored notice whose reply was lost is recovered once by two workers, and its retry is a duplicate", async () => {
+    const who = person("lostreply");
+    const body = notice(who.id);
+    G1.arm("guarded-store", "lose-reply");
+    const lost = await send(G1, body);
+    await G1.reached("guarded-store");
+    assert.equal(lost.status, 503);
+    assert.equal(lost.body.error, "notification_unconfirmed");
+    assert.deepEqual([stored(who.id), queued(who.id, false), deliveredTo(who.id).length], [1, 1, 0]);
+    assert.deepEqual(reconcile(who.id).map((r) => r.disposition), ["waiting"]);
+    const retry = await send(G2, body);
+    assert.deepEqual([retry.status, retry.body.refusal], [200, "duplicate"]);
+    await Promise.all([control(G1, "recover"), control(G2, "recover")]);
+    await settled(who.id);
+    assert.deepEqual([stored(who.id), deliveredTo(who.id).length, pushAttempts(who.id, "sent")], [1, 1, 1]);
+    await Promise.all([control(G1, "recover"), control(G2, "recover")]);
+    assert.equal(deliveredTo(who.id).length, 1, "nothing is left to recover");
+  });
+
+  it("D2 a claim whose reply was lost is resolved by the same invocation and delivers once", async () => {
+    const who = person("lostclaim");
+    G1.arm("claim", "lose-reply");
+    assert.equal((await send(G1, notice(who.id))).status, 201);
+    await G1.reached("claim");
+    await settled(who.id);
+    assert.deepEqual([deliveredTo(who.id).length, pushAttempts(who.id, "sent")], [1, 1]);
+  });
+
+  it("D3 a worker that dies before its claim leaves the send for another worker", async () => {
+    const who = person("diesearly");
+    const victim = await startWorker("victim-early");
+    victim.arm("guarded-store", "hold");
+    const reply = send(victim, notice(who.id)).catch(() => null);
+    await victim.reached("guarded-store");
+    victim.arm("preferences", "die-before"); // the router's read, after the notice is stored
+    victim.release("guarded-store");
+    await victim.reached("preferences");
+    await victim.exited; await reply;
+    assert.deepEqual([stored(who.id), queued(who.id, false), deliveredTo(who.id).length], [1, 1, 0]);
+    await Promise.all([control(G1, "recover"), control(G2, "recover")]);
+    await settled(who.id);
+    assert.equal(deliveredTo(who.id).length, 1);
+  });
+
+  // Left in the queue on purpose: R1 needs started sends that nobody reconciled.
+  const uncertain: string[] = [];
+
+  it("D4 a worker that dies after starting delivery is never replayed, whether or not the provider was reached", async () => {
+    for (const [mode, reachedProvider] of [["die-before", 0], ["die-after", 1]] as const) {
+      const who = person(mode === "die-before" ? "dies_unsent" : "dies_sent");
+      const victim = await startWorker(`victim-${mode}`);
+      victim.arm("push", mode);
+      assert.equal((await send(victim, notice(who.id))).status, 201);
+      await victim.reached("push");
+      await victim.exited;
+      assert.deepEqual([queued(who.id, true), deliveredTo(who.id).length, pushAttempts(who.id)], [1, reachedProvider, 0]);
+      await Promise.all([control(G1, "recover"), control(G2, "recover")]);
+      await Promise.all([control(G1, "recover"), control(G2, "recover")]);
+      assert.deepEqual([queued(who.id, true), deliveredTo(who.id).length], [1, reachedProvider], "a started send is not sent again by anyone");
+      // Rumazi's own records read the same in both cases. Only the provider's record tells them apart.
+      assert.deepEqual(reconcile(who.id).map((r) => r.disposition), ["uncertain"]);
+      uncertain.push(who.id);
+    }
+  });
+
+  it("D5 a send whose cleanup was lost is classified as recorded and retired by its claim", async () => {
+    const who = person("cleanup");
+    const victim = await startWorker("victim-cleanup");
+    victim.arm("retire", "die-before");
+    assert.equal((await send(victim, notice(who.id))).status, 201);
+    await victim.reached("retire");
+    await victim.exited;
+    const [left] = reconcile(who.id);
+    assert.equal(left?.disposition, "recorded");
+    assert.deepEqual([deliveredTo(who.id).length, pushAttempts(who.id, "sent")], [1, 1]);
+    await control(G1, "recover");
+    assert.equal(deliveredTo(who.id).length, 1);
+    exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id='${left!.notification_id}' AND claim_id='${left!.claim_id}';`);
+    assert.deepEqual(reconcile(who.id), []);
+  });
+
+  // ══ Retry after sign-out, with a second device still signed in ═════════════
+
+  it("S1 a push retry queued before sign-out skips the signed-out phone and reaches the tablet", async (t) => {
+    const who = person("signout", ["phone", "tablet"]);
+    const [phone, tablet] = who.tokens as [string, string];
+    const phoneSession = signIn(who.id, "phone"), tabletSession = signIn(who.id, "tablet");
+    sinkRefusals = 1; // the provider is briefly unavailable
+    assert.equal((await send(G1, notice(who.id))).status, 201);
+    await until("the retry to be queued", () => queued(who.id) === 0
+      && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
+    assert.deepEqual([deliveredTo(who.id).length, pushAttempts(who.id, "pending")], [0, 1]);
+
+    // The phone signs out on the other worker: its address is removed, then its session ends.
+    const device = scalar(`SELECT id FROM public.notification_devices WHERE user_id='${who.id}' AND push_token='${phone}'`);
+    const removed = await fetch(`${G2.url}/api/me/devices/${device}`, { method: "DELETE", headers: { authorization: `Bearer ${phoneSession}` } });
+    assert.equal(removed.status, 200, await removed.text());
+    endSession(phoneSession);
+    for (const worker of [G1, G2]) {
+      assert.equal((await inboxRead(phoneSession, () => worker)("limit=5", 0, 0)).status, 401, `${worker.label} refuses the ended session`);
+      assert.equal((await inboxRead(tabletSession, () => worker)("limit=5", 0, 0)).status, 200, `${worker.label} still serves the tablet`);
+    }
+
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await Promise.all([control(G1, "retry", { now: later }), control(G2, "retry", { now: later })]);
+    assert.deepEqual(deliveredTo(who.id).map((r) => r.to), [tablet], "one delivery, to the device that is still signed in");
+    assert.deepEqual([pushAttempts(who.id, "sent"), pushAttempts(who.id, "pending")], [1, 0]);
+
+    // Observation, not a requirement: the same sign-out with the address left behind (the app could not reach the API).
+    const stale = person("signout_offline", ["phone", "tablet"]);
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(stale.id))).status, 201);
+    await until("the second retry to be queued", () => count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${stale.id}' AND status='queued'`) === 1);
+    await control(G1, "retry", { now: later });
+    t.diagnostic(`sign-out that never reached the API: the queued retry was delivered to ${deliveredTo(stale.id).length} of 2 registered addresses`);
+
+    // Observation: what registering a second device through the product route leaves behind.
+    const pair = seedUser("twodevices");
+    const answers: number[] = [];
+    for (const device of ["phone", "tablet"]) {
+      const res = await fetch(`${G1.url}/api/me/devices`, { method: "POST",
+        headers: { authorization: `Bearer ${signIn(pair, device)}`, "content-type": "application/json" },
+        body: JSON.stringify({ pushToken: `ExponentPushToken[${device}-${randomUUID()}]`, platform: "expo" }) });
+      await res.arrayBuffer();
+      answers.push(res.status);
+    }
+    t.diagnostic(`two devices registered through POST /me/devices as platform expo (answers ${answers.join(", ")}): ${count(`SELECT count(*) FROM public.notification_devices WHERE user_id='${pair}'`)} address(es) remain`);
+  });
+
+  it("S2 a provider reply lost after acceptance is retried; the sink shows what the device received", async (t) => {
+    const who = person("lostticket");
+    G1.arm("push", "lose-reply");
+    assert.equal((await send(G1, notice(who.id))).status, 201);
+    await G1.reached("push");
+    await until("the retry to be queued", () => count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
+    assert.equal(deliveredTo(who.id).length, 1, "the provider had already accepted it");
+    await control(G1, "retry", { now: new Date(Date.now() + 60_000).toISOString() });
+    const received = deliveredTo(who.id);
+    assert.ok(received.length >= 1 && received.length <= 2);
+    assert.equal(new Set(received.map((r) => r.attempt)).size, received.length, "every accepted message has its own sink id");
+    t.diagnostic(`lost provider reply: the device was sent the notice ${received.length} time(s); the retry queue is at-least-once`);
+  });
+
+  // ══ Rollback of 4362: refused when unsafe, clean after drain ═══════════════
+
+  const rollback = () => psql(ROLLBACK);
+  const writers = () => rows<{ signature: string }>(
+    `SELECT p.oid::regprocedure::text AS signature FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
+      AND p.proname IN ('notification_insert_unless_duplicate', 'notification_dispatch_start')`).map((r) => r.signature).sort();
+  const BOTH = ["notification_dispatch_start(uuid,uuid,uuid,boolean)", "notification_insert_unless_duplicate(jsonb,jsonb)", "notification_insert_unless_duplicate(jsonb,jsonb,jsonb)"];
+
+  it("R1 the rollback refuses while a started send is unreconciled, and changes nothing", () => {
+    assert.equal(uncertain.length, 2, "D4 left two started sends");
+    const refused = rollback();
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /rollback 4362 refused: 2 started send\(s\) not reconciled/);
+    assert.deepEqual(writers(), BOTH);
+    // The decision is made outside this suite (provider records). Here each is retired by its own claim.
+    for (const user of uncertain) {
+      const [row] = reconcile(user);
+      exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id='${row!.notification_id}' AND claim_id='${row!.claim_id}';`);
+    }
+    assert.equal(count("SELECT count(*) FROM public.notification_dispatch_pending"), 0);
+  });
+
+  it("R2 the rollback refuses while a send is waiting, and passes that check once a recovery worker has drained it", async () => {
+    const who = person("waiting");
+    G1.arm("guarded-store", "lose-reply");
+    assert.equal((await send(G1, notice(who.id))).status, 503);
+    await G1.reached("guarded-store");
+    const refused = rollback();
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /rollback 4362 refused: 1 send\(s\) still waiting for dispatch/);
+    assert.deepEqual(writers(), BOTH);
+    assert.equal(queued(who.id, false), 1, "the waiting send is untouched");
+    await control(G2, "recover");
+    await settled(who.id);
+    assert.equal(deliveredTo(who.id).length, 1);
+  });
+
+  it("R3 the rollback refuses while a session is inside the guarded writer", async () => {
+    const who = person("inflight");
+    const row = JSON.stringify({ user_id: who.id, category: "trips", event_type: EVENT, title: "Held", body: "Held" });
+    const session = spawn("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", urlFor(CLONE)], { stdio: ["pipe", "ignore", "pipe"] });
+    const closed = once(session, "close");
+    session.stdin!.write(`BEGIN;\nSELECT public.notification_insert_unless_duplicate('${row}'::jsonb, '[]'::jsonb);\n`);
+    await until("the writer session to be open", () => count(
+      `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state='idle in transaction' AND query LIKE '%notification_insert_unless_duplicate%'`) === 1);
+    const refused = rollback();
+    session.stdin!.end("ROLLBACK;\n");
+    await closed;
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /rollback 4362 refused: 1 session\(s\) are inside the guarded notification writer/);
+    assert.deepEqual(writers(), BOTH);
+    assert.equal(stored(who.id), 0);
+  });
+
+  it("R4 reproduces the rollback duplicate: a request the database has not seen yet passes the checks and then writes unguarded", async () => {
+    const who = person("undrained");
+    const body = notice(who.id);
+    G1.arm("guarded-store", "hold"); G2.arm("guarded-store", "hold");
+    const a = send(G1, body), b = send(G2, body);
+    await Promise.all([G1.reached("guarded-store"), G2.reached("guarded-store")]);
+    G1.release("guarded-store");
+    assert.equal((await a).status, 201);
+    await settled(who.id);
+    // Producers were NOT stopped: new-2 still holds a request that passed its duplicate read.
+    const done = rollback();
+    assert.equal(done.status, 0, done.stderr);
+    await untilGateway(false);
+    G2.release("guarded-store");
+    assert.equal((await b).status, 201, "the upgraded process falls back to the plain insert");
+    await settled(who.id);
+    assert.equal(stored(who.id), 2, "which is why intake must be stopped before the rollback, not checked by it");
+    assert.equal(deliveredTo(who.id).length, 2);
+    assert.deepEqual(writers(), ["notification_dispatch_start(uuid,uuid,uuid,boolean)"]);
+    const again = psql(MIGRATION);
+    assert.equal(again.status, 0, again.stderr);
+    await untilGateway(true);
+  });
+
+  it("R5 after intake stops and the queue drains, the rollback is clean, keeps history, and 4362 applies again", async () => {
+    const who = person("clean");
+    assert.equal((await send(G1, notice(who.id))).status, 201);
+    await settled(who.id);
+    const before_ = rows(`SELECT id, created_at, title FROM public.notifications WHERE user_id='${who.id}'`);
+    const attempts = count("SELECT count(*) FROM public.notification_delivery_attempts");
+    assert.deepEqual(rows(RECONCILE.trim().replace(/;$/, "")), [], "nothing waiting, nothing started");
+
+    const done = rollback();
+    assert.equal(done.status, 0, done.stderr);
+    await untilGateway(false);
+    assert.deepEqual(writers(), ["notification_dispatch_start(uuid,uuid,uuid,boolean)"], "both writers are gone; the claim operation stays");
+    assert.equal(scalar("SELECT to_regclass('public.notification_dispatch_pending')::text"), "notification_dispatch_pending");
+    assert.deepEqual(rows(`SELECT id, created_at, title FROM public.notifications WHERE user_id='${who.id}'`), before_);
+    assert.equal(count("SELECT count(*) FROM public.notification_delivery_attempts"), attempts);
+    assert.deepEqual(rows(RECONCILE.trim().replace(/;$/, "")), [], "still nothing after the rollback");
+
+    // Rolled back: upgraded processes keep serving, unguarded, exactly as before 4362.
+    const racing = person("rolledback");
+    G1.arm("plain-store", "hold"); G2.arm("plain-store", "hold");
+    const a = send(G1, notice(racing.id, "same")), b = send(G2, notice(racing.id, "same"));
+    await Promise.all([G1.reached("plain-store"), G2.reached("plain-store")]);
+    G1.release("plain-store"); G2.release("plain-store");
+    assert.deepEqual([(await a).status, (await b).status], [201, 201]);
+    await settled(racing.id);
+    assert.equal(stored(racing.id), 2);
+    assert.equal(count("SELECT count(*) FROM public.notification_dispatch_pending"), 0, "the rolled-back path queues nothing");
+
+    const again = psql(MIGRATION);
+    assert.equal(again.status, 0, again.stderr);
+    await untilGateway(true);
+    assert.deepEqual(writers(), BOTH);
+    const guarded = person("reapplied");
+    assert.deepEqual([...await race(G1, G2, notice(guarded.id))].sort(), [200, 201]);
+    await settled(guarded.id);
+    assert.deepEqual([stored(guarded.id), deliveredTo(guarded.id).length], [1, 1]);
+  });
+});
