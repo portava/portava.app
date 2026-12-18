@@ -228,15 +228,15 @@ function TripDetailScreen() {
 
   const handleSafeReturnClose = useCallback(() => setSafeReturnSetupOpen(false), []);
 
-  // Resolve the current user's membership role so co-hosts can access the budget.
+  const visibleTripId = live && realTrip?.id === id ? id : undefined;
   useEffect(() => {
-    if (!live || !id) return;
+    if (!visibleTripId) { setMemberRole(null); return; }
     let current = true;
-    getTripMemberRole(id).then(role => {
+    getTripMemberRole(visibleTripId).then(role => {
       if (current) setMemberRole(role);
     }).catch(() => { if (current) setMemberRole(null); });
     return () => { current = false; };
-  }, [live, id]);
+  }, [visibleTripId]);
 
   // When the trip fails to load (access denied / private), check whether the
   // server returns a private-trip sentinel so we can render PrivateTripCard
