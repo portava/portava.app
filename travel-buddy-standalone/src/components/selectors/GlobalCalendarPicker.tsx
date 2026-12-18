@@ -158,6 +158,7 @@ export function GlobalCalendarPicker(props: Props) {
   }
 
   function handleToday() {
+    if (isDisabled(today)) return;
     setViewYear(today.getFullYear());
     setViewMonth(today.getMonth());
     if (mode === 'single') setSingleSel(today);
@@ -169,6 +170,7 @@ export function GlobalCalendarPicker(props: Props) {
   }
 
   function handleConfirm() {
+    if (!canConfirm) return;
     if (mode === 'single') {
       (props as SingleProps).onConfirm(singleSel ? toISODate(singleSel) : null);
     } else {
@@ -219,28 +221,31 @@ export function GlobalCalendarPicker(props: Props) {
     else if (rangeStart) summaryLabel = selectingEnd ? `${formatDisplayDate(rangeStart)} → pick end` : formatDisplayDate(rangeStart);
   }
 
-  const canConfirm = mode === 'single' ? !!singleSel : !!rangeStart;
+  // Availability can change after a date was selected or supplied by the caller.
+  const canConfirm = mode === 'single'
+    ? !!singleSel && !isDisabled(singleSel)
+    : !!rangeStart && !isDisabled(rangeStart) && (!rangeEnd || !isDisabled(rangeEnd));
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
       <View style={s.overlay}>
-        <Pressable style={s.backdrop} onPress={onCancel} />
-        <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
+        <Pressable accessible={false} style={s.backdrop} onPress={onCancel} />
+        <View accessibilityViewIsModal onAccessibilityEscape={onCancel} style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           {/* Header */}
           <View style={s.header}>
             <Text style={s.title}>{title ?? (mode === 'range' ? 'Select Dates' : 'Select Date')}</Text>
-            <Pressable style={s.closeBtn} onPress={onCancel} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close calendar" style={s.closeBtn} onPress={onCancel} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>
 
           {/* Month nav */}
           <View style={s.monthNav}>
-            <Pressable onPress={prevMonth} hitSlop={12} style={s.navBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={prevMonth} hitSlop={12} style={s.navBtn}>
               <ChevronLeft size={20} color={color.ink} />
             </Pressable>
-            <Text style={s.monthLabel}>{monthName(viewMonth)} {viewYear}</Text>
-            <Pressable onPress={nextMonth} hitSlop={12} style={s.navBtn}>
+            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={s.monthLabel}>{monthName(viewMonth)} {viewYear}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={nextMonth} hitSlop={12} style={s.navBtn}>
               <ChevronRight size={20} color={color.ink} />
             </Pressable>
           </View>
@@ -269,6 +274,9 @@ export function GlobalCalendarPicker(props: Props) {
                       ds.rangeEnd && s.cellRangeEdge,
                     ]}
                     onPress={() => handleDayPress(d)}
+                    accessibilityRole="button"
+                    accessibilityLabel={formatDisplayDate(d)}
+                    accessibilityState={{ disabled: ds.disabled, selected: ds.selected || !!ds.inRange }}
                     disabled={ds.disabled}
                   >
                     <View style={[
@@ -302,17 +310,17 @@ export function GlobalCalendarPicker(props: Props) {
 
           {/* Summary + quick actions */}
           <View style={s.footer}>
-            <Pressable onPress={handleToday} style={s.todayBtn}>
+            <Pressable accessibilityRole="button" disabled={isDisabled(today)} onPress={handleToday} style={[s.todayBtn, isDisabled(today) && s.confirmDisabled]}>
               <Text style={s.todayText}>Today</Text>
             </Pressable>
             {summaryLabel ? (
-              <Text style={s.summary} numberOfLines={1}>{summaryLabel}</Text>
+              <Text accessibilityLiveRegion="polite" style={s.summary} numberOfLines={1}>{summaryLabel}</Text>
             ) : (
               <Text style={s.summaryPlaceholder}>
                 {mode === 'range' ? 'Pick a start date' : 'No date selected'}
               </Text>
             )}
-            <Pressable onPress={handleClear} hitSlop={8}>
+            <Pressable accessibilityRole="button" onPress={handleClear} hitSlop={8}>
               <Text style={s.clearText}>Clear</Text>
             </Pressable>
           </View>
@@ -320,6 +328,7 @@ export function GlobalCalendarPicker(props: Props) {
           {/* Confirm */}
           <Pressable
             style={[s.confirmBtn, !canConfirm && s.confirmDisabled]}
+            accessibilityRole="button"
             onPress={handleConfirm}
             disabled={!canConfirm}
           >
