@@ -2,7 +2,7 @@
 -- A payout whose reply was lost may be asked for again only while the provider still
 -- knows its key, about 24 hours. Each server keeps its own mark: PR 827 writes
 -- first_dispatch_attempted_at (4082), release writes failure_code='no_answer_recorded'
--- and, on claude/rc-dispute-receipts, counts 23 hours from updated_at. Neither reads the
+-- and, in f65e455f8, counts 23 hours from updated_at. Neither reads the
 -- other's, and 4082's claim moves updated_at, so switching servers restarts the window
 -- and the same payout can be sent twice.
 -- This makes either mark set the other, and refuses a resend after 23 hours from any

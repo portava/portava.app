@@ -21,3 +21,7 @@ The independent PostgreSQL 16.15 release replay of 4a73ec0c3 applied all 184 rel
 The verifier at 5f6f48c21 checks the new receipt and four payment and review function bodies. On an isolated copy of the release replay it reported zero stops and four reviews for synthetic data affected by PR 827. Renaming the pending-capture function in that copy made verification exit 3 with a missing-function stop. This result covers the release order only.
 
 The local PostgreSQL 16.15 shared CI replay through 4385 applied 118 release files, 53 from PR 827 and another 66 from the release with zero checksum drift. With the dispatchers paused on this disposable copy, the rehearsal from b6756fc15 ran 57 scripts, none refused and nine were absent. The [66 individual outcomes](rollback.csv) match the rehearsal JSON. Reverse scripts left 48 receipts and 282 catalog differences. Restoring the backup matched 25,505 catalog facts, 35 populated tables and 1,071 receipts. A shared deployment still requires a verified backup and a separate drain.
+
+## Proposal G
+
+proposal-g.csv is the one file here that was written before its replay ran. It states the expected difference between the `shared-ci` order and the same order finished with proposal G: the four privileges that 4383 grants back, and nothing else. The replay workflow compares its own result with it, and also fails if any data row differs or if 4383 is not recorded as `backfill`.

@@ -80,8 +80,8 @@ jobs:
           wait $!
           echo "/usr/lib/postgresql/$PG/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # Six clusters, each from its own initdb. No arm copies another's database.
-      - name: Replay all six orders, each on its own new cluster
+      # Seven clusters, each from its own initdb. No arm copies another's database.
+      - name: Replay all seven orders, each on its own new cluster
         shell: bash
         run: |
           set -uo pipefail
@@ -93,11 +93,12 @@ jobs:
           bash "$CROSSWALK/run-arm.sh" shared-ci 54334 > "$OUT/logs/shared-ci.log" 2>&1 & pids+=($!)
           bash "$CROSSWALK/run-arm.sh" release-first 54335 > "$OUT/logs/release-first.log" 2>&1 & pids+=($!)
           bash "$CROSSWALK/run-arm.sh" merged 54336 > "$OUT/logs/merged.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" shared-ci-g 54337 > "$OUT/logs/shared-ci-g.log" 2>&1 & pids+=($!)
           rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
           tail -n 12 "$OUT"/logs/*.log
           exit $rc
       # Each step below runs even when an earlier one failed, so one run shows every problem.
-      - name: Compare the six results with each other and with the committed evidence
+      - name: Compare the results with each other and with the committed evidence
         if: ${{ !cancelled() }}
         shell: bash
         run: node "$CROSSWALK/compare.mjs" --in "$OUT" --out "$OUT/comparison" --release . --pr827 pr827 --recorded "$CROSSWALK/evidence"
@@ -167,6 +168,7 @@ jobs:
             crosswalk-out/*/proposals.json
             crosswalk-out/*/result.json
             crosswalk-out/shared-ci/verifier-tamper.json
+            crosswalk-out/shared-ci/verifier-rows-*.json
             crosswalk-out/shared-ci/rollback-rehearsal.json
           retention-days: 90
       - uses: actions/upload-artifact@v4
