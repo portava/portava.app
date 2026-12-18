@@ -365,7 +365,7 @@ export async function respondToFollowRequest(
 export interface MutualFollowUser {
   id: string;
   handle: string | null;
-  /** display_name ?? name from profiles — ready for display */
+  /** Real name, only for a person who opted in to showing it; otherwise null. */
   displayName: string | null;
   avatarUrl: string | null;
   verified?: boolean;
@@ -375,6 +375,11 @@ export interface MutualFollowUser {
  * Returns up to 20 users that both the current viewer and the target profile follow —
  * i.e. (viewer follows them) AND (they follow targetUserId).
  * Queries Supabase directly. Returns [] on any error / unauthenticated.
+ *
+ * Names are the exception: they come from GET /api/me/following, which has
+ * already applied the show_real_name opt-in. RLS lets people read only their
+ * own setting, so this client cannot apply the rule itself. With no answer
+ * from the API every name is withheld and the list still shows handles.
  */
 export async function getMutualFollows(targetUserId: string): Promise<MutualFollowUser[]> {
   if (!isSupabaseConfigured) return [];
@@ -392,6 +397,7 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
       .from('user_follows')
       .select('following_id')
       .eq('follower_id', viewerUserId)
+      .order('created_at', { ascending: false }) // the same 200 /api/me/following names
       .limit(200);
     if (e1 || !viewerFollowing || viewerFollowing.length === 0) return [];
 
@@ -408,17 +414,18 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
 
     const mutualIds = mutualRows.map((r) => r.follower_id as string);
 
-    // Step 3: fetch profile info for those users
-    const { data: profiles, error: e3 } = await supabase
-      .from('profiles')
-      .select('id, handle, name, display_name, avatar_url, verified')
-      .in('id', mutualIds);
+    // Step 3: fetch profile info for those users, and the names they agreed to show
+    const [{ data: profiles, error: e3 }, following] = await Promise.all([
+      supabase.from('profiles').select('id, handle, avatar_url, verified').in('id', mutualIds),
+      getMyFollowing().catch(() => null),
+    ]);
     if (e3 || !profiles) return [];
+    const shownNames = new Map(following?.data?.map((u) => [u?.id, u?.name]));
 
     return profiles.map((p: any) => ({
       id: p.id as string,
       handle: (p.handle as string | null) ?? null,
-      displayName: (p.display_name as string | null) ?? (p.name as string | null) ?? null,
+      displayName: shownNames.get(p.id) ?? null,
       avatarUrl: (p.avatar_url as string | null) ?? null,
       verified: (p.verified as boolean) ?? false,
     }));
