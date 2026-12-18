@@ -23,6 +23,7 @@ import { deriveIntentMode } from "../compass/CompassIntentModeEngine";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime";
 import { excludePrivateAuthorPosts } from '../lib/privacyFilter';
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
+import { readCountryScope } from "../lib/destinationScope.js"; import { toCountryCode } from "../lib/countryCodes.js";
 import { isPostPublished } from "../lib/postVisibility.js"; import { postPlaceWithheld } from "../lib/postSchemas.js"; // census-media §42: mapPublicPost's decision on the owner's location mode (pulsePostsForViewer, at the foot of this file)
 
 /**
@@ -81,7 +82,16 @@ export const pulseQuerySchema = z.object({
   city: z.string().max(200).optional(),
   lat:  z.coerce.number().optional(),
   lng:  z.coerce.number().optional(),
+  // Destination-guide scope (opt-in). Absent, the feed is exactly what it was.
+  // `scope=destination` makes `city` and/or `countryCode` REQUIRED FILTERS on
+  // the posts themselves (they are otherwise only a hint for the place cards).
+  scope: z.enum(["destination"]).optional(),
+  countryCode: z.string().max(8).optional(),
 });
+
+/** Geo-tag visibilities that disclose a post's city to a non-owner (same set as tab=city). */
+const DESTINATION_VISIBILITY = ["city_only", "neighborhood", "venue_tagged"];
+const likeEscape = (v: string) => v.replace(/[\\%_]/g, (c) => "\\" + c);
 
 // Safe columns — exact GPS is never projected.
 // `post_status` is the delayed-publish state machine (lib/postVisibility
@@ -134,6 +144,15 @@ router.get("/pulse", async (req, res) => {
     return;
   }
   const { tab, limit, before, airportCity, city: cityParam, lat: latParam, lng: lngParam } = parsed.data;
+  const destinationScope = parsed.data.scope === "destination";
+  const scopeCountry = readCountryScope(parsed.data.countryCode);
+  const scopeCity = destinationScope ? (cityParam?.split(",")[0]?.trim() || null) : null;
+  if (!scopeCountry.ok || (parsed.data.countryCode && !destinationScope) || (destinationScope && !scopeCity && !scopeCountry.code)) {
+    // A scope that cannot be honoured is refused: serving the general feed in its place is the widening this exists to prevent.
+    sendError(res, "invalid_payload", "scope=destination needs a city and/or an ISO 3166-1 alpha-2 countryCode");
+    return;
+  }
+  const scopeCode = scopeCountry.ok ? scopeCountry.code : null;
 
   // For crew tab we need the followed-user IDs first
   let crewIds: string[] | null = null;
@@ -171,7 +190,7 @@ router.get("/pulse", async (req, res) => {
 
   let query = sc
     .from("posts")
-    .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${await stampOverlayCol(sc)}), pulse_geo_tags(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
+    .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${await stampOverlayCol(sc)}), pulse_geo_tags${destinationScope ? "!inner" : ""}(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
     .eq("status", "active")
     .eq("visibility", "public")
     // Delayed-publish gate (§23/§37) — same canonical predicate as the Wall,
@@ -184,6 +203,13 @@ router.get("/pulse", async (req, res) => {
 
   if (before) {
     query = query.lt("created_at", before);
+  }
+  // Destination scope: the AUTHORITATIVE geo tag, applied in the query so it
+  // precedes the page limit. Only tags disclosing at least city precision count.
+  if (destinationScope) {
+    query = query.in("pulse_geo_tags.location_visibility", DESTINATION_VISIBILITY);
+    if (scopeCode) query = query.eq("pulse_geo_tags.country_code", scopeCode);
+    if (scopeCity) query = query.ilike("pulse_geo_tags.city", likeEscape(scopeCity));
   }
   if (hiddenPostIds.length > 0) {
     query = query.not("id", "in", `(${hiddenPostIds.join(",")})`);
@@ -210,6 +236,20 @@ router.get("/pulse", async (req, res) => {
   // In-memory re-check of the delayed-publish gate (same predicate as the query
   // filter above): a row fed past the DB filter must still never be served.
   let rows = ((data as any[]) ?? []).filter((r) => isPostPublished(r));
+  if (destinationScope) {
+    // Re-check the scope in memory (a row fed past the query must still never be
+    // served) and drop a post whose own label CONFLICTS with its tag: the
+    // corrected/authoritative tag wins, a contradicting label is not served.
+    rows = rows.filter((r) => {
+      const g = Array.isArray(r.pulse_geo_tags) ? r.pulse_geo_tags[0] : r.pulse_geo_tags;
+      if (!g || !DESTINATION_VISIBILITY.includes(g.location_visibility)) return false;
+      if (scopeCode && String(g.country_code ?? "").toUpperCase() !== scopeCode) return false;
+      if (scopeCity && String(g.city ?? "").trim().toLowerCase() !== scopeCity.toLowerCase()) return false;
+      const labelCode = r.location_country ? toCountryCode(r.location_country) : null;
+      const tagCode = String(g.country_code ?? "").toUpperCase();
+      return !(labelCode && tagCode && labelCode !== tagCode);
+    });
+  }
   if (visibilityFilter !== null && tab !== "trip" && tab !== "crew") {
     rows = rows.filter((row) => {
       const geoTag = Array.isArray(row.pulse_geo_tags)

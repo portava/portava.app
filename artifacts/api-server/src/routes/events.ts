@@ -181,6 +181,7 @@
  * Agenda items                   | events.ts GET+POST /events/:id/agenda-items | event_agenda_items                       | complete      | Host/cohost or RSVP'd attendee; GET lists ordered items
  */
 
+import { readCountryScope, countryColumnOr } from "../lib/destinationScope.js";
 import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
 import { legacyPage, recordCardAction, evidenceResponse, menuWriteContext } from "../lib/masterRanking/legacyEvidence.js";
 import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
@@ -1235,6 +1236,8 @@ router.get("/events", async (req, res) => {
   const stateParam = (req.query.state as string) ?? "open";
   const state    = (stateParam === "all" || BROWSE_STATES.includes(stateParam)) ? stateParam : "open";
   const city     = (req.query.city as string | undefined) ?? null;
+  const countryScope = readCountryScope(req.query.countryCode); // opt-in destination scope; refused when malformed, never ignored (that would widen it)
+  if (!countryScope.ok) { sendError(res, "invalid_payload", "countryCode must be an ISO 3166-1 alpha-2 code"); return; }
   const category = (req.query.category as string) ?? null;
 
   const dateFrom = (req.query.dateFrom as string) ?? null;
@@ -1263,6 +1266,7 @@ router.get("/events", async (req, res) => {
     .limit(RANK_POOL_SIZE);
 
   if (city)     query = query.ilike("city", `%${city}%`);
+  if (countryScope.code) query = query.or(countryColumnOr("country", countryScope.code));
   if (category) query = query.eq("category", category);
   if (dateFrom) query = query.gte("starts_at", dateFrom);
   if (dateTo)   query = query.lte("starts_at", dateTo);

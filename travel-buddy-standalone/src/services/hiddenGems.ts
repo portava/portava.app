@@ -190,6 +190,8 @@ function normalizeGemConfidence(raw: any): GemConfidence | null {
 
 export interface ListGemsOptions {
   city?: string;
+  /** ISO-3166-1 alpha-2: opt-in country scope (destination guide). */
+  countryCode?: string;
   neighborhood?: string;
   category?: GemCategory;
   layoverSafe?: boolean;
@@ -204,6 +206,7 @@ export interface ListGemsOptions {
 export async function listGems(opts: ListGemsOptions = {}): Promise<HiddenGem[]> {
   const params = new URLSearchParams();
   if (opts.city)              params.set('city', opts.city);
+  if (opts.countryCode)       params.set('countryCode', opts.countryCode);
   if (opts.neighborhood)      params.set('neighborhood', opts.neighborhood);
   if (opts.category)          params.set('category', opts.category);
   if (opts.layoverSafe)       params.set('layoverSafe', '1');

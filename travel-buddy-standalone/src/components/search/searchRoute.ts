@@ -88,13 +88,20 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
 
   const countryMatch = destinationRoute.match(/^\/country\/(.+)$/);
   if (countryMatch) {
-    // For country results the country name is in result.title; fall back to
-    // humanising the slug (e.g. "philippines" → "Philippines") so toFsqCityKey
-    // can build the correct FSQ city key on the destination screen.
+    // A country keeps its KIND and its authoritative ISO code (the server's
+    // registry code, result.metadata.countryCode) in the URL, so the guide never
+    // has to guess "country or city?" from a slug — a synthetic city and the
+    // registry country of the same name no longer produce the same URL. The
+    // display name is result.title, or the humanised slug as a fallback.
     const country = result.title?.trim()
       || countryMatch[1].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-    const countrySuffix = country ? `?country=${encodeURIComponent(country)}` : '';
-    return `/destination/${countryMatch[1]}${countrySuffix}`;
+    const code = normaliseCountryCode(result.metadata?.countryCode);
+    const query = [
+      'kind=country',
+      code ? `cc=${code}` : '',
+      country ? `country=${encodeURIComponent(country)}` : '',
+    ].filter(Boolean).join('&');
+    return `/destination/${countryMatch[1]}?${query}`;
   }
 
   // Stamps: /stamps/:slug (plural backend) → /stamp/:slug (singular app file)
@@ -127,4 +134,41 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
 /** Shared with the creation picker. Only the app route uses the plural name. */
 export function gemDetailRoute(id: string): string {
   return `/gems/${id}`;
+}
+
+/** Exactly two ASCII letters → uppercase; anything else (arrays, labels, junk) → null. */
+export function normaliseCountryCode(v: unknown): string | null {
+  return typeof v === 'string' && /^[A-Za-z]{2}$/.test(v.trim()) ? v.trim().toUpperCase() : null;
+}
+
+export type DestinationTarget =
+  | { kind: 'city'; slug: string; name: string; country: string | null }
+  | { kind: 'country'; slug: string; name: string; countryCode: string | null };
+
+const one = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+function humanise(slug: string): string {
+  return slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * The destination screen's route params → what to show. Only the exact value
+ * `kind=country` makes a country page; legacy links (no kind), unknown kinds,
+ * repeated/array params and malformed values stay a CITY page exactly as before
+ * — a matching label never promotes a city to a country. A country page with no
+ * valid code is returned as such (countryCode: null) so the screen can refuse to
+ * scope instead of widening to a city or the world.
+ */
+export function parseDestinationParams(p: { slug?: unknown; country?: unknown; kind?: unknown; cc?: unknown }): DestinationTarget {
+  const slug = one(p.slug) ?? '';
+  if (one(p.kind) === 'country' && !Array.isArray(p.kind)) {
+    const name = (one(p.country) ?? (slug ? humanise(slug) : 'Country')).slice(0, 80);
+    return { kind: 'country', slug, name, countryCode: normaliseCountryCode(p.cc) };
+  }
+  return {
+    kind: 'city',
+    slug,
+    name: slug ? humanise(slug) : 'Destination',
+    country: one(p.country),
+  };
 }
