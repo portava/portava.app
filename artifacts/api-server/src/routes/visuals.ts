@@ -237,6 +237,8 @@ router.post(
 );
 
 // ── POST /api/visuals/:id/accept ──────────────────────────────────────────────
+const NOT_ACCEPTABLE = "This image is no longer available. Please regenerate it.";
+
 router.post(
   "/visuals/:id/accept",
   asyncHandler(async (req, res) => {
@@ -244,20 +246,33 @@ router.post(
     if (!auth) return;
     const sc = getServiceClient();
     if (!sc) return sendError(res, "server_not_configured");
-    const { data: v } = await sc
+    const { data: v, error: readErr } = await sc
       .from("generated_visuals")
       .select("entity_type, entity_id, purpose, style, status")
       .eq("id", req.params.id)
       .maybeSingle();
+    if (readErr) return sendError(res, "db_error", readErr.message);
     if (!v) return sendError(res, "not_found");
     if (!(await canEditEntity(sc, v.entity_type, v.entity_id, auth.user.id))) {
       return sendError(res, "forbidden");
     }
-    if (v.status !== "ready") return sendError(res, "invalid_state_transition", "visual not ready");
-    await sc
+    if (v.status !== "ready") return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
+    // Bound to the row that was just reviewed: the same entity (whose edit
+    // permission was checked above) and still ready. A regenerate can retire the
+    // visual between the read and this write, and supabase-js resolves a failed
+    // or empty update without throwing, so only the returned row is proof.
+    const now = new Date().toISOString();
+    const { data: accepted, error: writeErr } = await sc
       .from("generated_visuals")
-      .update({ accepted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", req.params.id);
+      .update({ accepted_at: now, updated_at: now })
+      .eq("id", req.params.id)
+      .eq("entity_type", v.entity_type)
+      .eq("entity_id", v.entity_id)
+      .eq("status", "ready")
+      .select("id, accepted_at")
+      .maybeSingle();
+    if (writeErr) return sendError(res, "db_error", writeErr.message);
+    if (!accepted?.accepted_at) return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
     emitVisualEvent("visual_generation_accepted", {
       entity_type: v.entity_type,
       entity_id:   v.entity_id,

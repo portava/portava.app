@@ -3,7 +3,7 @@
  * Pure-logic tests: no DB, no provider — deterministic functions only.
  * Route tests: minimal Express + fake Supabase client via _setTestClient.
  */
-import { test, describe, before, after } from "node:test";
+import { test, describe, before, after, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
@@ -18,6 +18,7 @@ import { fallbackSlug } from "../lib/visuals/providers/categoryFallbackProvider.
 import { verifyPlaceImage } from "../lib/visuals/realPlaceVerification.js";
 import type { VisualInputSnapshot } from "../lib/visuals/types.js";
 import { _setTestClient } from "../lib/http.js";
+import { logger } from "../lib/logger.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { requestGeneration } from "../lib/visuals/service.js";
 import { runVisualGenerationCycle, recoverStuckVisualJobs } from "../lib/visuals/generationWorker.js";
@@ -1358,5 +1359,178 @@ describe("visuals route — no_reference_fallback returns 200 not 500", () => {
     assert.equal(body.disclaimerRequired, true);
     assert.ok(body.disclaimerText, "disclaimerText must be present");
     assert.ok(body.message, "message must explain why generation was skipped");
+  });
+});
+
+// ── POST /visuals/:id/accept: success only on a confirmed write ───────────────
+// The client below really applies its filters and patches, so "no row matched"
+// is decided by the route's own WHERE clause, not by a canned reply.
+
+describe("visuals route — accept confirms the write before reporting success", () => {
+  const OTHER_EVENT_ID = "eeeeeeee-0000-0000-0000-000000000002";
+  let url: string;
+  let close: () => Promise<void>;
+  let info: ReturnType<typeof mock.method>;
+
+  type Reply = { data: any; error: any };
+  interface AcceptOpts {
+    /** Runs after the route has read the visual and before its next query. */
+    afterRead?: (db: Record<string, any[]>) => void;
+    /** Runs immediately before the UPDATE is evaluated. */
+    beforeWrite?: (db: Record<string, any[]>) => void;
+    readReply?: Reply;
+    /** Replaces the UPDATE's reply. Nothing is written. */
+    writeReply?: Reply;
+    visual?: Record<string, any>;
+  }
+
+  function acceptFixture(opts: AcceptOpts = {}) {
+    const visual: Record<string, any> = {
+      id: VISUAL_ID, entity_type: "event", entity_id: EVENT_ID, purpose: "event_header",
+      style: "portava_editorial", status: "ready", accepted_at: null, ...opts.visual,
+    };
+    const db: Record<string, any[]> = {
+      profiles: [{ id: ALICE_ID, role: "user" }, { id: BOB_ID, role: "user" }],
+      events: [{ id: EVENT_ID, host_id: ALICE_ID }, { id: OTHER_EVENT_ID, host_id: BOB_ID }],
+      generated_visuals: [visual],
+    };
+    const updates: Array<{ patch: any; matched: number }> = [];
+    const client: any = {
+      from(table: string) {
+        const filters: Array<[string, any]> = [];
+        let patch: any = null;
+        let returning = false;
+        const run = async (): Promise<Reply> => {
+          if (patch && table === "generated_visuals") opts.beforeWrite?.(db);
+          const rows = (db[table] ?? []).filter((r) => filters.every(([c, v]) => r[c] === v));
+          if (patch) {
+            if (opts.writeReply) { updates.push({ patch, matched: 0 }); return opts.writeReply; }
+            for (const r of rows) Object.assign(r, patch);
+            updates.push({ patch, matched: rows.length });
+            // PostgREST returns no rows unless the caller asked for them.
+            return { data: returning && rows[0] ? { ...rows[0] } : null, error: null };
+          }
+          if (table === "generated_visuals") {
+            if (opts.readReply) return opts.readReply;
+            const data = rows[0] ? { ...rows[0] } : null;
+            opts.afterRead?.(db);
+            return { data, error: null };
+          }
+          return { data: rows[0] ? { ...rows[0] } : null, error: null };
+        };
+        const b: any = {
+          select() { if (patch) returning = true; return b; },
+          update(p: any) { patch = p; return b; },
+          eq(c: string, v: any) { filters.push([c, v]); return b; },
+          maybeSingle: () => run(),
+          then: (ok: any, no: any) => run().then(ok, no),
+        };
+        return b;
+      },
+      auth: {
+        getUser: async (token: string) => token === "alice-tok"
+          ? { data: { user: { id: ALICE_ID } }, error: null }
+          : { data: { user: null }, error: { message: "invalid token" } },
+      },
+    };
+    _setTestClient(client, true);
+    return { visual, updates };
+  }
+
+  async function accept() {
+    const res = await fetch(`${url}/api/visuals/${VISUAL_ID}/accept`, {
+      method: "POST", headers: { Authorization: "Bearer alice-tok" },
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  }
+  const acceptedEvents = () => info.mock.calls
+    .map((c: any) => c.arguments[0])
+    .filter((e: any) => e?.event === "visual_generation_accepted");
+
+  before(async () => {
+    const { default: router } = await import("../routes/visuals.js");
+    const srv = await listenRandom(makeExpressApp(router));
+    url = srv.url;
+    close = srv.close;
+  });
+  beforeEach(() => { info = mock.method(logger, "info", () => {}); });
+  afterEach(() => { info.mock.restore(); });
+  after(async () => {
+    _setTestClient(null as any, false);
+    await close();
+  });
+
+  function assertRefused(r: { status: number; body: any }, status: number) {
+    assert.equal(r.status, status, JSON.stringify(r.body));
+    assert.notEqual(r.body.ok, true, "a refusal must not carry a positive acknowledgement");
+    assert.ok(r.body.error);
+    assert.deepEqual(acceptedEvents(), [], "no acceptance event without a confirmed write");
+  }
+
+  test("a current ready visual is accepted once and reported once", async () => {
+    const { visual, updates } = acceptFixture();
+    const r = await accept();
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { ok: true });
+    assert.ok(visual.accepted_at, "accepted_at must be persisted");
+    assert.equal(visual.status, "ready", "acceptance must not change publication state");
+    assert.deepEqual(updates.map((u) => u.matched), [1]);
+    assert.deepEqual(Object.keys(updates[0].patch).sort(), ["accepted_at", "updated_at"]);
+    assert.equal(acceptedEvents().length, 1);
+    assert.equal((acceptedEvents()[0] as any).entity_id, EVENT_ID);
+  });
+
+  test("a failed write is a 500, not an acceptance", async () => {
+    const { visual } = acceptFixture({ writeReply: { data: null, error: { message: "simulated write failure" } } });
+    assertRefused(await accept(), 500);
+    assert.equal(visual.accepted_at, null);
+  });
+
+  test("a write that affects no row is a 409", async () => {
+    acceptFixture({ writeReply: { data: null, error: null } });
+    assertRefused(await accept(), 409);
+  });
+
+  test("a returned row that does not carry the acceptance is not a confirmation", async () => {
+    acceptFixture({ writeReply: { data: { id: VISUAL_ID, accepted_at: null }, error: null } });
+    assertRefused(await accept(), 409);
+  });
+
+  test("a visual replaced between the read and the write is left untouched", async () => {
+    const { visual, updates } = acceptFixture({
+      beforeWrite: (db) => { db.generated_visuals[0].status = "replaced"; },
+    });
+    assertRefused(await accept(), 409);
+    assert.equal(visual.accepted_at, null);
+    assert.deepEqual(updates.map((u) => u.matched), [0]);
+  });
+
+  test("the write is bound to the entity whose permission was reviewed", async () => {
+    const { visual } = acceptFixture({
+      beforeWrite: (db) => { db.generated_visuals[0].entity_id = OTHER_EVENT_ID; },
+    });
+    assertRefused(await accept(), 409);
+    assert.equal(visual.accepted_at, null);
+  });
+
+  test("editor permission revoked after the visual was read stops the write", async () => {
+    const { visual, updates } = acceptFixture({
+      afterRead: (db) => { db.events[0].host_id = BOB_ID; },
+    });
+    assertRefused(await accept(), 403);
+    assert.equal(visual.accepted_at, null);
+    assert.deepEqual(updates, []);
+  });
+
+  test("a visual that is not ready is refused without a write", async () => {
+    const { updates } = acceptFixture({ visual: { status: "replaced" } });
+    assertRefused(await accept(), 409);
+    assert.deepEqual(updates, []);
+  });
+
+  test("an unreadable visual is a database error, not a missing one", async () => {
+    const { updates } = acceptFixture({ readReply: { data: null, error: { message: "simulated read failure" } } });
+    assertRefused(await accept(), 500);
+    assert.deepEqual(updates, []);
   });
 });
