@@ -57,7 +57,7 @@ jobs:
         id: apks
         with:
           path: ${{ runner.temp }}/apks
-          key: android-upload-apks-${{ steps.window.outputs.week }}-${{ hashFiles('travel-buddy-standalone/**', '!travel-buddy-standalone/modules/portava-background-upload/tests/device/run-device.mjs', '!travel-buddy-standalone/modules/portava-background-upload/tests/device/smoke-app.sh', '!travel-buddy-standalone/modules/portava-background-upload/tests/run-android-fixtures.py') }}
+          key: android-upload-apks-${{ steps.window.outputs.week }}-${{ hashFiles('travel-buddy-standalone/**', '!travel-buddy-standalone/**/*.md', '!travel-buddy-standalone/modules/portava-background-upload/tests/device/run-device.mjs', '!travel-buddy-standalone/modules/portava-background-upload/tests/device/smoke-app.sh', '!travel-buddy-standalone/modules/portava-background-upload/tests/run-android-fixtures.py') }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

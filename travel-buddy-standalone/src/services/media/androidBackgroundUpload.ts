@@ -25,7 +25,7 @@ export async function androidUploadTasks(native: AndroidUploadModule, lifetime: 
     if (cleared) return;
     cleared = true;
     cancelled.remove();
-    const stop = lifetime.abortReason === 'user' ? native.cancelOwnerAsync(lifetime.key) : native.clearAsync(lifetime.key);
+    const stop = lifetime.endedBy() === 'user' ? native.cancelOwnerAsync(lifetime.key) : native.clearAsync(lifetime.key);
     void stop.catch(() => {});
   };
   lifetime.signal.addEventListener('abort', clear);

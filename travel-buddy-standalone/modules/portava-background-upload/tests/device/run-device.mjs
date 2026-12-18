@@ -31,11 +31,13 @@ const storage = async (path, init = {}) => {
   return response;
 };
 const incomplete = new Set();
+/** Object name → whether the app was on screen ('front') or not ('away') when Storage accepted it. */
+const accepted = new Map();
 const received = new Map();
-const completed = new Map();
-function requireLauncher() {
+const atHome = new Map();
+function launcherFocused() {
   const focus = adb('shell', 'dumpsys', 'window').split('\n').find(line => line.includes('mCurrentFocus='));
-  if (!focus || !/launcher/i.test(focus)) throw new Error('Android launcher does not have focus');
+  return Boolean(focus && /launcher/i.test(focus));
 }
 const results = [];
 let finish;
@@ -84,24 +86,21 @@ const harness = {
   },
   async 'tap-cancel'() { await tapCancel(); return {}; },
   async home({ name }) {
-    // JS callbacks may pause behind Home. Observe the transfer from the host
-    // and return to the same activity only after Storage has responded.
-    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
-    try {
-      await sleep(1000);
-      requireLauncher();
-      const atHome = received.get(name) ?? 0;
-      if (completed.has(name)) throw new Error('Storage already answered before Home');
-      for (let i = 0; i < 900 && !completed.has(name); i++) await sleep(100);
-      requireLauncher();
-      const bytes = received.get(name) ?? 0;
-      if (completed.get(name) !== 200 || bytes <= atHome) throw new Error('no successful transfer while behind Home');
-      log(`Home verified: ${bytes - atHome} additional bytes received before Storage HTTP 200`);
-      return {};
-    } finally {
-      adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
-    }
+    void (async () => {
+      await sleep(500);
+      adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+      try {
+        await sleep(1000);
+        if (!launcherFocused()) throw new Error('no launcher focus after Home');
+        atHome.set(name, received.get(name) ?? 0);
+        for (let i = 0; i < 600 && !accepted.has(name); i++) await sleep(100);
+      } finally {
+        adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+      }
+    })().catch((error) => log(`home: ${error.message}`));
+    return {};
   },
+  async 'finished-away'({ name }) { return { background: accepted.get(name) === 'away' }; },
   async result(result) { results.push(result); log(`${result.ok ? 'PASS' : 'FAIL'} ${result.name} (${result.ms} ms) ${JSON.stringify(result.detail ?? null)}`); return {}; },
   async done(summary) { finish(summary); return {}; },
 };
@@ -120,16 +119,25 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
   const name = url.pathname.split('/').pop();
   const { host: _host, ...headers } = req.headers;
   const upstream = http.request(new URL(req.url, STORAGE), { method: req.method, headers }, (answer) => {
-    completed.set(name, answer.statusCode);
-    log(`storage answered ${answer.statusCode} for ${name}`);
+    let where = '';
+    if (answer.statusCode === 200 && name.startsWith('slow-home-')) {
+      const extra = (received.get(name) ?? 0) - (atHome.get(name) ?? Infinity);
+      where = extra > 0 && launcherFocused() ? 'away' : 'unverified';
+      accepted.set(name, where);
+      log(`Home verification: ${where}, additional bytes: ${Math.max(0, extra)}`);
+    }
+    log(`storage answered ${answer.statusCode} for ${name} ${where}`);
     res.writeHead(answer.statusCode, answer.headers); answer.pipe(res);
   });
   upstream.on('error', () => res.destroy());
   res.on('close', () => { if (!req.complete) { incomplete.add(name); upstream.destroy(); } });
+  let wake = () => {};
+  upstream.on('drain', () => wake());
+  upstream.on('close', () => wake());
   try {
     for await (const chunk of req) {
       received.set(name, (received.get(name) ?? 0) + chunk.length);
-      if (!upstream.write(chunk)) await new Promise((resolve) => { upstream.once('drain', resolve); upstream.once('close', resolve); });
+      if (!upstream.write(chunk) && !upstream.destroyed) await new Promise((resolve) => { wake = resolve; });
       // "slow-" objects take about 25 s for 4 MiB, long enough to act on mid-transfer.
       if (name.startsWith('slow-')) await sleep(Math.ceil((chunk.length / (4 * 1024 * 1024)) * 25_000));
     }

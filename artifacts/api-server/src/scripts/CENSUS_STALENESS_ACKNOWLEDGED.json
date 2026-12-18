@@ -3113,9 +3113,9 @@
         "artifacts/api-server/src/lib/postcardMediaTransport.ts": "7e5d9d61ff053bb950e4f3d45113775e2f2d99f9",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
         "artifacts/api-server/src/test/mediaVideoTransport.test.ts": "f93559949e72e1f11c63207d76ff7c839c4e798d",
-        "travel-buddy-standalone/src/services/media/__tests__/androidUploadLifetime.test.ts": "ccc27c95328bb860bd756c94885d283ebffd4d64",
+        "travel-buddy-standalone/src/services/media/__tests__/androidUploadLifetime.test.ts": "524c271c5cc964e15fad7ed2eaaad8f5cebbb517",
         "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "462f2ed460a2f36755db9192fafca72b9f16b567",
-        "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "b0ecf72475b1d3b8a755355566ae281a2fc9596f",
+        "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "577f41242f4a8c15f4ef5e9a4c8bc773c182bff7",
         "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "7c234c67c977dc8a2ad93b27728415e6f57bc0d2",
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "629487bbf1e92eb50199a2c11604c1b093388e0f",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "667f81b2d40533ec11441b202cea06ba188064a5",
@@ -3300,7 +3300,7 @@
       "review20261217MediaPreferences": "Reviewed both menu preference reasons and their typed dispatch. Watch and Grid suppress confirmed post hides. A Gem dismissal stays in this viewer's Media session only. A missing typed Gem cannot hide a same-ID post. Unread eligibility, cursor continuation after dismissal, failures, retries, account changes and stale pages have mounted cases. Existing moderation, optional counts, the private post writer and ranking are unchanged. The contrast check follows Grid's current retry callback and unchanged fill. This review does not certify device rendering. A refusal from either Watch tab leaves a fresh retry on the visible tab.",
       "review20261217WatchVisibility": "Combined checkout only. Watch autoplay keeps its existing policy. Credit waits for native visibility at the same index for the current post and feed session. The native list retires its visibility timer on a feed switch. Mounted cases cover delayed callbacks, same-ID tab changes, replacement, count updates, loss of visibility and cached position. Existing media grades and reporting thresholds stand.",
       "review20261218Combined": "Country-scoped Gem reads filter before the page limit using the existing registry. The Media Compass action passes a prompt and only the current photo identifier where relevant. The existing receiver owns context checks. No new grants, Storage operations or media distribution paths were introduced.",
-      "review20261218AndroidAbort": "Android upload cancellation now retains the first cause on runtimes that omit AbortSignal.reason. A user cancellation records a receipt. Session replacement and disposal still clear the transfer without marking a user cancellation. The transport remains disabled and the three unresolved emulator cases prevent upgrading any device verdict."
+      "review20261218AndroidAbort": "Android upload cancellation now retains the first cause on runtimes that omit AbortSignal.reason. A user cancellation records a receipt. Session replacement and disposal still clear the transfer without marking a user cancellation. The transport remains disabled and the three unresolved emulator cases prevent upgrading any device verdict. The integrated endedBy method is tested with both a missing reason and a controller that drops the supplied cause."
     },
     {
       "census": "census-sensing.md",
