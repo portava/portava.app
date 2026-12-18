@@ -51,6 +51,7 @@ function makeStub() {
       insert() { q._op = "insert"; return q; },
       upsert() { q._op = "upsert"; return q; },
       eq(c: string, v: any) { q._filters.push(["eq", c, v]); return q; },
+      is(c: string, v: any) { q._filters.push(["is", c, v]); return q; },
       neq(c: string, v: any) { q._filters.push(["neq", c, v]); return q; },
       not() { return q; },
       in() { return q; },

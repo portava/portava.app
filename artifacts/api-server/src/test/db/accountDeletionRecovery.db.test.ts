@@ -190,7 +190,10 @@ describe('interrupted account deletion', { skip: PRESSED_SKIP_REASON }, () => {
       assert.equal((await h.receiptOf(s.generation)).worker_version, null);
       const { out } = await run(s);
       assert.equal(out.ok, true);
-      assert.deepEqual(out.warnings, ['Removals made by an earlier attempt are unknown; the receipt totals cover recorded attempts only']);
+      // Nothing about that attempt was recorded, so neither is what it asked Storage or the identity vendor.
+      assert.deepEqual(out.warnings, ['Removals made by an earlier attempt are unknown; the receipt totals cover recorded attempts only',
+        'An earlier attempt may have asked the identity provider to remove its copy and kept no record of it',
+        'An earlier attempt could not confirm that every stored object was removed, and no row names them any more']);
     });
   it('a recorded partial attempt is known: its retry carries no unknown-count warning', async () => {
     const s = await h.requested(); await run(s, { mode: 'refused', at: nth('rpc/erase_memory_for_user') });

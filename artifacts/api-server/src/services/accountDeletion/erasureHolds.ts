@@ -2,20 +2,32 @@
  *
  * The last step of a deletion removes the Auth identity, and the database
  * cascades from it. Some rows refuse that cascade: 3510 refuses every ledger
- * delete until the owner answers C-11, and the foreign keys below neither
- * cascade nor let go. The refusal rolls the identity deletion back after the
- * content is gone and the one dispatch is recorded, so the request can be
- * neither retried nor finished. Reading the same rows first leaves the account
- * whole and recoverable.
+ * delete until the owner answers C-11, some foreign keys below neither cascade
+ * nor let go, and some let go of a column that a rule on the same row requires.
+ * The refusal rolls the identity deletion back after the content is gone and the
+ * one dispatch is recorded, so the request can be neither retried nor finished.
+ * Reading the same rows first leaves the account whole and recoverable.
  *
  * This decides nothing about those records. It reports the refusal the schema
  * already makes, before the first irreversible step instead of after the last.
  * Whoever decides what happens to one of them wires that into the service and
- * removes its entry. The list is checked against the live catalog by
- * test/db/accountDeletionInterruption.db.test.ts, so a new refusing key fails. */
+ * removes its entry.
+ *
+ * test/db/accountDeletionInterruption.db.test.ts compares this list with the live
+ * catalog: foreign keys that refuse, columns set to null under a check, a unique
+ * key that treats nulls as equal, and delete triggers that can raise. A new one of
+ * those fails the test. A refusal from an update trigger is not covered. */
+import { logger } from '../../lib/logger.js';
+
 export const ERASURE_HELD = 'erasure_held';
+/** A read failed. It may work later. */
 export const ERASURE_HOLD_UNREADABLE = 'erasure_hold_unreadable';
-export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction';
+/** Not a hold: the stamp an earlier attempt left could not be read after the claim. */
+export const EARLIER_EVIDENCE_UNREADABLE = 'earlier_evidence_unreadable';
+/** The service role has no right to read it. Asking again changes nothing. */
+export const ERASURE_HOLD_FORBIDDEN = 'erasure_hold_not_permitted';
+export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
+  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions';
 
 const OWN_LEDGERS = ['creator_attributions', 'creator_earning_entries', 'rent_buddy_earnings_entries'] as const;
 
@@ -25,6 +37,10 @@ const OWN_LEDGERS = ['creator_attributions', 'creator_earning_entries', 'rent_bu
  * private with nothing readable beside it, so where it exists a Buddy's holds
  * cannot be read and their deletion stops. `GRANT SELECT (buddy)` would fix that. */
 export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: string; by: string; references: ReadonlyArray<readonly [table: string, column: string]> }> = [
+  // A circle thread must name its circle's owner (3660), and a subgroup-only plan
+  // must name its subgroup (2780). Both columns are set to null instead.
+  { hold: 'circle_chat', owned: 'profiles', by: 'id', references: [['message_threads', 'circle_owner_id']] },
+  { hold: 'trip_subgroup_plan', owned: 'trip_subgroups', by: 'created_by', references: [['trip_plan_items', 'subgroup_id']] },
   { hold: 'report_evidence', owned: 'reports', by: 'reporter_id', references: [['report_evidence', 'report_id']] },
   { hold: 'moment_recap', owned: 'shared_moments', by: 'owner_id', references: [['live_place_recaps', 'moment_id']] },
   { hold: 'trust_restriction', owned: 'trust_events', by: 'user_id', references: [['trust_restrictions', 'source_event_id']] },
@@ -50,31 +66,38 @@ export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: stri
     references: [['rab_review_appeals', 'review_id'], ['rab_review_effects', 'review_id']] as const })),
 ];
 
-const PAGE = 200, MAX_PAGES = 50;
-/** A database from before a feature existed holds nothing for it. */
-const absent = (error: any) => ['42P01', 'PGRST205'].includes(error?.code);
+/** Commitments the service role cannot read, so neither a hold nor the report can
+ * speak for them. They go with the account, or stay behind naming nobody. Whoever
+ * grants a read adds the check and removes the entry. */
+export const UNCHECKED_RECORDS = { trail_fares: 'trail_fare_instructions', trail_trip_funding: 'trail_party_funding', roam_outings: 'roam_occurrences',
+  roam_parties: 'roam_parties', roam_trip_links: 'roam_trip_links', trip_reservation_links: 'trip_reservation_links' } as const;
+export type UncheckedRecord = keyof typeof UNCHECKED_RECORDS;
 
-async function anyRow(query: PromiseLike<{ data: unknown[] | null; error: any }>): Promise<boolean> {
+const PAGE = 200;
+/** A database from before a feature existed holds nothing for it. */
+export const isAbsentTable = (error: any): boolean => ['42P01', 'PGRST205'].includes(error?.code);
+class HoldUnreadable extends Error { constructor(readonly table: string, readonly sqlstate: string) { super('hold unreadable'); } }
+const unreadable = (table: string, error: any) => new HoldUnreadable(table, String(error?.code ?? 'no rows'));
+
+async function rowsOf(table: string, query: PromiseLike<{ data: unknown; error: any }>): Promise<any[]> {
   const { data, error } = await query;
-  if (error) { if (absent(error)) return false; throw new Error('hold unreadable'); }
-  if (!Array.isArray(data)) throw new Error('hold unreadable');
-  return data.length > 0;
+  if (error && isAbsentTable(error)) return [];
+  if (error || !Array.isArray(data)) throw unreadable(table, error);
+  return data;
 }
 
-/** Ids of the rows the cascade will remove, a page at a time. */
-async function* ownedIds(sc: any, table: string, by: string, userId: string): AsyncGenerator<string[]> {
+/** Ids of the rows that belong to an account, a page at a time, however many. */
+export async function* ownedIds(sc: any, table: string, by: string, userId: string): AsyncGenerator<string[]> {
   let after: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
+  for (;;) {
     let query = sc.from(table).select('id').eq(by, userId).order('id', { ascending: true }).limit(PAGE);
     if (after) query = query.gt('id', after);
-    const { data, error } = await query;
-    if (error) { if (absent(error)) return; throw new Error('hold unreadable'); }
-    if (!Array.isArray(data)) throw new Error('hold unreadable');
-    if (data.length > 0) yield data.map(({ id }: { id: string }) => id);
-    if (data.length < PAGE) return;
-    after = data.at(-1).id;
+    const rows = await rowsOf(table, query);
+    if (rows.length > 0) yield rows.map(({ id }) => id);
+    if (rows.length < PAGE) return;
+    if (rows.at(-1).id === after) throw unreadable(table, { code: 'the same page twice' });
+    after = rows.at(-1).id;
   }
-  throw new Error('hold unreadable');
 }
 
 async function isHeld(sc: any, userId: string, { owned, by, references }: typeof REFUSING_REFERENCES[number]): Promise<boolean> {
@@ -83,37 +106,76 @@ async function isHeld(sc: any, userId: string, { owned, by, references }: typeof
       let query = sc.from(table).select(column).in(column, ids);
       // A booking with oneself goes with the account; only another person's stays.
       if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') query = query.neq('traveler_id', userId);
-      if (await anyRow(query.limit(1))) return true;
+      // A plan for the whole crew may lose its subgroup; only a subgroup's own cannot.
+      if (table === 'trip_plan_items') query = query.eq('plan_scope', 'subgroup');
+      if ((await rowsOf(table, query.limit(1))).length > 0) return true;
     }
   }
   return false;
 }
 
-/** Every hold on this account. Throws when any of them cannot be read. */
-export async function readErasureHolds(sc: any, userId: string): Promise<ErasureHold[]> {
-  const holds = new Set<ErasureHold>();
+/** Captioned contributions stay without the name, the post and the photo (2139).
+ * One moment can keep only one such row: the key treats missing values as equal.
+ * A second one, or one left by someone who is already gone, refuses this one.
+ * A moment of their own goes with the account, so nothing there has to be kept. */
+async function contributionsCollide(sc: any, userId: string): Promise<boolean> {
+  const seen = new Set<string>(), table = 'shared_moment_contributions';
+  for await (const ids of ownedIds(sc, table, 'contributor_id', userId)) {
+    const captioned = await rowsOf(table, sc.from(table).select('moment_id').in('id', ids).not('caption', 'is', null));
+    const own = captioned.length === 0 ? [] : await rowsOf('shared_moments', sc.from('shared_moments').select('id').eq('owner_id', userId).in('id', captioned.map(row => row.moment_id)));
+    const kept = captioned.filter(row => !own.some(({ id }) => id === row.moment_id));
+    for (const { moment_id } of kept) { if (seen.has(moment_id)) return true; seen.add(moment_id); }
+    if (kept.length > 0 && (await rowsOf(table, sc.from(table).select('moment_id').in('moment_id', kept.map(row => row.moment_id))
+      .is('contributor_id', null).is('post_id', null).is('media_asset_id', null).limit(1))).length > 0) return true;
+  }
+  return false;
+}
+
+/** Every hold that was found, and whether any could not be read. */
+export async function readErasureHolds(sc: any, userId: string): Promise<{ holds: ErasureHold[]; unread: typeof ERASURE_HOLD_UNREADABLE | typeof ERASURE_HOLD_FORBIDDEN | null }> {
+  const holds = new Set<ErasureHold>(), failures: HoldUnreadable[] = [];
+  const check = async (hold: ErasureHold, held: () => Promise<boolean>) => {
+    if (holds.has(hold)) return;
+    try { if (await held()) holds.add(hold); }
+    catch (error) { failures.push(error instanceof HoldUnreadable ? error : new HoldUnreadable(hold, 'no reply')); }
+  };
   for (const table of OWN_LEDGERS) {
-    if (await anyRow(sc.from(table).select('id').eq('beneficiary_user_id', userId).limit(1))) { holds.add('ledger_records'); break; }
+    await check('ledger_records', async () => (await rowsOf(table, sc.from(table).select('id').eq('beneficiary_user_id', userId).limit(1))).length > 0);
   }
-  for (const entry of REFUSING_REFERENCES) {
-    if (!holds.has(entry.hold) && await isHeld(sc, userId, entry)) holds.add(entry.hold);
-  }
-  return [...holds].sort();
+  for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
+  await check('moment_contributions', () => contributionsCollide(sc, userId));
+  if (failures.length > 0) logger.warn({ unread: failures.map(({ table, sqlstate }) => ({ table, sqlstate })) }, 'account deletion holds could not be read');
+  return { holds: [...holds].sort(), unread: failures.length === 0 ? null : failures.every(({ sqlstate }) => sqlstate === '42501') ? ERASURE_HOLD_FORBIDDEN : ERASURE_HOLD_UNREADABLE };
 }
 
 /** A reason to stop, or null. A hold that cannot be read is a reason to stop. */
 export async function accountErasureHold(sc: any, userId: string): Promise<string | null> {
-  try {
-    const holds = await readErasureHolds(sc, userId);
-    return holds.length > 0 ? `${ERASURE_HELD}:${holds.join(',')}` : null;
-  } catch { return ERASURE_HOLD_UNREADABLE; }
+  const { holds, unread } = await readErasureHolds(sc, userId);
+  return holds.length > 0 ? `${ERASURE_HELD}:${holds.join(',')}` : unread;
 }
 
-/** The words for an operator when nothing was erased because of a hold. */
-export function erasureHoldRefusal(outcome: { ok: boolean; deletionRequestId?: string; steps: ReadonlyArray<{ error?: string }> }): string | null {
+/** Which record types this database has that nothing here can check. */
+export async function uncheckedRecords(sc: any): Promise<UncheckedRecord[]> {
+  const found: UncheckedRecord[] = [];
+  for (const [name, table] of Object.entries(UNCHECKED_RECORDS)) {
+    const { error } = await sc.from(table).select('*').limit(0);
+    if (!isAbsentTable(error)) found.push(name as UncheckedRecord);
+  }
+  return found;
+}
+
+const NOTHING_NOW = 'This attempt erased nothing. An earlier attempt may already have removed content; the reconciliation report says so.';
+const MAY_BE_CLAIMED = 'Its release could not be confirmed, so the request may still be held. Read the reconciliation report before another attempt.';
+const REFUSALS: Record<string, string> = {
+  [ERASURE_HOLD_UNREADABLE]: `Records that could block this deletion could not be read. ${NOTHING_NOW}`,
+  [EARLIER_EVIDENCE_UNREADABLE]: `What an earlier attempt could not confirm could not be read. ${NOTHING_NOW}`,
+  [ERASURE_HOLD_FORBIDDEN]: `This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision. ${NOTHING_NOW}`,
+};
+/** The words for an operator when an attempt stopped on a hold before its first removal. */
+export function erasureHoldRefusal(outcome: { ok: boolean; steps: ReadonlyArray<{ step?: string; error?: string }> }): string | null {
   const error = outcome.steps[0]?.error ?? '';
-  if (outcome.ok || outcome.deletionRequestId) return null;
-  if (error === ERASURE_HOLD_UNREADABLE) return 'Records that could block this deletion could not be read. Nothing was erased.';
-  return error.startsWith(`${ERASURE_HELD}:`)
-    ? `Nothing was erased. These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}.` : null;
+  if (outcome.ok) return null;
+  const refusal = error.startsWith(`${ERASURE_HELD}:`)
+    ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}. ${NOTHING_NOW}` : REFUSALS[error] ?? null;
+  return refusal && outcome.steps.some(({ step }) => step === 'finalize_execution_claim') ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
 }

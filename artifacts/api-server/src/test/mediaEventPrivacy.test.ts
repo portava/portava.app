@@ -28,8 +28,8 @@ test('account deletion stops before destroying canonical creator links when eras
      return authorize(name,args);
    },
    from(table:string){
-     // Holds are read before the claim and find nothing; only reads are answered.
-     if(!failedErasure&&!rows.user_deletion_requests?.[0]?.execution_token){const none:any={};for(const step of ['select','eq','order','limit'])none[step]=()=>none;none.then=(done:any)=>done({data:[],error:null});return none;}
+     // Holds are read before the claim and once after it, and find nothing; only reads are answered.
+     if(!failedErasure&&(table!=='user_deletion_requests'||!rows.user_deletion_requests?.[0]?.execution_token)){const none:any={};for(const step of ['select','eq','is','not','in','order','limit'])none[step]=()=>none;none.then=(done:any)=>done({data:[],error:null});return none;}
      tables.push(table);
      if(table!=='user_deletion_requests') throw new Error('must not destroy content');
      return {select:()=>({eq:()=>({maybeSingle:async()=>({data:rows[table]![0],error:null})})})};
@@ -38,7 +38,7 @@ test('account deletion stops before destroying canonical creator links when eras
  assert.equal(failedErasure,true);
  assert.deepEqual(tables,['user_deletion_requests']);
  assert.equal(result.ok,false);
- assert.deepEqual(result.steps.map(s=>[s.step,s.ok]),[['erase_account_media_events',false]]);
+ assert.deepEqual(result.steps.map(s=>[s.step,s.ok]),[['check_erasure_holds',true],['erase_account_media_events',false]]);
 });
 test('retention distinguishes disabled policy, complete cleanup, failure and bounded backlog',async()=>{
  const client=(data:any)=>({rpc:async()=>({data,error:null})});

@@ -2,15 +2,21 @@
 --
 -- Read-only, and the transaction enforces it. It prints one JSON object of
 -- counts and object names: no person, request, token, path or vendor reference.
--- Run it as a role that can read pg_catalog and public.user_deletion_requests:
+-- Run it as the database owner. Any other role needs BYPASSRLS, USAGE on schema
+-- auth, EXECUTE on both account_deletion_terminal_ready functions, and SELECT on
+-- user_deletion_requests, collections, any migration ledger, trip_reservations,
+-- rent_buddy_profiles and the tables under `open_deletions_with_unread_records`.
+-- A role without one of them gets an error, never a count of nothing:
 --   psql "$TARGET_URL" -X -At -v ON_ERROR_STOP=1 -f target-check.sql
 --
--- `blocked`            a retired scheduler object (4365 or 4366) is present, or the
---                      terminal protocol (4043) is missing. Do not run a deletion.
+-- `blocked`            a retired scheduler object (4365 or 4366) is present, the
+--                      worker's own gate says no, or removing an identity would not
+--                      remove its profile. Do not run a deletion.
 -- `review_receipts`    the schema is right, and at least one receipt needs a person.
 --                      Open each in GET /admin/deletion-requests/:id/reconciliation.
--- `clear`              neither.
+-- `clear`              neither. Check that `receipts` is the number you expect.
 BEGIN TRANSACTION READ ONLY;
+SET LOCAL row_security = off;
 WITH retired AS (
   SELECT 'function '||p.proname AS object FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
     AND p.proname IN ('account_deletion_transition','account_deletion_auth_checkpoint','account_deletion_auth_due')
@@ -18,41 +24,68 @@ WITH retired AS (
   SELECT 'column user_deletion_requests.'||a.attname FROM pg_attribute a
     WHERE a.attrelid=to_regclass('public.user_deletion_requests') AND a.attname='auth_check_after' AND NOT a.attisdropped
   UNION ALL
-  -- A ledger may not exist, and naming a missing table fails the whole query.
+  -- A ledger may not exist, and naming a missing table fails the whole query. The
+  -- Supabase CLI keeps the number and the name apart, and the SQL beside them.
   SELECT 'ledger '||ledger.name FROM (VALUES
-      ('public.schema_migration_ledger','SELECT count(*) AS n FROM public.schema_migration_ledger l WHERE to_jsonb(l)::text ~ ''436[56]_account_deletion'''),
-      ('supabase_migrations.schema_migrations','SELECT count(*) AS n FROM supabase_migrations.schema_migrations l WHERE to_jsonb(l)::text ~ ''436[56]_account_deletion''')) AS ledger(name,probe)
+      ('public.schema_migration_ledger','SELECT count(*) AS n FROM public.schema_migration_ledger l WHERE to_jsonb(l)->>''version'' IN (''4365'',''4366'') OR (to_jsonb(l)-''statements'')::text ~ ''(436[56]_account_deletion|account_deletion_transition|account_deletion_receipt_recovery)'''),
+      ('supabase_migrations.schema_migrations','SELECT count(*) AS n FROM supabase_migrations.schema_migrations l WHERE to_jsonb(l)->>''version'' IN (''4365'',''4366'') OR (to_jsonb(l)-''statements'')::text ~ ''(436[56]_account_deletion|account_deletion_transition|account_deletion_receipt_recovery)''')) AS ledger(name,probe)
     WHERE CASE WHEN to_regclass(ledger.name) IS NULL THEN false
       ELSE (xpath('/row/n/text()',query_to_xml(ledger.probe,false,true,'')))[1]::text::bigint>0 END
 ), protocol AS (
-  SELECT to_regprocedure('public.prepare_account_auth_deletion(uuid,uuid,uuid,uuid,jsonb,jsonb,text,text)') IS NOT NULL
-    AND to_regprocedure('public.settle_account_auth_deletion(uuid,uuid,uuid,text)') IS NOT NULL
-    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.user_deletion_requests') AND attname='execution_subject_id' AND NOT attisdropped) AS ready
+  -- The worker's own gate (4043 and later). A missing function must not fail the
+  -- query, and no answer is a refusal, as it is to the worker.
+  SELECT COALESCE(CASE WHEN to_regprocedure('public.account_deletion_terminal_ready(integer)') IS NULL THEN false
+      ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_terminal_ready(4) AS ok',false,true,'')))[1]::text='true' END,false) AS ready,
+    EXISTS(SELECT 1 FROM pg_constraint WHERE contype='f' AND conrelid=to_regclass('public.profiles') AND confrelid=to_regclass('auth.users')
+      AND confdeltype='c' AND convalidated) AS profile_follows
 ), receipt AS (
   -- Columns newer than 2133 are read through jsonb, so an older target still answers.
   SELECT r.status, r.user_id, to_jsonb(r) AS j FROM public.user_deletion_requests r
+), stamped AS (
+  -- A stamp from 2026-12-18.3 on records what an attempt could not confirm. One
+  -- that names anything else vouches for nothing, as readReceiptStamp has it.
+  SELECT status, user_id, j, j->>'worker_version' AS worker, COALESCE(substring(j->>'worker_version' FROM '\+(.*)$'),'') AS caveats,
+    COALESCE((regexp_match(j->>'worker_version','^(\d{4})-(\d{2})-(\d{2})\.(\d+)(?:\+(?:earlier-counts-unknown|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed)(?:\.(?:earlier-counts-unknown|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed))*)?$'))::numeric[]>=ARRAY[2026,12,18,3]::numeric[],false) AS records_caveats
+  FROM receipt
 ), classed AS (
   SELECT CASE
-      WHEN status='completed' AND j->>'failure_code'='auth_delete_confirmed' AND user_id IS NULL THEN NULL
+      WHEN status='completed' AND j->>'failure_code'='auth_delete_confirmed' AND user_id IS NULL THEN
+        CASE WHEN caveats ~ '(storage-unconfirmed|identity-)' THEN 'finished_with_unconfirmed_copies' WHEN NOT records_caveats THEN 'finished_before_outcomes_were_recorded' END
       WHEN status IN ('completed','executed') THEN 'completed_without_confirmed_identity_removal'
       WHEN status='executing' AND j->>'execution_lease_expires_at' IS DISTINCT FROM 'infinity' THEN 'claimed_under_a_retired_lease'
       WHEN status='executing' AND j->>'execution_subject_id' IS NOT NULL THEN 'identity_deletion_dispatched'
       WHEN status='executing' THEN 'claimed_and_never_reported_back'
       WHEN status IN ('pending','failed') AND user_id IS NULL THEN 'person_missing'
       WHEN status IN ('pending','failed') AND COALESCE(j->>'recovery_verified','false')<>'true' THEN 'from_before_recovery'
-      WHEN status='failed' AND j->>'worker_version' IS NULL THEN 'earlier_removals_unknown'
-    END AS needs, j->>'worker_version' AS worker FROM receipt
+      WHEN status='failed' AND (caveats LIKE '%earlier-counts-unknown%' OR NOT records_caveats AND (worker IS DISTINCT FROM '2026-12-18.2' OR (j->>'retry_count')::int>1)) THEN 'earlier_removals_unknown'
+      WHEN status='failed' AND caveats ~ '(storage-unconfirmed|identity-)' THEN 'failed_with_unconfirmed_copies'
+      -- The vendor may have been asked already. Check there before any retry.
+      WHEN status='failed' AND NOT records_caveats THEN 'failed_without_a_vendor_record'
+    END AS needs, worker FROM stamped
+), unread AS (
+  -- Commitments the service role cannot read, held by somebody with an open deletion.
+  SELECT name, (xpath('/row/n/text()',query_to_xml(format('SELECT count(DISTINCT r.user_id) AS n FROM public.user_deletion_requests r JOIN %s x ON %s
+      WHERE r.status IN (''pending'',''failed'',''executing'')',rel,owned),false,true,'')))[1]::text::bigint AS n
+  FROM (VALUES ('trail_fares','public.trail_fare_instructions','x.payer=r.user_id'), ('trail_trip_funding','public.trail_party_funding','x.payer=r.user_id'),
+      ('roam_outings','public.roam_occurrences','x.host_id=r.user_id'), ('roam_parties','public.roam_parties','x.booker_id=r.user_id'),
+      ('roam_trip_links','public.roam_trip_links','x.booker=r.user_id'),
+      ('trip_reservation_links','public.trip_reservation_links','EXISTS(SELECT 1 FROM public.trip_reservations t WHERE t.id=x.reservation AND t.user_id=r.user_id)'),
+      ('rent_a_buddy_rescue_replies','public.rab_rescue_responses','EXISTS(SELECT 1 FROM public.rent_buddy_profiles b WHERE b.id=x.buddy AND b.user_id=r.user_id)')) AS t(name,rel,owned)
+  WHERE to_regclass(rel) IS NOT NULL
 ), blocked_identity AS (
   -- Already dispatched, and refused by the default Saved collection (0071).
   SELECT count(*) AS n FROM receipt r WHERE r.status='executing' AND r.j->>'execution_subject_id' IS NOT NULL
     AND EXISTS(SELECT 1 FROM public.collections c WHERE c.owner_id::text=r.j->>'execution_subject_id' AND c.is_default)
 )
 SELECT jsonb_build_object(
-  'verdict', CASE WHEN EXISTS(SELECT 1 FROM retired) OR NOT (SELECT ready FROM protocol) THEN 'blocked'
-    WHEN EXISTS(SELECT 1 FROM classed WHERE needs IS NOT NULL) THEN 'review_receipts' ELSE 'clear' END,
+  'verdict', CASE WHEN EXISTS(SELECT 1 FROM retired) OR NOT (SELECT ready AND profile_follows FROM protocol) THEN 'blocked'
+    WHEN EXISTS(SELECT 1 FROM classed WHERE needs IS NOT NULL) OR EXISTS(SELECT 1 FROM unread WHERE n>0) THEN 'review_receipts' ELSE 'clear' END,
   'retired_objects', (SELECT COALESCE(jsonb_agg(object ORDER BY object),'[]') FROM retired),
-  'terminal_protocol_ready', (SELECT ready FROM protocol),
+  'worker_gate_ready', (SELECT ready FROM protocol),
+  'profile_goes_with_its_identity', (SELECT profile_follows FROM protocol),
+  'receipts', (SELECT count(*) FROM receipt),
   'receipts_needing_review', (SELECT COALESCE(jsonb_object_agg(needs,n),'{}') FROM (SELECT needs,count(*) AS n FROM classed WHERE needs IS NOT NULL GROUP BY needs) c),
+  'open_deletions_with_unread_records', (SELECT COALESCE(jsonb_object_agg(name,n),'{}') FROM unread WHERE n>0),
   'dispatched_and_held_by_a_saved_collection', (SELECT n FROM blocked_identity),
   'worker_versions', (SELECT COALESCE(jsonb_object_agg(version,n),'{}') FROM (SELECT COALESCE(split_part(worker,'+',1),'none') AS version,count(*) AS n FROM classed GROUP BY 1) v)
 );
