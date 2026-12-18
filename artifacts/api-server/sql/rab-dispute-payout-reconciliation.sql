@@ -1,4 +1,7 @@
--- What is still unresolved about lost disputes and payouts, and whether the journal agrees with itself per currency.
+-- What is still unresolved about disputes and Buddy payouts and refunds, and whether the journal agrees with itself per
+-- currency. It does not look at captures, at trail refunds, or at anything only the provider knows.
+--
+-- It needs 4344 and 4347 both in place. With either rolled back it stops at once and prints nothing.
 --
 -- READ ONLY. It runs in one read-only snapshot, writes nothing, calls no provider and creates nothing. Run it as the
 -- database owner: the functions it reads (4344, 4347) are closed to every API role. It names rows and provider
@@ -7,28 +10,35 @@
 --   psql "$DATABASE" -X -v ON_ERROR_STOP=1 -f artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
 --
 -- FIRST RESULT: one row per fact that does not agree, or that nobody finished. Nothing here is decided or corrected.
--- A posting that a reversal has corrected does not count as booked.
---   buddy_dispute   the findings of 4344's rab_dispute_findings(), by their own names
+-- A posting that was reversed does not count as booked, until its reversal is itself reversed.
+--   buddy_dispute   the findings of 4344's rab_dispute_findings(), by their own names. Those count a chargeback as not
+--                   booked once anybody has reversed it, also when that reversal was itself reversed.
 --   trail_dispute   a lost fare dispute that is not booked: `owed` (the recovery books it), `owed_by_erased_account`
---                   (it cannot: the payer's account is gone) or held, by 4347's reasons
+--                   (it cannot: the payer's account is gone), `loss_booked_then_reversed`, or held, by 4347's reasons
 --   payout_outcome_unknown      asked for, and no answer was recorded. It may have left. The provider's event settles it,
 --                               or the same request again within a day of the first; after that only the provider knows.
---   payout_claimed_not_sent     a worker claimed it and stopped before asking the provider. Run it again at any time;
---                               until then its charges can be neither refunded nor held back.
 --   payout_no_final_report      asked for, and nothing heard for over 7 days. Look it up at the provider.
 --   payout_paid_not_booked      the provider paid it and the journal has no payout. Usually a lost dispute took the money
 --                               back first and the journal will not take the payee below zero (3822).
 --   payout_ended_not_reversed   booked as paid, later reported failed, returned or canceled, and not booked back
 --   payout_booked_not_paid      booked as paid, and the row does not say so
 --   payout_paid_after_return    the row says paid, and its return is booked
+--   payout_return_not_owed      a return is booked and the payout is not: the payee was credited twice, usually because
+--                               the booking was also reversed by hand
 --   charge_in_ended_payout      a charge still tied to a payout that ended, so no plan will pick it up
---   charge_not_in_its_payout    a live or paid payout lists this charge, and the charge is not tied to it. The next plan
---                               would pay it again: do not plan until this is settled.
+--   charge_not_in_its_payout    a live or paid payout lists this charge, and the charge is not tied to it. If the payout
+--                               is still planned, plan the same month again: that ties it. Do not plan a later month
+--                               first, because that would pay the charge again.
 --   unsent_payout_changed       a planned or held payout whose charges no longer add up to it (a dispute, or a refund since):
 --                               it will not be sent as it stands, and its other charges wait with it
 --   payouts_exceed_payable      the payouts not yet booked add up to more than the payee is owed (by this much)
 --   payee_owes_platform         the payee's balance is below zero (by this much). Who carries it is not decided.
---   event_not_processed         a provider event that arrived over an hour ago and was never finished
+--   refund_not_sent             a refund recorded over an hour ago that no worker has sent
+--   refund_outcome_unknown      a refund sent over an hour ago, and no answer was recorded. It may have left.
+--   refund_no_final_report      a refund the provider took, and nothing heard for over 7 days
+--   event_not_processed         a provider event that arrived over an hour ago and was never finished. Only another delivery
+--                               of it clears the line: have the provider send it again. When it no longer can, compare
+--                               the event with what it was about, and leave the line.
 --   balance_differs             an account whose stored balance is not the sum of its entries
 --   currency_unbalanced         a currency whose entries do not add up to zero
 -- SECOND RESULT: what is waiting for somebody else, or has to be looked up once. It does not have to be empty.
@@ -38,12 +48,16 @@
 -- THIRD RESULT: the journal per currency and account type: entries, and the stored balances beside them.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 
-WITH booked AS MATERIALIZED (
-  SELECT t.idempotency_key AS key FROM public.payment_transactions t WHERE t.scope = 'rab_payments' AND t.idempotency_key LIKE 'rabpayout:%'
-     AND NOT EXISTS (SELECT FROM public.payment_transactions r WHERE r.reverses_transaction_id = t.id)
+WITH RECURSIVE chain AS (
+  SELECT t.scope, t.idempotency_key AS key, t.id, 0 AS reversals FROM public.payment_transactions t
+   WHERE (t.scope = 'rab_payments' AND t.idempotency_key LIKE 'rabpayout:%') OR (t.scope = 'trail_fare' AND t.kind = 'chargeback')
+  UNION ALL
+  SELECT c.scope, c.key, t.id, c.reversals + 1 FROM chain c JOIN public.payment_transactions t ON t.reverses_transaction_id = c.id
+), booked AS MATERIALIZED (
+  SELECT c.scope, c.key FROM chain c GROUP BY 1, 2 HAVING max(c.reversals) % 2 = 0
 ), payouts AS MATERIALIZED (
-  SELECT o.*, EXISTS (SELECT FROM booked b WHERE b.key = 'rabpayout:' || o.id || ':paid') AS paid_booked,
-         EXISTS (SELECT FROM booked b WHERE b.key = 'rabpayout:' || o.id || ':returned') AS return_booked
+  SELECT o.*, EXISTS (SELECT FROM booked b WHERE b.scope = 'rab_payments' AND b.key = 'rabpayout:' || o.id || ':paid') AS paid_booked,
+         EXISTS (SELECT FROM booked b WHERE b.scope = 'rab_payments' AND b.key = 'rabpayout:' || o.id || ':returned') AS return_booked
     FROM public.rent_buddy_monthly_payouts o
 ), payable AS MATERIALIZED (
   SELECT a.owner_id AS party, a.currency::text AS currency, coalesce(sum(e.amount_minor), 0)::bigint AS minor
@@ -54,17 +68,21 @@ SELECT 'buddy_dispute' AS area, f.finding, f.payment_id::text AS record, f.dispu
        coalesce(p.disputes -> f.dispute_ref -> 'accepted' ->> 'amountMinor', p.disputes -> f.dispute_ref -> 'reconcile' ->> 'amountMinor')::bigint AS minor, p.updated_at AS since
   FROM public.rab_dispute_findings() f LEFT JOIN public.rent_buddy_booking_payments p ON p.id = f.payment_id
 UNION ALL
-SELECT 'trail_dispute', CASE WHEN l.status = 'owed' AND NOT EXISTS (SELECT FROM public.profiles u WHERE u.id = l.payer) THEN 'owed_by_erased_account' ELSE l.status END, l.instruction::text, l.dispute, l.currency, l.amount_minor, l.at FROM public.trail_fare_losses(NULL) l WHERE l.status <> 'posted'
+SELECT 'trail_dispute', l.finding, l.instruction::text, l.dispute, l.currency, l.amount_minor, l.at
+  FROM (SELECT l.*, CASE WHEN l.status = 'owed' AND NOT EXISTS (SELECT FROM public.profiles u WHERE u.id = l.payer) THEN 'owed_by_erased_account'
+         WHEN l.status = 'posted' AND NOT EXISTS (SELECT FROM booked b WHERE b.scope = 'trail_fare' AND b.key = l.journal_key) THEN 'loss_booked_then_reversed'
+         ELSE l.status END AS finding FROM public.trail_fare_losses(NULL) l) l
+ WHERE l.finding <> 'posted'
 UNION ALL
 SELECT 'payout', x.finding, o.id::text, o.payout_ref, o.currency, o.amount_minor, o.updated_at
   FROM payouts o CROSS JOIN LATERAL (VALUES
-    ('payout_outcome_unknown', o.state = 'planned' AND o.payout_ref IS NULL AND o.failure_code = 'no_answer_recorded' AND o.updated_at <> o.created_at),
-    ('payout_claimed_not_sent', o.state = 'planned' AND o.payout_ref IS NULL AND o.failure_code = 'no_answer_recorded' AND o.updated_at = o.created_at),
+    ('payout_outcome_unknown', o.state = 'planned' AND o.payout_ref IS NULL AND o.failure_code = 'no_answer_recorded'),
     ('payout_no_final_report', o.state IN ('requested', 'pending', 'in_transit') AND o.updated_at < now() - interval '7 days'),
     ('payout_paid_not_booked', o.state = 'paid' AND NOT o.paid_booked),
     ('payout_ended_not_reversed', o.state IN ('failed', 'returned', 'canceled') AND o.paid_booked AND NOT o.return_booked),
     ('payout_booked_not_paid', o.state NOT IN ('paid', 'failed', 'returned', 'canceled') AND o.paid_booked),
     ('payout_paid_after_return', o.state = 'paid' AND o.return_booked),
+    ('payout_return_not_owed', o.return_booked AND NOT o.paid_booked),
     -- What payouts.ts payoutChangedSincePlan refuses for good; netForRecipientMinor there is the same sum.
     ('unsent_payout_changed', o.state IN ('planned', 'held') AND o.amount_minor IS DISTINCT FROM (SELECT sum(p.amount_captured_minor - p.platform_fee_collected_minor
          - (p.amount_refunded_minor - p.platform_fee_refunded_minor) - CASE WHEN p.settlement #>> '{providerFee,paidBy}' = 'recipient'
@@ -85,6 +103,13 @@ SELECT 'payout', 'payouts_exceed_payable', o.recipient_party_id::text, NULL, o.c
  GROUP BY o.recipient_party_id, o.currency, b.minor HAVING sum(o.amount_minor) > coalesce(b.minor, 0)
 UNION ALL
 SELECT 'payout', 'payee_owes_platform', b.party::text, NULL, b.currency, -b.minor, NULL FROM payable b WHERE b.minor < 0
+UNION ALL
+SELECT 'refund', x.finding, f.id::text, f.refund_ref, f.currency, f.amount_minor, f.updated_at
+  FROM public.rent_buddy_payment_refunds f CROSS JOIN LATERAL (VALUES
+    ('refund_not_sent', f.state = 'requested' AND f.updated_at < now() - interval '1 hour'),
+    ('refund_outcome_unknown', f.state = 'pending' AND f.refund_ref IS NULL AND f.updated_at < now() - interval '1 hour'),
+    ('refund_no_final_report', f.state = 'pending' AND f.refund_ref IS NOT NULL AND f.updated_at < now() - interval '7 days')) AS x(finding, found)
+ WHERE x.found
 UNION ALL
 SELECT 'event', 'event_not_processed', e.event_type, e.provider_event_id, NULL, NULL, e.received_at
   FROM public.payment_webhook_events e WHERE e.processed_at IS NULL AND e.received_at < now() - interval '1 hour'

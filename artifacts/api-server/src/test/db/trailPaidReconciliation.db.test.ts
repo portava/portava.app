@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
+import { pause } from "../helpers/disputeFixture.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
 const NOTHING_OWED = { found: 0, posted: 0, replayed: 0, refused: {}, held: [] };
@@ -78,9 +79,12 @@ describe("reconciling a replaced booking", { skip: !HAVE_DB }, () => {
     const { journal: _, ...confirmed } = await w.receipts(fare), seat = structuredClone([...w.desk.bookings.values()]);
     w.processor.control.resolveDispute(await dispute(fare), "lost");
     const events = pending().map((e) => e.providerEventId), [opened, lost] = w.processor.control.webhooks.deliver();
-    // Two workers hear the loss at once, and the opening comes last.
+    // Two workers hear the loss at once, held until both are at the fare, and the opening comes last.
     const other = await w.worker();
-    const replies = await Promise.all([worker.call("webhook", lost), other.call("webhook", lost)]);
+    const lock = await pause(w.db, "trail_fare_instructions", fare);
+    const both = Promise.all([worker.call("webhook", lost), other.call("webhook", lost)]);
+    try { await lock.waiting(2); } finally { await lock.resume(); }
+    const replies = await both;
     assert.ok(replies.every((r) => r.httpStatus === 200 || r.httpStatus === 503), JSON.stringify(replies));
     assert.equal((await worker.call("webhook", opened)).httpStatus, 200);
     await again(other, events);

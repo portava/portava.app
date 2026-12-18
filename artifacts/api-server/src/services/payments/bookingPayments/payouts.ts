@@ -41,6 +41,7 @@
  * reason `payout_minimum_not_configured`. Inventing a default would be choosing
  * the owner's number for them.
  */
+import type { UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
@@ -96,9 +97,9 @@ export function netForRecipientMinor(p: BookingPaymentRecord): number {
  * says it counts as possibly sent: no refund and no hold may cross it. The same key asks again without paying twice,
  * while the provider keeps it.
  *
- * `updatedAt` beside it says when the provider was first asked. A claim sets it to the row's own `createdAt`, which is
- * before any asking, and only the write made right before the request starts the clock. So a claim that stopped, or whose
- * worker died, before that write was never sent and can be sent at any later time.
+ * `updatedAt` beside it says when the provider was first asked. Both are written just before the request, and taken back
+ * only when the first request was turned away. A run that stopped or died in between leaves them for Finance: nobody else
+ * can tell that from a lost answer.
  */
 const NO_ANSWER = "no_answer_recorded";
 
@@ -108,7 +109,10 @@ const NO_ANSWER = "no_answer_recorded";
  * would be a new one: it could pay again, and its refusal would say nothing about the first.
  */
 const KEY_KEPT_MS = 23 * 3_600_000;
-const WRITTEN = { ok: true } as const;
+
+/** Answers the payment guard or the provider gives before a request is taken: nothing was sent, so no outcome is open. */
+const NEVER_TAKEN: ReadonlySet<string> = new Set<UnavailableReason>(["rate_limited", "market_not_enabled", "unsupported_market", "unsupported_currency", "charge_model_not_supported",
+  "capability_not_supported", "payments_disabled", "provider_not_registered", "provider_not_certified", "fake_not_permitted", "key_absent", "unknown_key_prefix", "live_key_not_allowed"]);
 
 /** This payout has left the Buddy's provider balance, is leaving it, or may have. */
 export function payoutMayHaveLeft(payout: Pick<MonthlyPayoutRecord, "state" | "payoutRef" | "failureCode">): boolean {
@@ -296,31 +300,42 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     if (payout.state !== "planned") {
       // Running an ended payout again finishes what its last report left undone.
       const unsettled = await settlePayout(deps, id);
-      results.push({ payoutId: id, result: `skipped_${payout.state}`, ...(unsettled ? { unresolved: payout.state === "paid" ? "payout_paid_not_booked" : "payout_not_settled" } : {}) });
+      results.push({ payoutId: id, result: `skipped_${payout.state}`, ...(unsettled && { unresolved: unsettled.unresolved }) });
       continue;
     }
     // Asked for before, and nobody heard the answer: a reason not to ask again leaves that open.
-    const claimed = dispatchUncertain(payout);
-    const asked = claimed && Date.parse(payout.updatedAt) !== Date.parse(payout.createdAt);
+    const asked = dispatchUncertain(payout);
     const open = { unresolved: "payout_outcome_unknown" };
     const unknown = asked ? open : {};
+    // Timed from the start of this run, or from the first asking. A clock that went backwards says nothing, so it does not
+    // count as in time. The machine that asked first may be up to a second ahead of this one.
+    const started = deps.now().getTime(), firstAsked = asked ? Date.parse(payout.updatedAt) : started;
+    const keyKept = () => {
+      const now = deps.now().getTime();
+      return now >= started && now - firstAsked > -1000 && now - firstAsked < KEY_KEPT_MS;
+    };
     const eligibilityRefusal = await payoutEligibilityRefusal(deps, payout);
     if (eligibilityRefusal) { results.push({ payoutId: id, result: eligibilityRefusal, ...unknown }); continue; }
     const changed = await payoutChangedSincePlan(deps, payout);
     if (changed) { results.push({ payoutId: id, result: changed, ...unknown }); continue; }
-    if (asked && !(deps.now().getTime() - Date.parse(payout.updatedAt) < KEY_KEPT_MS)) { results.push({ payoutId: id, result: "outcome_unknown", ...unknown }); continue; }
+    if (asked && !keyKept()) { results.push({ payoutId: id, result: "outcome_unknown", ...open }); continue; }
     // Say it is leaving, then look again. A refund does the same the other way round, so one of the two always sees the other.
-    // The marker is compared with the one read: a hold that landed first wins, and so does another worker's first claim.
-    const before = claimed ? payout.updatedAt : payout.createdAt;
-    const leaving = claimed ? WRITTEN : await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, updatedAt: before }, { failureCode: payout.failureCode });
-    if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed" }); continue; }
+    // The marker is compared with the one read: a hold that landed first wins, and so does another worker. Asking again
+    // moves the time by a millisecond only: the key is as old as the first asking, and whoever asked first can see that
+    // somebody asked after them.
+    const askedAt = new Date(asked ? firstAsked + 1 : started).toISOString();
+    const leaving = await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, updatedAt: askedAt }, { failureCode: payout.failureCode, ...(asked && { updatedAt: payout.updatedAt }) });
+    /** Whether the row still says that nobody knows: another run may have recorded the answer meanwhile. */
+    const stillOpen = async () => {
+      const now = await deps.store.getPayout(payout.id);
+      return now.ok && now.value && !dispatchUncertain(now.value) ? {} : open;
+    };
+    if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed", ...(await stillOpen()) }); continue; }
     const since = await payoutChangedSincePlan(deps, payout);
-    if (since) { results.push({ payoutId: id, result: since, ...unknown }); continue; }
-    // Of the workers that got this far one goes on. Asking again moves the time by a millisecond only: the key is as old
-    // as the first asking, and whoever asked first can see that somebody asked after them.
-    const askedAt = new Date(asked ? Date.parse(before) + 1 : Math.max(deps.now().getTime(), Date.parse(before) + 1)).toISOString();
-    const going = await deps.store.transitionPayout(payout.id, ["planned"], { updatedAt: askedAt }, { failureCode: NO_ANSWER, updatedAt: before });
-    if (!going.ok) { results.push({ payoutId: id, result: going.conflict ? "changed_concurrently" : "write_failed", ...unknown }); continue; }
+    if (since) { results.push({ payoutId: id, result: since, ...open }); continue; }
+    // A worker can pause during either database operation. Another worker can
+    // already have sent the same intent since the marker became visible.
+    if (!keyKept()) { results.push({ payoutId: id, result: "outcome_unknown", ...open }); continue; }
     const res = await deps.provider.requestPayout({
       idempotencyKey: payout.idempotencyKey,
       kind: "payout",
@@ -335,19 +350,22 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, ...(w.ok ? { result: "requested" } : w.conflict ? { result: "changed_concurrently" } : { result: "write_failed", ...open }) });
       continue;
     }
-    // A refusal of the first asking is the answer. Asked again, only the payout's own refusal is: one key has one answer.
-    // Anything else (a refused API key, changed terms) was said before the first request was looked up.
-    if (res.status === "declined" || (res.status === "failed" && !res.retriable && (asked ? res.reason === "payout_rejected" : res.reason !== "idempotency_conflict"))) {
-      const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "failed", failureCode: res.reason, updatedAt: nowIso });
-      const released = w.ok && (await deps.store.releasePayoutPayments(payout.id, nowIso)).ok;
+    // A refusal is the answer only if this was the one time it was asked. The first request may have been paid: a later one can
+    // be refused for its API key or its terms, or because that payout emptied the balance and the provider no longer knows
+    // the key. So after a second asking only the provider's record settles it, and its charges stay in it until then.
+    if (!asked && (res.status === "declined" || (res.status === "failed" && !res.retriable && res.reason !== "idempotency_conflict"))) {
+      const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "failed", failureCode: res.reason, updatedAt: nowIso }, { failureCode: NO_ANSWER, updatedAt: askedAt });
+      if (!w.ok) { results.push({ payoutId: id, result: w.conflict ? "changed_concurrently" : "write_failed", ...(await stillOpen()) }); continue; }
+      const released = (await deps.store.releasePayoutPayments(payout.id, nowIso)).ok;
       // A payout that failed but whose payments could not be released must be SEEN: they would otherwise never be paid.
-      results.push({ payoutId: id, result: released ? `failed:${res.reason}` : `failed:${res.reason}:payments_not_released` });
+      results.push({ payoutId: id, ...(released ? { result: `failed:${res.reason}` } : { result: `failed:${res.reason}:payments_not_released`, unresolved: "payout_not_settled" }) });
       continue;
     }
-    // Turned away at the door, and nobody has asked since: nothing was sent, so nothing is left open.
-    const unsent = !asked && res.status === "unavailable" && res.reason === "rate_limited" &&
-      (await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: null, updatedAt: nowIso }, { failureCode: NO_ANSWER, updatedAt: askedAt })).ok;
-    results.push({ payoutId: id, result: `retry_later:${res.reason}`, ...(unsent ? {} : open) });
+    // Turned away at the first asking: nothing was sent, so the mark comes off, unless somebody has asked since.
+    if (!asked && res.status === "unavailable" && NEVER_TAKEN.has(res.reason)) {
+      await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: null, updatedAt: payout.updatedAt }, { failureCode: NO_ANSWER, updatedAt: askedAt });
+    }
+    results.push({ payoutId: id, result: `retry_later:${res.reason}`, ...(await stillOpen()) });
   }
   return outcome(200, { results });
 }

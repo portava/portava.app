@@ -130,7 +130,8 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
   const ensure = async (owner: PaymentAccountOwner, accountType: PaymentAccountType, currency: string): Promise<string | LedgerPostResult> => {
     const r = await ensurePaymentAccount(sc, { owner, accountType, currency });
     if (r.ok) return r.accountId;
-    return r.reason === "ledger_unavailable"
+    // As for a posting below: these say nothing about the account, and the same call is made again.
+    return r.reason === "ledger_unavailable" || r.reason === "db_error" || r.reason === "retryable_contention"
       ? { ok: false, reason: "ledger_unavailable", detail: r.detail }
       : { ok: false, reason: "rejected", detail: `payment_account_ensure: ${r.reason}` };
   };
@@ -165,10 +166,16 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
       try {
         const { data, error } = await sc.from("payment_transactions").select("id").eq("scope", scope).eq("idempotency_key", key).maybeSingle();
         if (error) return { ok: false };
-        if (data === null) return { ok: true, value: false };
-        // A booking somebody has reversed no longer stands.
-        const undone = await sc.from("payment_transactions").select("id").eq("reverses_transaction_id", data.id).limit(1);
-        return undone.error ? { ok: false } : { ok: true, value: undone.data.length === 0 };
+        // A booking somebody has reversed no longer stands, until that reversal is itself reversed. The journal takes one
+        // reversal of a transaction, so this is a chain.
+        let stands = data !== null;
+        for (let last = data?.id; last; stands = !stands) {
+          const next = await sc.from("payment_transactions").select("id").eq("reverses_transaction_id", last).maybeSingle();
+          if (next.error) return { ok: false };
+          last = next.data?.id;
+          if (!last) break;
+        }
+        return { ok: true, value: stands };
       } catch {
         return { ok: false };
       }

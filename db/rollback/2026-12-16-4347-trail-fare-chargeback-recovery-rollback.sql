@@ -21,7 +21,8 @@ BEGIN;
 --                           be lost without a word.
 -- A held loss (conflicting reports, beyond the fare, or not what the journal holds) does not stop it: its reports and
 -- postings stay, and 4347 holds it again when it is back. Nor does a loss owed by an erased account: the recovery lists
--- it as refused on every run, so waiting for it would refuse this script for good. It names how many there are of each.
+-- it as refused on every run, so waiting for it would refuse this script for good. Nor does a loss that was booked and then
+-- reversed by a person. It names how many there are of each.
 SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.trail_fare_disputes IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$
@@ -39,8 +40,11 @@ BEGIN
    USING HINT='Run src/scripts/recoverTrailChargebacks.ts (it reaches the CI project only), or the same recovery as the owner, until none is owed.';
  END IF;
  SELECT string_agg(h.status||'='||h.n,', ' ORDER BY h.status) INTO held
-  FROM (SELECT CASE status WHEN 'owed' THEN 'owed_by_erased_account' ELSE status END AS status,count(*) AS n
-   FROM public.trail_fare_losses(NULL) l WHERE l.status<>'posted' GROUP BY 1) h;
+  FROM (SELECT CASE status WHEN 'owed' THEN 'owed_by_erased_account' WHEN 'posted' THEN 'loss_booked_then_reversed' ELSE status END AS status,count(*) AS n
+   FROM public.trail_fare_losses(NULL) l WHERE l.status<>'posted' OR (
+    WITH RECURSIVE chain AS (SELECT t.id,0 AS reversals FROM public.payment_transactions t WHERE t.scope='trail_fare' AND t.idempotency_key=l.journal_key
+     UNION ALL SELECT t.id,c.reversals+1 FROM chain c JOIN public.payment_transactions t ON t.reverses_transaction_id=c.id)
+    SELECT max(reversals)%2=1 FROM chain) GROUP BY 1) h;
  IF held IS NOT NULL THEN RAISE WARNING '4347 rollback: held for a person, and not listed again until 4347 is back: %',held; END IF;
 END $guard$;
 CREATE OR REPLACE FUNCTION public.trail_record_fare_dispute(provider text,p jsonb) RETURNS jsonb

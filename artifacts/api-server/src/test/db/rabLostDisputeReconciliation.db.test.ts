@@ -99,7 +99,7 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     // Whatever an earlier suite left in the shared database is not this one's to count.
     exec(`BEGIN; SET LOCAL session_replication_role=replica;
       DELETE FROM public.payment_ledger_entries; DELETE FROM public.payment_transactions; DELETE FROM public.payment_account_balances;
-      DELETE FROM public.payment_webhook_events; DELETE FROM public.rent_buddy_booking_payments; DELETE FROM public.rent_buddy_monthly_payouts; DELETE FROM public.trail_fare_disputes; COMMIT;`);
+      DELETE FROM public.payment_webhook_events; DELETE FROM public.rent_buddy_payment_refunds; DELETE FROM public.rent_buddy_booking_payments; DELETE FROM public.rent_buddy_monthly_payouts; DELETE FROM public.trail_fare_disputes; COMMIT;`);
     const buddy = seedUser(`rab_lost_${RUN}`);
     payer = seedUser(`trail_lost_${RUN}`);
     for (const currency of ["USD", "EUR", "JPY"]) party = await f.account(buddy, currency);
@@ -197,11 +197,11 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
       return id;
     };
     planned("unknown", { failure: "no_answer_recorded", asked: "8 days" });
-    planned("claimed", { failure: "no_answer_recorded" });
     planned("refunded", {}, { refunded: 1100 });
     add("changed", "planned", { charges: [lostCharge] });
     add("notBooked", "paid", { ref: `po_${RUN}_1` });
     add("notReversed", "failed", { ref: `po_${RUN}_2`, post: ["paid"] });
+    add("returnOnly", "returned", { ref: `po_${RUN}_11`, post: ["returned"] });
     add("notSaid", "in_transit", { ref: `po_${RUN}_3`, asked: "1 day", post: ["paid"] });
     add("afterReturn", "paid", { ref: `po_${RUN}_4`, post: ["paid", "returned"] });
     add("silent", "requested", { ref: `po_${RUN}_7`, asked: "8 days" });
@@ -213,7 +213,22 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     fine.push(add("corrected", "failed", { ref: `po_${RUN}_10`, post: ["paid"] }));
     exec(reversalSql(`'rabpayout:${payouts["corrected"]}:paid'`) + ";");
     const stuck = f.seed(party, "stuck", { currency: "EUR" });
+    // A loss the recovery booked, and a person then reversed. The others come after that run.
+    const undone = fare("undone", [["dp_u", "lost", 5]]);
+    assert.equal((await recoverFareChargebacks(paymentLedgerAdapter(trailFareDisputeClient), true)).posted, 1);
+    const last = `(SELECT idempotency_key FROM public.payment_transactions t WHERE scope='trail_fare' AND cause_id='${undone}' AND NOT EXISTS (SELECT FROM public.payment_transactions r WHERE r.reverses_transaction_id=t.id))`;
+    for (const stands of [false, true, false]) { // reversed, that taken back, and reversed again
+      exec(reversalSql(last, "trail_fare") + ";");
+      assert.equal(unresolved().some((x) => x.record === undone), !stands);
+    }
     const fares = { held: fare("held", [["dp_h", "won", 3], ["dp_h", "lost", 5]]), owed: fare("owed", [["dp_o", "lost", 5]]), erased: fare("erased", [["dp_e", "lost", 5]], randomUUID()), open: fare("open", [["dp_w", "needs_response", 3]]) };
+    const refunds = Object.fromEntries(([["unsent", "requested", null, "2 hours"], ["unknown", "pending", null, "2 hours"], ["quiet", "pending", `re_${RUN}_1`, "8 days"], ["new", "pending", null, "1 minute"], ["taken", "pending", `re_${RUN}_2`, "1 day"], ["done", "succeeded", `re_${RUN}_3`, "8 days"]] as const)
+      .map(([name, state, ref, age]) => {
+        const id = randomUUID();
+        exec(`INSERT INTO public.rent_buddy_payment_refunds(id,booking_payment_id,provider,idempotency_key,refund_ref,state,reason,amount_minor,currency,refund_platform_fee,requested_by_role,created_at,updated_at)
+          VALUES ('${id}','${stuck}','${PROVIDER}','r-${id}',${ref ? `'${ref}'` : "NULL"},'${state}','support_decision',100,'EUR',false,'admin',now()-interval '${age}',now()-interval '${age}');`);
+        return [name, id];
+      }));
     const openDispute = f.seed(party, "openone", { currency: "EUR" });
     assert.equal((await f.current(report("openone", "needs_response", 3, { currency: "EUR" }))).httpStatus, 200);
     exec(`UPDATE public.rent_buddy_booking_payments SET payout_id='${payouts["ended"]}' WHERE id='${stuck}';
@@ -227,16 +242,17 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     const fresh = found.filter((x) => !before_.some((y) => JSON.stringify(y) === JSON.stringify(x)));
     const by = (xs: Finding[]) => xs.reduce<Record<string, Array<string | null>>>((all, x) => ({ ...all, [x.finding]: [...(all[x.finding] ?? []), x.record].sort() }), {});
     assert.deepEqual(by(fresh.filter((x) => x.area === "payout" && !/payable|owes/.test(x.finding))), {
-      charge_in_ended_payout: [stuck], charge_not_in_its_payout: [lostCharge, taken].sort(), payout_booked_not_paid: [payouts["notSaid"]], payout_claimed_not_sent: [payouts["claimed"]],
+      charge_in_ended_payout: [stuck], charge_not_in_its_payout: [lostCharge, taken].sort(), payout_booked_not_paid: [payouts["notSaid"]],
       payout_ended_not_reversed: [payouts["notReversed"]], payout_no_final_report: [payouts["silent"]], payout_outcome_unknown: [payouts["unknown"]], payout_paid_after_return: [payouts["afterReturn"]],
-      payout_paid_not_booked: [payouts["notBooked"]], unsent_payout_changed: [payouts["changed"], payouts["refunded"]].sort() });
+      payout_paid_not_booked: [payouts["notBooked"]], payout_return_not_owed: [payouts["returnOnly"]], unsent_payout_changed: [payouts["changed"], payouts["refunded"]].sort() });
     assert.ok(!found.some((x) => fine.includes(String(x.record))), "a settled payout, one just sent and one ready to be sent are not named");
-    assert.deepEqual(by(found.filter((x) => x.area === "trail_dispute")), { conflicting_reports: [fares.held], owed: [fares.owed], owed_by_erased_account: [fares.erased] });
+    assert.deepEqual(by(found.filter((x) => x.area === "trail_dispute")), { conflicting_reports: [fares.held], loss_booked_then_reversed: [undone], owed: [fares.owed], owed_by_erased_account: [fares.erased] });
+    assert.deepEqual(by(found.filter((x) => x.area === "refund")), { refund_no_final_report: [refunds["quiet"]], refund_not_sent: [refunds["unsent"]], refund_outcome_unknown: [refunds["unknown"]] });
     assert.deepEqual(found.filter((x) => x.area === "event").map((x) => [x.finding, x.provider_ref]), [["event_not_processed", `evt_${RUN}_open`]]);
     assert.deepEqual(rows<Finding>(`SELECT area, finding, record, provider_ref, currency, minor FROM (${WAITING}) r`).map((x) => [x.area, x.finding, x.record, x.provider_ref, x.minor]), [
       ["buddy_dispute", "dispute_open", openDispute, "dp_openone", 4400], ["event", "event_matched_nothing", "dispute.updated", `evt_${RUN}_none`, null], ["trail_dispute", "dispute_open", fares.open, "dp_w", 60]]);
-    // 4400 was lost and 400 more was booked out than came back: 4800 below zero. The live payouts nobody booked come to 16400.
-    assert.deepEqual(found.filter((x) => x.currency === "EUR" && /payable|owes/.test(x.finding)).map((x) => [x.finding, x.minor]), [["payee_owes_platform", 4800], ["payouts_exceed_payable", 21200]]);
+    // 4400 was lost, 400 more was booked out than came back, and 100 came back for nothing: 4700 below zero. The live payouts nobody booked come to 12400.
+    assert.deepEqual(found.filter((x) => x.currency === "EUR" && /payable|owes/.test(x.finding)).map((x) => [x.finding, x.minor]), [["payee_owes_platform", 4700], ["payouts_exceed_payable", 17100]]);
     assert.deepEqual(found.filter((x) => x.area === "journal"), []);
     // A balance that is not its entries is named, whichever side is wrong.
     const drift = psql(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.payment_account_balances SET balance_minor=balance_minor+7 WHERE account_id=(SELECT id FROM public.payment_accounts WHERE owner_id='${party}' AND currency='JPY' AND account_type='user_payable');
@@ -289,11 +305,11 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     const reports = scalar("SELECT md5(string_agg(to_jsonb(d)::text, '|' ORDER BY d.dispute, d.state)) FROM public.trail_fare_disputes d");
     const done = psql(DOWN_4347);
     assert.equal(done.status, 0, done.stderr);
-    assert.match(done.stderr, /WARNING:  4347 rollback: held for a person, and not listed again until 4347 is back: conflicting_reports=1, owed_by_erased_account=1/);
+    assert.match(done.stderr, /WARNING:  4347 rollback: held for a person, and not listed again until 4347 is back: conflicting_reports=1, loss_booked_then_reversed=1, owed_by_erased_account=1/);
     assert.equal(psql(DOWN_4347).status, 0, "twice");
     assert.equal(scalar("SELECT md5(string_agg(to_jsonb(d)::text, '|' ORDER BY d.dispute, d.state)) FROM public.trail_fare_disputes d"), reports);
     const back = psql(UP_4347);
     assert.equal(back.status, 0, back.stderr);
-    assert.deepEqual(rows("SELECT status FROM public.trail_fare_losses(NULL) ORDER BY 1"), [{ status: "conflicting_reports" }, { status: "owed" }, { status: "posted" }], "the recovery lists them again");
+    assert.deepEqual(rows("SELECT status FROM public.trail_fare_losses(NULL) ORDER BY 1"), [{ status: "conflicting_reports" }, { status: "owed" }, { status: "posted" }, { status: "posted" }], "the recovery lists them again");
   });
 });

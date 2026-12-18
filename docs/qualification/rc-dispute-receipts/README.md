@@ -16,7 +16,17 @@ With 4082 applied to a throwaway copy, neither worker sees the other's clock:
 | 4082's worker asked 30 hours ago | The row has no marker, so this worker could send the payout again |
 | Both marks on one row | Each 4082 claim restarts this worker's window |
 
-When the two lines meet, keep one clock. `first_dispatch_attempted_at` is the better one because nothing can move it. For rows that carry both, the earlier time wins. Both workers then use the same 23 hours.
+These rows were measured on the version of this branch at `01b7a9b72`. The mark has the same meaning now.
+
+When the two lines meet, keep one clock. `first_dispatch_attempted_at` is the better one because nothing can move it. For rows that carry both, the earlier time wins. Both workers then use the same 23 hours. Task 6 has an unapplied proposal for this at `ae7e6f166`.
+
+## Before this ships
+
+The previous worker wrote the time of the last request, not the first. So a payout it left marked may be older than it looks.
+
+1. Stop payout runs.
+2. Run the report below. Look up every `payout_outcome_unknown` at the provider, by the payout's id in the request's metadata.
+3. Have the provider send its event again for each one it did make. Only then start payout runs with this worker.
 
 ## What was wrong
 
@@ -28,6 +38,9 @@ When the two lines meet, keep one clock. `first_dispatch_attempted_at` is the be
 | The worker stops after recording a failed payout, before letting its charges go | Every later delivery is `stale`. The charges are never paid out. | The next delivery, or running the payout again, lets them go. |
 | A second report about a failed payout arrives after its charges were planned again | The charges are taken out of the new payout, and could be paid a third time. | Only charges still in the failed payout are let go. |
 | The answer to a payout request was lost, and it is run again more than a day later | The provider may have forgotten the request. It pays twice, or refuses, and the refusal is recorded as the outcome. | It is not asked again. The result is `outcome_unknown`. Asking again in between does not restart the day. |
+| Asked a second time, the request is refused for the API key or its terms | The payout is recorded as failed and its charges are let go, although the first request may have paid. | It stays `payout_outcome_unknown`. Only the payout's own refusal counts as the answer. |
+| The request is turned away before it is taken: a rate limit, or a market that is off | The mark stays, so the charges can be neither refunded nor held back. | The mark is taken back, unless another worker has asked since. |
+| Finance reverses a payout's booking by hand | Nobody looks, and the next report can book the same money back twice. | A reversed posting does not count, and one whose reversal was reversed does. If the two postings do not cancel out, the payout is named and left to a person. |
 | `paid` arrives after the payout was recorded failed and its charges were planned again | The old row turns `paid` beside the new payout. | Refused and kept as an unprocessed event, for a person to reconcile. |
 
 Stripe's own pages for the two provider facts used here: [payouts](https://docs.stripe.com/api/payouts/object) ("Some payouts that fail might initially show as `paid`, then change to `failed`") and [idempotent requests](https://docs.stripe.com/api/idempotent_requests) (keys can be removed once they are at least 24 hours old).
@@ -40,9 +53,9 @@ Stripe's own pages for the two provider facts used here: [payouts](https://docs.
 | What was taken from the payer? | `amount_captured_minor` and `amount_refunded_minor` on the payment, and the journal's `capture` and `refund` entries | The booking's `payment_status`, which is a projection |
 | What did the issuer decide? | Buddy: `disputes.<ref>.accepted` (4344). Trail: the closed rows of `trail_fare_disputes` (4320). | The payment's state alone. `payment_webhook_events` holds ids and outcomes, not content. |
 | Was the loss booked? | One `chargeback` transaction: `rabpay:<payment>:dispute:<ref>:lost`, or the fare's key in scope `trail_fare`, and no reversal of it | `reversed` on the payment |
-| Was the payout asked for? | `requested` or later. A `planned` row with `no_answer_recorded` was claimed: `updated_at` equal to `created_at` means it was never sent, any other time means it was asked for and nobody knows the answer. | A `planned` row alone |
+| Was the payout asked for? | `requested` or later. A `planned` row with `no_answer_recorded` was first asked for at `updated_at`, and nobody knows the answer. | A `planned` row alone |
 | Did the payout arrive? | The provider's signed event, kept in the payout's `last_snapshot` with its `payout_ref` | `requested` |
-| Was the payout booked? | `rabpayout:<payout>:paid`, with no `rabpayout:<payout>:returned` and no reversal | `paid` on the payout row |
+| Was the payout booked? | `rabpayout:<payout>:paid`, with no `rabpayout:<payout>:returned` and no reversal that still stands | `paid` on the payout row |
 | What is somebody owed? | The sum of their journal entries in that currency. `payment_account_balances` must equal it. | An earnings estimate |
 
 ## The history of a loss after a confirmed service
@@ -69,13 +82,13 @@ For a trail fare the loss debits the payer's receivable instead, and no payee is
 |---|---|
 | Duplicate and out-of-order callbacks | P1, P4, P6, P7, P8, P9, P13, L1 |
 | Lost acknowledgement after commit | P9 (loss), P2 (payout event), P10 (payout request) |
-| Simultaneous reconciliation | L1 (deliveries in separate processes while two replays keep running), P12 (eight deliveries beside two payout runs), P14 (`paid` against `failed`), D4 |
+| Simultaneous reconciliation | P12 (eight deliveries beside two payout runs), P14 (`paid` against `failed`) and D4 (a trail loss heard twice), each held at a lock until the workers are inside together; L1 (deliveries in separate processes while two replays keep running) |
 | Restart during payout | P2, P3, P5, P10, P11, P15 |
 | Money posted once, balanced per currency | L1 (USD, EUR, JPY), L2, P16, and every case above by reading the journal |
 | Unresolved when evidence is missing | P7, P10, P11, P13, L3, L4 |
 | Rollback on populated data, and refusals | L5, L6, E6, E5 |
 
-The payout clock has its own cases in `rentBuddyPaymentSlice.test.ts`: asked at hours 0 and 20 and run at hour 30, claimed and never sent, turned away by a rate limit, and refused when asked again.
+The payout clock has its own cases in `rentBuddyPaymentSlice.test.ts`: asked at hours 0 and 20 and run at hour 30, stopped before sending, turned away by a rate limit or a closed market, refused when asked again, and refused while another worker's request was taken. The age check after the mark, and its two cases, are Codex's from `d31ff218a`.
 
 ## Results
 
@@ -89,10 +102,10 @@ LOCAL_DB_URL=<throwaway database> node --import tsx/esm --test --test-concurrenc
 
 | Suite | Before | This branch |
 |---|---|---|
-| `rabPayoutReceipts` (new) | 14 of 25 fail: P2, P3, P4, P5, P6, P7, P8, P10, P11, P13, P14, P15 (two) and P16 | 25 pass |
+| `rabPayoutReceipts` (new) | 16 of 27 fail: P2 to P8, P10, P11 (two), P13, P14, P15 (two) and P16 (two) | 27 pass |
 | `rabLostDisputeReconciliation` (new) | L5 and L6 fail: the rollbacks refuse nothing | 6 pass |
 | `rabPaymentDisputeEvidence` | E6 fails, for the same reason | 9 pass |
-| `rentBuddyPaymentSlice` | the 6 new payout cases fail | 199 pass |
+| `rentBuddyPaymentSlice` | the 13 new payout cases fail, two of them Codex's | 206 pass |
 | `trailPaidReconciliation` | 8 pass: D4 records what already held | 8 pass |
 | `paidDayViews` | 11 pass: E5 tests the proposal, which no service code uses | 11 pass |
 | `rabPaymentDisputeRecovery`, `trailFareChargebackRecovery`, `trailFareRollbackReceipt`, `trailFareDisputes` | not changed here | 10, 11, 4 and 6 pass |
@@ -107,7 +120,7 @@ These are local runs. The pull request links the GitHub Actions runs, which are 
 
 `artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql` is read only and is run by the database owner. It prints three results, and its header explains each name:
 
-1. what is unresolved, with the record, the provider's reference and the amount
+1. what is unresolved about disputes, payouts, Buddy refunds and events, with the record, the provider's reference and the amount
 2. what is only waiting or to be looked up: open disputes, and events that matched nothing
 3. the journal per currency and account type, entries beside stored balances
 
@@ -115,19 +128,22 @@ These are local runs. The pull request links the GitHub Actions runs, which are 
 
 ## Rollback
 
-**The code.** There is no migration, so the code goes back by reverting the merge. First run the report. Do not revert while it lists `payout_paid_not_booked`, `payout_ended_not_reversed` or `charge_in_ended_payout`: the previous worker answers `stale` to those deliveries and nothing would finish them.
+**The code.** There is no migration, so the code goes back by reverting the merge. First run the report. Do not revert while it lists any of these:
+
+- `payout_outcome_unknown`: the previous worker has no time limit and would send the request again. Look each one up at the provider first.
+- `payout_paid_not_booked`, `payout_ended_not_reversed` or `charge_in_ended_payout`: the previous worker answers `stale` to those deliveries, and nothing would finish them.
 
 **4347**, then **4344**, each only if its previous worker must run again:
 
-1. Run the report and settle what it lists.
+1. Run the report once, before the first script, and settle what it lists. It needs both migrations, so it stops working after the first script. An `event_not_processed` line whose payout or dispute is settled does not stand in the way.
 2. For 4347, run `recoverTrailChargebacks.ts` until nothing is owed. That command reaches only the CI project today.
-3. Run the script in `db/rollback`. It is one transaction, and can be run twice.
-4. To come back, apply the same migration file again, then run the report.
+3. Run the script in `db/rollback`. It is one transaction, and can be run twice. Between the two, `SELECT * FROM public.rab_dispute_findings()` still lists the Buddy losses.
+4. To come back, apply the same migration files again, both of them, then run the report.
 
 | Script | Refuses, changing nothing | Runs, with a warning that counts them |
 |---|---|---|
 | 4344 | an accepted loss that was never booked | held contradictions, and a loss that was booked and then reversed |
-| 4347 | a loss still owed by a payer who has an account; a recorder that is neither 4347's nor 4320's | held losses, and a loss owed by an erased account |
+| 4347 | a loss still owed by a payer who has an account; a recorder that is neither 4347's nor 4320's | held losses, a loss that was booked and then reversed, and a loss owed by an erased account |
 | Receipt proposal, both ways | any definition other than the two it knows | |
 
 A loss owed by an erased account cannot be booked by the recovery, now or later. Refusing over it would block the rollback for good.
@@ -148,9 +164,10 @@ Separately, and not touched here: whether a trip may still depart on a fare whos
 
 ## For Codex
 
-- **Suites to register and acknowledge.** New: `rabPayoutReceipts.db.test.ts`, `rabLostDisputeReconciliation.db.test.ts`. Edited: `rabPaymentDisputeEvidence.db.test.ts`, `trailPaidReconciliation.db.test.ts`, `paidDayViews.db.test.ts`. `REQUIRED_DB_SUITES`, its pins and the census acknowledgement file are unchanged, so `check:census-freshness` is red for these files until Codex accepts them.
+- **Suites to register.** New: `rabPayoutReceipts.db.test.ts` and `rabLostDisputeReconciliation.db.test.ts`. `REQUIRED_DB_SUITES` and its pins are unchanged.
+- **Census acknowledgement.** `check:census-freshness` is red for five pinned files until Codex accepts them: `paidDayViews.db.test.ts`, `rabPaymentDisputeEvidence.db.test.ts`, `trailPaidReconciliation.db.test.ts`, and the receipt proposal with its rollback.
 - **Already red on the target branch.** `check:citation-targets` (130 against a ceiling of 126) and `check:citation-symbols` (32 against 29) give the same counts with and without this change.
-- **Rows left by the previous worker.** It wrote the time of the last request, not the first. If such rows exist when this ships, look each one up at the provider before running it.
+- **Merging over `d31ff218a`.** `payouts.ts` will conflict there. Take this branch's side: it contains the same check, and the two tests pass unchanged.
 - **Trail disputes.** A dispute for an amount that does not fit its fare is refused and retried, and nothing is stored. A lost dispute cannot be booked once the payer's account is erased. Both need a migration to 4320 or 4347.
 - **Trail refunds.** A refund can be sent after a loss is recorded, because the credit path (4285) does not look at disputes.
 

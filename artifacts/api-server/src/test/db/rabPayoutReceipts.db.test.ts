@@ -32,7 +32,8 @@
  *      reverses its own posting
  *   P15 what the worker before this change could leave, with its events already marked done: a booking the row does not say,
  *      a failed payout still booked and still holding its charge. The next delivery, or running the payout again, settles it
- *   P16 a payout booking that Finance has already reversed by hand is not reversed a second time
+ *   P16 a payout booking that Finance has already reversed by hand is not reversed a second time, and a correction that
+ *      leaves the journal wrong is named and left alone
  *
  * Synthetic people and integer minor units. No provider, target or shared database is touched. Skips without
  * LOCAL_DB_URL exactly as the other db tests do. PAID_CHANGE_EVIDENCE names a folder for the before/after records.
@@ -44,7 +45,7 @@ import { randomUUID } from "node:crypto";
 import type { WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
-import { UNRESOLVED, reversalSql } from "../helpers/disputeFixture.ts";
+import { UNRESOLVED, pause, reversalSql } from "../helpers/disputeFixture.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
 type Buddy = Awaited<ReturnType<World["buddyBooking"]>>;
@@ -386,15 +387,28 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     assert.deepEqual([(await payout(id)).state, await payoutMoves(b), (await booked(b)).payable, atProcessor(b)], ["paid", [PAID], 0, 0]);
   });
 
-  it("P11 asked again while the provider still keeps the request, its refusal is the answer: the charge is free for the next plan", async () => {
+  it("P11 the answer was lost, and asking again is refused for the API key: the first request may have paid, and it did", async () => {
+    const b = await earned("p11c"), id = (await plan(b))!;
+    const doomed = await w.worker();
+    w.loseReply("requestPayout", "after");
+    await assert.rejects(run(id, doomed), WorkerGone);
+    const created = take();
+    w.distort((method, real) => method === "requestPayout" ? { status: "failed", provider: "fake", reason: "provider_error", retriable: false, detail: "the key was refused" } : real);
+    try { assert.deepEqual(await run(id), { payoutId: id, result: "retry_later:provider_error", unresolved: "payout_outcome_unknown" }); } finally { w.distort(null); }
+    assert.deepEqual([(await payout(id)).state, (await charge(b)).payout_id, await plan(b, 1)], ["planned", id, null], "its charge is not let go for another payout");
+    assert.deepEqual(await run(id), { payoutId: id, result: "requested" });
+    assert.deepEqual([(await payout(id)).payout_ref, atProcessor(b)], [JSON.parse(created[0]!.rawBody).data.payout.payoutRef, 0], "the payout the first request made");
+  });
+
+  it("P11 the request never arrived, and asking again is declined: the decline does not say so, so the payout stays open and keeps its charge", async () => {
     const b = await earned("p11b"), id = (await plan(b))!;
     const doomed = await w.worker();
     w.loseReply("requestPayout", "before");
     await assert.rejects(run(id, doomed), WorkerGone);
     w.processor.control.script.failNextPayout("at_request");
     const r = await run(id);
-    assert.ok(/^failed:/.test(r["result"]) && !("unresolved" in r), JSON.stringify(r));
-    assert.deepEqual([(await payout(id)).state, (await charge(b)).payout_id, atProcessor(b)], ["failed", null, NET]);
+    assert.ok(/^retry_later:/.test(r["result"]) && r["unresolved"] === "payout_outcome_unknown", JSON.stringify(r));
+    assert.deepEqual([(await payout(id)).state, (await charge(b)).payout_id, await plan(b, 1), atProcessor(b), await named(id)], ["planned", id, null, NET, ["payout_outcome_unknown"]]);
   });
 
   it("P12 four workers deliver a loss and a paid payout at once, twice each, beside two that run the payout again", async () => {
@@ -402,7 +416,11 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     await hear(await advance(id));
     const paid = await advance(id), lost = lose(await charge(b));
     const workers = await Promise.all(Array.from({ length: 4 }, () => w.worker()));
-    const answers = await Promise.all([...workers.map((x, n) => hear(n % 2 ? paid : lost, x)), ...workers.map((x, n) => hear(n % 2 ? restated(paid) : restated2(lost), x)), run(id, workers[0]), run(id, workers[1])]);
+    // Both reports book on the Buddy's account. Nobody gets past it until workers holding both of them have arrived.
+    const lock = await pause(w.db, "payment_accounts", await payableAccount(b));
+    const all = Promise.all([...workers.map((x, n) => hear(n % 2 ? paid : lost, x)), ...workers.map((x, n) => hear(n % 2 ? restated(paid) : restated2(lost), x)), run(id, workers[0]), run(id, workers[1])]);
+    try { await lock.waiting(3); } finally { await lock.resume(); }
+    const answers = await all;
     // Whatever was asked again is asked again, as the provider does for every event it was not thanked for.
     for (const d of [lost, paid]) await hear(d);
     const moves = await payoutMoves(b), row = await payout(id), booked_ = await booked(b);
@@ -438,19 +456,12 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     await hear(await advance(id));
     const paid = await advance(id), failed = restated(await advance(id), { state: "failed" });
     const booking = await w.worker(), other = await w.worker();
-    await w.db.query("BEGIN");
-    let first: Promise<[number, string | null]>;
+    const lock = await pause(w.db, "payment_accounts", await payableAccount(b));
+    const first = hear(paid, booking);
     try {
-      await w.db.query("SELECT 1 FROM public.payment_accounts WHERE id=$1 FOR UPDATE", [await payableAccount(b)]);
-      first = hear(paid, booking);
-      for (let i = 0; ; i++) {
-        await w.db.query("SELECT pg_stat_clear_snapshot()");
-        if (Number(await w.one("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()")) > 0) break;
-        assert.ok(i < 400, "the first worker waits inside its posting");
-        await new Promise((r) => setTimeout(r, 25));
-      }
+      await lock.waiting(1);
       assert.deepEqual([await hear(failed, other), (await payout(id)).state, await payoutMoves(b), (await charge(b)).payout_id], [[200, "applied"], "failed", [], null], "the second finds nothing to reverse");
-    } finally { await w.db.query("COMMIT"); }
+    } finally { await lock.resume(); }
     assert.deepEqual(await first, [200, "applied"]);
     assert.deepEqual([(await payout(id)).state, await payoutMoves(b), (await booked(b)).payable, atProcessor(b), (await charge(b)).payout_id], ["failed", [PAID, BACK], NET, NET, null]);
   });
@@ -516,5 +527,18 @@ describe("a Buddy payout's reports and a lost dispute, over real restarts", { sk
     await hear(await advance(other)); await hear(await advance(other));
     await w.db.query(reversalSql("'rabpayout:'||$1::text||':paid'"), [other]);
     assert.deepEqual([await run(other), await named(other)], [{ payoutId: other, result: "skipped_paid", unresolved: "payout_paid_not_booked" }, ["payout_paid_not_booked"]]);
+    // Finance takes its own reversal back: the booking stands again, and the bank's return is booked against it.
+    await w.db.query(reversalSql("'fixture:'||(SELECT id FROM public.payment_transactions WHERE idempotency_key='rabpayout:'||$1::text||':paid')"), [other]);
+    assert.deepEqual([(await booked(c)).payable, await run(other), await named(other)], [0, { payoutId: other, result: "skipped_paid" }, []]);
+  });
+
+  it("P16 an ended payout whose return was also reversed by hand, or booked twice, is named and left to a person", async () => {
+    const undo = (id: string, which: "paid" | "returned") => w.db.query(reversalSql(`'rabpayout:'||$1::text||':${which}'`), [id]);
+    for (const [name, which, payable, finding] of [["p16c", "returned", 0, "payout_ended_not_reversed"], ["p16d", "paid", 2 * NET, "payout_return_not_owed"]] as const) {
+      const { b, id } = await leftFailed(name);
+      assert.deepEqual([await run(id), (await booked(b)).payable], [{ payoutId: id, result: "skipped_failed" }, NET]);
+      await undo(id, which);
+      for (let n = 0; n < 2; n++) assert.deepEqual([await run(id), (await booked(b)).payable, await named(id)], [{ payoutId: id, result: "skipped_failed", unresolved: "payout_not_settled" }, payable, [finding]]);
+    }
   });
 });
