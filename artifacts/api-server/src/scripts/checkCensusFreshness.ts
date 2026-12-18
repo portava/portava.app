@@ -4860,6 +4860,17 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "travel-buddy-standalone/src/components/discovery/__tests__/ForYouTab.cachedPartial.component.test.tsx",
     // census-discovery §127 (wave W, lane w-trust-modlink): DV-83 C rests on the shared Overpass rule discovery.ts now delegates to (#689).
     "artifacts/api-server/src/lib/overpassAnswer.ts",
+    "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts",
+    "artifacts/api-server/src/test/livePulseImpressions.test.ts",
+    "travel-buddy-standalone/src/components/LivePulseCard.tsx",
+    "travel-buddy-standalone/src/components/LivePulseRail.tsx",
+    "travel-buddy-standalone/src/components/__tests__/LivePulseCard.buttons.component.test.tsx",
+    "travel-buddy-standalone/src/components/__tests__/LivePulseCard.planHandoff.component.test.tsx",
+    "travel-buddy-standalone/src/components/discovery/VisibleRecommendation.tsx",
+    "travel-buddy-standalone/src/features/eventMenu/__tests__/visibilityOwner.component.test.tsx",
+    "travel-buddy-standalone/src/hooks/useLivePulse.ts",
+    "travel-buddy-standalone/src/services/livePulse.ts",
+    "travel-buddy-standalone/src/services/pendingVisibleEvidence.ts",
   ],
   // ── ADDED 2026-09-15: census-passport joins the CHECKABLE set ──────────────
   //
@@ -4963,6 +4974,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // Migrations a row cites as the storage its verdict turns on.
     "artifacts/api-server/src/migrations/0166_feature_flags_reconcile.sql",
     "artifacts/api-server/src/migrations/0198_place_contributor_stamps.sql",
+    "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql",
     "artifacts/api-server/src/migrations/20260730_compass_intelligence_graph.sql",
     "artifacts/api-server/src/migrations/2290_intelligence_graph_node_kinds.sql",
     "artifacts/api-server/src/migrations/2309_passport_stamp_type_vocabulary.sql",
