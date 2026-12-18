@@ -116,8 +116,10 @@ describe('toast and activity center entry', () => {
   it('dismisses the notification independently of opening the request', async () => {
     // Jest has no native animation driver. Complete the transitions on JS.
     const timing = Animated.timing;
-    jest.spyOn(Animated, 'spring').mockImplementation((value, config) =>
-      timing(value, { toValue: config.toValue, duration: 0, useNativeDriver: false }));
+    jest.spyOn(Animated, 'spring').mockImplementation((value, config) => {
+      if (typeof config.toValue !== 'number') throw new Error('Expected a numeric toast position');
+      return timing(value, { toValue: config.toValue, duration: 0, useNativeDriver: false });
+    });
     jest.spyOn(Animated, 'timing').mockImplementation((value, config) =>
       timing(value, { ...config, duration: 0, useNativeDriver: false }));
     jest.useFakeTimers();
