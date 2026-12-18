@@ -1,0 +1,106 @@
+# Runs the existing database suites of both trees on replayed databases: the clean
+# order as the control, then both mixed orders. No secrets, no shared database.
+# Evidence and method: docs/qualification/migration-crosswalk-dec18/README.md
+name: Migration crosswalk suites
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/rc-migration-crosswalk']
+    paths:
+      - '.github/workflows/migration-crosswalk-suites.yml'
+      - 'docs/qualification/migration-crosswalk-dec18/*suite*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-crosswalk-suites-${{ github.sha }}
+
+env:
+  PR827_SHA: 6417cb3cceb2af4a8c5bdc19c330153d2cf5c524
+  CROSSWALK: docs/qualification/migration-crosswalk-dec18
+
+jobs:
+  # The release branch's own database suites, run on the clean replay (control) and
+  # on both mixed histories; then the suites only PR 827 has, with PR 827 as control.
+  suites:
+    name: ${{ matrix.tree }} suites on ${{ matrix.arm }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tree: release, arm: release }
+          - { tree: release, arm: shared-ci }
+          - { tree: release, arm: pr827-first }
+          - { tree: pr827, arm: pr827 }
+          - { tree: pr827, arm: shared-ci }
+          - { tree: pr827, arm: pr827-first }
+    env:
+      OUT: ${{ github.workspace }}/crosswalk-out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.PR827_SHA }}
+          path: pr827
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install PostgreSQL 16, PostgREST and the API workspace
+        shell: bash
+        env:
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-16 postgresql-16-postgis-3 postgresql-16-cron >/dev/null &
+          apt=$!
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 120 -o "$RUNNER_TEMP/postgrest.tar.xz" \
+            https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz
+          echo "b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac  $RUNNER_TEMP/postgrest.tar.xz" | sha256sum --check --strict
+          tar -xJf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP" postgrest
+          echo "TRIPS_LOCAL_POSTGREST=$RUNNER_TEMP/postgrest" >> "$GITHUB_ENV"
+          corepack enable
+          dir=.; if [ "$TREE" = pr827 ]; then dir=pr827; fi
+          (cd "$dir" && pnpm install --frozen-lockfile --filter '@workspace/api-server...' 2>&1 | tail -3)
+          wait $apt
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+      - name: Run the suites
+        shell: bash
+        run: bash "$CROSSWALK/run-suites.sh" "${{ matrix.arm }}" "${{ matrix.tree }}" 4
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: suites-${{ matrix.tree }}-${{ matrix.arm }}
+          path: crosswalk-out
+          if-no-files-found: error
+          retention-days: 30
+
+  verdict:
+    name: compare the suites
+    needs: suites
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/qualification/migration-crosswalk-dec18
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: suites-*
+          path: out
+          merge-multiple: true
+      - run: node "$CROSSWALK/compare-suites.mjs" --in out
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: suites-comparison
+          path: out/suites/comparison.*
+          retention-days: 30

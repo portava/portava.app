@@ -83,3 +83,26 @@ SET LOCAL ROLE service_role;
 INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ('00000000-0000-4000-a000-00000000000b','00000000-0000-4000-a000-00000000000a') RETURNING 'stored';
 -- check: deleting an account's profile under every trigger
 DELETE FROM public.profiles WHERE id='00000000-0000-4000-a000-00000000000c' RETURNING 'deleted';
+-- check: PR 827's webhook write of a dispute (state without evidence)
+UPDATE public.rent_buddy_booking_payments SET state='disputed', failure_reason='dispute opened' WHERE id='00000000-0000-4000-bd00-000000000001' RETURNING state;
+-- check: PR 827 claims a payout the release worker already marked as sent without an answer
+INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,failure_code,created_at,updated_at)
+VALUES ('00000000-0000-4000-bc00-000000000009','00000000-0000-4000-bb00-000000000001','fixture','2026-08','USD',500,'planned','cw-payout-9','cw','no_answer_recorded',now()-interval '3 days','2026-12-15');
+SELECT public.claim_rent_buddy_payout_dispatch('00000000-0000-4000-bc00-000000000009','2026-12-15');
+-- check: the release payout planner meets a booking whose commission PR 827 holds
+SET LOCAL session_replication_role = replica;
+UPDATE public.rent_buddy_bookings SET hold_booking_commission=true WHERE id='00000000-0000-4000-b800-000000000002';
+SET LOCAL session_replication_role = origin;
+INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,booking_payment_ids)
+VALUES ('00000000-0000-4000-bc00-000000000008','00000000-0000-4000-bb00-000000000001','fixture','2026-07','USD',500,'planned','cw-payout-8','cw',ARRAY['00000000-0000-4000-bd00-000000000001'::uuid]) RETURNING state;
+-- check: commission recognition reads Finance's settlement hold
+SELECT prosrc LIKE '%rab_settlement_hold%' FROM pg_proc WHERE oid='public.reconcile_verified_booking_commission(uuid)'::regprocedure;
+-- check: a mention notice keeps a deleted author's id (rows left naming them)
+INSERT INTO public.tags(source_type,source_id,tagger_id,tagged_user_id,status) VALUES ('post','00000000-0000-4000-b400-000000000005','00000000-0000-4000-a000-00000000000d','00000000-0000-4000-a000-00000000000b','approved');
+INSERT INTO public.notifications(user_id,actor_id,category,event_type,title,body,source_type,source_id) VALUES ('00000000-0000-4000-a000-00000000000b','00000000-0000-4000-a000-00000000000d','pulse','pulse.user_tagged','cw-del','b','post','00000000-0000-4000-b400-000000000005');
+DELETE FROM public.profiles WHERE id='00000000-0000-4000-a000-00000000000d';
+SELECT count(*) FROM public.notifications WHERE actor_id='00000000-0000-4000-a000-00000000000d';
+-- check: a deleted host's tour photo receipt still names them (rows left)
+INSERT INTO public.rent_buddy_landmark_photos(id,owner_id,package_id,ready) VALUES ('00000000-0000-4000-c100-000000000001','00000000-0000-4000-a000-00000000000c','00000000-0000-4000-b700-000000000001',true);
+DELETE FROM auth.users WHERE id='00000000-0000-4000-a000-00000000000c';
+SELECT count(*) FROM public.rent_buddy_landmark_photos WHERE owner_id='00000000-0000-4000-a000-00000000000c';

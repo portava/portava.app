@@ -15,8 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: migration-crosswalk-${{ github.ref }}
-  cancel-in-progress: true
+  group: migration-crosswalk-${{ github.sha }}
 
 env:
   PR827_SHA: 6417cb3cceb2af4a8c5bdc19c330153d2cf5c524
@@ -44,6 +43,7 @@ jobs:
             artifacts/api-server/baseline
             artifacts/api-server/scripts/local-db
             artifacts/api-server/src/migrations
+            db/rollback
             docs/qualification/migration-crosswalk-dec18
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
@@ -67,8 +67,8 @@ jobs:
           wait $!
           echo "/usr/lib/postgresql/$PG/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # Four clusters, each from its own initdb. No arm copies another's database.
-      - name: Replay all four orders, each on its own new cluster
+      # Five clusters, each from its own initdb. No arm copies another's database.
+      - name: Replay all five orders, each on its own new cluster
         shell: bash
         run: |
           set -uo pipefail
@@ -78,99 +78,19 @@ jobs:
           bash "$CROSSWALK/run-arm.sh" pr827 54332 > "$OUT/logs/pr827.log" 2>&1 & pids+=($!)
           bash "$CROSSWALK/run-arm.sh" pr827-first 54333 > "$OUT/logs/pr827-first.log" 2>&1 & pids+=($!)
           bash "$CROSSWALK/run-arm.sh" shared-ci 54334 > "$OUT/logs/shared-ci.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" release-first 54335 > "$OUT/logs/release-first.log" 2>&1 & pids+=($!)
           rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
           tail -n 12 "$OUT"/logs/*.log
           exit $rc
-      - name: Compare the four results
+      - name: Compare the five results
         shell: bash
-        run: node "$CROSSWALK/compare.mjs" --in "$OUT" --out "$OUT/comparison"
+        run: |
+          node "$CROSSWALK/compare.mjs" --in "$OUT" --out "$OUT/comparison"
+          node "$CROSSWALK/make-verifier.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" | diff -q - "$CROSSWALK/verify-target.sql"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
           name: crosswalk-pg${{ matrix.pg }}
           path: crosswalk-out
           if-no-files-found: error
-          retention-days: 30
-
-  # The release branch's own database suites, run on the clean replay (control) and
-  # on both mixed histories; then the suites only PR 827 has, with PR 827 as control.
-  suites:
-    name: ${{ matrix.tree }} suites on ${{ matrix.arm }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { tree: release, arm: release }
-          - { tree: release, arm: shared-ci }
-          - { tree: release, arm: pr827-first }
-          - { tree: pr827, arm: pr827 }
-          - { tree: pr827, arm: shared-ci }
-          - { tree: pr827, arm: pr827-first }
-    env:
-      OUT: ${{ github.workspace }}/crosswalk-out
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ env.PR827_SHA }}
-          path: pr827
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install PostgreSQL 16, PostgREST and the API workspace
-        shell: bash
-        env:
-          TREE: ${{ matrix.tree }}
-        run: |
-          set -euo pipefail
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
-          sudo apt-get install -y -qq postgresql-16 postgresql-16-postgis-3 postgresql-16-cron >/dev/null &
-          apt=$!
-          curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 120 -o "$RUNNER_TEMP/postgrest.tar.xz" \
-            https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz
-          echo "b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac  $RUNNER_TEMP/postgrest.tar.xz" | sha256sum --check --strict
-          tar -xJf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP" postgrest
-          echo "TRIPS_LOCAL_POSTGREST=$RUNNER_TEMP/postgrest" >> "$GITHUB_ENV"
-          corepack enable
-          dir=.; if [ "$TREE" = pr827 ]; then dir=pr827; fi
-          (cd "$dir" && pnpm install --frozen-lockfile --filter '@workspace/api-server...' 2>&1 | tail -3)
-          wait $apt
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-      - name: Run the suites
-        shell: bash
-        run: bash "$CROSSWALK/run-suites.sh" "${{ matrix.arm }}" "${{ matrix.tree }}" 4
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
-        with:
-          name: suites-${{ matrix.tree }}-${{ matrix.arm }}
-          path: crosswalk-out
-          if-no-files-found: error
-          retention-days: 30
-
-  verdict:
-    name: compare the suites
-    needs: suites
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: docs/qualification/migration-crosswalk-dec18
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: suites-*
-          path: out
-          merge-multiple: true
-      - run: node "$CROSSWALK/compare-suites.mjs" --in out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: suites-comparison
-          path: out/suites/comparison.*
           retention-days: 30

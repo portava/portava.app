@@ -10,7 +10,7 @@
 // scripts/src/apply-migrations.ts. Only the transport differs: psql, not the
 // Supabase Management API. It refuses any host other than this machine.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -33,6 +33,9 @@ const ARMS = {
   release: [release()],
   pr827: [{ tree: 'pr827', keep: () => true }],
   'pr827-first': [{ tree: 'pr827', keep: () => true }, release()],
+  // The order a merged tree can use on a target that has neither history: the planner
+  // refuses both 4075s and both 4076s while all four are pending.
+  'release-first': [release(), { tree: 'pr827', keep: () => true }],
   'shared-ci': [release(throughDec15), { tree: 'pr827', keep: () => true }, release()],
 };
 if (!ARMS[arm]) die(`unknown arm "${arm}"; expected ${Object.keys(ARMS).join(', ')}`);
@@ -122,7 +125,10 @@ function probes() {
   return out;
 }
 
+const VERIFY = existsSync(join(HERE, 'verify-target.sql')) ? readFileSync(join(HERE, 'verify-target.sql'), 'utf8') : null;
+const verify = () => psql(VERIFY);
 function snapshot(label) {
+  if (VERIFY) writeFileSync(join(OUT, `verify-${label}.txt`), verify());
   writeFileSync(join(OUT, `probes-${label}.json`), JSON.stringify(probes(), null, 1));
   const text = catalogText(true);
   writeFileSync(join(OUT, `catalog-${label}.tsv`), text);
@@ -195,12 +201,59 @@ for (const [i, stage] of ARMS[arm].entries()) {
 }
 result.completed = !failed;
 save();
+const attempt = (sql) => { try { return psql(`BEGIN;\n${sql}\nROLLBACK;`, ['-v', 'VERBOSITY=verbose']).trim().split('\n').join(' / '); } catch (e) { return `error ${/ERROR:\s+(.*?)(?= \| |$)/.exec(e.message)?.[1] ?? e.message}`; } };
+const checksWith = (before) => Object.fromEntries(blocks('scenarios.sql', 'check').map(([name, sql]) => [name, attempt(`${before}\n${sql}`)]));
 if (withFixture) {
-  const checks = {};
-  for (const [name, sql] of blocks('scenarios.sql', 'check')) {
-    try { checks[name] = psql(`BEGIN;\n${sql}\nROLLBACK;`, ['-v', 'VERBOSITY=verbose']).trim().split('\n').join(' / '); } catch (e) { checks[name] = `error ${/ERROR:\s+(.*?)(?= \| |$)/.exec(e.message)?.[1] ?? e.message}`; }
+  const plain = checksWith('');
+  writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(plain, null, 1));
+  // Each proposal is applied inside the same rolled-back transaction as the check.
+  const proposals = {};
+  const dir = join(HERE, 'proposals');
+  if (arm !== 'release' && arm !== 'pr827' && existsSync(dir)) for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
+    const sql = readFileSync(join(dir, f), 'utf8');
+    const applies = attempt(`${sql}\n${sql}\nSELECT 'applies, and applies again';`);
+    const after = checksWith(sql);
+    proposals[f] = { applies, checksChanged: Object.fromEntries(Object.entries(after).filter(([k, v]) => plain[k] !== v).map(([k, v]) => [k, { before: plain[k], after: v }])) };
+    if (!applies.startsWith('error')) {
+      const catalog = CATALOG.replace(/^SET default_transaction_read_only.*$/m, '');
+      const now = catalogMap(psql(`BEGIN;\n${sql}\n${catalog}\nROLLBACK;`, ['-v', 'full=false']));
+      proposals[f].factsChanged = changes(prior, now);
+    }
   }
-  writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(checks, null, 1));
+  writeFileSync(join(OUT, 'proposals.json'), JSON.stringify(proposals, null, 1));
+}
+// The verifier must notice tampering. Each change is undone before the next.
+if (VERIFY && result.completed && arm === 'shared-ci') {
+  const verdict = () => { const t = verify().trim().split('\n'); return { result: t.at(-1), stops: t.filter((l) => l.startsWith('STOP')) }; };
+  const ledger = 'public.schema_migration_ledger';
+  const tamper = { untouched: verdict() };
+  for (const [name, change, undo] of [
+    ['a receipt whose checksum differs', `UPDATE ${ledger} SET checksum = repeat('0', 64) WHERE filename LIKE '4046!_%' ESCAPE '!'`, () => `UPDATE ${ledger} SET checksum = ${quote(checksumOf(readFileSync(join(dirs.pr827, common.length && listMigrationFiles(dirs.pr827).find((f) => f.startsWith('4046_'))), 'utf8')))} WHERE filename LIKE '4046!_%' ESCAPE '!'`],
+    ['a receipt from an unknown branch', `INSERT INTO ${ledger}(filename, checksum, applied_by) VALUES ('4365_unknown.sql', repeat('1', 64), 'manual')`, () => `DELETE FROM ${ledger} WHERE filename = '4365_unknown.sql'`],
+    ['a disabled trigger', 'ALTER TABLE public.notifications DISABLE TRIGGER mention_notice_consent', () => 'ALTER TABLE public.notifications ENABLE TRIGGER mention_notice_consent'],
+    ['a grant changed outside the ledger', 'REVOKE SELECT ON public.recommendations FROM service_role', () => 'GRANT SELECT ON public.recommendations TO service_role'],
+    ['a PR 827 feature switched on', `UPDATE public.feature_flags SET enabled = true WHERE flag = 'rab_verified_booking_commission'`, () => `UPDATE public.feature_flags SET enabled = false WHERE flag = 'rab_verified_booking_commission'`],
+  ]) { psql(`${change};`); const v = verdict(); tamper[name] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo()};`); }
+  tamper['after undoing every change'] = verdict();
+  writeFileSync(join(OUT, 'verifier-tamper.json'), JSON.stringify(tamper, null, 1));
+  for (const [k, v] of Object.entries(tamper)) if (v.noticed && !v.noticed.length) { console.error(`::error::verify-target.sql did not notice ${k}`); process.exitCode = 1; }
+}
+// Rehearse the repository's own rollback files for the 65 pending files, newest first.
+if (result.completed && arm === 'shared-ci') {
+  const dir = resolve(MIGRATIONS_DIR, '../../../../db/rollback');
+  const scripts = readdirSync(dir).filter((f) => f.endsWith('-rollback.sql'));
+  const before = catalogMap(readFileSync(join(OUT, 'catalog-2-pr827.tsv'), 'utf8'));
+  const steps = [];
+  for (const f of [...result.stages[2].pending].reverse()) {
+    const script = scripts.find((s) => s.includes(`-${f.slice(0, 4)}-`));
+    if (!script) { steps.push({ file: f, rollback: null }); continue; }
+    const t = readFileSync(join(dir, script), 'utf8');
+    try { psql(t); steps.push({ file: f, rollback: script, outcome: 'ran' }); } catch (e) { steps.push({ file: f, rollback: script, outcome: e.message }); }
+  }
+  const left = changes(before, catalogMap(catalogText(true)));
+  const stillThere = new Set(ledgerRows().map((r) => r.filename));
+  writeFileSync(join(OUT, 'rollback-rehearsal.json'), JSON.stringify({ steps, receiptsLeft: result.stages[2].pending.filter((f) => stillThere.has(f)).length, factsThatDidNotReturn: left }, null, 1));
+  console.log(`rollback rehearsal: ${steps.filter((s) => s.outcome === 'ran').length} ran, ${steps.filter((s) => s.rollback && s.outcome !== 'ran').length} refused, ${steps.filter((s) => !s.rollback).length} have no script; ${left.length} facts differ from before the 65 files`);
 }
 console.log(`${arm}: ${failed ? 'STOPPED' : 'completed'}; ${files.filter((f) => f.status === 'applied').length} files applied`);
 // A stop is a finding about the ordering, not a harness failure; compare.mjs decides.
