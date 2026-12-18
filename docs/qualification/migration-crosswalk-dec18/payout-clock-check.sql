@@ -55,8 +55,8 @@ BEGIN
   END;
 END $test$;
 -- Three cases proposal F does NOT solve. Each shows today's outcome with F applied, as the
--- release worker writes it: it marks a plan before sending, and clears the mark when the
--- provider says it never took the request, for example after a 429. When a later version
+-- release worker writes it: it marks a plan before sending, and clears the mark when nothing
+-- was sent after all, for example when the provider answers 429. When a later version
 -- closes one of them, its line fails here and the proposal's text must change with it.
 DO $gaps$
 DECLARE
@@ -96,8 +96,8 @@ BEGIN
   END;
   IF public.claim_rent_buddy_payout_dispatch(stuck,had) IS DISTINCT FROM 'dispatch_window_expired' THEN RAISE EXCEPTION 'case 2 is closed: PR 827 can send it'; END IF;
 
-  -- 3. Overpaid. 4386 checks the person's balance only when a worker writes the mark. F writes it
-  -- for PR 827's claim after that check has run, so a claim no balance covers goes through.
+  -- 3. Overpaid. This person owes money. 4386 refuses a payout that was not reduced by it, but only
+  -- when a worker writes the mark. F writes it for PR 827's claim after that check has run.
   IF public.rab_payout_balance(party,'USD',NULL) >= 0 THEN RAISE EXCEPTION 'case 3: the fixture has no debt to show'; END IF;
   INSERT INTO public.rent_buddy_monthly_payouts
     (id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,created_at,updated_at)

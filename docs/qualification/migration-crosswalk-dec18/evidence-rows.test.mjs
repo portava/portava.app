@@ -31,6 +31,14 @@ test('a new or vanished STOP is a difference, and the time of a run is not', () 
   assert.deepEqual(changed(controlRows('shared-ci', { x: { noticed: ['STOP | a'], result: 'RESULT | STOP' } }), controlRows('shared-ci', { x: { noticed: [], result: 'RESULT | STOP' } })), [0, 1]);
 });
 
+test('a role that cannot read the receipts is recorded by what it could not read, not by every trigger it then finds unexpected', () => {
+  const ledger = 'STOP | ledger is fully visible to this role | 0 receipts', rows = 'STOP | rows: disputed payments without evidence | this role cannot count them';
+  const control = (...noticed) => controlRows('shared-ci', { blind: { noticed, result: `RESULT | STOP | ${noticed.length} stop, 0 review` } }).map((r) => r[2]);
+  assert.deepEqual(control(ledger, 'STOP | trigger present, but the receipts say it should not be | x on public.y (no recorded file)', rows), [ledger, rows, 'RESULT | STOP | count left out']);
+  // Without that first line nothing is left out.
+  assert.equal(control('STOP | trigger is disabled | x on public.y', rows).length, 3);
+});
+
 test('a repeated line that appears once less is a difference', () => {
   assert.deepEqual(differences('a\na\nb', 'a\nb'), { added: [], gone: ['a'] });
 });

@@ -9,17 +9,17 @@
 -- F makes either mark set the other, and refuses a send after 23 hours from any server.
 --
 -- What it leaves open, shown by payout-clock-check.sql with F applied:
--- 1. Unsafe. Release clears its mark when the provider never took the first request, for
---    example after a 429. The clock stays. A later claim through 4082 leaves that clock as it is,
---    so F writes no mark. If that request loses its reply, release reads a payout that was
+-- 1. Unsafe. Release clears its mark when nothing was sent after all: the provider answered
+--    429, for example, or a payment changed just before sending. The clock stays. A later
+--    claim through 4082 leaves that clock as it is, so F writes no mark. If that request loses its reply, release reads a payout that was
 --    never sent: it can be held or refunded, and a later refusal is taken as final and
 --    frees the charges for another payout.
 -- 2. Stuck. After the same clearing, 23 hours later F refuses release's mark for good and 4082
 --    refuses its claim. The worker reports only write_failed, and Finance cannot settle the
 --    payout because that needs the mark. verify-target.sql counts the row as a STOP.
--- 3. Overpaid. 4386 checks the person's balance when a worker writes the mark. For a claim
---    through 4082, F writes the mark after that check has run, so a payout that the balance
---    no longer covers goes out.
+-- 3. Overpaid. When a worker writes the mark, 4386 refuses a payout that was not adjusted for
+--    what the person owes. For a claim through 4082, F writes the mark after that check has
+--    run, so the payout goes out in full. (Without F nothing is checked there either.)
 --
 -- Other costs. 4082 gave every payout that was planned or held when it ran a clock starting
 -- at its creation. With F release cannot send those once they are 23 hours old, and a person

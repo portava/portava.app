@@ -1,56 +1,57 @@
-suites,order,file,test,finding
-pr827,shared-ci,discoveryRequestEventClock.db.test.ts,"withholds raw and direct legacy-purge access, and refuses corrupt scope or retention settings",D1
-pr827,shared-ci,discoveryRequestEventClock.db.test.ts,fails closed for a missing or cross-dataset scope and keeps raw identities and deletes out of service access,D1
-pr827,shared-ci,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,D1
-pr827,shared-ci,trailRetentionBoundaries.db.test.ts,"4066 applies the display, decision and audit cutoffs before a purge and preserves held evidence",D1
-pr827,shared-ci,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6
-pr827,pr827-first,discoveryRequestEventClock.db.test.ts,"withholds raw and direct legacy-purge access, and refuses corrupt scope or retention settings",D1
-pr827,pr827-first,discoveryRequestEventClock.db.test.ts,fails closed for a missing or cross-dataset scope and keeps raw identities and deletes out of service access,D1
-pr827,pr827-first,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,D1
-pr827,pr827-first,trailRetentionBoundaries.db.test.ts,"4066 applies the display, decision and audit cutoffs before a purge and preserves held evidence",D1
-pr827,pr827-first,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6
-pr827,shared-ci+acdef,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6
-release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,"G3-0 — 3363 is in force on all three tables, and every column is classified once",N16
-release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,"G3-1 — anon, a stranger and the owner are refused every withheld column: selected, filtered on, or through *",N16
-release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,"G3-2 — exactly the granted columns stay readable, and each row policy admits and refuses the same rows",N16
-release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,"G3-3 — no write path moved: every non-SELECT privilege is unchanged, and the owner's writes still pass their policies",N16
-release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,G3-5 — the rollback restores the prior SELECT grants exactly and deletes 3363's ledger row; 3363 re-applies identically,N16
-release,shared-ci,postMediaWriteBoundary.db.test.ts,"G5-0 — 3365 is in force: anon writes nothing, authenticated writes only 2158's descriptor columns",N16
-release,shared-ci,postMediaWriteBoundary.db.test.ts,G5-4 — SELECT and the policies are untouched on both shapes,N16
-release,shared-ci,postMediaWriteBoundary.db.test.ts,G5-5 — the rollback round-trips byte-identically on both shapes and deletes the ledger row; on the tree 3365 is a no-op,N16
-release,shared-ci,postconditionAmendments.db.test.ts,"2151_passport_postcards_write_boundary.sql:107 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16
-release,shared-ci,postconditionAmendments.db.test.ts,"2158_post_media_write_boundary.sql:34 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16
-release,shared-ci,postsClientColumnGrants.db.test.ts,"G1-2 — every column a client-role reader uses is still readable, and post_media's policies still work",N16
-release,shared-ci,postsReleaseTimingColumns.db.test.ts,"R2 — exactly the kept columns are readable (one probe per column), and all of them in one SELECT, by anon, a stranger and the author; post_media's policies still work",N16
-release,shared-ci,clientSequencePrivileges.db.test.ts,SQ4: telegraph_report_evidence grants client DML before 3503 and none after; service_role keeps it,N16
-release,shared-ci,discoveryRlsExplicitPolicies.db.test.ts,"R0. the catalogue: each operation is a kept path or an explicit restrictive deny, for both client roles",N16
-release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,"G3-0 — 3363 is in force on all three tables, and every column is classified once",N16
-release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,"G3-1 — anon, a stranger and the owner are refused every withheld column: selected, filtered on, or through *",N16
-release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,"G3-2 — exactly the granted columns stay readable, and each row policy admits and refuses the same rows",N16
-release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,"G3-3 — no write path moved: every non-SELECT privilege is unchanged, and the owner's writes still pass their policies",N16
-release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,G3-5 — the rollback restores the prior SELECT grants exactly and deletes 3363's ledger row; 3363 re-applies identically,N16
-release,pr827-first,postMediaWriteBoundary.db.test.ts,"G5-0 — 3365 is in force: anon writes nothing, authenticated writes only 2158's descriptor columns",N16
-release,pr827-first,postMediaWriteBoundary.db.test.ts,G5-4 — SELECT and the policies are untouched on both shapes,N16
-release,pr827-first,postMediaWriteBoundary.db.test.ts,G5-5 — the rollback round-trips byte-identically on both shapes and deletes the ledger row; on the tree 3365 is a no-op,N16
-release,pr827-first,postconditionAmendments.db.test.ts,"2151_passport_postcards_write_boundary.sql:107 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16
-release,pr827-first,postconditionAmendments.db.test.ts,"2158_post_media_write_boundary.sql:34 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16
-release,pr827-first,postsClientColumnGrants.db.test.ts,"G1-2 — every column a client-role reader uses is still readable, and post_media's policies still work",N16
-release,pr827-first,postsReleaseTimingColumns.db.test.ts,"R2 — exactly the kept columns are readable (one probe per column), and all of them in one SELECT, by anon, a stranger and the author; post_media's policies still work",N16
-release,pr827-first,clientSequencePrivileges.db.test.ts,SQ4: telegraph_report_evidence grants client DML before 3503 and none after; service_role keeps it,N16
-release,pr827-first,discoveryRlsExplicitPolicies.db.test.ts,"R0. the catalogue: each operation is a kept path or an explicit restrictive deny, for both client roles",N16
-release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,"G3-0 — 3363 is in force on all three tables, and every column is classified once",N16
-release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,"G3-1 — anon, a stranger and the owner are refused every withheld column: selected, filtered on, or through *",N16
-release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,"G3-2 — exactly the granted columns stay readable, and each row policy admits and refuses the same rows",N16
-release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,"G3-3 — no write path moved: every non-SELECT privilege is unchanged, and the owner's writes still pass their policies",N16
-release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,G3-5 — the rollback restores the prior SELECT grants exactly and deletes 3363's ledger row; 3363 re-applies identically,N16
-release,shared-ci+acdef,postMediaWriteBoundary.db.test.ts,"G5-0 — 3365 is in force: anon writes nothing, authenticated writes only 2158's descriptor columns",N16
-release,shared-ci+acdef,postMediaWriteBoundary.db.test.ts,G5-4 — SELECT and the policies are untouched on both shapes,N16
-release,shared-ci+acdef,postMediaWriteBoundary.db.test.ts,G5-5 — the rollback round-trips byte-identically on both shapes and deletes the ledger row; on the tree 3365 is a no-op,N16
-release,shared-ci+acdef,postconditionAmendments.db.test.ts,"2151_passport_postcards_write_boundary.sql:107 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16
-release,shared-ci+acdef,postconditionAmendments.db.test.ts,"2158_post_media_write_boundary.sql:34 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16
-release,shared-ci+acdef,postsClientColumnGrants.db.test.ts,"G1-2 — every column a client-role reader uses is still readable, and post_media's policies still work",N16
-release,shared-ci+acdef,postsReleaseTimingColumns.db.test.ts,"R2 — exactly the kept columns are readable (one probe per column), and all of them in one SELECT, by anon, a stranger and the author; post_media's policies still work",N16
-release,shared-ci+acdef,serviceGrantRepair.db.test.ts,4383 repairs the CI grant gaps and leaves the existing ACLs intact on replay,D1
-release,shared-ci+acdef,clientSequencePrivileges.db.test.ts,SQ4: telegraph_report_evidence grants client DML before 3503 and none after; service_role keeps it,N16
-release,shared-ci+acdef,discoveryRlsExplicitPolicies.db.test.ts,"R0. the catalogue: each operation is a kept path or an explicit restrictive deny, for both client roles",N16
-release,shared-ci+acdef,discoveryRlsExplicitPolicies.db.test.ts,"R6. the server's path (service_role) performs every operation its privileges allow, on every table",D1
+suites,order,file,test,finding,error
+pr827,shared-ci,discoveryRequestEventClock.db.test.ts,"withholds raw and direct legacy-purge access, and refuses corrupt scope or retention settings",D1,"Expected ""actual"" to be strictly unequal to: 0"
+pr827,shared-ci,discoveryRequestEventClock.db.test.ts,fails closed for a missing or cross-dataset scope and keeps raw identities and deletes out of service access,D1,"Expected ""actual"" to be strictly unequal to: 0"
+pr827,shared-ci,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,D1; N6,inline_code_block line 15 at ASSERT
+pr827,shared-ci,trailRetentionBoundaries.db.test.ts,"4066 applies the display, decision and audit cutoffs before a purge and preserves held evidence",D1,inline_code_block line 17 at ASSERT
+pr827,shared-ci,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,pr827-first,discoveryRequestEventClock.db.test.ts,"withholds raw and direct legacy-purge access, and refuses corrupt scope or retention settings",D1,"Expected ""actual"" to be strictly unequal to: 0"
+pr827,pr827-first,discoveryRequestEventClock.db.test.ts,fails closed for a missing or cross-dataset scope and keeps raw identities and deletes out of service access,D1,"Expected ""actual"" to be strictly unequal to: 0"
+pr827,pr827-first,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,D1; N6,inline_code_block line 15 at ASSERT
+pr827,pr827-first,trailRetentionBoundaries.db.test.ts,"4066 applies the display, decision and audit cutoffs before a purge and preserves held evidence",D1,inline_code_block line 17 at ASSERT
+pr827,pr827-first,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,shared-ci+acdef,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,shared-ci+acdef,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+release,shared-ci,postconditionAmendments.db.test.ts,"2151_passport_postcards_write_boundary.sql:107 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text"
+release,shared-ci,postconditionAmendments.db.test.ts,"2158_post_media_write_boundary.sql:34 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text"
+release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,"G3-0 — 3363 is in force on all three tables, and every column is classified once",N16,"post_media: every column is granted or withheld, once"
+release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,"G3-1 — anon, a stranger and the owner are refused every withheld column: selected, filtered on, or through *",N16,post_media as anon: exactly the withheld columns are refused
+release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,"G3-2 — exactly the granted columns stay readable, and each row policy admits and refuses the same rows",N16,post_media as authenticated: exactly the granted columns
+release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,"G3-3 — no write path moved: every non-SELECT privilege is unchanged, and the owner's writes still pass their policies",N16,the client roles' write privileges are exactly 2151/2152's and 2158's
+release,shared-ci,placeCopiesClientColumnGrants.db.test.ts,G3-5 — the rollback restores the prior SELECT grants exactly and deletes 3363's ledger row; 3363 re-applies identically,N16,"post_media has column(s) this migration does not classify: caption, alt_text"
+release,shared-ci,postMediaWriteBoundary.db.test.ts,"G5-0 — 3365 is in force: anon writes nothing, authenticated writes only 2158's descriptor columns",N16,authenticated inserts exactly 2158's 14 columns
+release,shared-ci,postMediaWriteBoundary.db.test.ts,G5-4 — SELECT and the policies are untouched on both shapes,N16,3363's 23 readable columns
+release,shared-ci,postMediaWriteBoundary.db.test.ts,G5-5 — the rollback round-trips byte-identically on both shapes and deletes the ledger row; on the tree 3365 is a no-op,N16,3365 changed no column ACL
+release,shared-ci,postsClientColumnGrants.db.test.ts,"G1-2 — every column a client-role reader uses is still readable, and post_media's policies still work",N16,expected success as authenticated: INSERT INTO public.post_media
+release,shared-ci,postsReleaseTimingColumns.db.test.ts,"R2 — exactly the kept columns are readable (one probe per column), and all of them in one SELECT, by anon, a stranger and the author; post_media's policies still work",N16,expected success as authenticated: INSERT INTO public.post_media
+release,shared-ci,clientSequencePrivileges.db.test.ts,SQ4: telegraph_report_evidence grants client DML before 3503 and none after; service_role keeps it,N16,"service_role lacks USAGE on: discovery_booking_referral_taps_id_seq, rent_buddy_commission_proofs_seq_seq"
+release,shared-ci,discoveryRlsExplicitPolicies.db.test.ts,"R0. the catalogue: each operation is a kept path or an explicit restrictive deny, for both client roles",N16,undeclared restrictive policy content_trails_source_audience on a kept path
+release,pr827-first,postconditionAmendments.db.test.ts,"2151_passport_postcards_write_boundary.sql:107 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text"
+release,pr827-first,postconditionAmendments.db.test.ts,"2158_post_media_write_boundary.sql:34 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text"
+release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,"G3-0 — 3363 is in force on all three tables, and every column is classified once",N16,"post_media: every column is granted or withheld, once"
+release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,"G3-1 — anon, a stranger and the owner are refused every withheld column: selected, filtered on, or through *",N16,post_media as anon: exactly the withheld columns are refused
+release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,"G3-2 — exactly the granted columns stay readable, and each row policy admits and refuses the same rows",N16,post_media as authenticated: exactly the granted columns
+release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,"G3-3 — no write path moved: every non-SELECT privilege is unchanged, and the owner's writes still pass their policies",N16,the client roles' write privileges are exactly 2151/2152's and 2158's
+release,pr827-first,placeCopiesClientColumnGrants.db.test.ts,G3-5 — the rollback restores the prior SELECT grants exactly and deletes 3363's ledger row; 3363 re-applies identically,N16,"post_media has column(s) this migration does not classify: caption, alt_text"
+release,pr827-first,postMediaWriteBoundary.db.test.ts,"G5-0 — 3365 is in force: anon writes nothing, authenticated writes only 2158's descriptor columns",N16,authenticated inserts exactly 2158's 14 columns
+release,pr827-first,postMediaWriteBoundary.db.test.ts,G5-4 — SELECT and the policies are untouched on both shapes,N16,3363's 23 readable columns
+release,pr827-first,postMediaWriteBoundary.db.test.ts,G5-5 — the rollback round-trips byte-identically on both shapes and deletes the ledger row; on the tree 3365 is a no-op,N16,3365 changed no column ACL
+release,pr827-first,postsClientColumnGrants.db.test.ts,"G1-2 — every column a client-role reader uses is still readable, and post_media's policies still work",N16,expected success as authenticated: INSERT INTO public.post_media
+release,pr827-first,postsReleaseTimingColumns.db.test.ts,"R2 — exactly the kept columns are readable (one probe per column), and all of them in one SELECT, by anon, a stranger and the author; post_media's policies still work",N16,expected success as authenticated: INSERT INTO public.post_media
+release,pr827-first,clientSequencePrivileges.db.test.ts,SQ4: telegraph_report_evidence grants client DML before 3503 and none after; service_role keeps it,N16,"service_role lacks USAGE on: discovery_booking_referral_taps_id_seq, rent_buddy_commission_proofs_seq_seq"
+release,pr827-first,discoveryRlsExplicitPolicies.db.test.ts,"R0. the catalogue: each operation is a kept path or an explicit restrictive deny, for both client roles",N16,undeclared restrictive policy content_trails_source_audience on a kept path
+release,shared-ci+acdef,postconditionAmendments.db.test.ts,"2151_passport_postcards_write_boundary.sql:107 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text"
+release,shared-ci+acdef,postconditionAmendments.db.test.ts,"2158_post_media_write_boundary.sql:34 (superseded): fails as written, passes amended, each drop necessary, re-assertions pass",N16,"POSTCONDITION FAILED (3363): a client role can read a withheld column of post_media: authenticated.caption, authenticated.alt_text"
+release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,"G3-0 — 3363 is in force on all three tables, and every column is classified once",N16,"post_media: every column is granted or withheld, once"
+release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,"G3-1 — anon, a stranger and the owner are refused every withheld column: selected, filtered on, or through *",N16,post_media as anon: exactly the withheld columns are refused
+release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,"G3-2 — exactly the granted columns stay readable, and each row policy admits and refuses the same rows",N16,post_media as authenticated: exactly the granted columns
+release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,"G3-3 — no write path moved: every non-SELECT privilege is unchanged, and the owner's writes still pass their policies",N16,the client roles' write privileges are exactly 2151/2152's and 2158's
+release,shared-ci+acdef,placeCopiesClientColumnGrants.db.test.ts,G3-5 — the rollback restores the prior SELECT grants exactly and deletes 3363's ledger row; 3363 re-applies identically,N16,"post_media has column(s) this migration does not classify: caption, alt_text"
+release,shared-ci+acdef,postMediaWriteBoundary.db.test.ts,"G5-0 — 3365 is in force: anon writes nothing, authenticated writes only 2158's descriptor columns",N16,authenticated inserts exactly 2158's 14 columns
+release,shared-ci+acdef,postMediaWriteBoundary.db.test.ts,G5-4 — SELECT and the policies are untouched on both shapes,N16,3363's 23 readable columns
+release,shared-ci+acdef,postMediaWriteBoundary.db.test.ts,G5-5 — the rollback round-trips byte-identically on both shapes and deletes the ledger row; on the tree 3365 is a no-op,N16,3365 changed no column ACL
+release,shared-ci+acdef,postsClientColumnGrants.db.test.ts,"G1-2 — every column a client-role reader uses is still readable, and post_media's policies still work",N16,expected success as authenticated: INSERT INTO public.post_media
+release,shared-ci+acdef,postsReleaseTimingColumns.db.test.ts,"R2 — exactly the kept columns are readable (one probe per column), and all of them in one SELECT, by anon, a stranger and the author; post_media's policies still work",N16,expected success as authenticated: INSERT INTO public.post_media
+release,shared-ci+acdef,clientSequencePrivileges.db.test.ts,SQ4: telegraph_report_evidence grants client DML before 3503 and none after; service_role keeps it,N16,"service_role lacks USAGE on: discovery_booking_referral_taps_id_seq, rent_buddy_commission_proofs_seq_seq"
+release,shared-ci+acdef,discoveryRlsExplicitPolicies.db.test.ts,"R0. the catalogue: each operation is a kept path or an explicit restrictive deny, for both client roles",N16,undeclared restrictive policy content_trails_source_audience on a kept path
+release,shared-ci+acdef,discoveryRlsExplicitPolicies.db.test.ts,"R6. the server's path (service_role) performs every operation its privileges allow, on every table",D1,discovery_shadow_serves: service_role must read and insert
+release,shared-ci+acdef,serviceGrantRepair.db.test.ts,4383 repairs the CI grant gaps and leaves the existing ACLs intact on replay,D1,missing grants mask 0

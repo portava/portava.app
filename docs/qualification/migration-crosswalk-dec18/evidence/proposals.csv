@@ -1,0 +1,155 @@
+order,proposal,what it changes,"before, or the object",after
+release,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+pr827-first,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+pr827-first,a-keep-pr827-boundaries.sql,"check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f
+pr827-first,a-keep-pr827-boundaries.sql,check: the release admin console reads Trail audit history as the service role,"{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events
+pr827-first,a-keep-pr827-boundaries.sql,change grant-relation,public.creator_rule_versions TO service_role,
+pr827-first,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_admin_audit_events TO service_role,
+pr827-first,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_shadow_serves TO service_role,
+pr827-first,a-keep-pr827-boundaries.sql,change grant-relation,public.recommendations TO service_role,
+pr827-first,b-restore-release-access.sql,applies,"applies, and applies again",
+pr827-first,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+pr827-first,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+pr827-first,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+pr827-first,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
+pr827-first,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
+pr827-first,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
+pr827-first,d-erase-mention-author.sql,applies,"applies, and applies again",
+pr827-first,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+pr827-first,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+pr827-first,e-refuse-held-payout.sql,applies,"applies, and applies again",
+pr827-first,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+pr827-first,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+pr827-first,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+pr827-first,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+pr827-first,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+pr827-first,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+pr827-first,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+pr827-first,f-one-payout-clock.sql,applies,"applies, and applies again",
+pr827-first,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
+pr827-first,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
+pr827-first,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+pr827-first,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+pr827-first,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+pr827-first,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+pr827-first,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+shared-ci,a-keep-pr827-boundaries.sql,"check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f
+shared-ci,a-keep-pr827-boundaries.sql,check: the release admin console reads Trail audit history as the service role,"{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events
+shared-ci,a-keep-pr827-boundaries.sql,change grant-relation,public.creator_rule_versions TO service_role,
+shared-ci,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_admin_audit_events TO service_role,
+shared-ci,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_shadow_serves TO service_role,
+shared-ci,a-keep-pr827-boundaries.sql,change grant-relation,public.recommendations TO service_role,
+shared-ci,b-restore-release-access.sql,applies,"applies, and applies again",
+shared-ci,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+shared-ci,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+shared-ci,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+shared-ci,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
+shared-ci,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
+shared-ci,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
+shared-ci,d-erase-mention-author.sql,applies,"applies, and applies again",
+shared-ci,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+shared-ci,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+shared-ci,e-refuse-held-payout.sql,applies,"applies, and applies again",
+shared-ci,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+shared-ci,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+shared-ci,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+shared-ci,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci,f-one-payout-clock.sql,applies,"applies, and applies again",
+shared-ci,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
+shared-ci,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
+shared-ci,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+shared-ci,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+shared-ci,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+shared-ci,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+release-first,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+release-first,b-restore-release-access.sql,applies,"applies, and applies again",
+release-first,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+release-first,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+release-first,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+release-first,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
+release-first,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
+release-first,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
+release-first,d-erase-mention-author.sql,applies,"applies, and applies again",
+release-first,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+release-first,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+release-first,e-refuse-held-payout.sql,applies,"applies, and applies again",
+release-first,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+release-first,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+release-first,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+release-first,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+release-first,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+release-first,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+release-first,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+release-first,f-one-payout-clock.sql,applies,"applies, and applies again",
+release-first,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
+release-first,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
+release-first,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+release-first,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+release-first,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+release-first,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+release-first,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+merged,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+merged,a-keep-pr827-boundaries.sql,"check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f
+merged,a-keep-pr827-boundaries.sql,check: the release admin console reads Trail audit history as the service role,"{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events
+merged,a-keep-pr827-boundaries.sql,change grant-relation,public.creator_rule_versions TO service_role,
+merged,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_admin_audit_events TO service_role,
+merged,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_shadow_serves TO service_role,
+merged,a-keep-pr827-boundaries.sql,change grant-relation,public.recommendations TO service_role,
+merged,b-restore-release-access.sql,applies,"applies, and applies again",
+merged,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+merged,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+merged,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+merged,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
+merged,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
+merged,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
+merged,d-erase-mention-author.sql,applies,"applies, and applies again",
+merged,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+merged,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+merged,e-refuse-held-payout.sql,applies,"applies, and applies again",
+merged,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+merged,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+merged,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+merged,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+merged,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+merged,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+merged,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+merged,f-one-payout-clock.sql,applies,"applies, and applies again",
+merged,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
+merged,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
+merged,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+merged,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+merged,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+merged,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+merged,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci-g,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+shared-ci-g,b-restore-release-access.sql,applies,"applies, and applies again",
+shared-ci-g,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+shared-ci-g,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+shared-ci-g,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+shared-ci-g,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
+shared-ci-g,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
+shared-ci-g,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
+shared-ci-g,d-erase-mention-author.sql,applies,"applies, and applies again",
+shared-ci-g,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+shared-ci-g,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+shared-ci-g,e-refuse-held-payout.sql,applies,"applies, and applies again",
+shared-ci-g,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+shared-ci-g,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+shared-ci-g,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+shared-ci-g,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci-g,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci-g,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci-g,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci-g,f-one-payout-clock.sql,applies,"applies, and applies again",
+shared-ci-g,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
+shared-ci-g,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
+shared-ci-g,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+shared-ci-g,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+shared-ci-g,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+shared-ci-g,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci-g,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
