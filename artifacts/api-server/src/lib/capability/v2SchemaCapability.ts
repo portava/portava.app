@@ -72,13 +72,16 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
       } catch { /* Unknown commands require the current review contract. */ }
     }
     // Opening a payment claims it first. Refuse that before the processor is asked: a payment opened
-    // without 4385 could not be held, and would then stand in the way of installing it. Reserving the
-    // party's limits names no payment and needs nothing from 4385.
+    // without 4385 could not be held, and would then stand in the way of installing it. Without 4395
+    // it could be held after a withdrawal, with nothing to release it. Reserving the party's limits
+    // names no payment and needs neither.
     if (path === "rpc/trail_claim_funded_fare" && typeof body === "string") {
       try {
         const p = JSON.parse(body)?.p;
-        if (p && typeof p === "object" && !Array.isArray(p) && !Object.hasOwn(p, "instruction"))
+        if (p && typeof p === "object" && !Array.isArray(p) && !Object.hasOwn(p, "instruction")) {
           files.delete("4385_trail_capture_withdrawal_fence.sql");
+          files.delete("4395_trail_payment_cancellation.sql");
+        }
       } catch { /* Unknown commands require the current contract. */ }
     }
     // 4351 reads a filed party's live state. Keep existing grant and

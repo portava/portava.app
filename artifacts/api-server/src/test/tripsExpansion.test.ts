@@ -745,6 +745,19 @@ describe("trips-expansion routes", () => {
       assert.equal(r.status, 204);
     });
 
+    it("cancel, archive and delete go ahead while a Trail payment is pending, and say so to its payer and to nobody else (4395)", async () => {
+      for (const [method, path, from, status] of [["POST", "/cancel", "upcoming", 200], ["POST", "/cancel", "cancelled", 200], ["POST", "/archive", "completed", 200], ["POST", "/archive", "archived", 200], ["DELETE", "", "active", 204], ["DELETE", "", "archived", 204]] as const) {
+        for (const [answer, said] of [[{ data: [OWNER_ID], error: null }, "pending"], [{ data: [MEMBER_ID], error: null }, null], [{ data: [], error: null }, null], [{ data: null, error: { message: "unavailable" } }, "unknown"]] as const) {
+          const { client } = makeFakeClient({ trips: { rows: [tripRow(from)] } }), rpc = client.rpc;
+          client.rpc = async (fn: string, args: any) => fn === "trail_fare_pending_payers" && args.target === TRIP_ID ? answer : rpc(fn, args);
+          _setTestClient(client, true);
+          const r = await fetch(`http://127.0.0.1:${port}/api/trips/${TRIP_ID}${path}`, { method, headers: { authorization: "Bearer owner-token", origin: "https://rumazi.com" } });
+          assert.deepEqual([r.status, r.headers.get("x-trail-payment")], [status, said], `${method} ${path} from ${from}, ${JSON.stringify(answer)}`);
+          assert.match(String(r.headers.get("access-control-expose-headers")), /X-Trail-Payment/, "a browser build may read it");
+        }
+      }
+    });
+
     it("lifecycle routes return 403 for non-owner", async () => {
       const { client } = makeFakeClient({ trips: { rows: [tripRow("active")] } });
       _setTestClient(client, true);

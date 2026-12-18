@@ -20,6 +20,7 @@
  * a lost response is a duplicate receipt, not a second transition.
  */
 import { isConfigured, apiBase, bearerToken } from './auth.ts';
+import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts';
 
 export type ApiRead<T> =
   | { state: 'ok'; data: T }
@@ -27,7 +28,8 @@ export type ApiRead<T> =
   | { state: 'unavailable'; detail: string; status?: number; reason?: string };
 
 export type ApiWrite<T> =
-  | { state: 'done'; data: T; status: number }
+  /** `payment`: a Trail payment of the person acting that this write did not end (X-Trail-Payment). */
+  | { state: 'done'; data: T; status: number; payment?: TrailPaymentNotice }
   | { state: 'refused'; status: number; reason: string; detail: string }
   | { state: 'unavailable'; detail: string };
 
@@ -94,11 +96,13 @@ export async function sendTripWrite<T = unknown>(
     // It may or may not have reached the server: retry with the SAME key.
     return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
   }
-  if (res.status === 204) return { state: 'done', data: null as T, status: 204 };
+  const payment = trailPaymentNotice(res.headers?.get?.('X-Trail-Payment'));
+  const told = payment ? { payment } : {};
+  if (res.status === 204) return { state: 'done', data: null as T, status: 204, ...told };
   const parsed = (await res.json().catch(() => undefined)) as unknown;
   if (res.ok) {
     if (parsed === undefined) return { state: 'unavailable', detail: `unreadable response (HTTP ${res.status})` };
-    return { state: 'done', data: parsed as T, status: res.status };
+    return { state: 'done', data: parsed as T, status: res.status, ...told };
   }
   const err = (parsed ?? null) as ErrBody;
   if (res.status === 503) {

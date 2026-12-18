@@ -48,6 +48,9 @@ const remote = (method: string) => (...args: unknown[]) => ask("processor", meth
 const payments = new Proxy({ id: "fake", capabilities: () => FAKE_CAPABILITIES, marketSupport: createFakePaymentProvider().marketSupport } as Record<string, unknown>, {
   get: (known, key) => typeof key !== "string" || key in known ? known[key as string] : key === "then" ? undefined : remote(key),
 }) as unknown as PaymentProvider;
+// A worker from before 4395 leaves the hold of a withdrawn payment where it is.
+if (process.env["PAID_CHANGE_CLAIMS_UNNAMED"]) Object.assign(payments, { cancelPaymentIntent: async (req: { reason: string }) => req.reason === "requested_by_payer"
+  ? { status: "unavailable", provider: "fake", reason: "provider_unreachable", message: "an older worker does not ask", retryable: true } : remote("cancelPaymentIntent")(req) });
 const owners: TrailFareOwners = {
   payments,
   checkout: (scope, instruction, invoice) => ask("carrier", "checkout", [scope, instruction, invoice]),
@@ -135,6 +138,11 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   history: (actor, trip) => fares.fareHistory(actor, trip, null, owners),
   reserve: (scope, expected) => fares.reservePartyFunding(scope, expected, owners),
   snapshot: (request, visits) => fares.readTrailFundingSnapshot(request, visits, owners),
+  /** The background release, as lib/trailFareReleaseSweep.ts runs it. */
+  sweep: (most?: number) => fares.releaseDueHolds(owners, most),
+  open: (after: string | null = null) => fares.openFarePayments(after),
+  operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
+  pendingPayers: async (trip: string) => [...(await fares.pendingFarePayers(trip))!],
   departure: (scope, version) => fares.trailDeparture(scope, version, true, owners),
   webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
   /** `at` is the time this worker believes it is, in ISO form. */

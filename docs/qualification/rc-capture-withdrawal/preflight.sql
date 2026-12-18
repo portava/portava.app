@@ -1,4 +1,4 @@
--- Read only. Run before installing 4385, and again before rolling it back:
+-- Read only. Run before installing 4385, and again before rolling back 4395 or 4385:
 --   psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f preflight.sql
 -- Exit 0: nothing stands in the way right now. Otherwise it lists every payment
 -- that does, by instruction only (no names, no card data), and exits 3.
@@ -11,9 +11,11 @@ BEGIN TRANSACTION READ ONLY;
 -- the pre-install definitions and the installed migration's postconditions.
 DO $definitions$
 DECLARE item record; role_name text;
+ -- 4395 replaces two of 4385's definitions.
+ later boolean := to_regprocedure('public.trail_fare_due_releases(integer,uuid)') IS NOT NULL;
 BEGIN
  IF to_regprocedure('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)') IS NULL THEN
-  IF to_regprocedure('public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)') IS NOT NULL THEN
+  IF later OR to_regprocedure('public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)') IS NOT NULL THEN
     RAISE EXCEPTION 'STOP: partial installation of 4385';
   END IF;
   FOR item IN SELECT * FROM (VALUES
@@ -28,9 +30,11 @@ BEGIN
  ELSE
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)', true, false, '1e7885b0fadceb9a20196c286fd9ecc998336a978d8dd65d1891619239973dfe'),
-    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, false, 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910'),
+    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, false,
+      CASE WHEN later THEN '99e5e2e165a7db8c965eed2862b7bf0fd7ce6d500859e5db2d3c9f68e5bbd15f' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true, '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695')
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true,
+      CASE WHEN later THEN 'f6bef3d8e3fc56ba9e41ac562378ad59efb2bed85dffba0c54aa11c49e62db55' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
   ) AS v(owner, definer, service, body) LOOP
     IF NOT EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure(item.owner) AND prosecdef = item.definer
         AND encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') = item.body) THEN
@@ -49,18 +53,23 @@ BEGIN
  END IF;
 END $definitions$;
 SELECT CASE WHEN to_regprocedure('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)') IS NULL
-  THEN '4385 definitions match the installation prerequisites' ELSE '4385 is installed' END AS fence;
+  THEN '4385 definitions match the installation prerequisites'
+  WHEN to_regprocedure('public.trail_fare_due_releases(integer,uuid)') IS NULL THEN '4385 is installed'
+  ELSE '4385 and 4395 are installed: 4395 has to be rolled back first' END AS fence;
 
 -- Claimed, at the processor, and no outcome on record. Before 4385 a hold and a
 -- capture look the same here, so both are listed. `mark` is null until 4385.
+-- With 4395, also a payment whose permission ended and that the processor never confirmed creating:
+-- `processor_intent` is null, and only its webhook can bring the reference.
 \echo 'payments with no outcome on record: capture or release each one, and read it back'
 SELECT g.id AS instruction, l.intent AS processor_intent, g.claimed_at,
   to_jsonb(g)->>'capture_claimed_at' AS mark,
   (SELECT o.state FROM public.trail_fare_observations o WHERE o.instruction = g.id ORDER BY o.provider_time DESC, o.state_rank DESC LIMIT 1) AS last_seen,
   g.withdrawn_at IS NOT NULL AS withdrawal_recorded
- FROM public.trail_fare_instructions g JOIN public.trail_fare_intent_links l ON l.instruction = g.id
+ FROM public.trail_fare_instructions g LEFT JOIN public.trail_fare_intent_links l ON l.instruction = g.id
  WHERE g.claimed_at IS NOT NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
    WHERE o.instruction = g.id AND (o.captured > 0 OR o.state = 'canceled'))
+  AND (l.instruction IS NOT NULL OR (g.withdrawn_at IS NOT NULL AND to_regprocedure('public.trail_fare_due_releases(integer,uuid)') IS NOT NULL))
  ORDER BY g.claimed_at;
 
 \echo 'sessions that are using the payment tables now'
@@ -69,7 +78,7 @@ SELECT pid, state, now() - xact_start AS open_for FROM pg_stat_activity
  AND pid IN (SELECT pid FROM pg_locks WHERE relation IN ('public.trail_fare_instructions'::regclass, 'public.trail_fare_observations'::regclass));
 
 DO $$
-DECLARE open_claims bigint;
+DECLARE open_claims bigint; unreleased bigint;
 BEGIN
  SELECT count(*) INTO open_claims FROM public.trail_fare_instructions g JOIN public.trail_fare_intent_links l ON l.instruction = g.id
   WHERE g.claimed_at IS NOT NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
@@ -77,6 +86,13 @@ BEGIN
   -- Once 4385 is there, only a marked claim can be a capture.
   AND (to_regprocedure('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)') IS NULL OR to_jsonb(g)->>'capture_claimed_at' IS NOT NULL);
  IF open_claims > 0 THEN RAISE EXCEPTION 'Not ready: % payment(s) may have a capture on its way', open_claims; END IF;
+ -- The check of 4395's own rollback.
+ IF to_regprocedure('public.trail_fare_due_releases(integer,uuid)') IS NOT NULL THEN
+  SELECT count(*) INTO unreleased FROM public.trail_fare_instructions g
+   WHERE g.claimed_at IS NOT NULL AND g.withdrawn_at IS NOT NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
+    WHERE o.instruction = g.id AND (o.captured > 0 OR o.state = 'canceled'));
+  IF unreleased > 0 THEN RAISE EXCEPTION 'Not ready: % payment(s) whose permission ended have no outcome', unreleased; END IF;
+ END IF;
 END $$;
 \echo 'ready'
 ROLLBACK;

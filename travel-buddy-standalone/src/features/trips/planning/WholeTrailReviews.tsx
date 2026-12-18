@@ -8,6 +8,7 @@ import { tripInstantLabel, reviewedTimeSeconds, typedTimeFromSeconds } from '../
 import { TrailFarePayments } from './TrailFarePayments.tsx';
 import { CompassTrailPreview } from './CompassTrailPreview.tsx';
 import { TrailPartyProposal } from './TrailPartyProposal.tsx';
+import { TRAIL_PAYMENT_TEXT, trailPaymentNotice } from '../shared/trailPaymentNotice.ts';
 import { ds } from '../../discovery/shared/discoveryStyles.ts';
 import { displayAmount, minorAmount } from '../../eventMenu/api.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
@@ -40,6 +41,13 @@ const detail = z.object({
     payers: z.array(z.object({ id, name: z.string().nullable(), approved: z.boolean() })).nullable() }).nullable(),
 });
 type Review = z.infer<typeof detail>;
+// The hold is the card processor's and ends apart from the permission.
+const holdAfterWithdrawal = {
+  released: ' The hold on your funds was released.',
+  releasing: ' The hold on your funds is not confirmed as released yet. We keep asking for it.',
+  unknown: ' We could not check whether funds are still held. Check your fare payment history.',
+};
+const releasedHold = z.enum(['released','releasing','unknown']).optional().catch('unknown');
 type Line = { label: string; amount: number; timing: string };
 const localTime = (seconds: number, zone: string) => {
   const at = new Date(seconds * 1000);
@@ -358,6 +366,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState('');
   const [outcome, setOutcome] = useState('');
+  const [replaced, setReplaced] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const current = useRef<ReturnType<typeof captureMessagingOwnerRequest>>(null);
@@ -403,13 +412,25 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       if (owner.isCurrent() && response.ok && endpoint === '/responses' && 'action' in body && body.action === 'withdraw') {
         // A privacy withdrawal can succeed while an earlier payment claim is unresolved.
         const result = z.union([
-          z.object({ withdrawn: z.literal(false), constraints_withdrawn: z.literal(true), payment: z.literal('capture_started') }),
-          z.object({ withdrawn: z.literal(true), payment: z.undefined() }),
+          z.object({ withdrawn: z.literal(false), constraints_withdrawn: z.literal(true), payment: z.literal('capture_started'), hold: releasedHold }),
+          z.object({ withdrawn: z.literal(true), payment: z.undefined(), hold: releasedHold }),
         ]).safeParse(await response.json());
         if (owner.isCurrent() && !result.success) {
           setOutcome('Withdrawal could not be confirmed. Check your review and fare payment history.');
         } else if (owner.isCurrent() && result.success && !result.data.withdrawn) {
-          setOutcome('Your shared constraints were withdrawn. A payment is still processing and may go through. Check your fare payment history.');
+          setOutcome('Your shared constraints were withdrawn. Your payment was not: it was already started, its outcome is unresolved and it may still go through. Check your fare payment history.');
+        } else if (owner.isCurrent() && result.success && result.data.hold) {
+          setOutcome('Your shared constraints and your payment permission were withdrawn.' + holdAfterWithdrawal[result.data.hold]);
+        }
+      }
+      if (owner.isCurrent() && response.ok && endpoint === '/responses' && 'action' in body) {
+        const receipt: unknown = body.action === 'withdraw' ? null : await Promise.resolve().then(() => response.json()).catch(() => null);
+        if (body.action === 'withdraw_payment' || body.action === 'decline_payment') {
+          const { hold } = z.object({ hold: releasedHold }).catch({ hold: undefined }).parse(receipt);
+          if (owner.isCurrent() && hold) setOutcome('Your payment permission was withdrawn.' + holdAfterWithdrawal[hold]);
+        } else if (body.action === 'withdraw_attendance' || body.action === 'decline_attendance') {
+          const { payment } = z.object({ payment: z.unknown() }).catch({ payment: undefined }).parse(receipt), notice = trailPaymentNotice(payment);
+          if (owner.isCurrent() && notice) setOutcome('Your answer was saved. ' + TRAIL_PAYMENT_TEXT[notice]);
         }
       }
       if (owner.isCurrent() && response.ok && endpoint === '/funding') {
@@ -449,13 +470,16 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
     const party = (i < review.stops.length ? review.stop_attendees?.[i] : review.leg_passengers?.[i - review.stops.length]) ?? review.attendees;
     return party?.map(id => labels.get(id) ?? id).join(', ') ?? '';
   }
-  if (proposing) return <View style={ds.card}><TrailPartyProposal base={base} done={() => {
+  if (proposing) return <View style={ds.card}><TrailPartyProposal base={base} done={previous => {
+    // A replacement has a payment of its own. The old one stays in the history until it has an outcome.
+    setReplaced(previous ? TRAIL_PAYMENT_TEXT[previous] : '');
     setProposing(false); setRefresh(x => x + 1);
   }}/></View>;
   return <View style={ds.card}>
     <Text style={ds.heading}>Whole-Trail reviews</Text>
     {selected && outcome ? <Text style={ds.detail} accessibilityLiveRegion="polite">{outcome}</Text> : null}
     {message ? <><Text style={ds.notice}>{message}</Text><Button title="Reload reviews" run={() => setRefresh(x => x + 1)}/></> : null}
+    {!selected && replaced ? <Text style={ds.detail} accessibilityLiveRegion="polite">You replaced the earlier review. {replaced}</Text> : null}
     {!selected && <TrailFarePayments base={base}/>}
     {!selected && <Button title="Start or revise a Trail review" run={() => setProposing(true)}/>}
     {!loading && !selected && !requests.length && !message && <Text style={ds.detail}>No current reviews for you on this trip.</Text>}

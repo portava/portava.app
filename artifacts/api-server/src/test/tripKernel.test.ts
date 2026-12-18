@@ -69,6 +69,8 @@ interface State {
   route_legs: any[];
   plan_editors: any[];
   rpcCalls: Array<{ name: string; args: any }>;
+  /** Trips asked about a removed member's pending Trail payment (4395). A read, kept apart from the commands counted above. */
+  paymentReads: string[];
   rpcFail: boolean;
 }
 
@@ -124,6 +126,7 @@ function baseState(kernelOn: boolean): State {
     route_legs: [],
     plan_editors: [],
     rpcCalls: [],
+    paymentReads: [],
     rpcFail: false,
   };
 }
@@ -225,6 +228,7 @@ function makeFakeClient(state: State) {
 
   // In-memory model of public.trip_kernel_execute (2420). See file header.
   async function rpc(name: string, args: any) {
+    if (name === "trail_fare_pending_payers") { state.paymentReads.push(args.target); return { data: [], error: null }; }
     state.rpcCalls.push({ name, args });
     if (name === "notification_insert_unless_duplicate") {
       return { data: { outcome: "created", row: { id: "invite-receipt", ...args.p_row } }, error: null };
@@ -989,6 +993,7 @@ describe("trip_kernel_enabled = false: the trip and participant writes are the d
     assert.deepEqual(invitationCommands(state).map(c=>[c.name,c.args.p_action]), [
       ["trip_legacy_invitation_response","accept"], ["trip_legacy_invitation_response","decline"],
     ]);
+    assert.deepEqual(state.paymentReads, [TRIP_ID], "asked once, for the removal");
     assert.equal(state.trips.find((t) => t.id === TRIP_ID)!.version, 0, "trips.version untouched");
     assert.equal(state.trip_events.length, 0);
     assert.equal(state.trip_outbox.length, 0);
@@ -1167,6 +1172,7 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     assert.deepEqual(invitationCommands(state).map(c => c.args.p_command.type), [
       "INVITE_PARTICIPANT", "SET_PARTICIPANT_ROLE", "REMOVE_PARTICIPANT", "ADD_PARTICIPANT",
     ]);
+    assert.deepEqual(state.paymentReads, [TRIP_ID], "asked once, for the removal");
     await srv.close();
   });
 

@@ -28,7 +28,7 @@ import {
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName } from "../lib/publicIdentity.js";
 import { truncateDisplayName } from "../lib/displayName.js";
 import {
@@ -613,7 +613,7 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const cancelAuth = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as any).owner_id } });
   if (!cancelAuth.allowed) { sendTripRefusal(res, "forbidden", cancelAuth.reason, "Only the owner can cancel a trip"); return; }
-  if ((trip as any).status === "cancelled") { res.json({ status: "cancelled", idempotent: true }); return; }
+  if ((trip as any).status === "cancelled") { await tellTripEnded(res, sc, tripId, user.id, true); res.json({ status: "cancelled", idempotent: true }); return; }
   if ((trip as any).status === "archived")  { sendError(res, "invalid_state_transition", "Cannot cancel an archived trip"); return; }
 
   // Trip Kernel path (CANCEL_TRIP, contract v2). The owner and terminal-state
@@ -687,7 +687,7 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  res.json({ status: "cancelled", tripId });
+  await tellTripEnded(res, sc, tripId, user.id); res.json({ status: "cancelled", tripId });
 });
 
 // POST /api/trips/:tripId/complete
@@ -774,7 +774,7 @@ router.post("/trips/:tripId/archive", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const archiveAuth = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as any).owner_id } });
   if (!archiveAuth.allowed) { sendTripRefusal(res, "forbidden", archiveAuth.reason, "Only the owner can archive a trip"); return; }
-  if ((trip as any).status === "archived") { res.json({ status: "archived", idempotent: true }); return; }
+  if ((trip as any).status === "archived") { await tellTripEnded(res, sc, tripId, user.id, true); res.json({ status: "archived", idempotent: true }); return; }
 
   // Trip Kernel path (ARCHIVE_TRIP, contract v2). Off => the direct update below.
   const kernelArchive = await tripKernel();
@@ -845,7 +845,7 @@ router.post("/trips/:tripId/archive", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  res.json({ status: "archived", tripId });
+  await tellTripEnded(res, sc, tripId, user.id); res.json({ status: "archived", tripId });
 });
 
 // DELETE /api/trips/:tripId  — soft-delete (archive unless already completed/cancelled)
@@ -922,7 +922,7 @@ router.delete("/trips/:tripId", async (req, res) => {
     if ((deleteRows ?? []).length === 0) { sendError(res, "not_found", "Trip not found"); return; }
   }
   await logActivity(sc, tripId, user.id, "trip_deleted");
-  res.status(204).send();
+  await tellTripEnded(res, sc, tripId, user.id, deleteWrite === "already_archived"); res.status(204).send();
 });
 
 // ===========================================================================

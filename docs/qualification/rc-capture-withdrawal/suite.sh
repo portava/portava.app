@@ -6,7 +6,7 @@ set -euo pipefail
 ARM=${1:?arm}; API=${2:?api-server}; URL=${3:?template}; OUT=${4:?evidence directory}
 case "$URL" in postgresql://postgres@127.0.0.1:*) ;; *) echo "suite: only a local throwaway server" >&2; exit 2 ;; esac
 mkdir -p "$OUT"; TAP=$OUT/$ARM.tap
-FENCE=src/test/db/trailWithdrawalFence.db.test.ts; STOPS=src/test/db/trailPaidInterruptions.db.test.ts
+FENCE=src/test/db/trailWithdrawalFence.db.test.ts; STOPS=src/test/db/trailPaidInterruptions.db.test.ts; CANCEL=src/test/db/trailPaymentCancellation.db.test.ts
 export LOCAL_DB_URL=$URL PAID_CHANGE_EVIDENCE=$OUT/$ARM SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy
 run() { set +e; (cd "$API" && node --import tsx/esm --test --test-concurrency=2 --test-timeout=900000 --test-reporter=tap "$@") > "$TAP" 2>&1; rc=$?; set -e; }
 count() { awk -v k="# $1" 'index($0, k " ") == 1 { print $3 }' "$TAP"; }
@@ -25,15 +25,15 @@ case "$ARM" in
     echo "before: both withdrawals were confirmed and USD 12.00 was captured after them" ;;
   after|mixed|schedules)
     case "$ARM" in
-      after) run "$FENCE" "$STOPS" ;;
+      after) run "$FENCE" "$STOPS" "$CANCEL" ;;
       mixed) : "${PAID_CHANGE_OLDER_WORKER:?worker of the earlier revision}"; [ -f "$PAID_CHANGE_OLDER_WORKER" ] || fail "no such worker"; run --test-name-pattern='I5|F19|F2[12]|S1' "$FENCE" "$STOPS" ;;
-      schedules) run --test-name-pattern='S1' "$FENCE" ;;
+      schedules) run --test-name-pattern='S1|K17' "$FENCE" "$CANCEL" ;;
     esac
     [ "$rc" = 0 ] || fail "exit $rc"
     [ "$(count fail)" = 0 ] && [ "$(count skipped)" = 0 ] && [ "$(count todo)" = 0 ] && [ "$(count pass)" -gt 0 ] || fail "something did not run or did not pass"
     ! grep -qE '^ *(not )?ok .* # (SKIP|TODO)' "$TAP" || fail "a case was skipped"
     if [ "$ARM" = after ]; then
-      for need in I7 F8 F15 F16 F19 F21 F24 F25 F26 F27 F28 F29 F30 F31 F32 F33 N1 N2 S1 S2; do grep -qE "^ *ok .* - $need " "$TAP" || fail "$need did not run"; done
+      for need in I7 F8 F15 F16 F19 F21 F24 F25 F26 F27 F28 F29 F30 F31 F32 F33 N1 N2 S1 S2 K1 K2 K3 K4 K5 K6 K7 K8 K9 K10 K11 K12 K13 K14 K15 K16 K17; do grep -qE "^ *ok .* - $need " "$TAP" || fail "$need did not run"; done
     fi
     echo "$ARM: $(count pass) passed, 0 failed, 0 skipped" ;;
   *) echo "suite: unknown arm $ARM" >&2; exit 2 ;;

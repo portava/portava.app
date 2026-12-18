@@ -3109,7 +3109,9 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.equal(payment.state,'pending',JSON.stringify(payment));
             assert.equal(payment.intent,undefined);
             await post(fares,'host',{action:'withdraw',instruction:grant},409);
-            await post(fares,'admin',{action:'withdraw',instruction:grant});
+            // A withdrawal releases what it can at once. Here the processor does not answer, so the payment stays open.
+            payments.control.script.failNextOperation('cancelPaymentIntent','provider_unreachable');
+            assert.deepEqual(await post(fares,'admin',{action:'withdraw',instruction:grant}),{withdrawn:true,state:'reconciling',hold:'releasing'});
             await post(fares,'admin',command,409);
             assert.equal(await openTrailFareIntent(scope,1,command.token,grant,price,owners),'refused');
             assert.equal((await myInstructions())[0].withdrawn,true);

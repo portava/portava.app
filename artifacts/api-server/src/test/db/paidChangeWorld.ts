@@ -435,13 +435,13 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
    * Start calls that end in a claim, in this order, so that every one of them has measured the
    * same funds before any of them claims: the trip's claim lock is held until they all wait on it.
    * The lock is granted in the order it was asked for, so `calls[0]` claims first.
+   * This world's own connection holds it, so what `between` does there needs no turn. A payment
+   * withdrawal takes the same lock (4385) and would otherwise wait for us while we wait for it.
    */
   async function race<T>(calls: Array<() => Promise<T>>, between?: () => Promise<unknown>, target = shared): Promise<T[]> {
-    const gate = new pg.Client({ connectionString: urlFor(name) });
-    await gate.connect();
     try {
       const key = "hashtextextended($1::text,4104)";
-      await gate.query(`SELECT pg_advisory_lock(${key})`, [target]);
+      await db.query(`SELECT pg_advisory_lock(${key})`, [target]);
       const running: Array<Promise<T>> = [];
       for (const [i, start] of calls.entries()) {
         const run = start();
@@ -453,9 +453,9 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
         }
       }
       await between?.();
-      await gate.query(`SELECT pg_advisory_unlock(${key})`, [target]);
+      await db.query(`SELECT pg_advisory_unlock(${key})`, [target]);
       return await Promise.all(running);
-    } finally { await gate.end(); }
+    } finally { await db.query("SELECT pg_advisory_unlock_all()"); }
   }
   /** The reservations that currently use somebody's limit. */
   const reservations = async () => (await all<{ request: string; payer: string; currency: string; planned: string; uncovered: string }>(
@@ -557,10 +557,15 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
      */
     stall(method: string) {
       let arrived!: () => void, release!: (how?: Release) => void;
-      const left = new Promise<void>((r) => { arrived = r; });
+      // Nothing may come: the call can be refused before it is made. That has to fail here and say so, not wait for the end of the run.
+      const left = new Promise<void>((r, never) => {
+        const limit = setTimeout(() => never(new Error(`${method} was not called within two minutes`)), 120_000);
+        arrived = () => { clearTimeout(limit); r(); };
+      });
+      left.catch(() => {});
       const mine = { method, arrived, released: new Promise<Release>((r) => { release = (how = "answer") => r(how); }) };
       stalled = mine;
-      return { arrived: left, release, cancel: () => { if (stalled === mine) stalled = null; } };
+      return { arrived: left, release, cancel: () => { if (stalled === mine) stalled = null; arrived(); } };
     },
     /** Returns a way to take it back, for a `method` that was never called. Says whether it still had to be. */
     loseReply: (method: string, when: "before" | "after") => { const mine = { method, when }; lost = mine; return () => { const unused = lost === mine; if (unused) lost = null; return unused; }; },
