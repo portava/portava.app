@@ -17,7 +17,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -39,6 +39,8 @@ import {
   orderMigrations,
   parseOrderOverrides,
   planApply,
+  PR827_MARKS,
+  PR827_OBJECTS_SQL,
   releaseHold,
   serviceGrantConflicts,
   readOrderOverrides,
@@ -629,6 +631,83 @@ describe("4383 and the PR 827 service privilege withdrawals", () => {
   });
 });
 
+// clean-build-proof.sh drops the schema without asking the planner. A replaced psql records what it is
+// sent. The refs and the password do not exist.
+const ROOT = resolve(HERE, '..', '..');
+const PR827_FILES = [
+  ['4044_rent_buddy_package_itineraries.sql', 'rent_buddy_package_itineraries'],
+  ['4053_trail_audit_minimization.sql', 'discovery_admin_replay_receipts'],
+  ['4059_discovery_request_event_retention.sql', 'recommendations_visible'],
+  ['4075_discovery_shadow_event_retention.sql', 'discovery_shadow_serves_visible'],
+  ['4076_creator_booking_rate_publication.sql', 'creator_rate_authorities'],
+];
+const rebuild = (root: string, answers: { tables?: string; ledger?: string; receipts?: string; fail?: string }) => {
+  const bin = mkdtempSync(join(tmpdir(), 'clean-build-'));
+  try {
+    writeFileSync(join(bin, 'psql'), [
+      '#!/bin/bash', 'for a in "$@"; do last="$a"; done', 'echo "$last" >> "$SENT"',
+      'if [ -n "$FAIL" ]; then case "$last" in *"$FAIL"*) exit 3 ;; esac; fi',
+      'case "$last" in', '  *"DROP SCHEMA"*) exit 9 ;;', '  *unnest*) echo "$TABLES" ;;', "  *\"to_regclass('public.schema_migration_ledger')\"*) echo \"$LEDGER\" ;;",
+      '  *"from public.schema_migration_ledger"*) echo "$RECEIPTS" ;;', 'esac', '',
+    ].join('\n'));
+    chmodSync(join(bin, 'psql'), 0o755);
+    writeFileSync(join(bin, 'sent'), '');
+    const r = spawnSync('bash', [join(root, '.github/scripts/clean-build-proof.sh')], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:/usr/bin:/bin`, SENT: join(bin, 'sent'), FAIL: answers.fail ?? '', TABLES: answers.tables ?? '', LEDGER: answers.ledger ?? 'f', RECEIPTS: answers.receipts ?? '',
+        SUPABASE_URL: `https://${'a'.repeat(20)}.supabase.co`, CI_SUPABASE_PROJECT_REF: 'a'.repeat(20), KNOWN_PROD_PROJECT_REF: 'b'.repeat(20),
+        CLEAN_BUILD_DATABASE_URL: `postgresql://postgres:none@db.${'a'.repeat(20)}.supabase.co:5432/postgres`,
+      },
+    });
+    return { status: r.status, text: r.stdout + r.stderr, dropped: /DROP SCHEMA/.test(readFileSync(join(bin, 'sent'), 'utf8')) };
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+};
+
+describe("clean-build-proof.sh refuses before its DROP where PR 827's history is", () => {
+  // The same script beside a planner without the hold, as it will be once the hold is lifted.
+  const lifted = (run: (root: string) => void) => {
+    const root = mkdtempSync(join(tmpdir(), 'clean-build-tree-'));
+    try {
+      for (const dir of ['.github/scripts', 'artifacts/api-server/baseline', 'scripts/src']) mkdirSync(join(root, dir), { recursive: true });
+      for (const f of ['clean-build-proof.sh', 'assert-nonprod-supabase.sh']) copyFileSync(join(ROOT, '.github/scripts', f), join(root, '.github/scripts', f));
+      writeFileSync(join(root, 'artifacts/api-server/baseline/20260819_baseline_structure.sql'), '');
+      writeFileSync(join(root, 'scripts/src/apply-migrations.ts'), '// no hold\n');
+      run(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it('refuses on one of its tables, on one of its receipts, and on an answer it cannot read', () => {
+    lifted((root) => {
+      const cases: Array<[Parameters<typeof rebuild>[1], RegExp]> = [
+        [{ tables: 'rent_buddy_package_itineraries' }, /holds PR 827's history \(rent_buddy_package_itineraries\)/],
+        [{ ledger: 't', receipts: PR827_FILES[3][0] }, /holds PR 827's history \(receipt 4075_discovery_shadow_event_retention\.sql\)/],
+        [{ fail: 'unnest' }, /could not read whether this database holds/],
+        [{ fail: "to_regclass('public.schema_migration_ledger')" }, /could not read whether this database has a migration ledger/],
+        [{ ledger: 't', fail: 'from public.schema_migration_ledger' }, /could not read the migration ledger/],
+        [{ ledger: 'maybe' }, /unexpected answer/],
+      ];
+      for (const [answers, reason] of cases) {
+        const r = rebuild(root, answers);
+        assert.equal(r.status, 1, r.text);
+        assert.match(r.text, reason);
+        assert.equal(r.dropped, false, r.text);
+      }
+      // The control reaches the DROP, so the cases above were stopped by this gate and by nothing earlier.
+      for (const answers of [{ ledger: 'f' }, { ledger: 't' }]) assert.equal(rebuild(root, answers).dropped, true);
+    });
+  });
+
+  it("knows all of PR 827's marks", () => {
+    const script = readFileSync(join(ROOT, '.github/scripts/clean-build-proof.sh'), 'utf8');
+    for (const name of PR827_FILES.flat()) assert.ok(script.includes(`'${name}'`), name);
+  });
+});
+
 describe("the release hold on databases with PR 827's history", () => {
   const marks = [
     "4044_rent_buddy_package_itineraries.sql",
@@ -638,25 +717,39 @@ describe("the release hold on databases with PR 827's history", () => {
     "4076_creator_booking_rate_publication.sql",
   ];
   const files = listMigrationFiles().filter((f) => !marks.includes(f));
+  it("also stops the rebuild of shared CI", () => {
+    const r = rebuild(ROOT, {});
+    assert.equal(r.status, 1, r.text);
+    assert.match(r.text, /the release hold in scripts\/src\/apply-migrations\.ts is in place/);
+    assert.equal(r.dropped, false);
+  });
+
   const row = (filename: string, checksum = "backfill", applied_by = "backfill") => ({ filename, checksum, applied_by });
 
   it("holds any pending file where one of them is recorded or pending, and nothing else", () => {
     for (const mark of marks) {
-      assert.match(releaseHold(["4390_roam_last_call.sql"], [row(mark)])!, new RegExp(`RELEASE HOLD\\. Nothing was written\\..*${mark}.*1 file`));
+      assert.match(releaseHold(["4390_roam_last_call.sql"], [row(mark)])!, new RegExp(`RELEASE HOLD\\. No pending file was applied\\..*${mark}.*1 file.*If the release is already applied here`));
       assert.ok(releaseHold([mark, "4390_roam_last_call.sql"], []), "a merged tree on a fresh database is held too");
-      assert.equal(releaseHold([], [row(mark)]), null, "nothing pending, nothing to hold");
+      assert.ok(releaseHold(["4390_roam_last_call.sql"], [], [mark]), "its table is there, whatever the ledger says");
+      assert.equal(releaseHold([], [row(mark)], [mark]), null, "nothing pending, nothing to hold");
     }
+    assert.deepEqual(Object.entries(PR827_MARKS), PR827_FILES);
+    assert.deepEqual(Object.keys(PR827_MARKS), marks);
+    for (const rel of Object.values(PR827_MARKS)) assert.ok(PR827_OBJECTS_SQL.includes(`'${rel}'`), rel);
     assert.equal(releaseHold(files, []), null, "a fresh database built from the release alone");
     assert.equal(releaseHold(["4390_roam_last_call.sql"], files.map((f) => row(f))), null, "release's own 4075 and 4076 are not PR 827's");
   });
 
-  // The whole program, with its connection replaced. The replacement answers the ledger read and
-  // reports every other statement, and the project and token do not exist.
-  const run = (ledger: LedgerRow[], ...args: string[]) => {
+  // The whole program, with its connection replaced. The replacement answers the two reads and
+  // reports every statement, and the project and token do not exist. No ledger means no such table.
+  const run = (ledger: LedgerRow[] | null, present: string[], ...args: string[]) => {
     const stub = `globalThis.fetch = async (url, init) => {
       const sql = JSON.parse(init.body).query;
       console.log('SENT ' + sql.slice(0, 60).replace(/\\s+/g, ' '));
-      return new Response(sql.startsWith('select filename, checksum, applied_by from') ? ${JSON.stringify(JSON.stringify(ledger))} : '[]', { status: 200 });
+      if (sql.startsWith('select filename, checksum, applied_by from')) return ${ledger === null}
+        ? new Response('ERROR: 42P01: relation "public.schema_migration_ledger" does not exist', { status: 400 })
+        : new Response(${JSON.stringify(JSON.stringify(ledger))}, { status: 200 });
+      return new Response(sql.startsWith('select m.filename from') ? ${JSON.stringify(JSON.stringify(present.map((filename) => ({ filename }))))} : '[]', { status: 200 });
     };`;
     const r = spawnSync(process.execPath, ["--import", "tsx/esm", "--import", `data:text/javascript,${encodeURIComponent(stub)}`, join(HERE, "apply-migrations.ts"), ...args], {
       cwd: resolve(HERE, ".."), encoding: "utf8", maxBuffer: 1 << 26,
@@ -671,24 +764,43 @@ describe("the release hold on databases with PR 827's history", () => {
   const applied = files.filter((f) => f < "4044").map((f) => row(f, checksumOf(readFileSync(join(MIGRATIONS_DIR, f), "utf8")), "ci"));
   const shared = [...applied, ...marks.map((f) => row(f, "0".repeat(64), "manual"))];
 
+  // The ledger, and the catalog only where the ledger has not answered yet.
+  const onlyReads = (sent: string[], catalogToo: boolean) => {
+    assert.equal(sent.length, catalogToo ? 2 : 1, sent.join("\n"));
+    assert.match(sent[0], /^SENT select filename, checksum, applied_by from /);
+    if (catalogToo) assert.match(sent[1], /^SENT select m\.filename from /);
+  };
+
   it("stops the real run before its first write, and the dry run after the full list", () => {
     for (const args of [[], ["--dry-run"]]) {
-      const held = run(shared, ...args);
+      const held = run(shared, [], ...args);
       assert.equal(held.status, 1, held.text.slice(-2000));
       assert.match(held.text, /RELEASE HOLD/);
-      assert.equal(held.sent.length, 1, held.sent.join("\n"));
-      assert.match(held.sent[0], /^SENT select filename, checksum, applied_by from /);
+      onlyReads(held.sent, false);
       if (args.length) assert.match(held.text, /Would apply \d+ migration\(s\), IN THIS ORDER:/);
     }
   });
 
-  it("lets a database without PR 827's files through, dry and real", () => {
-    const dry = run(applied, "--dry-run");
+  it("stops before it writes a missing ledger, and where the ledger was rebuilt without PR 827's receipts", () => {
+    for (const held of [run(null, [marks[0]]), run(applied, [marks[0]]), run(applied, [marks[0]], "--dry-run")]) {
+      assert.equal(held.status, 1, held.text.slice(-2000));
+      assert.match(held.text, /RELEASE HOLD/);
+      onlyReads(held.sent, true);
+    }
+    // Without a ledger the dry run keeps its answer, which beta-db.yml reads, and says what comes first.
+    const dry = run(null, [marks[0]], "--dry-run");
     assert.equal(dry.status, 0, dry.text.slice(-2000));
-    assert.equal(dry.sent.length, 1);
-    const real = run(applied);
+    assert.match(dry.text, /BOOTSTRAP REQUIRED[\s\S]*holds PR 827's history, and stops if so/);
+    onlyReads(dry.sent, false);
+  });
+
+  it("lets a database without PR 827's files through, dry and real", () => {
+    const dry = run(applied, [], "--dry-run");
+    assert.equal(dry.status, 0, dry.text.slice(-2000));
+    onlyReads(dry.sent, true);
+    const real = run(applied, []);
     assert.equal(real.status, 0, real.text.slice(-2000));
     assert.ok(real.sent.some((l) => l.startsWith("SENT INSERT INTO public.schema_migration_ledger")), "the receipt for 4383");
-    assert.ok(real.sent.length > 100, "the connection is the one the planner writes through, so one statement above means no write");
+    assert.ok(real.sent.length > 100, "the connection is the one the planner writes through, so only reads above means no write");
   });
 });

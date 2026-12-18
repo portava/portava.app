@@ -4937,7 +4937,8 @@ below is CI's `postgis/postgis:16-3.4` service container (ci.yml `api-server-loc
    - The planner still refuses a batch that would run 4383 beside any of the four files. That guard stays, in
      case this entry is ever removed. It cannot fire while the entry is here, so `releaseHold()` now says openly
      what that refusal did by accident: no pending file reaches a database with PR 827's history until a person
-     lifts the hold. "Before applying" in the README below says when and how.
+     lifts the hold. A merged tree is held everywhere, beta included. Steps 7 and 11 under "Rollback" in the README
+     below say when and how to lift it. The commit that lifts it must also update this paragraph.
    - Do not remove the entry to get a privilege back. 4383 would not become pending again. Get a new owner
      decision and write a forward migration with its own number.
    - Evidence: `docs/qualification/migration-crosswalk-dec18/README.md`.
@@ -4962,7 +4963,8 @@ until you do.
 **Not yet honoured:** `.github/scripts/clean-build-proof.sh` (workflow_dispatch only, destructive,
 targets portava-ci) still replays `>= "2100"` in plain byte order. It would run 2136, 2137 and 2140
 exactly as the harness did before these entries; it was left untouched here, and is the third replayer
-that should read `resolve-order.mjs`.
+that should read `resolve-order.mjs`. It would run 4383 too. Since 2026-12-18 it refuses before its DROP
+while `releaseHold()` exists, and on any database with a table or receipt of PR 827 (GATE 3).
 
 ## 2026-10-07 — `3670_memory_deletion_dead_letters.sql`, written and NOT applied anywhere (lane H)
 
