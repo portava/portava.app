@@ -689,13 +689,39 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
     return;
   }
 
-  // §15.4 (2784): a reservation is CANCELLED, never deleted by a client —
-  // "confirmed then cancelled, not confirmed row deleted". The history row
-  // names who did it (portava.actor is what the trigger reads; the service
-  // client cannot set a transaction GUC through PostgREST, so the actor is
-  // recorded on the compensation path and the cancel event carries the
-  // change itself). Legacy hard delete where the gate is off.
+  // A linked plan changes the shared itinerary. Authorize before asking the
+  // database to cancel both records, including on a retry after a lost reply.
   const history = await reservationHistoryGate(sc);
+  if (history.enabled || history.reason === "flag_off") {
+    const match = readIfMatch(req);
+    if (history.enabled && match !== null && match !== reservation.version && reservation.status !== "cancelled") {
+      return sendTripRefusal(res, "conflict", "TRIP_VERSION_CONFLICT", "Review the latest reservation before cancelling.");
+    }
+    // Pre-history deployments lack both reviewed versions and the v2 writer.
+    if (reservation.version != null) {
+      const { data: plan, error: planError } = await sc.from("trip_plan_items")
+        .select("id, status, version").eq("trip_id", trip.id).eq("source_type", "manual")
+        .eq("source_id", reservation.id).is("removed_at", null).maybeSingle();
+      if (planError) return sendError(res, "degraded_unavailable", "Could not verify the linked plan. Please retry.");
+      if (plan) {
+        if (await refuseTripActionIfRestricted(res, sc, trip.id, userId, "change_shared_plan")) return;
+        const { data, error } = await sc.rpc("trip_cancel_reviewed_reservation", {
+          actor: userId, target: trip.id, item: reservation.id, expected_version: reservation.version,
+          plan_id: plan.id, expected_plan_version: plan.version,
+        });
+        if (error) return sendError(res, "degraded_unavailable", "Could not verify cancellation. Refresh the reservation.");
+        if (data?.error === "forbidden") return sendError(res, "forbidden");
+        if (data?.error === "conflict") return sendError(res, "conflict", "Review the current reservation and plan.");
+        if (data?.error || data?.reservation?.id !== reservation.id || data.reservation.trip_id !== trip.id ||
+            data.reservation.status !== "cancelled" || !data.reservation.cancelled_at) {
+          return sendError(res, "degraded_unavailable", "Could not verify cancellation. Refresh the reservation.");
+        }
+        setTripVersionHeader(res, data.tripVersion);
+        if (!history.enabled) return res.status(204).end();
+        return res.json({ reservation: data.reservation, ...(data.idempotent ? { idempotent: true } : {}) });
+      }
+    }
+  }
   if (history.enabled) {
     if ((reservation as any).status === "cancelled") {
       res.json({ reservation, idempotent: true });
@@ -704,10 +730,11 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
     const { data: cancelled, error } = await sc
       .from("trip_reservations")
       .update({ status: "cancelled", cancelled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", (reservation as any).id)
+      .eq("id", reservation.id).eq("trip_id", trip.id).eq("version", reservation.version)
       .select("*")
-      .single();
+      .maybeSingle();
     if (error) { sendError(res, "db_error", error.message); return; }
+    if (!cancelled) return sendError(res, "conflict", "Review the current reservation and plan.");
     res.json({ reservation: cancelled });
     return;
   }

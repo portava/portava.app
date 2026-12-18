@@ -376,3 +376,103 @@ it('links one reviewed occurrence, keeps destination notes local and synchronize
     assert.deepEqual(calendar(dest).commitments,[]);info(origin,item,{action:'unlink',trip:dest});assert.deepEqual(projected(),[]);
   } finally {deleteUser(actor);deleteUser(other);exec(`DELETE FROM places WHERE id='${pid}'`);}
 });
+
+const calendarCases = [
+  // D1 preserves the two exported ride windows. Use the earliest pickup as the
+  // local selected time. I8 gives relative time only, so supply a fixture epoch.
+  {schedule:'D1 one worker', kayakStart:1797501593, cancelRide:false, workers:1},
+  {schedule:'D1 competing workers', kayakStart:1797501598, cancelRide:false, workers:2},
+  {schedule:'I8 ride released', kayakStart:1797465600+41400, cancelRide:true, workers:1},
+];
+for (const {schedule,kayakStart,cancelRide,workers} of calendarCases) {
+it(schedule+' retires only the cancelled occurrence across joined and linked calendars', {skip:!HAVE_DB},async(t)=>{
+  setFlag(t,'trip_kernel_enabled',true);
+  setFlag(t,'reservation_import_enabled',true);
+  const ana=seedUser('day_ana'), ben=seedUser('day_ben'), origin=randomUUID(), linked=randomUUID(), dock=randomUUID(), home=randomUUID();
+  const issue=(trip:string,actor:string,type:string,payload:object)=>{
+    const result=kernel(command({actor_user_id:actor,trip_id:trip,type,payload}));
+    assert.equal(result.ok,true,JSON.stringify(result));
+    return result.result;
+  };
+  const calendar=(trip:string,who:string)=>JSON.parse(scalar(`SELECT trip_group_native_calendar('${trip}','${who}',1797400000,1797900000)`)!);
+  const when=(s:number)=>new Date(s*1000).toISOString();
+  const reviewed=(who:string,title:string,type:string,start:number,duration:number,endPlace:string)=>{
+    const item=randomUUID();
+    exec(`INSERT INTO trip_reservations(id,trip_id,user_id,type,title,raw_text,confirmation_ref)
+      VALUES('${item}','${origin}','${who}','${type}','${title}','note-${title}','${title}-booking')`);
+    const version=()=>Number(scalar(`SELECT version FROM trip_reservations WHERE id='${item}'`));
+    const request={version:version(),type,title,startsAt:when(start),endsAt:when(start+duration)};
+    const confirmed=JSON.parse(scalar(`SELECT trip_confirm_reviewed_reservation('${who}','${origin}','${item}','${JSON.stringify(request)}',NULL)`)!);
+    assert.ok(confirmed.planItem?.id,JSON.stringify(confirmed));
+    const review={version:version(),mode:'timed',origin:dock,destination:endPlace};
+    assert.equal(JSON.parse(scalar(`SELECT trip_reservation_calendar_review('${who}','${origin}','${item}','${JSON.stringify(review)}')`)!).mode,'timed');
+    return {item,plan:confirmed.planItem.id,version:version()};
+  };
+  try {
+    for(const trip of [origin,linked])issue(trip,ana,'CREATE_TRIP',{title:'Recovery',destination_city:'Boston'});
+    issue(origin,ana,'INVITE_PARTICIPANT',{user_id:ben});
+    issue(origin,ben,'ACCEPT_INVITE',{});
+    exec(`INSERT INTO places(id,name,normalized_name,city,status) VALUES('${dock}','Dock','dock','Boston','active'),('${home}','Home','home','Boston','active')`);
+    const kayak=reviewed(ana,'kayak','activity',kayakStart,3600,dock);
+    const ride=reviewed(ben,'ride','transport',kayakStart+3600,600,home);
+    for (const who of [ana,ben]) issue(origin,who,'JOIN_PLAN',{plan_id:kayak.plan});
+    issue(origin,ben,'JOIN_PLAN',{plan_id:ride.plan});
+    const save={action:'link',trip:linked,note:'linked note',version:kayak.version};
+    const links=JSON.parse(scalar(`SELECT trip_reservation_links_for('${ana}','${origin}','${kayak.item}','${JSON.stringify(save)}')`)!);
+    assert.ok(links.trips?.some((r:any)=>r.id===linked && r.linked),JSON.stringify(links));
+    // The other passenger has a shared meeting point. A private owner review
+    // cannot by itself authorize the other passenger to use that location.
+    exec(`UPDATE trip_plan_items SET place_id='${dock}',privacy_scope='crew',notes='keep' WHERE id='${kayak.plan}'`);
+    const state=()=>({
+      ana:calendar(origin,ana),ben:calendar(origin,ben),linked:calendar(linked,ana),
+      plans:exec(`SELECT title||' '||status FROM trip_plan_items WHERE trip_id='${origin}' ORDER BY title`)
+    });
+    const start=state();
+    assert.ok(start.ana.complete && start.ben.complete && start.linked.complete,JSON.stringify(start));
+    assert.deepEqual(start.ana.commitments.map((c:any)=>c.id),['reservation:'+kayak.item]);
+    assert.deepEqual(start.linked.commitments,start.ana.commitments);
+    assert.deepEqual(start.ben.commitments.map((c:any)=>c.id).sort(),['reservation:'+ride.item,'trip:'+kayak.plan]);
+    const dropped=cancelRide?ride:kayak, survivor=cancelRide?kayak:ride;
+    const actor=cancelRide?ben:ana;
+    const originRecord=()=>scalar(`SELECT to_jsonb(r)::text FROM trip_reservations r WHERE id='${survivor.item}'`);
+    const preserved=originRecord();
+    const pv=Number(scalar(`SELECT version FROM trip_plan_items WHERE id='${dropped.plan}'`));
+    const request=(user:string,version=dropped.version,plan=dropped.plan,planVersion=pv)=>
+      `SELECT trip_cancel_reviewed_reservation('${user}','${origin}','${dropped.item}',${version},'${plan}',${planVersion})`;
+    const invoke=(sql:string)=>JSON.parse(scalar(sql)!);
+    if (!cancelRide) assert.equal(invoke(request(ben)).error,'forbidden');
+    assert.equal(invoke(request(actor,dropped.version+1)).error,'conflict');
+    assert.equal(invoke(request(actor,dropped.version,survivor.plan)).error,'conflict');
+    assert.equal(invoke(request(actor,dropped.version,dropped.plan,pv+1)).error,'conflict');
+    assert.deepEqual(state(),start);
+    const answers=await Promise.all(Array.from({length:workers},async()=>{
+      const response=await promisify(execFile)('psql',['-XqAt','-v','ON_ERROR_STOP=1',LOCAL_DB_URL,'-c',
+        'SET ROLE service_role; '+request(actor)]);
+      return JSON.parse(response.stdout);
+    }));
+    assert.equal(answers.filter(v=>v.idempotent===true).length,workers-1,JSON.stringify(answers));
+    for(const v of answers) assert.equal(v.reservation?.status,'cancelled',JSON.stringify(v));
+    assert.equal(invoke(request(actor)).idempotent,true);
+    const after=state();
+    assert.ok(after.ana.complete && after.linked.complete && after.ben.complete,JSON.stringify(after));
+    assert.deepEqual(after.plans,cancelRide?['kayak confirmed','ride cancelled']:['kayak cancelled','ride confirmed']);
+    assert.deepEqual(after.ana.commitments,cancelRide?start.ana.commitments:[]);
+    assert.deepEqual(after.linked.commitments,after.ana.commitments);
+    assert.deepEqual(after.ben.commitments,start.ben.commitments.filter((c:any)=>c.id===(cancelRide?'trip:'+kayak.plan:'reservation:'+ride.item)));
+    assert.equal(originRecord(),preserved);
+    assert.equal(scalar(`SELECT count(*) FROM trip_events WHERE trip_id='${origin}' AND type='trip.plan_cancelled'`),'1');
+    assert.equal(scalar(`SELECT count(*) FROM trip_reservation_events WHERE reservation_id='${dropped.item}' AND event_type='cancelled' AND actor_user_id='${actor}'`),'1');
+    assert.equal(scalar(`SELECT note FROM trip_reservation_links WHERE reservation='${kayak.item}'`),'linked note');
+    assert.equal(scalar(`SELECT notes FROM trip_plan_items WHERE id='${kayak.plan}'`),'keep');
+    // Simulate cancellation recorded by an older writer. Its plan must no
+    // longer occupy time or make a private calendar incomplete.
+    exec(`UPDATE trip_reservations SET status='cancelled' WHERE id='${survivor.item}'`);
+    for (const cal of [calendar(origin,ana),calendar(origin,ben),calendar(linked,ana)]) {
+      assert.equal(cal.complete,true);assert.deepEqual(cal.commitments,[]);
+    }
+  }finally{
+    deleteUser(ana); deleteUser(ben);
+    exec(`DELETE FROM places WHERE id IN ('${dock}','${home}')`);
+  }
+});
+}

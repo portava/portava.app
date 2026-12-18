@@ -260,6 +260,7 @@ const dependencies: Record<string, readonly string[]> = {
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
     "event_menu_legacy_add()",
+    "trip_cancel_reviewed_reservation()",
     "trip_confirm_reviewed_reservation()",
     "trip_continuity_view()",
     "trip_legacy_invitation_response()",
