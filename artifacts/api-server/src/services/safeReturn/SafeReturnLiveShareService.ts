@@ -472,10 +472,12 @@ export async function getRecipientView(
     try {
       const { data: profile, error: profErr } = await db
         .from("profiles")
-        .select("id, handle, username, display_name, name")
+        .select("id, handle, username, display_name, name, account_status")
         .eq("id", sharerId)
         .maybeSingle();
       if (profErr) logger.warn({ err: profErr, shareId }, "getRecipientView: sharer name read failed");
+      // Deletion marks the profile before the sign-in record (and, by cascade, this share) goes; that last step can fail and wait.
+      if ((profile as any)?.account_status === "deleted") return { error: "not_found" };
       if (!profErr && profile) {
         const allowed = await nameVisibilitySet(db, [sharerId]);
         const handle = resolveHandle(profile as any);

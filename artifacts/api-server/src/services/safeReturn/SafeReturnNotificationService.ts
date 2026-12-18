@@ -261,8 +261,7 @@ export async function notifyTrustedCircle(
     fetchDisplayName(db, session.userId),
     fetchAreaLabel(db, session.userId),
     fetchPlanItemTitle(db, session.planItemId, session.userId),
-  ]);
-  const placeFor = await placeReader(db, session, false); if (await checkedInSince(db, session)) return CHECKED_IN;
+  ]); const placeFor = await placeReader(db, session, false); if (await checkedInSince(db, session)) return CHECKED_IN;
 
   const missedTime = session.timerEndAt
     ? new Date(session.timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -350,8 +349,7 @@ export async function notifyHost(
     const [userName, area] = await Promise.all([
       fetchDisplayName(db, session.userId),
       fetchAreaLabel(db, session.userId),
-    ]);
-    const placeFor = await placeReader(db, session, true); if (await checkedInSince(db, session)) return CHECKED_IN;
+    ]); const placeFor = await placeReader(db, session, true); if (await checkedInSince(db, session)) return CHECKED_IN;
 
     const ok = await createAndRoute(db, hostId, "safe_return.trusted_circle_alert", {
       travelerName: userName,

@@ -5604,7 +5604,7 @@ under a mutation before its commit.
   far future); that instant becomes `last_known_at`, and a fix observed
   before the one already stored is not written over it
   (`routes/location.ts:246#staleObservation`): the rest of the request
-  (permission, place, manual city) still applies, and the client is told —
+  (permission, manual city; not the place named from that fix) still applies, and the client is told —
   200, `observation: "stale_ignored"`, `TRIP_PRESENCE_STALE`, both instants
   named. A client that sends no `observedAt` is the legacy shape and gets
   the receipt time exactly as before. Expiry and confidence were already
