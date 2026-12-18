@@ -43,7 +43,8 @@ jest.mock('../GridFilterBar.tsx', () => {
 
 const originalFetch = global.fetch;
 const base = process.env.EXPO_PUBLIC_API_BASE_URL;
-type Read = { url: string; signal?: AbortSignal | null; finish: (id: string, cursor?: string) => void };
+type PageOptions = { empty?: boolean; status?: number; session?: string; failedSources?: string[] };
+type Read = { url: string; signal?: AbortSignal | null; finish: (id: string, cursor?: string, options?: PageOptions) => void };
 const reads: Read[] = [];
 let saved = () => 0;
 function Position() {
@@ -65,11 +66,12 @@ beforeEach(() => {
   jest.spyOn(router, 'push').mockImplementation(() => {});
   global.fetch = jest.fn((input: string, init?: RequestInit) => new Promise<Response>(resolve => {
     const url = String(input);
-    reads.push({ url, signal: init?.signal, finish: (id, nextCursor) => resolve({
-      url, status: 200, ok: true, headers: new Headers(), redirected: false,
+    reads.push({ url, signal: init?.signal, finish: (id, nextCursor, options = {}) => resolve({
+      url, status: options.status ?? 200, ok: !options.status, headers: new Headers(), redirected: false,
       json: async () => ({
-        sessionId: new URL(url).searchParams.get('sessionId'), nextCursor: nextCursor ?? null,
-        items: [id, id + '-sibling'].map(name => ({ id: name, mediaType: 'image', posterUrl: 'post-media/' + name,
+        failedSources: options.failedSources,
+        sessionId: options.session ?? new URL(url).searchParams.get('sessionId'), nextCursor: nextCursor ?? null,
+        items: options.empty ? [] : [id, id + '-sibling'].map(name => ({ id: name, mediaType: 'image', posterUrl: 'post-media/' + name,
           locationLabel: 'Private ' + name, width: 200, height: 300 })),
       }),
     } as Response) });
@@ -168,4 +170,123 @@ it('aborts a page when leaving Grid even before a reply is available', async () 
   expect(reads[0]!.signal?.aborted).toBe(true);
   await reply(0, 'retired');
   expect(getViewerContext().items).toHaveLength(0);
+});
+
+const more = () => screen.getByRole('button', { name: 'Show more posts' });
+const retry = () => screen.getByRole('button', { name: 'Try again' });
+const scrollEnd = () => fireEvent.scroll(screen.getByTestId('masonry-grid-scroll'), {
+  nativeEvent: { contentOffset: { y: 360 }, contentSize: { height: 1100 }, layoutMeasurement: { height: 620 } },
+});
+const query = (i: number) => new URL(reads[i]!.url).searchParams;
+async function page(i: number, options: PageOptions, next?: string) {
+  await act(async () => { reads[i]!.finish('candidate', next, options); });
+}
+
+it('continues filtered windows on demand within the same nearby scope through a failed cursor read', async () => {
+  await grid();
+  await fireEvent.press(screen.getByTestId('nearby'));
+  await page(1, { empty: true }, 'opaque+/=');
+  expect(screen.queryByText('Nothing nearby')).toBeNull();
+  expect(reads).toHaveLength(2);
+  await fireEvent.press(more());
+  expect(query(2).get('cursor')).toBe('opaque+/=');
+  expect(query(2).get('sessionId')).toBe(query(1).get('sessionId'));
+  expect(query(2).get('lat')).toBe('40');
+  expect(query(2).get('lng')).toBe('-74');
+  await page(2, { status: 503 });
+  await fireEvent.press(retry());
+  expect(reads[3]!.url).toBe(reads[2]!.url);
+  await page(3, { empty: true }, 'page-three');
+  expect(reads).toHaveLength(4);
+  await fireEvent.press(more());
+  expect(query(4).get('cursor')).toBe('page-three');
+  await reply(4, 'visible');
+  expect(screen.getByTestId('visible')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Show more posts' })).toBeNull();
+});
+
+it('keeps a short first page reachable and shows the real empty state only after exhaustion', async () => {
+  await grid();
+  await reply(0, 'tiny', 'following-page');
+  await fireEvent.press(more());
+  await page(1, { empty: true });
+  expect(screen.getByTestId('tiny')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Show more posts' })).toBeNull();
+  await fireEvent.press(screen.getByTestId('nearby'));
+  await page(2, { empty: true }, 'nearby-page');
+  await fireEvent.press(more());
+  await page(3, { empty: true });
+  expect(screen.getByText('Nothing nearby')).toBeTruthy();
+  expect(reads).toHaveLength(4);
+});
+
+it('pauses automatic paging after a failure, a filtered window or overlapping rows', async () => {
+  await grid();
+  await reply(0, 'first', 'two');
+  await scrollEnd();
+  await page(1, { status: 503 });
+  await scrollEnd();
+  expect(reads).toHaveLength(2);
+  expect(screen.getByTestId('first')).toBeTruthy();
+  await fireEvent.press(retry());
+  expect(reads[2]!.url).toBe(reads[1]!.url);
+  await page(2, { empty: true }, 'three');
+  await scrollEnd();
+  expect(reads).toHaveLength(3);
+  await fireEvent.press(more());
+  await reply(3, 'first', 'four');
+  await scrollEnd();
+  expect(reads).toHaveLength(4);
+  await fireEvent.press(more());
+  await reply(4, 'second');
+  await fireEvent.press(screen.getByTestId('first'));
+  expect(getViewerContext().items.map(item => item.id)).toEqual(['first', 'first-sibling', 'second', 'second-sibling']);
+});
+
+it.each(['blocks', 'post_hides', 'user_mutes'])('withholds a Grid page when %s could not be checked', async source => {
+  await grid();
+  await page(0, { failedSources: [source], empty: source === 'blocks' });
+  expect(screen.queryByText('Nothing here yet')).toBeNull();
+  expect(screen.queryByTestId('candidate')).toBeNull();
+  await fireEvent.press(retry());
+  expect(query(1).get('sessionId')).not.toBe(query(0).get('sessionId'));
+  await reply(1, 'checked');
+  expect(screen.getByTestId('checked')).toBeTruthy();
+});
+
+it.each([{ status: 403 }, { failedSources: ['profiles'] }, { session: 'wrong' }])(
+  'drops previously visible posts on an untrusted continuation %j', async options => {
+    await grid();
+    await reply(0, 'prior', 'next');
+    const press = mockTileActions.get('prior')!;
+    await fireEvent.press(screen.getByTestId('prior'));
+    expect(getViewerContext().items).toHaveLength(2);
+    await scrollEnd();
+    await page(1, options);
+    expect(screen.queryByTestId('prior')).toBeNull();
+    expect(screen.queryByTestId('candidate')).toBeNull();
+    await act(async () => { press(); });
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(getViewerContext().items).toHaveLength(0);
+    await fireEvent.press(retry());
+    expect(query(2).has('cursor')).toBe(false);
+  },
+);
+
+it.each(['cycle', 'expired'])('offers a fresh page for an invalid cursor (%s)', async kind => {
+  await grid();
+  await reply(0, 'first', 'two');
+  await scrollEnd();
+  await reply(1, 'second', 'three');
+  await scrollEnd();
+  await page(2, kind === 'cycle' ? { empty: true } : { status: 400 }, 'two');
+  await scrollEnd();
+  expect(reads).toHaveLength(3);
+  expect(screen.getByTestId('first')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Refresh posts' }));
+  expect(query(3).has('cursor')).toBe(false);
+  expect(query(3).get('sessionId')).not.toBe(query(0).get('sessionId'));
+  await reply(3, 'new');
+  expect(screen.queryByTestId('first')).toBeNull();
+  expect(screen.getByTestId('new')).toBeTruthy();
 });

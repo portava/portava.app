@@ -34,6 +34,8 @@ import React, {
 } from 'react';
 import {
   View,
+  Pressable,
+  Text,
   StyleSheet,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -46,7 +48,7 @@ import { useMediaStore } from '../../stores/mediaStore.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureGridAudience, setViewerContext } from '../../lib/viewerContext.ts';
 import type { MediaGridItem, GridFilter } from '../../types/media.ts';
-import { color } from '../../theme/tokens.ts';
+import { color, typography } from '../../theme/tokens.ts';
 
 // ── GridFeed ──────────────────────────────────────────────────────────────────
 
@@ -67,6 +69,7 @@ function GridForViewer() {
     error,
     loadFeed,
     loadMore,
+    continuePage,
   } = useGridFeed();
 
   // ── Pull-to-refresh ─────────────────────────────────────────────────────────
@@ -167,6 +170,12 @@ function GridForViewer() {
     [cancelRestore, setFilter, setModeState],
   );
 
+  const handlePageAction = () => {
+    if (!current() || displayed.current !== items || loading) return;
+    if (continuePage) void continuePage();
+    else void handleRefresh();
+  };
+
   // ── States ──────────────────────────────────────────────────────────────────
 
   if (loading && items.length === 0) {
@@ -190,7 +199,7 @@ function GridForViewer() {
             description={isNetworkError
               ? 'Check your connection and try again.'
               : 'Something went wrong on our end.'}
-            primaryAction={{ label: 'Try again', onPress: loadFeed, fill: '#C43B23' /* census-media §31.13: onInk on it reads 4.99:1, on `signal` 3.14:1 */ }}
+            primaryAction={{ label: 'Try again', onPress: handlePageAction, fill: '#C43B23' /* census-media §31.13: onInk on it reads 4.99:1, on `signal` 3.14:1 */ }}
           />
         </View>
       </View>
@@ -211,11 +220,23 @@ function GridForViewer() {
       <View style={styles.container}>
         <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />
         <View style={styles.center}>
-          <EmptyState icon={Film} title={msg.title} description={msg.sub} />
+          {continuePage ? (
+            <EmptyState
+              icon={Film}
+              title="No matches in this batch"
+              description="Check the next posts for this filter."
+              primaryAction={{ label: 'Show more posts', onPress: handlePageAction, fill: '#C43B23' }}
+            />
+          ) : <EmptyState icon={Film} title={msg.title} description={msg.sub} />}
         </View>
       </View>
     );
   }
+
+  // Short pages may not scroll at all. Keep an explicit path to the next
+  // window and a retry after transient failure without discarding earlier rows.
+  const pageLabel = loading ? 'Loading more posts…'
+    : error ? (continuePage ? 'Try again' : 'Refresh posts') : 'Show more posts';
 
   // ── Main masonry grid ────────────────────────────────────────────────────────
 
@@ -230,6 +251,23 @@ function GridForViewer() {
         refreshing={refreshing}
         onRefresh={handleRefresh}
         onLoadMore={loadMore}
+        footer={continuePage || error ? (
+          <View>
+            {error ? <Text accessibilityLiveRegion="polite" style={styles.notice}>
+              {continuePage ? 'Couldn’t load more posts.' : 'Refresh posts to continue.'}
+            </Text> : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={pageLabel}
+              accessibilityState={{ busy: loading, disabled: loading }}
+              disabled={loading}
+              style={styles.more}
+              onPress={handlePageAction}
+            >
+              <Text style={styles.moreLabel}>{pageLabel}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         onTilePress={handleTilePress}
         onScrollOffsetChange={handleScrollOffsetChange}
       />
@@ -244,6 +282,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: color.paper,
   },
+  more: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  moreLabel: { ...typography.button, color: color.ink, textAlign: 'center' },
+  notice: { ...typography.body, color: color.ink, textAlign: 'center' },
   center: {
     flex: 1,
     alignItems: 'center',

@@ -3055,7 +3055,7 @@
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "667f81b2d40533ec11441b202cea06ba188064a5",
         "travel-buddy-standalone/src/services/messaging.ts": "70f6a77799fcddaef155a3ea6b11d62a91bbc55a",
         "travel-buddy-standalone/src/components/media/GridTile.tsx": "73fd25b8dfa56859824e28da696a0dad3c91cd35",
-        "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "779c7f9be7c4ecdfe9ada75094704dafe5a6b04b",
+        "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "d8d9be5a13a79f96ce4e0a406680eed2c490b73c",
         "travel-buddy-standalone/src/components/media/__tests__/GridTile.posterRendition.component.test.tsx": "b8b7efc2707e831d1664814d5678c35d59e387f2",
         "travel-buddy-standalone/src/components/media/__tests__/MasonryGrid.scrollRender.component.test.tsx": "45004fcc8f5c56ba0a9e7666fdb1ca7208e1765a",
         "travel-buddy-standalone/src/services/mediaUrl.ts": "e095437189ebe001e8daea66b0c55b5da8072937",
@@ -3064,14 +3064,14 @@
         "travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx": "0bbf4cb0ec84ca31532c20803df20304bb61c643",
         "travel-buddy-standalone/src/components/ui/SharedVideoPlayer.tsx": "59066a168e4c4c44de12198245151f4facc214c6",
         "travel-buddy-standalone/src/components/media/__tests__/GridTile.videoUrl.component.test.tsx": "d5efe0ad5fc7157b84cedd7a1232e1f34e7beaa7",
-        "travel-buddy-standalone/src/components/media/GridFeed.tsx": "9d7e0391726f2b4444072e8ca4d40f05e237dda6",
+        "travel-buddy-standalone/src/components/media/GridFeed.tsx": "65ddf96c64e246c4808265dff4265855f201c512",
         "travel-buddy-standalone/src/components/media/__tests__/GridFeed.component.test.tsx": "c9fa98ec3e24937d77b7b77dc070d930a9595499",
         "travel-buddy-standalone/app/media-viewer/[id].tsx": "4287b15f3abc86e2844ee3ee193c4e8de93ea685",
         "travel-buddy-standalone/app/media-viewer/__tests__/pageDots.layout.component.test.tsx": "f1f82083ae9afe92ebcf103ec8f009419b41db8c",
-        "travel-buddy-standalone/src/components/media/__tests__/GridFeed.owner.component.test.tsx": "d0c2c58811dbfe27aefb1fdffb3f253f38a296d4",
-        "travel-buddy-standalone/src/hooks/useGridFeed.ts": "c0a2491017c0c5df05b83780c3970d67bfac0fe0",
+        "travel-buddy-standalone/src/components/media/__tests__/GridFeed.owner.component.test.tsx": "70584649140ab069fee6a41b09afa42644ed99b2",
+        "travel-buddy-standalone/src/hooks/useGridFeed.ts": "8181a5e7f83899ec197b358bf111b6ec5debfb45",
         "travel-buddy-standalone/src/lib/viewerContext.ts": "7e7f6452ad07dcc40d59b8f2d6b0772c36edad7d",
-        "travel-buddy-standalone/src/services/mediaFeed.ts": "9e007113c826e90b15c7bcdc72adf3ca77aa972f",
+        "travel-buddy-standalone/src/services/mediaFeed.ts": "e4859a5cf7ff01ba1990809836d59ef4505197cc",
         "travel-buddy-standalone/src/stores/mediaStore.ts": "eff84a86ba7b8e626b1d874ca82745b7a3c19c67"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
@@ -3212,7 +3212,8 @@
       "review20261217GridActivity": "Grid shares useMediaSurfaceActivity with the other media surfaces. The preview hook now owns only the 150 ms entry timer. One grid listener covers initial blur, app background and navigation across the same visibility threshold. Viewer authorization and poster access are unchanged.",
       "review20261217GridPosters": "Grid delays distant posters and media activation on the existing tile. Dimensions, accessibility, half-visible playback, the stamp disc and verified-label constraints are unchanged. The current viewer and width delimit reuse. New checks cover jump, reversal, inactive and changed audiences. Updated eleven citations without changing any grades.",
       "review20261217GridRefresh": "Reviewed GridFeed and its two new restoration checks. Pull-to-refresh clears the old offset on both the view and the store. A newer scroll or filter retires the delayed restore. Loading, item access, tap and feed contracts are unchanged. Updated the retry color citation only. No grade change.",
-      "review20261217GridReturn": "Grid now uses the current viewer and owned request on every page and scopes the adjacent-item list to the tapped destination. Remounts retire earlier positions, responses and taps. The same two columns, tile geometry, 50% playback threshold and page dots remain. Only media activation and retention moved. Existing viewer tests now use the tapped id, and mounted cases cover late navigation, refresh and audience changes. These are local changes and do not alter the earlier census grades or prove device rendering."
+      "review20261217GridReturn": "Grid now uses the current viewer and owned request on every page and scopes the adjacent-item list to the tapped destination. Remounts retire earlier positions, responses and taps. The same two columns, tile geometry, 50% playback threshold and page dots remain. Only media activation and retention moved. Existing viewer tests now use the tapped id, and mounted cases cover late navigation, refresh and audience changes. These are local changes and do not alter the earlier census grades or prove device rendering.",
+      "review20261217GridPaging": "The Grid still reads one checked page per request. An explicit continuation now covers a fully filtered or short page. A failed append leaves prior rows for a bounded retry, and invalid or repeated cursors offer a fresh read. Unread eligibility sources, an unexpected session or refused access retire the list and its queued viewer context. Reviewed the existing retry fill, the new footer, and mounted tests using the real Grid service and synthetic replies. No change to the server gate, tile geometry or ranking."
     },
     {
       "census": "census-sensing.md",

@@ -249,7 +249,7 @@ export interface FeedServiceResult {
 export interface GridFeedServiceResult {
   ok: boolean;
   data: GridFeedPage | null;
-  errorKind?: 'network' | 'auth' | 'server' | 'unknown';
+  errorKind?: 'network' | 'auth' | 'server' | 'unknown' | 'eligibility' | 'cursor';
   message?: string;
 }
 
@@ -299,6 +299,10 @@ export async function fetchGridFeed(
       return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
     }
 
+    if (params.cursor && (res.status === 400 || res.status === 410)) {
+      return { ok: false, data: null, errorKind: 'cursor', message: 'Refresh posts to continue.' };
+    }
+
     if (!res.ok) {
       return {
         ok: false,
@@ -308,8 +312,18 @@ export async function fetchGridFeed(
       };
     }
 
-    const body: { items: MediaGridItem[]; nextCursor: string | null; sessionId: string } =
+    const body: { items: MediaGridItem[]; nextCursor: string | null; sessionId: string; failedSources?: string[] } =
       await res.json();
+
+    // Grid names unread eligibility sources even on HTTP 200. An unchecked
+    // mute, hide or block must not surface as an ordinary page or empty result.
+    if ((params.sessionId && body.sessionId !== params.sessionId) ||
+        (body.failedSources != null && (!Array.isArray(body.failedSources) || body.failedSources.length > 0))) {
+      return { ok: false, data: null, errorKind: 'eligibility', message: 'Could not verify these posts.' };
+    }
+    if (body.nextCursor != null && typeof body.nextCursor !== 'string') {
+      return { ok: false, data: null, errorKind: 'cursor', message: 'Refresh posts to continue.' };
+    }
 
     const page: GridFeedPage = {
       items: body.items.map(item => ({
