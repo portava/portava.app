@@ -63,6 +63,7 @@ import { color } from '../../theme/tokens.ts';
 
 const GUTTER = 2;           // px between columns and at edges
 const NUM_COLS = 2;
+const LOOKAHEAD = 5; // viewport heights while scrolling
 const MIN_TILE_H = 90;      // px
 const MAX_TILE_H = 340;     // px
 const LOAD_MORE_THRESHOLD = 400; // px from bottom before triggering loadMore
@@ -81,6 +82,8 @@ export interface MasonryGridProps {
   onLoadMore(): void;
   onTilePress(item: MediaGridItem, index: number): void;
   onScrollOffsetChange?(offset: number): void;
+  /** Prepare the saved viewport on mount. Only native scrolling changes visibility. */
+  restoreOffset?: number;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -151,7 +154,7 @@ function visibleTileKey(
 
 export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
   function MasonryGrid(
-    { items, refreshing, onRefresh, onLoadMore, onTilePress, onScrollOffsetChange },
+    { items, refreshing, onRefresh, onLoadMore, onTilePress, onScrollOffsetChange, restoreOffset = 0 },
     ref,
   ) {
     const { width: gridWidth, height: viewportHeight, onLayout } = useGridBox();
@@ -169,6 +172,8 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
     // re-render (new page, new width) reads the latest offset, so `isVisible`
     // is computed exactly as before.
     const scrollYRef = useRef(0);
+    const initialOffset = useRef(Number.isFinite(restoreOffset) ? restoreOffset : 0);
+    const restoredBand = useRef<number | null>(null);
     const shownVisibleKeyRef = useRef('');
     const [, rerenderForVisibility] = useReducer((n: number) => n + 1, 0);
 
@@ -209,26 +214,41 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
 
     // The layout and viewport this render used, for the scroll handler, and
     // the visible set it showed once committed.
-    const layoutRef = useRef({ columns, viewportHeight });
+    const layoutRef = useRef({ columns, viewportHeight, target: 0 });
     const renderedY = scrollYRef.current;
     const epoch = useSyncExternalStore(onDiscoveryScopeChange, () => currentDiscoveryScope().epoch, () => 0);
-    // Remember activation only for this viewer, rendition and exact feed item.
-    // Keep the mounted image on reversal without retaining removed items or URLs.
-    const opened = useMemo(() => new WeakSet<MediaGridItem>(), [epoch, colWidth]);
+    const media = useMemo(() => new WeakMap<MediaGridItem, 'open' | 'released'>(), [epoch, colWidth]);
     const band = mediaBand(renderedY, viewportHeight);
-    const start = (band - 1) * viewportHeight;
-    // Load the first screen plus a half screen. Once scrolling, leave room
-    // for a page of posters to share signing requests during fast swipes.
-    const end = (band === 0 ? 1.5 : band + 5) * viewportHeight;
-    const near = (top: number, h: number) => active && top < end && top + h > start;
+    // A saved position may be several pages below the fresh first page.
+    // Prepare only the top and the clamped destination until scrollTo lands.
+    const maxOffset = Math.max(0, Math.max(...colHeights) + bottomInset - viewportHeight);
+    const target = Math.min(initialOffset.current, maxOffset);
+    const lead = band === restoredBand.current ? 2 : LOOKAHEAD;
+    const end = (band === 0 ? 1.5 : band + lead) * viewportHeight;
+
+    function loadMedia(item: MediaGridItem, top: number, h: number) {
+      const bottom = top + h;
+      const state = media.get(item);
+      // Keep the first batch for a jump to the top and a bounded window around
+      // the reader. Layout, accessible controls and the item list stay mounted.
+      if (state === 'open' && (top < (LOOKAHEAD + 1) * viewportHeight ||
+          (bottom > (band - LOOKAHEAD - 1) * viewportHeight && top < (band + 2 * LOOKAHEAD) * viewportHeight))) return true;
+      if (!active) return false;
+      if (target > 0) return top < viewportHeight || (top < target + viewportHeight && bottom > target);
+      // Don't download released media again just because it is in the long
+      // lookahead. Cover every possible visible edge in this rounded band.
+      if (state === 'released') return top < (band + 1.5) * viewportHeight && bottom > (band - 0.5) * viewportHeight;
+      return top < end && bottom > (band - 1) * viewportHeight;
+    }
 
     useLayoutEffect(() => {
       // Publish only committed geometry. A scroll between rendering and commit
       // can change visibility under the new layout even if the old one matched.
-      layoutRef.current = { columns, viewportHeight };
+      layoutRef.current = { columns, viewportHeight, target };
       for (const col of columns) {
         for (const { item, h, tileY } of col) {
-          if (near(tileY, h)) opened.add(item);
+          if (loadMedia(item, tileY, h)) media.set(item, 'open');
+          else if (media.has(item)) media.set(item, 'released');
         }
       }
       const latest = scrollYRef.current;
@@ -248,10 +268,16 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
         const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
         const y = contentOffset.y;
 
+        const { columns: laidOut, viewportHeight: vh, target } = layoutRef.current;
+        const nextBand = mediaBand(y, vh);
+        const restoring = initialOffset.current > 0 && target > 0;
+        if (restoring && Math.abs(y - target) < 1) {
+          restoredBand.current = nextBand;
+        } else if (nextBand !== restoredBand.current) restoredBand.current = null;
+        initialOffset.current = 0;
         scrollYRef.current = y;
-        const { columns: laidOut, viewportHeight: vh } = layoutRef.current;
         const key = visibleTileKey(laidOut, y, vh);
-        if (key !== shownVisibleKeyRef.current) {
+        if (restoring || key !== shownVisibleKeyRef.current) {
           shownVisibleKeyRef.current = key;
           rerenderForVisibility();
         }
@@ -312,7 +338,7 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
                     cellWidth={colWidth}
                     cellHeight={h}
                     onPress={onTilePress}
-                    loadMedia={opened.has(item) || near(tileY, h)}
+                    loadMedia={loadMedia(item, tileY, h)}
                     isVisible={active && isTileVisible(tileY, h, renderedY, viewportHeight)}
                   />
                 </View>

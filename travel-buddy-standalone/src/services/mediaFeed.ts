@@ -273,12 +273,11 @@ export interface FetchGridFeedParams {
  *
  * Returns a typed result; never throws.
  */
-export async function fetchGridFeed(params: FetchGridFeedParams): Promise<GridFeedServiceResult> {
-  const token = await freshToken();
-  if (!token) {
-    return { ok: false, data: null, errorKind: 'auth', message: 'Not authenticated' };
-  }
-
+export async function fetchGridFeed(
+  params: FetchGridFeedParams,
+  context: import('./ownedApiRequest.ts').OwnedApiContext = {},
+  send?: typeof import('./ownedApiRequest.ts').fetchOwnedApi,
+): Promise<GridFeedServiceResult> {
   try {
     const qs = new URLSearchParams({
       mode: 'grid',
@@ -290,9 +289,10 @@ export async function fetchGridFeed(params: FetchGridFeedParams): Promise<GridFe
     if (params.lat != null) qs.set('lat', String(params.lat));
     if (params.lng != null) qs.set('lng', String(params.lng));
 
-    const res = await fetch(`${apiBase()}/api/media/feed?${qs.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const path = `/api/media/feed?${qs.toString()}`;
+    const res = _testToken !== null
+      ? await fetch(`${apiBase()}${path}`, { headers: { Authorization: `Bearer ${_testToken}` } })
+      : await (send ?? (await import('./ownedApiRequest.ts')).fetchOwnedApi)(path, context);
 
     if (res.status === 401 || res.status === 403) {
       return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };

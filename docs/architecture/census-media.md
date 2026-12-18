@@ -3424,7 +3424,7 @@ and each says which.
 
 | Row | V | Why it does not move | RED WHEN | WHO |
 | --- | --- | --- | --- | --- |
-| MD1 | **W** | The World hierarchy is built; the Media tab a user opens is Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:105#selectedMode: 'watch',`) and the World entry is behind the dark flag (`travel-buddy-standalone/app/(tabs)/media.tsx:183#isEnabled('MEDIA_WORLD_SHELL_ENABLED')`). §1: a spec about Media is not satisfied by a subsystem of it. | `MEDIA_WORLD_SHELL_ENABLED` true in production AND the tab no longer defaults to `'watch'` AND a reachability-ledger entry shows the shell reachable. | Integration owner (flag — lanes may not enable one) + owner decision to demote Watch (`travel-buddy-standalone/app/media-world/index.tsx:8#demoting the old surface (demotion is a later, deliberate step).`). |
+| MD1 | **W** | The World hierarchy is built; the Media tab a user opens is Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:106#selectedMode: 'watch',`) and the World entry is behind the dark flag (`travel-buddy-standalone/app/(tabs)/media.tsx:183#isEnabled('MEDIA_WORLD_SHELL_ENABLED')`). §1: a spec about Media is not satisfied by a subsystem of it. | `MEDIA_WORLD_SHELL_ENABLED` true in production AND the tab no longer defaults to `'watch'` AND a reachability-ledger entry shows the shell reachable. | Integration owner (flag — lanes may not enable one) + owner decision to demote Watch (`travel-buddy-standalone/app/media-world/index.tsx:8#demoting the old surface (demotion is a later, deliberate step).`). |
 | MD2 | **W** | The live ranker's boost layer is per-creator (`artifacts/api-server/src/services/ranking/MediaFeedRankingService.ts:12#activeCreatorBoost  (MEDIA_ACTIVE_CREATOR_BOOST_ENABLED)`). Not a client file. | The shipped ordering carries no creator-identity boost, or the World shell is what ships (F1). | Lane C (ranker) + integration owner. |
 | MD3 | **W** | The paging feed is the shipped default; the shell has none. | F1, as MD1. | As MD1. |
 | MD29 | **W** | The dashboard is built; it is not the default page. | F1, as MD1. | As MD1. |
@@ -7717,7 +7717,7 @@ This pass:
 | `viewer.stampButton.count.idle.photoFloor` | 3.12 | 16.47 | The World viewer passes `tone="onDark"` (`travel-buddy-standalone/src/features/media/screens/MediaPerspectiveViewerScreen.tsx:549#iconSize={22} tone="onDark"`). The count draws in onInk on the existing 0.96 overlay. |
 | `gems.rail.stampButton.count.idle` | 3.07 | 16.18 | The gems rail passes the tone (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:148#iconSize={24} tone="onDark"`). |
 | `gridTile.stampButton.count.idle.photoFloor` | 3.04 | 9.77 | The grid tile passes the tone (`travel-buddy-standalone/src/components/media/GridTile.tsx:194#iconSize={16} tone="onDark"`). Its disc drops from 0.95 to 0.80 (`travel-buddy-standalone/src/components/media/GridTile.tsx:304#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.80)',`). |
-| `gridFeed.emptyState.retryButton` | 3.14 | 4.99 | The Grid's error state passes `primaryAction.fill` as the Media-local vermilion (`travel-buddy-standalone/src/components/media/GridFeed.tsx:179#fill: '#C43B23'`), with onInk text. |
+| `gridFeed.emptyState.retryButton` | 3.14 | 4.99 | The Grid's error state passes `primaryAction.fill` as the Media-local vermilion (`travel-buddy-standalone/src/components/media/GridFeed.tsx:193#fill: '#C43B23'`), with onInk text. |
 | `tab.appHeaderOverlay.title.photoFloor` | 1.99 | 4.62 | The Media tab passes `overlayTint` as an ink tint at 0.58, the least alpha at which the white title clears 4.5:1 over any frame (`travel-buddy-standalone/app/(tabs)/media.tsx:129#overlayTint="rgba(17,17,15,0.58)"`). |
 
 Each pinned line now carries "FIXED by lane K (census-media §31.13)", for
@@ -7817,8 +7817,8 @@ its lines, and the share audit cites two more.
 | --- | --- | --- | --- |
 | Ink backing under the left column (name, handle, caption, place chip, quick actions, loading spinner) | `travel-buddy-standalone/app/media-viewer/[id].tsx:393#paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 6 pairs at 1.00 before; tightest after: handle in onInkMute 4.55 |
 | Ink backing under the action column (stamp, comment, save, creator stamps, share, actions) | `travel-buddy-standalone/app/media-viewer/[id].tsx:445#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | 11 pairs at 1.00 before; tightest after: saved bookmark and stamped icon in `signal` 3.11 |
-| Page spinner on an ink badge | `travel-buddy-standalone/app/media-viewer/[id].tsx:506#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/app/media-viewer/[id].tsx:893#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.47)' },` | 0.47 | 1.00 → 3.07 |
-| Page dots on an ink pill | `travel-buddy-standalone/app/media-viewer/[id].tsx:828#<View style={tailStyles.dotsPill}>`, `travel-buddy-standalone/app/media-viewer/[id].tsx:894#backgroundColor: 'rgba(17,17,15,0.87)'` | 0.87 | inactive dot 1.00 → 3.01; active dot 13.23 |
+| Page spinner on an ink badge | `travel-buddy-standalone/app/media-viewer/[id].tsx:506#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/app/media-viewer/[id].tsx:874#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.47)' },` | 0.47 | 1.00 → 3.07 |
+| Page dots on an ink pill | `travel-buddy-standalone/app/media-viewer/[id].tsx:809#<View style={tailStyles.dotsPill}>`, `travel-buddy-standalone/app/media-viewer/[id].tsx:875#backgroundColor: 'rgba(17,17,15,0.87)'` | 0.87 | inactive dot 1.00 → 3.01; active dot 13.23 |
 | Main image's error fallback now uses an `ink` ground (2026-11-05) | `travel-buddy-standalone/app/media-viewer/[id].tsx:533#fallbackBg={color.ink}` | `ink` | Prior mute-ground measurement 1.19 → 5.27 is historical; the new ground was not remeasured here |
 
 **Needed no change:**
@@ -11664,7 +11664,7 @@ server reads the fourth through `isFlagEnabled`.
 
 **F1: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` (3340).**
 - *Unbuilt before:* the tab's opening mode was hard-coded. The store default is
-  still `travel-buddy-standalone/src/stores/mediaStore.ts:105#selectedMode: 'watch',`
+  still `travel-buddy-standalone/src/stores/mediaStore.ts:106#selectedMode: 'watch',`
   and the tab opened on the first of Watch · Grid · Gems. The World shell was
   reachable only through a pill that pushed `/media-world`.
 - *Built:*
@@ -11679,7 +11679,7 @@ server reads the fourth through `isFlagEnabled`.
   - The tab's mode switcher is drawn under the World header, through a new
     optional `headerAccessory` prop on the shell. Watch stays one tap away.
   - The tab opens on World at every launch, even over a persisted Watch:
-    `travel-buddy-standalone/src/stores/mediaStore.ts:172#const candidate = openOnDefault ? defaultMode`
+    `travel-buddy-standalone/src/stores/mediaStore.ts:173#const candidate = openOnDefault ? defaultMode`
     and `travel-buddy-standalone/app/(tabs)/media.tsx:235#openOnDefault={defaultMode === 'world'}`.
     MD427 asks for no full-screen stranger video immediately on open, and a
     restored Watch would be exactly that. With the flag off, the persisted mode
@@ -11912,7 +11912,7 @@ done for every row, and MD435 keeps an owner definition that no flag settles.
 | MD419 | W | **W** | IMPLEMENTATION done: the paging feed need not be the default mode. **ACTIVATION: F1 flags as MD1 (owner decision F1). Strict reading (no such feed at all): `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = false, existing flag, no code, owner decision F2.** |
 | MD424 | W | **W** | IMPLEMENTATION done: Stamp is neither first nor largest, and carries no count, on the context overlay. **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
 | MD425 | W | **W** | IMPLEMENTATION done: no cell plays without a tap (`travel-buddy-standalone/src/components/media/WatchFeedList.tsx:98#const [playbackState, setPlaybackState] = useState({`), and the default surface can be the shell, which has no autoplay. **ACTIVATION: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
-| MD427 | W | **W** | IMPLEMENTATION done: the tab opens context-first on every launch, even over a persisted Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:172#const candidate = openOnDefault ? defaultMode`). **ACTIVATION: F1 flags as MD1, owner decision F1.** EXTERNAL VERIFICATION: a device cold start straight into the tab while the flag fetch is in flight, §34.7. |
+| MD427 | W | **W** | IMPLEMENTATION done: the tab opens context-first on every launch, even over a persisted Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:173#const candidate = openOnDefault ? defaultMode`). **ACTIVATION: F1 flags as MD1, owner decision F1.** EXTERNAL VERIFICATION: a device cold start straight into the tab while the flag fetch is in flight, §34.7. |
 | MD435 | W | **W** | IMPLEMENTATION done: with the flag on, `rankMediaFeed` has no request path (`artifacts/api-server/src/routes/mediaFeed.ts:1781#rankedResults = watchStage24 ? [] : rankMediaFeed({`). Deleting it is a follow-up that belongs after activation, because the flag-off path must survive until the owner decides; `buildPlaceAffinities` in the same file has other callers. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2. OWNER DEFINITION still open: §42 against §48, whether Media may own the §24 stage at all (§21.4).** |
 
 ### 34.6 Activation — for the approval request
@@ -12493,10 +12493,10 @@ base, `e9e0b0404`. Geometry is in CSS px at 390×844 (§40.4).
   post.
 - **Fix.** The dots get a slot of their own under the columns:
   - they sit on the columns' old baseline
-    (`travel-buddy-standalone/app/media-viewer/[id].tsx:825#bottom: overlayBaseline(insets.bottom)`);
+    (`travel-buddy-standalone/app/media-viewer/[id].tsx:806#bottom: overlayBaseline(insets.bottom)`);
   - when they show, the columns rise by the pill's height plus a gap
     (`travel-buddy-standalone/app/media-viewer/[id].tsx:227#paddingBottom: overlayBaseline(insets.bottom) + (pageDots ? PAGE_DOTS_SLOT : 0)`,
-    `travel-buddy-standalone/app/media-viewer/[id].tsx:904#const PAGE_DOTS_SLOT = 2 * 6 + dot.s5 + space.sm;`).
+    `travel-buddy-standalone/app/media-viewer/[id].tsx:885#const PAGE_DOTS_SLOT = 2 * 6 + dot.s5 + space.sm;`).
 - **Why a slot, and not a new fixed height.** Neither element depends on how
   tall the left column is, so no caption, place chip or loading row can reach
   the dots. With one item there are no dots and no slot.
@@ -12520,7 +12520,7 @@ fix was mutated out and seen red (§40.5).
 | `travel-buddy-standalone/src/components/media/__tests__/GemsItemOverlay.railLayer.component.test.tsx:131#describe('GemsItemOverlay — the rail is drawn above the place block'` | The rail and the bottom content share a parent. The rail is absolute, with a zIndex above the content's. Every rail control is inside the rail, none inside the content. Both measured backings are unchanged. |
 | `travel-buddy-standalone/src/components/media/__tests__/GemsItemOverlay.railLayer.component.test.tsx:159#describe('GemsItemOverlay — the rail clears the Media tab FAB'` | The rail's bottom is at least the FAB's top plus 4, for five cases: insets 0, 34 and 48, with and without a layover pill. A source needle keeps the FAB's geometry in media.tsx what the test assumes. |
 | `travel-buddy-standalone/src/components/media/__tests__/GridTile.stampDisc.component.test.tsx:103#it.each(cases)("%s: the disc starts above the meta row"` | For a photo tile and a video tile: both are anchored to the tile's bottom. The disc's `bottom` is at least the meta row's height, computed from its padding and its tallest line. The count is in the row and not in the disc. The 0.80 backing is kept. |
-| `travel-buddy-standalone/app/media-viewer/__tests__/pageDots.layout.component.test.tsx:142#it.each([0, 34])('insets.bottom %i: the dots end below the columns, with a gap'` | The whole screen is rendered with 8 items. The dots' top edge (their `bottom`, plus the pill's height from its own padding and dots) is at least 4 px below the columns' bottom edge, for insets 0 and 34. The 0.87 backing is kept. A second case checks that one item draws no dots and reserves no slot. |
+| `travel-buddy-standalone/app/media-viewer/__tests__/pageDots.layout.component.test.tsx:145#it.each([0, 34])('insets.bottom %i: the dots end below the columns, with a gap'` | The whole screen is rendered with 8 items. The dots' top edge (their `bottom`, plus the pill's height from its own padding and dots) is at least 4 px below the columns' bottom edge, for insets 0 and 34. The 0.87 backing is kept. A second case checks that one item draws no dots and reserves no slot. |
 
 ### 40.4 Probe results — the web render (evidence, not a CI test)
 
@@ -12658,7 +12658,7 @@ BUILT ON BRANCH IS NOT MERGED. MERGED IS NOT DEPLOYED.
 | --- | --- |
 | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:368#zIndex: 2` | The rail's layer and its FAB-relative bottom. Line-neutral, with one constant appended. |
 | `travel-buddy-standalone/src/components/media/GridTile.tsx:302#bottom: 28,` | The disc's slot. Line-neutral. |
-| `travel-buddy-standalone/app/media-viewer/[id].tsx:904#const PAGE_DOTS_SLOT` | The dots' slot. Line-neutral, with a constant and a helper appended. |
+| `travel-buddy-standalone/app/media-viewer/[id].tsx:885#const PAGE_DOTS_SLOT` | The dots' slot. Line-neutral, with a constant and a helper appended. |
 | the three test suites in §40.3 | new |
 | `artifacts/api-server/src/scripts/checkCensusFreshness.ts` | census-media's scope widened by one file: the viewer's new suite, which the §40.3 table cites |
 
@@ -12783,8 +12783,8 @@ Grid's 8 tiles plus 40 more) it was 500 px wide, wider than the left column
   draw 8 dots, 100 px wide.
 - **More than nine.** The pill draws a window of 9 dots around the current
   page:
-  `travel-buddy-standalone/app/media-viewer/[id].tsx:831#pageDotWindow(i, activeIndex, items.length)`,
-  `travel-buddy-standalone/app/media-viewer/[id].tsx:918#const PAGE_DOTS_MAX = 9;`.
+  `travel-buddy-standalone/app/media-viewer/[id].tsx:812#pageDotWindow(i, activeIndex, items.length)`,
+  `travel-buddy-standalone/app/media-viewer/[id].tsx:899#const PAGE_DOTS_MAX = 9;`.
   - Once it can, the current page sits in the middle of the window.
   - A window edge with more pages beyond it draws its dot at 3 px instead
     of 5.
@@ -12868,7 +12868,7 @@ Each fix was mutated out and seen red (§40.18).
 | `travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.railFit.component.test.tsx:144#describe('watchRailGap — the rail fits its budget'` | `watchRailGap` at the probe's budgets: 24 where the rail fits, a gap that fits at 375×667 off, and never under 4. |
 | `travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.railFitLayout.component.test.tsx:56#it('667-px window, flag off` | With a 667-px window, after the rail reports its measured height its gap shrinks, and its top clears the header-and-selector line. |
 | `travel-buddy-standalone/src/components/media/__tests__/GemsItemOverlay.tabBarClearance.component.test.tsx:74#describe('GemsItemOverlay — the bottom content ends above the floating tab bar'` | The bottom content's paddingBottom is at least the tab pill's top plus 8 (and the layover pill's), for insets 0, 34 and 48, with and without a layover pill. |
-| `travel-buddy-standalone/app/media-viewer/__tests__/pageDots.layout.component.test.tsx:190#describe('MediaViewer — the page-dot pill never outgrows the left column'` | For 8, 9, 10, 48 and 200 pages: every page keeps its dot in the tree; at most 9 are drawn; exactly one is active and 14 px wide; the drawn window is the 9 around the active page; the edge dots are 3 px exactly when pages lie beyond; the pill is at most 227 px. |
+| `travel-buddy-standalone/app/media-viewer/__tests__/pageDots.layout.component.test.tsx:193#describe('MediaViewer — the page-dot pill never outgrows the left column'` | For 8, 9, 10, 48 and 200 pages: every page keeps its dot in the tree; at most 9 are drawn; exactly one is active and 14 px wide; the drawn window is the 9 around the active page; the edge dots are 3 px exactly when pages lie beyond; the pill is at most 227 px. |
 | `travel-buddy-standalone/src/components/media/__tests__/GridTile.verifiedStamp.component.test.tsx:62#it('a long verified name` | The stamp leaves the disc an 8-px gap when idle, and again after the disc reports a 47.5-px layout. Its two lines stretch and are one line each. |
 
 ### 40.18 Mutations (round 2): each fix reverted alone, and seen red
@@ -12926,7 +12926,7 @@ The api-server checks are in the report that carries this section.
 | --- | --- |
 | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:246#const rail = useWatchRailFit` | The rail's lift and fit. Line-neutral, with a hook and a helper appended. |
 | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:101#const tabBarClearance` | The bottom content's tab-bar clearance. Line-neutral. |
-| `travel-buddy-standalone/app/media-viewer/[id].tsx:921#function pageDotWindow` | The nine-dot window. Line-neutral, with constants and a helper appended. |
+| `travel-buddy-standalone/app/media-viewer/[id].tsx:902#function pageDotWindow` | The nine-dot window. Line-neutral, with constants and a helper appended. |
 | `travel-buddy-standalone/src/components/media/GridTile.tsx:318#function verifiedStampMaxWidth` | The verified stamp's width. Line-neutral, with a constant and a helper appended. |
 | `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:51#alignSelf: 'stretch'` | The stamp's lines fill it. Line-neutral. |
 | the four new suites in §40.17, and six cases added to the viewer's suite | tests |
@@ -15683,7 +15683,7 @@ anti-pattern list. What the tree held:
 | Like (heart) | `likeMedia` / `unlikeMedia`, no caller | `POST/DELETE /media/:id/like`, a compat wrapper over Stamp "until mobile clients are migrated" (`artifacts/api-server/src/routes/mediaFeed.ts:2477#// Compat wrapper`) | **Retired from the client.** This client already stamps through `/stamps`. The server wrapper stays for older clients; MD386's `C` rests on it. |
 | "Stamp It" | `reactToMediaStampIt`, no caller | `POST /media/:id/react` → `media_stamp_reactions` (`artifacts/api-server/src/routes/mediaFeed.ts:2525#router.post("/media/:id/react"`) | **Retired from the client.** A second, separately counted stamp gesture beside Stamp is two stamps and two counts for one act, against §14's single Stamp and MD408's minimal vanity metrics. The route stays for API callers. |
 | Stamp | `StampButton` in the viewer (`travel-buddy-standalone/app/media-viewer/[id].tsx:307#<StampButton`) and `useWatchStamp` in Watch | `/stamps` | **Wired** (already). |
-| Comments | `MediaCommentSheet` (`travel-buddy-standalone/app/media-viewer/[id].tsx:806#<MediaCommentSheet`) → the post comment endpoints (`travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:34#postId={mediaId}`) | `GET /media/:id/comments` (`artifacts/api-server/src/routes/mediaFeed.ts:2716#router.get("/media/:id/comments"`) is a thinner read of the same table | **Wired through the post sheet** (threading, edit, report, block handling); the media read is not wired. |
+| Comments | `MediaCommentSheet` (`travel-buddy-standalone/app/media-viewer/[id].tsx:787#<MediaCommentSheet`) → the post comment endpoints (`travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:34#postId={mediaId}`) | `GET /media/:id/comments` (`artifacts/api-server/src/routes/mediaFeed.ts:2716#router.get("/media/:id/comments"`) is a thinner read of the same table | **Wired through the post sheet** (threading, edit, report, block handling); the media read is not wired. |
 
 The dead client functions are removed line-neutrally
 (`travel-buddy-standalone/src/services/mediaInteractions.ts:26#// ── Like — RETIRED`,
@@ -17888,7 +17888,7 @@ written to production or `portava-ci`, and no flag was changed. `head_commit` is
 
 ### 56.2 What was built
 
-- **The cold-start window is closed (client; next device build).** The tab mounts no Watch feed while the flags load, nor until the store has restored the saved mode (`restored`, set in the same batch as the restored mode, `travel-buddy-standalone/src/stores/mediaStore.ts:167#setRestored(true)`; verifier 2026-10-24: gating on the flags alone still mounted it, and fired its `loadFeed()`, for the length of the AsyncStorage read)
+- **The cold-start window is closed (client; next device build).** The tab mounts no Watch feed while the flags load, nor until the store has restored the saved mode (`restored`, set in the same batch as the restored mode, `travel-buddy-standalone/src/stores/mediaStore.ts:168#setRestored(true)`; verifier 2026-10-24: gating on the flags alone still mounted it, and fired its `loadFeed()`, for the length of the AsyncStorage read)
   (`travel-buddy-standalone/app/(tabs)/media.tsx:109#selectedMode === 'watch' && !flagsLoading && restored && <WatchFeed />`).
   Once they land, World opens when both flags are on, or Watch opens as before.
   - Tests: `travel-buddy-standalone/app/(tabs)/__tests__/media.coldStart.component.test.tsx:86#it('C2 flags loaded with World on: the World surface, and never the Watch feed'`

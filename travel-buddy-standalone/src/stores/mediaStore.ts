@@ -27,6 +27,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { captureGridAudience } from '../lib/viewerContext.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -205,13 +206,16 @@ export function MediaStoreProvider({
     AsyncStorage.setItem(STORAGE_KEY, mode).catch(() => {});
   }, []);
 
+  const gridAudience = useRef<ReturnType<typeof captureGridAudience> | null>(null);
   const getModeState = useCallback(
-    (mode: MediaMode): MediaModeState => modeStates[mode] ?? DEFAULT_MODE_STATE,
+    (mode: MediaMode): MediaModeState =>
+      mode === 'grid' && !gridAudience.current?.() ? DEFAULT_MODE_STATE : modeStates[mode] ?? DEFAULT_MODE_STATE,
     [modeStates],
   );
 
   const setModeState = useCallback(
     (mode: MediaMode, partial: Partial<MediaModeState>) => {
+      if (mode === 'grid') gridAudience.current = captureGridAudience();
       setModeStates((prev) => ({
         ...prev,
         [mode]: { ...prev[mode], ...partial },

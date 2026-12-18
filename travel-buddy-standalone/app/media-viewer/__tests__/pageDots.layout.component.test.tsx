@@ -37,9 +37,10 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
+let mockRouteId = 'm-1';
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useLocalSearchParams: () => ({ id: 'm-1' }),
+  useLocalSearchParams: () => ({ id: mockRouteId }),
 }));
 
 // NOTE: intentional exhaustive stub — the viewer only reads userId.
@@ -116,7 +117,8 @@ jest.mock('expo-linear-gradient', () => {
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 
 import MediaViewer from '../[id].tsx';
-import { setViewerContext, clearViewerContext, type ViewerContextItem } from '../../../src/lib/viewerContext.ts';
+import { invalidateDiscoveryCaches } from '../../../src/services/discoveryViewerScope.ts';
+import { setViewerContext, clearViewerContext, getViewerContext, type ViewerContextItem } from '../../../src/lib/viewerContext.ts';
 
 function items(n: number): ViewerContextItem[] {
   return Array.from({ length: n }, (_, i) => ({ id: `m-${i + 1}`, posterUrl: null, thumbnailUrl: null, mediaType: 'image' as const }));
@@ -135,6 +137,7 @@ async function renderViewer(n: number) {
 
 afterEach(() => {
   clearViewerContext();
+  mockRouteId = 'm-1';
   mockInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 });
 
@@ -190,6 +193,7 @@ const NARROWEST_LEFT_COLUMN = 320 - 93;
 describe('MediaViewer — the page-dot pill never outgrows the left column', () => {
   const cases: Array<[number, string]> = [[8, 'm-1'], [9, 'm-9'], [10, 'm-1'], [48, 'm-1'], [48, 'm-25'], [200, 'm-100']];
   it.each(cases)('%i items, opened on %s', async (n, id) => {
+    mockRouteId = id;
     setViewerContext(items(n), id);
     await render(<MediaViewer />);
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -217,4 +221,27 @@ describe('MediaViewer — the page-dot pill never outgrows the left column', () 
     if (n <= 9) expect(small).toHaveLength(0);
     else expect(small).toHaveLength((start > 0 ? 1 : 0) + (start + 9 < n ? 1 : 0));
   });
+});
+
+it('consumes the neighbor list only for the tapped destination and leaves a subsequent handoff intact', async () => {
+  setViewerContext(items(3), 'm-2');
+  const first = await render(<MediaViewer />);
+  expect(screen.queryByTestId('viewer-page-dots')).toBeNull();
+  expect(getViewerContext('m-2').items).toHaveLength(3);
+  await first.unmount();
+  mockRouteId = 'm-2';
+  const second = await render(<MediaViewer />);
+  expect(screen.getByTestId('viewer-page-dots')).toBeTruthy();
+  expect(getViewerContext().items).toHaveLength(0);
+  setViewerContext(items(4), 'm-4');
+  await second.unmount();
+  expect(getViewerContext('m-4').items).toHaveLength(4);
+});
+
+it('drops the full-screen neighbors when the viewer scope changes during playback', async () => {
+  await renderViewer(3);
+  expect(screen.getByTestId('viewer-page-dots')).toBeTruthy();
+  await act(async () => { invalidateDiscoveryCaches(); });
+  expect(screen.queryByTestId('viewer-page-dots')).toBeNull();
+  expect(getViewerContext().items).toHaveLength(0);
 });

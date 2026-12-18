@@ -129,6 +129,51 @@ describe('MasonryGrid — scroll re-renders', () => {
     expect(mockMedia['29']).toBe(false);
   });
 
+  it('prepares a clamped return without playing the destination before the native scroll', async () => {
+    const items = Array.from({ length: 40 }, (_, i) => item(String(i)));
+    const page = (list: MediaGridItem[]) => <MasonryGrid items={list} loading={false} refreshing={false}
+      restoreOffset={15000} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />;
+    await render(page(items));
+    await layout(390, 600);
+    expect(mockMedia['0']).toBe(true);
+    expect(mockMedia['20']).toBe(false);
+    expect(mockMedia['39']).toBe(true);
+    expect(mockVisible['39']).toBe(false);
+    const padding = screen.getByTestId('masonry-grid-scroll').props.contentContainerStyle
+      .find((s: { paddingBottom?: number }) => typeof s.paddingBottom === 'number').paddingBottom;
+    await scrollTo(2 + 20 * 242 + padding - 600);
+    expect(mockVisible['39']).toBe(true);
+    await screen.rerender(page([...items, ...Array.from({ length: 40 }, (_, i) => item(String(40 + i)))]));
+    expect(mockMedia['40']).toBe(true);
+    expect(mockMedia['50']).toBe(false);
+    // A new drag changes bands and reopens the normal scroll buffer.
+    await scrollTo(5100);
+    expect(mockMedia['50']).toBe(true);
+  });
+
+  it('bounds visited media on long feeds without dropping touched edges, item slots or the jump to top', async () => {
+    const items = Array.from({ length: 280 }, (_, i) => item(String(i)));
+    await render(<MasonryGrid items={items} loading={false} refreshing={false}
+      onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />);
+    await layout(390, 600);
+    for (const y of [1200, 3000, 4900, 6200, 8400, 11000, 13300, 16500, 19000, 21200, 25400, 28500, 32300]) {
+      await scrollTo(y);
+      expect(Object.values(mockMedia).filter(Boolean).length).toBeLessThan(120);
+      expect(mockMedia['0']).toBe(true);
+    }
+    expect(mockMedia['60']).toBe(false);
+    expect(screen.getByTestId('tile-60')).toBeTruthy();
+    // Revisiting released tiles only preloads the current rounded band.
+    for (const y of [6901, 6960, 7100, 7319, 7499, 7500, 0]) {
+      await scrollTo(y);
+      items.forEach(({ id }, i) => {
+        const top = 2 + Math.floor(i / 2) * 242;
+        if (top < y + 600 && top + 240 > y) expect(mockMedia[id]).toBe(true);
+      });
+      if (y === 6901) expect(mockMedia['74']).toBe(false);
+    }
+  });
+
   it('retires players on blur or background and resumes only the current viewport', async () => {
     const listen = jest.mocked(AppState.addEventListener);
     const initial = listen.mock.calls.length;

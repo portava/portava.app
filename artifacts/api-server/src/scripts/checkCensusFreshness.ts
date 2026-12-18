@@ -1687,6 +1687,9 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // above exists to avoid.
     "travel-buddy-standalone/src/features/media/",
     "travel-buddy-standalone/src/components/media/",
+    "travel-buddy-standalone/src/hooks/useGridFeed.ts",
+    "travel-buddy-standalone/src/services/mediaFeed.ts",
+    "travel-buddy-standalone/src/lib/viewerContext.ts",
     // WIDENED 2026-09-11: cited 126 files, watched 89. Same exclusions as
     // the other censuses — package.json and check* machinery are named as tools,
     // not graded. See check:census-scope-coverage for why the ratio matters.
