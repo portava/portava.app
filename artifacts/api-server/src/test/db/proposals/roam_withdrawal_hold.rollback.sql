@@ -11,6 +11,17 @@ DO $guard$ BEGIN
   WHERE o.active AND p.state='reconfirm' AND p.deadline>clock_timestamp()
    AND (p.checkpoint=o.checkpoint OR EXISTS(SELECT FROM public.roam_consent_withdrawals w WHERE w.link=p.request_id)))
   THEN RAISE EXCEPTION 'A withdrawal hold is still running' USING HINT='Wait for roam_withdrawal_hold_seconds(), then retry.'; END IF;
+ -- The previous conflict reader counts every linked guest, even if their
+ -- consent has gone. Match its live-party predicate before dropping the ledger.
+ IF EXISTS(SELECT FROM public.roam_consent_withdrawals w
+  JOIN public.roam_trip_links l ON l.id=w.link AND w.person=ANY(l.people)
+  JOIN public.roam_parties p ON p.request_id=l.id AND p.outing_id=l.outing_id AND p.booker_id=l.booker
+  JOIN public.roam_occurrences o ON o.id=p.outing_id
+  WHERE o.active AND o.ends_at>clock_timestamp()
+   AND (p.state IN ('approved','checked_in') OR
+        (p.state IN ('pending','waitlisted','held','reconfirm') AND p.deadline>clock_timestamp())))
+  THEN RAISE EXCEPTION 'A withdrawn guest would be counted again'
+   USING HINT='Wait for the affected requests to close, expire or regain consent, then retry.'; END IF;
 END $guard$;
 DROP TRIGGER roam_block_ends_delegation ON public.blocks;
 DROP FUNCTION public.roam_block_ends_delegation();
