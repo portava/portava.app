@@ -348,7 +348,7 @@ export default function NewTrip() {
   }, [title, place, destBinding, live, startDate, endDate, tripNotes, checkForNewStamps, multiCity, destinations, coverUrl]);
 
   const startD = startDate ? fromISODate(startDate) : null;
-  const endD = endDate ? fromISODate(endDate) : null;
+  const endD = endDate ? fromISODate(endDate) : null; const datesText = startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : endD ? `Until ${formatDisplayDate(endD)}` : 'Add start & end dates';
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
@@ -443,17 +443,17 @@ export default function NewTrip() {
               onChange={setDestinations}
             />
           ) : (
-            <Pressable style={styles.pickerField} onPress={() => setPlaceOpen(true)}>
-              <MapPin size={15} color={place ? color.signal : color.faint} />
-              <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
-                {place ? place.displayName : 'Choose a city…'}
-              </Text>
-              {place && (
-                <Pressable hitSlop={8} onPress={() => { setPlace(null); setDestBinding(null); }}>
-                  <X size={14} color={color.mute} />
-                </Pressable>
-              )}
-            </Pressable>
+            <View style={styles.pickerField}>
+              <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={`Destination: ${place ? place.displayName : 'Choose a city…'}`}>
+                <MapPin size={15} color={place ? color.signal : color.faint} />
+                <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
+                  {place ? place.displayName : 'Choose a city…'}
+                </Text>
+              </Pressable>
+              {place && <Pressable style={styles.pickerClear} onPress={() => { setPlace(null); setDestBinding(null); }} accessibilityRole="button" accessibilityLabel="Clear destination">
+                <X size={14} color={color.mute} />
+              </Pressable>}
+            </View>
           )}
         </View>
 
@@ -522,21 +522,15 @@ export default function NewTrip() {
         {/* Dates */}
         <View>
           <Text style={styles.label}>Trip Dates (optional)</Text>
-          <Pressable style={styles.pickerField} onPress={() => setCalOpen(true)}>
-            <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
-            <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>
-              {startD && endD
-                ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
-                : startD
-                ? `From ${formatDisplayDate(startD)}`
-                : 'Add start & end dates'}
-            </Text>
-            {(startDate || endDate) && (
-              <Pressable hitSlop={8} onPress={() => { setStartDate(null); setEndDate(null); }}>
-                <X size={14} color={color.mute} />
-              </Pressable>
-            )}
-          </Pressable>
+          <View style={styles.pickerField}>
+            <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={`Trip dates: ${datesText}`}>
+              <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
+              <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>{datesText}</Text>
+            </Pressable>
+            {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel="Clear trip dates">
+              <X size={14} color={color.mute} />
+            </Pressable>}
+          </View>
         </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -625,11 +619,16 @@ const styles = StyleSheet.create({
   multiCityRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   multiCityLabel: { ...t.small, color: color.mute, fontWeight: '600' },
   pickerField: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
+    flexDirection: 'row', alignItems: 'center',
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-    borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
-    minHeight: 50,
+    borderRadius: radius.md, minHeight: 50,
   },
+  // Open and clear are siblings: each is its own 48pt target, and clearing never opens the picker.
+  pickerOpen: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm,
+    paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48,
+  },
+  pickerClear: { width: 48, minHeight: 48, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   pickerText: { flex: 1, ...t.body, color: color.ink },
   pickerPlaceholder: { color: color.faint },
   notesInput: { height: 100, paddingTop: space.md },

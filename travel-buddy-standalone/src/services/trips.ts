@@ -333,7 +333,7 @@ export function onTripSaved(listener: (tripId: string) => void) {
 // allowJoinRequests / showInDiscovery: PATCH /trips/:tripId has always taken
 // them, but nothing sent them, so both stayed at their `false` defaults and a
 // "Request to join" on any trip was refused ("does not accept join requests").
-export async function updateTrip(id: string, patch: Partial<CreateTripInput & { progress: number; allowJoinRequests: boolean; showInDiscovery: boolean } & TripDestinationGeo>,
+export async function updateTrip(id: string, patch: Partial<Omit<CreateTripInput, 'startDate' | 'endDate'> & { startDate: string | null; endDate: string | null; progress: number; allowJoinRequests: boolean; showInDiscovery: boolean } & TripDestinationGeo>,
   context?: OwnedApiContext & { viewerId: string }): Promise<TripRow | null> {
   const owner = context && (context.owner ?? captureMessagingOwnerRequest());
   if (context && (!owner || owner.ownerId !== context.viewerId || context.isCurrent?.() === false)) return null;
