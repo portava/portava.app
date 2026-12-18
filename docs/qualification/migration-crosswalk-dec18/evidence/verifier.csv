@@ -98,7 +98,7 @@ shared-ci,control: a receipt from an unknown branch,STOP | receipt for a file in
 shared-ci,control: a receipt from an unknown branch,"RESULT | STOP | 2 stop, 6 review"
 shared-ci,control: a disabled trigger,STOP | trigger not enabled | mention_notice_consent on public.notifications (4071_mention_notification_consent.sql)
 shared-ci,control: a disabled trigger,"RESULT | STOP | 2 stop, 6 review"
-shared-ci,control: a function body changed outside the ledger,"STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4075, 4076, 4318-4387)"
+shared-ci,control: a function body changed outside the ledger,"STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4075, 4076, 4318-4390)"
 shared-ci,control: a function body changed outside the ledger,"RESULT | STOP | 2 stop, 6 review"
 shared-ci,control: a grant changed outside the ledger,"STOP | service_role SELECT on public.recommendations | not granted; 4059 is proven, 4383 is proven"
 shared-ci,control: a grant changed outside the ledger,"RESULT | STOP | 2 stop, 5 review"

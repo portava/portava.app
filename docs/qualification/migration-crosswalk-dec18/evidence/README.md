@@ -1,13 +1,13 @@
 # Evidence provenance
 
-Every CSV here agrees with one full local replay of all seven orders, except the two older ones at the end of the table. The replay used the release migrations through 4387 (`746b29612`), PR 827 at `6417cb3cc`, the reference rows from `047fbd3dc` and PostgreSQL 17.11. [compare.mjs](../compare.mjs) and [rehearse-rollback.mjs](../rehearse-rollback.mjs) check that, and report any row that is new or gone. The local server has a stand-in for pg_cron. GitHub Actions has not repeated it through 4387 yet.
+The latest local replay used PostgreSQL 16.15 with pg_cron, the release migrations through 4390 (`9d4f743c2`), PR 827 at `6417cb3cc` and reference rows from `047fbd3dc`. The earlier PostgreSQL 17.11 run through 4387 used a scheduler stand-in. [compare.mjs](../compare.mjs) and [rehearse-rollback.mjs](../rehearse-rollback.mjs) check the recorded rows. The historical files at the end of the table are separate. Hosted confirmation through 4390 is pending.
 
 | File | What it holds | Also confirmed on |
 | --- | --- | --- |
 | `files-release.csv`, `files-pr827.csv`, `overlaps.csv`, `between-orders.csv`, `shared-tables.csv`, `indirect-tables.csv`, `readiness.csv`, `behaviour.csv` | What each file did, and where the two histories meet | PostgreSQL 16.15 locally, without the newest rows of `behaviour.csv`. Through 4384 or 4385 also in GitHub Actions on 16 and 17 |
 | `final-checks.csv` | Every migration's final check, run again at the end | PostgreSQL 16.15 locally |
 | `rollback.csv` | One row per pending file: did its rollback script run, and what did not come back | PostgreSQL 16.15 locally |
-| `proposals.csv`, `data-differences.csv`, `verifier.csv` | What the proposals change, which tables' rows differ, and what the target check prints | PostgreSQL 17.11 only |
+| `proposals.csv`, `data-differences.csv`, `verifier.csv` | What the proposals change, which tables' rows differ, and what the target check prints | PostgreSQL 16.15, previously 17.11 through 4387 |
 | `proposal-g.csv` | Written before its replay: the only differences proposal G may cause | Both versions, locally |
 | `final-checks-before-successors.csv` | The final checks before release's planner knew PR 827's files. Kept for comparison. Nothing reads it | PostgreSQL 17.11 only |
 | `rollback-through-4384.csv` | An older rehearsal, kept for comparison. Nothing reads it | PostgreSQL 16.15 locally |
@@ -26,9 +26,17 @@ I ran these on the same local PostgreSQL 17.11 servers.
 - The release entries in [known-suite-failures.csv](../known-suite-failures.csv) come from eight release suites run on copies of six databases: 119 tests pass on `release`, and 118 pass and one fails on each mixed copy. The replay's own receipts were removed from the copies first, because one suite checks that it left none behind. The last column holds part of the error each test gave.
 - [rollback.csv](rollback.csv): all 67 scripts ran and none refused, 261 facts did not return and 41 receipts stayed. The table is identical to the one from PostgreSQL 16.15. The restored backup matched all 25,504 facts, 36 populated tables and 1,072 receipts. I started the restored copy without the real pg_cron library, which this machine does not have.
 
+## Roam through 4390
+
+The first release replay exposed an obsolete 4350 assertion after 4390 replaced two delivery functions. The [updated planner](../../../../artifacts/api-server/src/scripts/lib/migrationSqlBlocks.ts) requires the recorded successor and reviewed migration bytes. On the proposal G database all 12 [Roam controls](../check-successors.mjs) rejected changed definitions or grants, alongside 18 existing controls. The target verifier checks six Roam functions.
+
+With writers paused, 70 rollback scripts ran without refusal. All three Roam receipts were removed. The private calendar retained 11 facts, bringing the total differences to 272 with 41 receipts left. Restoring the backup reproduced all 25,507 catalog facts, 36 populated tables and 1,072 receipts. Applying the 71 pending files again reproduced the final catalog byte for byte and all 1,143 ledger rows apart from timestamps.
+
+The clean release passed 867 of 867 release assertions and 29 of 29 last-apply checks. On a disposable copy, `rabPlanWriteDeadline`, `rabQuoteWriteDeadline` and `rentBuddyBookingsWriteBoundary` ran in sequence after integrating `b046bfd1a`. All 62 tests passed without skips. After the historical replay restored the current database, `auth.users`, `rab_lock_active_schedule()` and all 1,090 ledger rows were present.
+
 ## Recheck after integrating the mixed history
 
-The updated [final checks](final-checks.csv) use PostgreSQL 16.15 with the reference data from `047fbd3dc`, the release migrations through 4387 and PR 827 at `6417cb3cc`. The CSV records each branch's failures on its own database. Mixed rows show only failures of checks that passed on at least one single-branch database. A mixed entry of `none` therefore excludes the 3675 failure common to both datasets.
+The updated [final checks](final-checks.csv) use PostgreSQL 16.15 with the reference data from `047fbd3dc`, the release migrations through 4390 and PR 827 at `6417cb3cc`. The CSV records each branch's failures on its own database. Mixed rows show only failures of checks that passed on at least one single-branch database. A mixed entry of `none` therefore excludes the 3675 failure common to both datasets.
 
 | Replay order | Release list, failed / checked | Last apply, failed / checked |
 | --- | --- | --- |
