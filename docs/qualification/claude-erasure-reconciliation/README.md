@@ -4,7 +4,7 @@ Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. 
 
 ## Answer
 
-**Keep account deletion off.** Nothing here makes it ready to turn on. The [decisions](#decisions-for-the-owner), the [records this service cannot read](#what-the-service-cannot-check) and the [Storage reply](#storage-says-an-object-is-gone-in-a-way-the-code-does-not-accept) all come first.
+**Keep account deletion off.** Nothing here makes it ready to turn on. The [decisions](#decisions-for-the-owner), the [two open defects](#open-defects-outside-the-deletion) that lose a provider's copy, the [records this service cannot read](#what-the-service-cannot-check) and the [Storage reply](#storage-says-an-object-is-gone-in-a-way-the-code-does-not-accept) all come first.
 
 An interrupted deletion can be replayed, by the same worker or a competing one, without sending any outside erasure twice. What an attempt could not confirm stays on the receipt through every later attempt. An administrator can read what is proved about one request without changing it.
 
@@ -66,7 +66,7 @@ Canonical media already worked this way. The single Auth deletion is unchanged.
 
 Until then the person can still sign in, to an account whose named content is gone. Another attempt is always safe: it repeats nothing, and it erases what they added or what a failed step left behind. So the report keeps offering one, next to the decision that is needed.
 
-The code used to say that a vendor never holds back the erasure of what is kept here. V-7 in the [trust plan](../../trust/verified-foundation-plan.md) does not say that: it only says to ask the vendor and then delete our rows. The rule was an engineering choice, and it no longer holds in full. Row TV-7a of the [trust census](../../architecture/census-trust.md) still describes the old behaviour. Decision 6 asks the owner to settle it.
+The code used to say that a vendor never holds back the erasure of what is kept here. V-7 in the [trust plan](../../trust/verified-foundation-plan.md) does not say that: it only says to ask the vendor and then delete our rows. The rule was an engineering choice, and it no longer holds in full. Decision 6 asks the owner to settle it.
 
 **Receipts.** `worker_version` now carries what the receipt cannot vouch for, such as `2026-12-18.4+storage-unconfirmed`. Every receipt owner already writes that text in the same transaction as its counts. It holds no identifier. The marks are:
 
@@ -150,12 +150,20 @@ Some private tables give the service role no read access. Two effects:
 
 Both need a migration, which is Codex's to number.
 
+## Open defects outside the deletion
+
+Both have the same effect: **a verification at the provider that nothing in our database points to**. A later deletion reads no row for it, asks for nothing, and finishes as confirmed while the provider still holds the copy. This work cannot see or report either one. Both were found by reading the code, and no test reproduces them yet. They are not fixed here, and both have to be fixed before deletion is turned on.
+
+1. **A second verification while one is open** (`routes/verification.ts`). The route opens a session at the provider first and stores it second. The database allows one open verification for each person, so the second insert is refused (`23505`). The route then answers with the link of the **new** session and the id of the **old** one, and the new id is stored nowhere. The person can send their document and selfie through that link. The provider's report on it finds no row, is dropped and is answered with 200, so it is not sent again. The person is not verified either. The app hides the button while a check is open, so this takes a second device, an old screen or a direct call. This is certain for a provider that opens a new session on each call. What Sumsub does with a second applicant for the same person has not been checked.
+2. **The 90-day clean-up** (`identityVerification/retention.ts`). Every six hours, unless configured otherwise, it deletes `failed` and `expired` verifications that have not changed for 90 days, and does not ask the provider first. The row holds the only reference. A failed check can have a document behind it just like a successful one. A deletion request can wait for 90 days before it runs, so the row can also go while a request is waiting.
+
+All three providers receive the account id when a session is opened, so such a copy can still be looked up there by that id. Nothing in the product does it.
+
 ## Known limits
 
 - A hold written after the second read and before the third is met only once the content is gone. Two people with captions on one moment can reach this: when the first is deleted, their caption takes the nameless place, and the second can no longer lose their name. Closing the gap needs a lock or a fence in a migration. Relaxing the unique key instead would let a moment collect nameless duplicates, so do not do that.
 - A verification started between the last vendor check and the identity deletion is not seen. The same lock would close that.
 - A stop just after the claim erases nothing and still closes recovery. Undoing that needs a migration (decision 1).
-- Two other places lose a vendor reference while the account is open. Starting a verification while an earlier one is still open, even days old, returns a link to a new session whose id is never stored (`routes/verification.ts`). The app hides the button while a check is open, so this takes a second device, an old screen or a direct call. A deletion can then finish as confirmed while the vendor still holds what was sent to that session. And the 90-day clean-up of failed and expired verifications does not ask the vendor first (`identityVerification/retention.ts`). Neither is part of a deletion, so neither is changed here.
 - A receipt stamped exactly `2026-12-18.3` cannot vouch for a verification that had only a session id. None should exist, because deletion is off. [target-check.sql](target-check.sql) lists the versions it finds.
 - If Storage refuses a removal and the post list then cannot be read, the rows are kept and a retry removes every object, but the `storage-unconfirmed` mark stays. It asks for a check that is not needed. It never hides a leftover.
 - PostgreSQL rechecks a row that loses two references in one deletion, and refuses if its parent has already gone. Which goes first depends on the order the keys were created in. Eleven tables have that shape. The moment contributions were the only ones an ordinary person could reach, and they are fixed. A test lists the other ten with the reason each is safe, and fails if a new one appears.
@@ -175,7 +183,7 @@ Record one real reply for a missing key from a sandbox bucket before relying on 
 ## Before release
 
 1. Run [target-check.sql](target-check.sql) on each target as the database owner. It is a read-only transaction that returns counts and object names. It stops with an error rather than count under row-level security. Open every receipt it counts in the report.
-2. Settle the two grants and the Storage reply above. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person stops before the identity. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
+2. Fix the two [open defects](#open-defects-outside-the-deletion), and settle the two grants and the Storage reply above. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person stops before the identity. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
 3. Deploy one version at a time, and no older worker beside it, the merged version included. That one goes on after a vendor refuses, and erases an open dispute. Start no new attempt, wait until no request is `executing`, then stop the older workers. Stopping one in the middle leaves a claim that nothing can release (decision 1).
 4. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal would stop that person's deletion every time), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
 5. `intel_evidence.media_asset_id` would also refuse to be emptied, because that table is append-only. No application code writes the column today.
