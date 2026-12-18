@@ -13763,11 +13763,11 @@ Four things follow from that output:
 skips, and `run-tests.sh` refuses a run with any skip. Each property is listed
 below.
 
-- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:264#it("G1-0`
+- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:265#it("G1-0`
   3362 is in force, so the refusals below cannot be vacuous. Every column of
   posts is classified once. A new column turns this red until someone decides
   which side it goes.
-- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:276#it("G1-1`
+- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:277#it("G1-1`
   anon, a stranger and the author are each refused exactly the 35 withheld
   columns:
   - selected one statement per column;
@@ -13775,7 +13775,7 @@ below.
   - through `SELECT *`, `WHERE original_lat > 48` and `ORDER BY user_gps_lat`.
 
   The service role reads the same values, so a refusal is never "no row".
-- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:293#it("G1-2`
+- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:294#it("G1-2`
   Each client role can read exactly the 40 granted columns, and the whole list
   in one SELECT. The inventory's reads also hold:
   - the live suite's anon feed read;
@@ -13783,22 +13783,22 @@ below.
   - the author's post_media INSERT, through the owner policy's WITH CHECK;
   - a stranger's INSERT, refused by row-level security rather than by a
     privilege.
-- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:320#it("G1-3`
+- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:328#it("G1-3`
   The rows are unchanged:
   - anon and a stranger see the public posts;
   - a follower also sees followers_only;
   - the author also sees their own hidden post
-    (`artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:325#assert.deepEqual(visible({ role: "anon" }, ids), [PUB].sort()`).
+    (`artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:333#assert.deepEqual(visible({ role: "anon" }, ids), [PUB].sort()`).
 
   Since 3925 (PR #802) the pending delayed post is visible to its author only,
   which closes §44.7 item 1's row gap for posts. The policy catalog is byte-identical
   across rollback and re-apply, in a rolled-back transaction.
-- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:352#it("G1-4`
+- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:360#it("G1-4`
   The author reads their own hidden row's granted columns as before. Their own
   `original_lat` is refused to their client, and reaches them through the API's
   role, which reads all 75 columns. GET /posts/pending serves the owner
   `location_lat`, `location_lng` and `venue_name` that way.
-- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:371#it("G1-5`
+- `artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts:379#it("G1-5`
   The rollback restores the table ACL to today's plus
   `anon=r/<owner>,authenticated=r/<owner>`, with no column ACL. 3362 re-applied
   on top reproduces today's catalog byte for byte. The database is left
@@ -14281,9 +14281,9 @@ Four things follow:
 **The suite:** `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts`,
 6 tests, registered on the api-server `test` line. Without a database it skips,
 and `run-tests.sh` refuses a run with any skip.
-- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:242#it("G3-0`
+- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:246#it("G3-0`
   3363 is in force on all three tables, and every column is classified once.
-- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:255#it("G3-1`
+- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:259#it("G3-1`
   anon, a stranger and the owner are each refused exactly the withheld columns
   of each table:
   - selected one statement per column;
@@ -14293,14 +14293,14 @@ and `run-tests.sh` refuses a run with any skip.
     `canonical_place_id`).
 
   Service-role reads show the refused values are really there.
-- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:273#it("G3-2`
+- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:278#it("G3-2`
   Exactly the granted columns stay readable, in one statement too. The rows
   are unchanged:
   - every role sees the geo tag;
   - the public postcard reaches everyone, and the private one only its owner;
   - the ready media of a public post reaches everyone, through
     post_media_public_select, which also reads posts under 3362's grants.
-- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:291#it("G3-3`
+- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:297#it("G3-3`
   No write path moved.
   - The client roles' write privileges are exactly 2151/2152's, 2158's and
     the baseline's.
@@ -14309,9 +14309,9 @@ and `run-tests.sh` refuses a run with any skip.
     UPDATE matches no row.
   - The owner attaches media and reads back `id`, `moderation_status` and
     `processing_status`, as the live suite does.
-- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:331#it("G3-4`
+- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:344#it("G3-4`
   service_role reads every column of the three.
-- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:345#it("G3-5`
+- `artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:358#it("G3-5`
   With a ledger row present, the rollback:
   - restores exactly the pre-3363 privilege set, defined as today's minus every
     client-role column SELECT, plus table-level SELECT for the two roles;
@@ -14838,27 +14838,28 @@ a database, and run under `run-tests.sh`.
     nothing the shape did not hold and deletes the ledger row. 3364 then
     re-applies identically.
 - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts`, 6 tests:
-  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:138#it("G5-0` —
-    in force: anon writes nothing; authenticated writes exactly 2158's 14 and
-    12 columns and has no table-level write.
-  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:147#it("G5-1` —
+  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:137#it("G5-0` —
+    anonymous clients cannot write. On release, authenticated clients can insert
+    14 descriptor fields and update 12. With 4047 they can update only caption
+    and alt text, and direct attachment inserts are refused.
+  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:146#it("G5-1` —
     **red before, green after**. On the production shape the self-set `ready`
     insert is admitted and read by another user. After 3365 it is refused. A
     plain descriptor insert still lands as `pending/pending`.
-  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:165#it("G5-2` —
+  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:164#it("G5-2` —
     no server-owned column is client-writable, and on the production shape
     UPDATE stays absent (2158 would have granted 12).
-  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:181#it("G5-3` —
+  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:180#it("G5-3` —
     the service role writes post_media in full.
-  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:192#it("G5-4` —
+  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:191#it("G5-4` —
     SELECT (anon and authenticated each read 23 of 25) and the policies are
     unchanged on both shapes.
-  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:211#it("G5-5` —
+  - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:210#it("G5-5` —
     byte-identical round trip on both shapes, and the ledger row deleted. On
     the tree, 3365 is a byte-identical no-op.
 - **G3-3 was updated on purpose.** It pinned pulse_geo_tags' GRANT ALL as
   today's write gap. It now pins the client roles holding no write there
-  (`artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:298#UPDATED ON PURPOSE by 3364`).
+  (`artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts:304#UPDATED ON PURPOSE by 3364`).
   The edit is line-neutral, so every G3 citation above still holds. Mutation N1
   shows G3-3 red without 3364.
 
@@ -16741,7 +16742,7 @@ and proven by a test that goes red without it.
       `docs/migrations.md`'s 3801 entry names the classes. This census grades none of them.
   - **Tests:**
     - static: `artifacts/api-server/src/test/postsReleaseTimingColumnGrants.test.ts:68#describe("A. 3801 grants 3362's columns minus exactly the two release-timing columns"` (17);
-    - database: `artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts:213#it("R1 — after the exit and the release, nobody's client key reads when` (7, run on the PGlite replica; CI's local-db job runs it on PostgreSQL).
+    - database: `artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts:214#it("R1 — after the exit and the release, nobody's client key reads when` (7, run on the PGlite replica; CI's local-db job runs it on PostgreSQL).
     - 3362's own database suite is restated for the end of the chain, with its lists narrowed by 3801's two.
       Rolled back to 3362's end state, both suites go red (10 cases). Six static mutants each turn a case red.
 - **D82-1 — a `data:` URI carried a held photo past the D-82 hold.** `appMediaRef` accepted any string
@@ -16818,7 +16819,7 @@ without it.
     `updated_at` and `publish_at`, and tells the operator to roll 3801 back first
     (`db/rollback/2026-09-27-3362-posts-client-column-grants-rollback.sql:59#Roll 3801 back first`).
   - 3801's header and its rollback state the order.
-  - Test: `artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts:300#it("R4b — 3362's rollback refuses while 3801 is in force`.
+  - Test: `artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts:308#it("R4b — 3362's rollback refuses while 3801 is in force`.
     In the documented order the rollback still reaches 2148's state.
   - 3362's own database suite now rolls 3801 back first.
 - **CERT-1 — the supersession mechanism, accepted by the lead with three conditions.**
@@ -16841,7 +16842,7 @@ without it.
   - §50.16's "never restores a table-level `SELECT`" was true of 3801's rollback only (F1 above).
   - "The three functions that read `posts`": the verifier's catalog has four, all `SECURITY DEFINER`.
   - The refusal of a client grant made by a non-owner grantor is now exercised: a second grantor role on the replica
-    (`artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts:322#it("R6`).
+    (`artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts:330#it("R6`).
 
 Cited, not graded (check:census-scope-coverage):
 - NOT-GRADED: artifacts/api-server/src/test/certifyPostconditionSupersession.test.ts — §50.18 cites the rules certify's postcondition supersession is held to; it is CI tooling, and no Media row is graded on it.

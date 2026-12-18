@@ -58,6 +58,7 @@
  * reached only through a parameter no call site binds is not seen at all.
  */
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import ts from "typescript";
 import {
@@ -859,6 +860,26 @@ export function provenance(): Provenance {
     for (const v of d.views) { note(out.tables, v, relName); out.views.add(v); }
     for (const [t, cols] of d.columns) for (const c of cols) note(out.columns, `${t}.${c}`, relName);
     for (const f of d.functions) note(out.functions, f, relName);
+  }
+  // PR #827 is installed on shared CI, but outside the release migration
+  // chain. Only count the report views declared by its pinned rehearsal SQL.
+  // They remain class B until the production catalog records them.
+  for (const name of ["4059_discovery_request_event_retention.sql", "4075_discovery_shadow_event_retention.sql"]) {
+    const rel = "src/test/db/proposals/" + name;
+    const sql = fs.readFileSync(path.join(API_ROOT, rel), "utf8");
+    for (const view of declarationsIn(sql).views) {
+      note(out.tables, view, rel);
+      out.views.add(view);
+    }
+  }
+  const audit = "src/test/db/proposals/4053_trail_audit_minimization.sql";
+  const auditSql = fs.readFileSync(path.join(API_ROOT, audit), "utf8");
+  if (createHash("sha256").update(auditSql).digest("hex") !== "3c79fc48041d2f9b315b8750c7f8cb772288364abb73bcec563899596192e3c4") {
+    throw new Error("Trail audit rehearsal SQL differs from PR 827 at 6417cb3cc");
+  }
+  const trailFunctions = declarationsIn(auditSql).functions;
+  for (const fn of ["trail_admin_audit_assigned", "read_trail_admin_audit"]) {
+    if (trailFunctions.has(fn)) note(out.functions, fn, audit);
   }
   provCache = out;
   return out;

@@ -27,7 +27,7 @@ import { dbUrlFrom, readTraceCorpus, runReadOnly } from "../lib/discoveryTraceRe
 import {
   buildEcosystemReport, renderEcosystemReport,
   ECOSYSTEM_STOP_SQL, ECOSYSTEM_REPEATS_SQL, ECOSYSTEM_SPAM_SQL,
-  ECOSYSTEM_TRAILS_PRESENT_SQL, ECOSYSTEM_TRAILS_SQL, ECOSYSTEM_PAGES_PRESENT_SQL, ECOSYSTEM_PAGES_SQL,
+  ECOSYSTEM_TRAILS_PRESENT_SQL, ECOSYSTEM_TRAILS_SQL, ECOSYSTEM_PAGES_PRESENT_SQL, ecosystemPagesSql,
   type ReadOutcome,
 } from "../lib/discoveryEcosystemGovernor.js"; import { ECOSYSTEM_NEW_CREATORS_SQL, ECOSYSTEM_STALE_SQL } from "../lib/discoveryEcosystemGovernor.js"; import { proposePolicyBounds } from "../lib/discoveryEcosystemBounds.js";  // §84 (W10-R1)
 
@@ -54,10 +54,11 @@ function read(sql: string): ReadOutcome {
   const r = runReadOnly(dbUrl!, sql, vars);
   return r.ok ? { ok: true, value: r.stdout } : { ok: false, error: r.error };
 }
-function readIfPresent(probe: string, sql: string, absent: string): ReadOutcome {
+function readIfPresent(probe: string, sql: string | ((legacy: boolean) => string), absent: string): ReadOutcome {
   const p = runReadOnly(dbUrl!, probe);
   if (!p.ok) return { ok: false, error: p.error };
-  return p.stdout === "t" ? read(sql) : { ok: false, absent };
+  if (typeof sql === "function" && (p.stdout === "legacy" || p.stdout === "t")) return read(sql(p.stdout === "legacy"));
+  return typeof sql === "string" && p.stdout === "t" ? read(sql) : { ok: false, absent };
 }
 
 const corpusRead = readTraceCorpus(dbUrl, window);
@@ -68,7 +69,7 @@ const input = {
   repeats: read(ECOSYSTEM_REPEATS_SQL),
   spam: read(ECOSYSTEM_SPAM_SQL),
   trails: readIfPresent(ECOSYSTEM_TRAILS_PRESENT_SQL, ECOSYSTEM_TRAILS_SQL, "2910 unapplied: no trails / trail_health_snapshots"),
-  pages: readIfPresent(ECOSYSTEM_PAGES_PRESENT_SQL, ECOSYSTEM_PAGES_SQL, "3376 unapplied: no recommendations"),
+  pages: readIfPresent(ECOSYSTEM_PAGES_PRESENT_SQL, ecosystemPagesSql, "3376 unapplied: no recommendations"),
   newCreators: read(ECOSYSTEM_NEW_CREATORS_SQL), stale: read(ECOSYSTEM_STALE_SQL),  // §84 (D-W10-R1-15)
 };
 const report = buildEcosystemReport(input);

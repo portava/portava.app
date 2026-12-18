@@ -36,20 +36,29 @@ import { POSTCONDITION_AMENDMENTS } from "../../scripts/lib/postconditionAmendme
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIG = resolve(__dir, "../../migrations");
-const sqlOf = (f: string) => readFileSync(join(MIG, f), "utf8");
+// The disposable crosswalk runner completes both histories before launching
+// the release tests. Only the named PR 827 successors are additional inputs.
+// The production planner checks each file digest before amending any assertion.
+const extraRoot = process.env["CROSSWALK_PR827_MIGRATIONS"];
+const successors = new Set(extraRoot ? [
+  "4047_post_media_owner_descriptions.sql",
+  "4059_discovery_request_event_retention.sql",
+  "4079_verified_booking_commission.sql",
+] : []);
+const installed = new Set([...readdirSync(MIG).filter(f => f.endsWith(".sql")), ...successors]);
+const sqlOf = (f: string) => readFileSync(join(extraRoot && successors.has(f) ? extraRoot : MIG, f), "utf8");
 const run = (block: string) => psql(`BEGIN;\n${block}\nROLLBACK;\n`);
 const declOf = (file: string, line: number) => POSTCONDITION_AMENDMENTS.find((a) => a.file === file && a.blockLine === line);
 
 /** A file's postconditions as certify sends them on a whole-chain run: amended by their own declarations. */
 function amendedPostconditions(file: string): string[] {
-  const sql = sqlOf(file);
-  return postconditionBlocks(sql).map((b) => {
-    const d = declOf(file, b.firstLine);
-    if (!d) return b.text;
-    const r = amendBlock(sql, b, d.drops);
-    if (!r.ok) throw new Error(`${file}:${b.firstLine}: ${r.reason}`);
-    return r.text;
+  const plan = planPostconditionAmendments({
+    files: [file], applied: installed, amendments: POSTCONDITION_AMENDMENTS, sqlOf,
   });
+  assert.deepEqual(plan.refused, []);
+  const blocks = plan.blocks.filter(b => b.file === file);
+  assert.equal(blocks.length, postconditionBlocks(sqlOf(file)).length);
+  return blocks.map(b => b.text);
 }
 
 function blockOf(a: PostconditionAmendment) {
@@ -281,7 +290,7 @@ it("3932 rejects a restored KYC override even if disabled and still checks the f
 describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
   const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
   const plan = planPostconditionAmendments({
-    files: files.filter(f => /^(2190|2973)_/.test(f)), applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+    files: files.filter(f => /^(2190|2973)_/.test(f)), applied: installed, amendments: POSTCONDITION_AMENDMENTS, sqlOf,
   });
   for (const [prefix, change, failure] of [
     ["2190", "ALTER TABLE public.memory_relations DISABLE TRIGGER trg_memory_relations_owner_matches;", "ownership trigger"],
