@@ -77,7 +77,7 @@ async function read(fn: string, args: Record<string, unknown>) {
   return data;
 }
 // 4385: the claimed capture may still land, so this withdrawal cannot be confirmed yet.
-const captureStarted = (res: Response) => sendError(res, 'conflict', 'This payment is already being taken. Refresh it to see the outcome.');
+const captureStarted = (res: Response) => sendError(res, 'conflict', 'This payment is already being taken. Refresh it to see the outcome.', { reason: 'capture_started' });
 async function reply(res: Response, pending: ReturnType<typeof read>) {
   res.set('Cache-Control', 'private, no-store');
   const result = await pending;
