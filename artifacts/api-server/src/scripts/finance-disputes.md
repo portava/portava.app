@@ -7,15 +7,21 @@ Three commands for a Finance operator. The owner report in [rab-dispute-payout-r
 | `buddy_dispute` with a contradiction | `settle-dispute` |
 | `loss_share_not_booked`, `loss_not_booked` | `settle-dispute` |
 | `payee_owes_platform`, `write_off_exceeds_debt` | `write-off-debt` |
-| `owed_by_erased_account` | `write-off-fare-loss` |
+| `owed_by_erased_account`, `booked_against_erased_account` | `write-off-fare-loss` |
+| `loss_fee_not_returned`, `refund_fee_not_returned`, `loss_cover_not_funded`, `journal_differs_from_payment` | none: see [Lines without a command](#lines-without-a-command) |
 
-Most losses need none of this. A lost dispute is booked by itself: the Buddy bears their part of what they earned from the charge, and Portava gives its fee back for the rest. While a dispute is open, only the disputed amount is held.
+Most losses need none of this. A lost dispute is booked by itself: the Buddy bears their part of what they earned from the charge, and Portava gives its fee back for the rest. While a dispute is open, only the disputed amount is held. All of it is, also the part that is more than the Buddy earned from that charge, because Stripe takes the whole amount from their balance when the dispute opens.
 
 ## Before the first use
 
-1. Apply migration 4393 and drain older API workers.
-2. Add each Finance operator as in [reconcile-refund.md](reconcile-refund.md). The same list is used here.
-3. Set `RAB_API_URL` to the API base including `/api` and `RAB_ADMIN_TOKEN` to your own bearer token. Run the commands from the API server directory.
+1. Apply migrations 4386, 4392 and 4393, in that order. Stop new traffic to the API workers from before it and let them finish.
+2. Check that the books agree. Start the new workers only when this returns no row. Let an old worker take the provider's event for a listed payment again first, because a new worker would book it a second time.
+
+   ```sql
+   SELECT * FROM public.rab_payment_books() WHERE (payable_minor, clearing_minor) IS DISTINCT FROM (payable_booked, clearing_booked);
+   ```
+3. Add each Finance operator as in [reconcile-refund.md](reconcile-refund.md). The same list is used here.
+4. Set `RAB_API_URL` to the API base including `/api` and `RAB_ADMIN_TOKEN` to your own bearer token. Run the commands from the API server directory.
 
 Amounts are in minor units: 3600 is USD 36.00 and JPY 3600.
 
@@ -30,12 +36,18 @@ src/scripts/settle-dispute <payment-uuid> <stripe dispute id> --reason "Reported
 You decide that it is settled, not how. The server reads the dispute from Stripe and the database works out the rest. There is no option to state the outcome.
 
 - `won`: anything booked as lost is reversed. The history stays.
-- `lost`: the Buddy's part and Portava's part are booked.
+- `lost`: the Buddy's part and Portava's part are booked. If it was booked for another amount before, that booking is reversed and the provider's amount is booked.
 - Not closed yet: nothing changes, the amount stays held, and the exit is 1.
 
-`fee_given_up` means Portava already gave a fee back for a loss that turns out to be won. That money cannot be fetched back. The answer names the amount. If you accept it, run the command again with `--accept-fee-loss <that amount>`. It is recorded as the cost of the decision.
+`fee_given_up` means Portava already gave a fee back for a loss that turns out to be won or smaller. That money cannot be fetched back. The answer names the amount. If you accept it, run the command again with `--accept-fee-loss <that amount>`. It is recorded as the cost of the decision.
 
-`decisionId` is empty when nothing contradicted the provider's answer. It was then taken in as its event would have been.
+`decisionId` is empty when nothing contradicted the provider's answer. It was then taken in as its event would have been. Run again on a settled dispute, the command names the decision that settled it.
+
+Two refusals stay refusals, and the amount stays held. A dispute in another currency than the charge (`evidence_does_not_match`) and losses above what was captured (`exceeds_charge`) need a decision this command cannot record.
+
+Reports can come late. One from before Stripe was read is ignored when a decision settled the dispute. When nothing contradicted Stripe's answer there was no decision, and such a report holds the amount again. Run the command once more then.
+
+`balance_too_low` means the Buddy's account in the journal cannot take the booking. Nothing was changed. Compare the account with the report first.
 
 ## Write a Buddy's debt off
 
@@ -45,13 +57,15 @@ Look first. This changes nothing.
 src/scripts/write-off-debt <party-uuid> USD
 ```
 
-Then name the amount to give up and the `debtMinor` you were shown. A debt that has changed since is shown again and nothing is written off.
+`charges` lists the charges that left the debt, and how much each one left. Name one of them, the amount to give up, and the `debtMinor` you were shown. A debt that has changed since is shown again and nothing is written off. A debt from several charges takes one command per charge. Later earnings pay the oldest loss first, so a charge that they made good is not listed any more.
+
+While a dispute is open, its amount counts in `debtMinor`, and no charge is listed for it. It is not owed before the dispute is lost, so nothing can be written off for it.
 
 ```sh
-src/scripts/write-off-debt <party-uuid> USD --amount 3600 --seen 3600 --reason "Account erased. Case 131"
+src/scripts/write-off-debt <party-uuid> USD --payment <payment-uuid> --amount 3600 --seen 3600 --reason "Account erased. Case 131"
 ```
 
-A write-off covers a debt. It never becomes money to pay out. When the debt goes away later, because a payout came back or a dispute was won, the report says `write_off_exceeds_debt`. Take that part back with the `unusedWriteOffMinor` you were shown:
+A write-off covers what that one charge left. It never becomes money to pay out, and it never covers a later debt from another charge. When the debt goes away later, because a payout came back or a dispute was won, the report says `write_off_exceeds_debt`. Take that part back with the `unusedWriteOffMinor` you were shown:
 
 ```sh
 src/scripts/write-off-debt <party-uuid> USD --take-back 3600 --reason "Payout was returned. Case 131"
@@ -59,7 +73,7 @@ src/scripts/write-off-debt <party-uuid> USD --take-back 3600 --reason "Payout wa
 
 ## Write an erased payer's lost fare off
 
-Only when the payer's account is gone, so the loss can never be booked against it. Every other loss is refused.
+Only when the payer's account is gone. The loss can then never be booked against it, or was booked before and is never repaid. Every other loss is refused.
 
 ```sh
 src/scripts/write-off-fare-loss <fare-uuid> <stripe dispute id> --amount 6000 --reason "Account erased. Case 132"
@@ -67,9 +81,12 @@ src/scripts/write-off-fare-loss <fare-uuid> <stripe dispute id> --amount 6000 --
 
 Contradictory reports about a trail fare stay held. There is no command for them yet.
 
-## Portava's share that no fee covers
+## Lines without a command
 
-`loss_cover_not_funded` means Portava bears more than the fee it collected on that charge. Nothing sends that difference by itself: Finance adds it to the Buddy's balance at Stripe. The report cannot see that it was sent, so the line stays. Put the payment id in the description of the transfer, and look for that id at Stripe before sending anything, so that it is sent once.
+- `loss_fee_not_returned`: Stripe refused to give Portava's fee back for a lost dispute. Open the application fee of that charge in Stripe and return the amount in the line. Stripe's event books it here.
+- `refund_fee_not_returned`: money went back on a charge and Portava's part of the fee did not, usually because somebody refunded it by hand. Return it the same way. Until then the Buddy pays for it.
+- `loss_cover_not_funded`: Portava bears more than the fee it collected on that charge. Nothing sends the difference by itself. Finance adds it to the Buddy's balance at Stripe. No record of that is kept here and the line stays, so look in Stripe for an earlier transfer first.
+- `journal_differs_from_payment`: the journal and the payment say different things. Do not pay this Buddy until it is explained. Compare the payment's entries with the charge in Stripe. If an event never arrived, have Stripe send it again. If something was booked twice, reverse the extra transaction in the journal.
 
 ## Exit codes and records
 

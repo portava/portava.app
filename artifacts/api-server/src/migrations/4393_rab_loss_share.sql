@@ -515,11 +515,11 @@ BEGIN
  END IF;
  IF (before_->>'debtMinor')::bigint<>p_seen THEN RETURN jsonb_build_object('refused','debt_changed')||before_; END IF;
  IF p_amount>p_seen THEN RETURN jsonb_build_object('refused','more_than_owed')||before_; END IF;
- IF p_amount>(before_->>'journalDebtMinor')::bigint THEN RETURN jsonb_build_object('refused','journal_differs')||before_; END IF;
  -- One charge's earlier write-off first: a new one would otherwise hide that it covers nothing any more.
  IF EXISTS(SELECT FROM public.rab_write_offs(p_party,p_currency,NULL) w WHERE w.payment_id=p_payment AND w.written_off>w.standing) THEN RETURN jsonb_build_object('refused','take_back_first')||before_; END IF;
  SELECT * INTO short FROM public.rab_charge_shortfalls(p_party,p_currency) s WHERE s.payment_id=p_payment;
  IF NOT FOUND OR p_amount>short.short_minor THEN RETURN jsonb_build_object('refused','not_this_charge')||before_; END IF;
+ IF p_amount>(before_->>'journalDebtMinor')::bigint THEN RETURN jsonb_build_object('refused','journal_differs')||before_; END IF;
  INSERT INTO public.rab_finance_decisions(kind,payment_id,payout_id,charge_net_minor,party_id,currency,amount_minor,operator_id,reason,evidence,previous)
  VALUES('debt_written_off',p_payment,short.payout_id,short.net_minor,p_party,p_currency,p_amount,p_operator,trim(p_reason),jsonb_build_object('debtSeenMinor',p_seen),before_) RETURNING id INTO decision;
  PERFORM public.rab_book_decision(decision,public.rab_portava_account('platform_revenue',p_currency),
