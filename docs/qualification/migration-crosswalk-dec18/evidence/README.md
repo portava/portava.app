@@ -86,3 +86,16 @@ The PostgreSQL 16.15 shared CI rehearsal on the release migration set through 43
 The disposable PostgreSQL 16.15 replay used the migrations in `746b29612`. Release alone applied 186 files. All four mixed orders applied 239 files. In each mixed order both guarded writers returned `duplicate` for the withheld mention and the permitted dispatch returned `created`. See [behaviour.csv](behaviour.csv).
 
 The shared CI simulation had 68 pending migrations. The 67 rollback scripts ran without refusals. The [paired step](rollback.csv) verifies that the 4362 transaction also removed the 4387 receipt. It retained the write gates and resolution history. Across all scripts, 261 catalog differences and 41 receipts remained. The separate backup restore matched all 25,505 catalog facts, 35 populated tables and 1,072 receipts. This rehearsal used synthetic data and does not establish hosted rollback readiness.
+
+## Historical assertions with baseline reference data
+
+On PostgreSQL 16.15, `047fbd3dc` restores 60 stamp definitions and the flag seeds before the default local replay. Through 4043, 617 migrations applied in order, including 2970. The two known local exceptions are 2490 (PostgreSQL 17 privilege) and 3982 (pgvector). Thirteen stamp definitions had the presence marker. The seven replay orders agreed with the recorded comparison and rollback CSVs. The backup restore with reference data matched 25,507 catalog facts, 36 populated tables and 1,072 ledger rows.
+
+For the two release runs below, the stage 4 runner was `recheck-postconditions.mjs` and its local database guard from Claude’s migration crosswalk work, using the release tree for the SQL and amendment planner and `6417cb3cc` for the PR 827 inputs. Both runs applied 186 release files after the common history. This measures postconditions only. It does not certify the hosted ledger or resolve the grant conflict with PR 827.
+
+| Release database | Release list | Last apply | Refused |
+| --- | --- | --- | --- |
+| Without synthetic rows (`CROSSWALK_FIXTURE=off`) | 867/867 passed | 29/29 passed | 0 |
+| With [fixture.sql](../fixture.sql) | 866/867 passed | 29/29 passed | 0 |
+
+The fixture inserts two legacy person relations but only one approved tag. Check 3675 correctly reported the extra relation. No exception was added for the fixture. The focused planner, postcondition, and stamp suites passed 404 tests including negative controls for the retired KYC override, the memory ownership trigger and private SQL helpers.
