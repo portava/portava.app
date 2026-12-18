@@ -31,10 +31,16 @@ import type { Place } from '../../lib/location/placeTypes.ts';
 
 // ── Sort labels ───────────────────────────────────────────────────────────────
 
+const SORT_NAMES: Record<string, string> = {
+  rating: 'Top rated',
+  nearest: 'Nearest',
+  popular: 'Most popular',
+};
+
 export const SORT_LABELS: Record<string, string> = {
-  rating: '★ Top rated',
-  nearest: '📍 Nearest',
-  popular: '🔥 Most popular',
+  rating: `★ ${SORT_NAMES.rating}`,
+  nearest: `📍 ${SORT_NAMES.nearest}`,
+  popular: `🔥 ${SORT_NAMES.popular}`,
 };
 
 // ── Radius chips ──────────────────────────────────────────────────────────────
@@ -90,6 +96,13 @@ export function FilterStrip({
   locationPermissionDenied = false,
   nearestLocating = false,
 }: FilterStripProps) {
+  let nearestLabel = SORT_NAMES.nearest;
+  if (!hasUserLocation) {
+    if (nearestLocating) nearestLabel = 'Nearest, locating';
+    else if (locationPermissionDenied) nearestLabel = 'Nearest, location permission denied';
+    else nearestLabel = 'Nearest, location required';
+  }
+
   return (
     <View style={fs.wrap}>
       {/* Radius chips */}
@@ -99,6 +112,9 @@ export function FilterStrip({
           return (
             <Pressable
               key={opt.km}
+              accessibilityRole="button"
+              accessibilityLabel={`Within ${opt.km} kilometers`}
+              accessibilityState={{ selected: active }}
               style={[fs.chip, active && fs.chipActive]}
               onPress={() => onChange({ ...filters, radiusKm: opt.km })}
             >
@@ -129,6 +145,9 @@ export function FilterStrip({
             return (
               <Pressable
                 key={String(opt.value)}
+                accessibilityRole="button"
+                accessibilityLabel={opt.value === null ? 'Any rating' : `${opt.value} stars or higher`}
+                accessibilityState={{ selected: active }}
                 style={[fs.chip, active && fs.chipActive]}
                 onPress={() => onChange({ ...filters, minRating: opt.value })}
               >
@@ -150,6 +169,9 @@ export function FilterStrip({
           return (
             <Pressable
               key={key}
+              accessibilityRole="button"
+              accessibilityLabel={isNearest ? nearestLabel : SORT_NAMES[key]}
+              accessibilityState={{ selected: isActive, busy: nearestPending }}
               style={[
                 fs.chip,
                 isActive && fs.chipActive,
