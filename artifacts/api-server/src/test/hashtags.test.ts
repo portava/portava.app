@@ -27,7 +27,7 @@ import hashtagsRouter from '../routes/hashtags.js';
 
 type Row = Record<string, unknown>;
 
-function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string } = {}) {
+function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string; failedRead?: string } = {}) {
   const user = { id: opts.userId ?? 'user-0001-0000-0000-000000000000', email: 't@t.com' };
 
   function builder(table: string): any {
@@ -133,6 +133,10 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
             resolve(results.length > 0
               ? { data: results[0], error: null, ...counted }
               : { data: null, error: { message: 'row not found' } });
+            return;
+          }
+          if (_maybeSingle && table === opts.failedRead) {
+            resolve({ data: results[0] ?? null, error: { message: 'test read failed' } });
             return;
           }
           if (_maybeSingle) { resolve({ data: results[0] ?? null, error: null, ...counted }); return; }
@@ -702,4 +706,34 @@ describe('GET /admin/hashtags', () => {
     assert.ok(Array.isArray(body.hashtags));
     assert.equal(typeof body.total, 'number');
   });
+});
+
+describe('saved hashtag read failures', () => {
+  for (const [method, suffix, failedRead] of [
+    ['GET', '', 'user_hashtag_follows'], ['POST', '/follow', 'hashtags'],
+    ['DELETE', '/follow', 'hashtags'], ['GET', '/feed', 'hashtags'], ['POST', '/report', 'hashtags'],
+  ] as const) {
+    it(`${method} ${suffix || 'details'} treats a failed lookup as unavailable even with partial data`, async () => {
+      const id = 'dddddddd-1111-4444-8888-000000000004';
+      const store = makeStore();
+      store.hashtags.push({ id, slug: 'foodtour', name: 'Food Tour', is_blocked: false });
+      store.user_hashtag_follows = method === 'DELETE' ? [{ user_id: UID, hashtag_id: id }] : [];
+      const before = JSON.stringify(store);
+      const c = makeClient(store, { userId: UID, failedRead });
+      _setTestClient(c, true);
+      _setTestServiceClient(c);
+      const server = createServer(makeApp());
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const result = await request(server, method, `/api/hashtags/foodtour/by-id/${id}${suffix}`, {
+          token: 'tok', body: suffix === '/report' ? { reason: 'spam' } : undefined,
+        });
+        assert.equal(result.status, 503);
+        assert.equal('isFollowing' in result.body, false);
+        assert.equal(JSON.stringify(store), before);
+      } finally {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+      }
+    });
+  }
 });

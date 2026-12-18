@@ -1165,4 +1165,14 @@ export const GUARDS: readonly GuardEntry[] = [
       seams: ["BLOCK_FAIL_OPEN_SRC_ROOT", "BLOCK_FAIL_OPEN_BASELINE"],
     },
   },
+  {
+    checker: "src/scripts/checkLayoverStoredReplay.ts",
+    responsibility:
+      "The current Layover engine replays a frozen synthetic cohort offline, refuses invalid evidence and emits anonymized reports. Historical rows require a separate owner export.",
+    reach: {
+      kind: "test-control",
+      test: "src/test/layoverStoredCohort.test.ts",
+      seams: ["--candidate-engine", "--previous-engine"],
+    },
+  },
 ];

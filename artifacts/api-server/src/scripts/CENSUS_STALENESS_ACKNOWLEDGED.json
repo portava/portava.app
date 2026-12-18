@@ -5525,6 +5525,7 @@
     },
     {
       "census": "census-layover.md",
+      "review20261217SessionOwnerRead": "The offline session owner reader now checks the data and error returned inside its existing try block. The query, 100-ID batches, ownership match, missing-schema refusal and failure results are unchanged. Stored cohort checks run on a synthetic export. This does not certify historical rows or change any feasibility or deadline calculation.",
       "review20261217NotificationRelay": "The read-all route now requests an inbox refresh on other workers for changed rows. This does not change notification device capability, planner alerts, scheduling, preference checks or retry decisions.",
       "since": "4f89330b9",
       "acknowledgedAt": "2026-10-19",
@@ -6077,7 +6078,7 @@
         "artifacts/api-server/src/routes/compass.ts": "6405de6f3bd259a8677a41a5bf79a35df8222aa1",
         "artifacts/api-server/src/routes/discovery.ts": "3d3cc9e133f8f43905f4243f7eb883b1299020f8",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
-        "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "dd9747ab1a4dea9cc9ad75f43af7d5c7bc1c068b",
+        "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "82bd8de054b66d5bcd12d8956bc12d2f26424c30",
         "artifacts/api-server/src/services/layover/LayoverDecisionStore.ts": "a8e8da83faed3da3db10ec94e28939918943c350",
         "artifacts/api-server/src/services/airport/layoverReplay.ts": "28c39916b99100b1825ba011228015ee95bb5366",
         "artifacts/api-server/src/services/airport/layoverCertification.ts": "067101ec87bdc131fd7e152ed0790455bc9c803d"

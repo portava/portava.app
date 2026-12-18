@@ -226,6 +226,9 @@ function makeFakeClient(state: State) {
   // In-memory model of public.trip_kernel_execute (2420). See file header.
   async function rpc(name: string, args: any) {
     state.rpcCalls.push({ name, args });
+    if (name === "notification_insert_unless_duplicate") {
+      return { data: { outcome: "created", row: { id: "invite-receipt", ...args.p_row } }, error: null };
+    }
     if (name==="trip_legacy_invitation_response") return legacyInvitationFixture(state)(name,args);
     if (state.rpcFail) return { data: null, error: { message: "simulated database error" } };
     if (name !== "trip_kernel_execute") return { data: null, error: { message: `unknown rpc ${name}` } };
@@ -983,7 +986,7 @@ describe("trip_kernel_enabled = false: the trip and participant writes are the d
     const rm = await call(port, "DELETE", `/api/trips/${TRIP_ID}/members/${CAROL_ID}`, "alice-tok");
     assert.equal(rm.status, 200);
 
-    assert.deepEqual(state.rpcCalls.map(c=>[c.name,c.args.p_action]), [
+    assert.deepEqual(invitationCommands(state).map(c=>[c.name,c.args.p_action]), [
       ["trip_legacy_invitation_response","accept"], ["trip_legacy_invitation_response","decline"],
     ]);
     assert.equal(state.trips.find((t) => t.id === TRIP_ID)!.version, 0, "trips.version untouched");
@@ -1161,7 +1164,9 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
 
     const bob = await call(port, "POST", `/api/trips/${TRIP_ID}/invite`, "bob-tok", { userId: CAROL_ID });
     assert.equal(bob.status, 403, "a member is not the owner; refused before any command");
-    assert.equal(state.rpcCalls.length, 4);
+    assert.deepEqual(invitationCommands(state).map(c => c.args.p_command.type), [
+      "INVITE_PARTICIPANT", "SET_PARTICIPANT_ROLE", "REMOVE_PARTICIPANT", "ADD_PARTICIPANT",
+    ]);
     await srv.close();
   });
 
@@ -1188,10 +1193,13 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
       const denied = await call(port,"POST",`/api/trips/${TRIP_ID}/${path}`,"alice-tok",{userId:CAROL_ID,role:"invited"});
       assert.equal(denied.status,403,path);
     }
-    assert.equal(state.rpcCalls.length,3,"a refused repeat must not invoke a command");
+    const commands = invitationCommands(state);
+    assert.deepEqual(commands.map(c => c.args.p_command.type), [
+      "ACCEPT_INVITE", "INVITE_PARTICIPANT", "DECLINE_INVITE",
+    ], "a refused repeat must not invoke a command");
     assert.equal(state.user_interaction_cooldowns.length,1);
     assert.equal(state.rpcCalls[0].args.p_command.payload.invitation.host,ALICE_ID);
-    assert.equal(state.rpcCalls[2].args.p_command.payload.invitation.host,ALICE_ID);
+    assert.equal(commands[2].args.p_command.payload.invitation.host,ALICE_ID);
     assert.equal(state.trip_events.at(-1)!.type, "trip.participant_declined");
     assert.equal(state.trip_members.some((m) => m.user_id === CAROL_ID), false, "declined row is deleted, as legacy does");
     await srv.close();
@@ -1281,4 +1289,19 @@ for (const enabled of [false, true]) {
       assert.equal(state.trip_events.length,0);
     } finally { await srv.close(); }
   });
+}
+
+// Invitation delivery runs independently of the trip kernel. Verify it exactly
+// once without depending on its order relative to the commands.
+function invitationCommands(state: State) {
+  const delivery = "notification_insert_unless_duplicate";
+  const notifications = state.rpcCalls.filter(c => c.name === delivery);
+  assert.equal(notifications.length, 1);
+  const row = notifications[0]!.args.p_row;
+  assert.equal(row.user_id, CAROL_ID);
+  assert.equal(row.actor_id, ALICE_ID);
+  assert.equal(row.event_type, "trip.invite_received");
+  assert.equal(row.source_type, "trips");
+  assert.equal(row.source_id, TRIP_ID);
+  return state.rpcCalls.filter(c => c.name !== delivery);
 }
