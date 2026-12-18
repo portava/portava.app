@@ -64,5 +64,5 @@ order,migration,rollback file,result,facts it changed that did not return,receip
 63,4320_trail_fare_disputes.sql,2026-12-18-4320-trail-fare-disputes-rollback.sql,ran,0,no,table public.trail_fare_disputes
 64,4319_trip_opportunity_access.sql,2026-12-15-4319-trip-opportunity-access-rollback.sql,ran,0,yes,column share_access
 65,4318_trail_replacement_identity.sql,2026-12-15-4318-trail-replacement-identity-rollback.sql,ran,0,no,
-66,4076_place_contributor_stamp_tiers.sql,none,no rollback file,0,yes,
-67,4075_distribution_stats_classify_enum.sql,none,no rollback file,3,yes,
+66,4076_place_contributor_stamp_tiers.sql,2026-12-18-4076-stamps-rollback.sql,ran,0,no,
+67,4075_distribution_stats_classify_enum.sql,2026-12-18-4075-distribution-rollback.sql,ran,0,no,

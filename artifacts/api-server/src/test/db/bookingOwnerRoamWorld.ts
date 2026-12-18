@@ -135,7 +135,19 @@ export async function roamWorld(w: World) {
       return made[0] ?? null;
     }
 
-    return { host, booker, guest, principal, outsider, others, place, trip, item, outing, link, operation, people, proposal, action, enqueue, hostAction: host_, durable, request,
+    /** Another host's outing at the same place and hours, and a person's own request to join it. */
+    async function rival() {
+      const other = await person("host"), id = randomUUID(), about = randomUUID();
+      await w.root.all("INSERT INTO public.posts(id,author_id,canonical_place_id) VALUES ($1,$2,$3)", [about, other, place]);
+      assert.equal((await service.one<Json>("SELECT public.roam_publish_plan($1,$2,$3,$4,$5) v", [other, id, about, place, JSON.stringify(terms)])).outcome, "published");
+      return { outing: id, request: (actor: string) => service.one<Json>("SELECT public.roam_admission_command($1,$2,$3,$4) v",
+        [id, actor, randomUUID(), JSON.stringify({ action: "request", checkpoint: 1, party: 1 })]) };
+    }
+    /** A member's or the host's own command on this outing, under a new key. */
+    const command = (actor: string, body: Json) =>
+      service.one<Json>("SELECT public.roam_admission_command($1,$2,$3,$4) v", [outing, actor, randomUUID(), JSON.stringify(body)]);
+
+    return { host, booker, guest, principal, outsider, others, place, trip, item, outing, link, operation, people, proposal, action, enqueue, hostAction: host_, durable, request, rival, command,
       leaseDue: (op = operation) => w.root.all(LEASE_DUE, [op]),
       approve: (key = randomUUID(), requestId = link, party = people.length) => host_("approve", { bookerId: booker, requestId, party }, key) };
   }

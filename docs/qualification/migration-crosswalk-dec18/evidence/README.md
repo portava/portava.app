@@ -76,6 +76,12 @@ On the PostgreSQL 16.15 shared CI replay through 4386, [65 of 67 steps](rollback
 
 4320 restored the preceding 4285 function and removed the empty dispute table and the 4320 receipt. Seven refusal tests cover an unconfirmed drain, a changed receipt, missing grant, altered function, later owner, linked intent and stored dispute. 4383 preserved prior permissions when all, some or none of the four grants already existed. It refused a missing snapshot, an unconfirmed pause, a missing grant and unrelated permission drift. These probes run in rolled-back transactions on the disposable database.
 
+### Distribution and contributor stamps
+
+The PostgreSQL 16.15 shared CI rehearsal on the release migration set through 4386 applied 238 files across three stages. [All 67 rollback scripts](rollback.csv) ran. The two new steps left zero catalog differences attributed to them and removed their own receipts. The remaining 227 catalog differences and 41 receipts belong to other steps. Restoring the pre-apply backup matched all 25,505 catalog facts, 35 populated tables and 1,072 migration receipts.
+
+4075 refused an unconfirmed writer pause, missing snapshot, populated distribution table, changed writer permission and changed enum metadata. 4076 refused an unconfirmed pause, missing snapshot, edited tier, earned stamp, award event and stamp progress. A separate transaction retained an earlier bronze tier while removing the new silver and gold tiers. The positive run used empty statistics and no awards on the seeded tiers. Do not delete existing data to satisfy those conditions.
+
 ## Final checks, money checks and release suites on mixed databases
 
 These were produced on a local PostgreSQL 17.11 server through 4385, with the release migrations at 5771e157c, which are unchanged at 14e2bbb4d, and PR 827 at 6417cb3cc. The local server has a stand-in for pg_cron. Nothing here has run in GitHub Actions yet. The replay workflow now repeats the first two and compares them with these files.
