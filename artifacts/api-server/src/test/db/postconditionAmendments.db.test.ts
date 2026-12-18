@@ -27,11 +27,11 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HAVE_DB, psql } from "./localDb.js";
-import { amendBlock, postconditionBlocks, type PostconditionAmendment } from "../../scripts/lib/migrationSqlBlocks.js";
+import { amendBlock, planPostconditionAmendments, postconditionBlocks, type PostconditionAmendment } from "../../scripts/lib/migrationSqlBlocks.js";
 import { POSTCONDITION_AMENDMENTS } from "../../scripts/lib/postconditionAmendments.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -191,4 +191,42 @@ describe("certify:migrations stage 4 — every declared amendment, at the chain 
     const trigger = psql(`BEGIN;\nGRANT EXECUTE ON FUNCTION public.memory_relations_owner_matches_source() TO anon;\n${a.reassert}\nROLLBACK;\n`);
     assert.equal(trigger.status, 0, `a trigger function's EXECUTE grant is not an exposure:\n${trigger.stderr}`);
   });
+});
+
+describe("committed release owners through 4386", { skip: !HAVE_DB }, () => {
+  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const plan = planPostconditionAmendments({
+    files: files.filter(f => /^(4323|4336|4341|4364|4373|4374|4376|4384)_/.test(f)),
+    applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+  });
+  it("runs all nine committed checks at the end of the chain", () => {
+    assert.deepEqual(plan.refused, []);
+    assert.equal(plan.blocks.length, 9);
+    for (const b of plan.blocks) {
+      const result = run(b.text);
+      assert.equal(result.status, 0, b.file + ": " + result.stderr);
+    }
+  });
+  const probes = [
+    ["4323", "REVOKE EXECUTE ON FUNCTION public.roam_coordinate(uuid,uuid,text,jsonb) FROM service_role;", "Unexpected committed definition"],
+    ["4336", "GRANT EXECUTE ON FUNCTION public.event_menu_current_sources(uuid,uuid[]) TO anon;", "Unexpected committed definition"],
+    ["4341", "ALTER FUNCTION public.publish_event_menu(text,uuid,uuid,uuid,jsonb) SET work_mem='8MB';", "Unexpected committed definition"],
+    ["4364", "ALTER FUNCTION public.event_withdraw_excess_offers() SET work_mem='8MB';", "Unexpected committed definition"],
+    ["4373", "REVOKE EXECUTE ON FUNCTION public.rab_quote_action(uuid,uuid,uuid,integer,integer,text,text,bigint,bigint,bigint,jsonb) FROM service_role;", "Unexpected committed definition"],
+    ["4374", "ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER rab_use_cash_response;", "Unexpected cash response trigger"],
+    ["4376", "ALTER FUNCTION public.account_deletion_terminal_ready(integer) SET work_mem='8MB';", "Unexpected committed definition"],
+    ["4384", "DROP INDEX public.roam_current_trip_review; CREATE UNIQUE INDEX roam_current_trip_review ON public.roam_trip_links(id);", "Unexpected committed Roam review index"],
+  ] as const;
+  for (const [prefix, change, reason] of probes) {
+    it(prefix + " rejects drift and accepts the restored owner", () => {
+      const blocks = plan.blocks.filter(b => b.file.startsWith(prefix));
+      assert.equal(blocks.length, prefix === "4323" ? 2 : 1);
+      for (const b of blocks) {
+        const result = run(change + "\n" + b.text);
+        assert.notEqual(result.status, 0);
+        assert.ok(result.stderr.includes(reason), result.stderr);
+        assert.equal(run(b.text).status, 0);
+      }
+    });
+  }
 });

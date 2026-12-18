@@ -8623,7 +8623,7 @@ touched, no migration was added or applied, and nothing was written to or read f
    (`artifacts/api-server/src/scripts/checkLayoverDecisionDiff.ts:64#const report = compareToGolden(`) and is
    wired into `check:all` (`artifacts/api-server/scripts/run-all-checks.sh:266#check:layover-decision-diff`).
    Deadlines that moved LATER are printed first — the direction that strands a traveller.
-3. **A Memory of the layover** (L275). `artifacts/api-server/src/routes/memories.ts:3685#router.post("/memories/from-layover/:sessionId"`
+3. **A Memory of the layover** (L275). `artifacts/api-server/src/routes/memories.ts:3686#router.post("/memories/from-layover/:sessionId"`
    turns a COMPLETED layover, on the traveller's request from the end sheet
    (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:79#layover-end-memory-election`),
    into one private, unpublished Memory carrying city, country and the layover window — never a
@@ -10135,11 +10135,11 @@ LAY-4a (owner, 2026-10-12, on this PR; verbatim): *"Yes, approve PUSH_IOS_TIME_S
 - **The router treats a return warning as the traveller's own flight, not a world change** (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:58#const returnAction = returnWarningActionOf(n.eventType);`).
   - `leave_now` and `get_help` map to `emergency_safety`, and `start_heading_back` to `trip_critical`. The Attention Engine's budget cannot touch either.
   - **User settings are unchanged and still decide first.** `filterChannels` lets the urgent rung through quiet hours or push-off only when the traveller's own `safety_override` is on. The `important` rung respects quiet hours.
-- **Push delivery (LAY-4, reworked for LAY-4a in §66.6)** (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:570#export function returnWarningPushDelivery(`, used at `artifacts/api-server/src/services/notifications/NotificationRouter.ts:337#const returnDelivery = returnWarningPushDelivery(`).
+- **Push delivery (LAY-4, reworked for LAY-4a in §66.6)** (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:570#export function returnWarningPushDelivery(`, used at `artifacts/api-server/src/services/notifications/NotificationRouter.ts:341#const returnDelivery = returnWarningPushDelivery(`).
   - An actionable warning gets FCM high priority / APNs 10 and the `layover_return` channel. A device without that channel gets expo's fallback channel.
   - iOS `interruptionLevel: "time-sensitive"` needs BOTH the rollout switch `PUSH_IOS_TIME_SENSITIVE_ENTITLED=true` (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:534#export function iosTimeSensitiveRolloutEnabled(`) AND the device's own report (§66.6). Anything else means the normal level. `critical` is never requested.
   - iOS applies the traveller's own Time Sensitive and Focus settings to the request.
-  - `sendPushNotification` sets the level only on the tokens the router lists (`artifacts/api-server/src/lib/push.ts:55#timeSensitiveTokens?: string[];`, `artifacts/api-server/src/lib/push.ts:127#payload.timeSensitiveTokens?.includes(to)`).
+  - `sendPushNotification` sets the level only on the tokens the router lists (`artifacts/api-server/src/lib/push.ts:55#timeSensitiveTokens?: string[];`, `artifacts/api-server/src/lib/push.ts:128#payload.timeSensitiveTokens?.includes(to)`).
 - **Must ATTEMPT delivery, never "delivered".** A push handed to Expo is logged `sent` (or `pending` for a retry), never `delivered`, and the suites pin it. Nothing reads a push outcome as receipt. The notification row (the in-app Activity Center) exists before any push and whatever the push does. The phone's local alerts are scheduled independently and are not cancelled by a push.
 - **Phone: a kept schedule must still be held by the OS.**
   - The keep branch now also requires `stillHeldByOs` (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:338#&& await stillHeldByOs(deps, stored)`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:401#async function stillHeldByOs(`).
@@ -10366,7 +10366,7 @@ built and reachable from a production entry point.
 - **Router.** `leave_now` and `get_help` route as emergency safety, and `start_heading_back` as trip-critical
   (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:58#const returnAction = returnWarningActionOf(n.eventType);`).
   Delivery attempts are logged, never "delivered"
-  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:337#const returnDelivery = returnWarningPushDelivery(`).
+  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:341#const returnDelivery = returnWarningPushDelivery(`).
 
 Every case LAY-1 names is pinned. All were green on `9e60178be`: `layoverReturnWarning` 23/23,
 `layoverReturnDeliveryBound` 30/30, `routerRegression` 5/5, and 208 tests across 10 router and dedup suites. The pinned

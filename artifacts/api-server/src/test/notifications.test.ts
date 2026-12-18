@@ -23,7 +23,7 @@ import { stripGPSCoordinates } from "../services/notifications/NotificationPriva
 import { NotificationPrivacyGuard } from "../services/notifications/NotificationPrivacyGuard.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
 import { NotificationDeduplicationService } from "../services/notifications/NotificationDeduplicationService.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { NotificationService, legacyOffsetGraceMs } from "../services/notifications/NotificationService.js";
 import { TEMPLATES, getTemplate, renderTemplate } from "../services/notifications/NotificationTemplateService.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
@@ -616,6 +616,13 @@ describe("NotificationTemplateService", () => {
 // 12. API: GET /me/notifications — list unread Activity Center
 // ─────────────────────────────────────────────────────────────────────────────
 describe("GET /api/me/notifications", () => {
+  it("protects offset pages for five minutes by default and bounds overrides", () => {
+    assert.equal(legacyOffsetGraceMs({}), 300_000);
+    for (const [value, expected] of [["", 300_000], ["0", 0], ["-1", 0], ["NaN", 0], ["4000", 3600_000]] as const) {
+      assert.equal(legacyOffsetGraceMs({ NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: value }), expected);
+    }
+  });
+
   it("keeps offset fallback alive through a fully dismissed intermediate page", async () => {
     const previous = getServiceClient();
     const oldGrace = process.env.NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS;

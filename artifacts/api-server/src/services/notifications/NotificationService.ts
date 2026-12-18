@@ -9,6 +9,7 @@
  *   expire  → cleanup job integration
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isPostgrestBackedClient } from "../../lib/supabase.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationPrivacyGuard, type PrivacyContext } from "./NotificationPrivacyGuard.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
@@ -237,10 +238,10 @@ export class NotificationService {
     const guarded = await insertUnlessDuplicate(this.db, row, dedupResult.fence ?? [],
       mode === 'send' ? { senderId, tripId, isLiveShare } : undefined);
     if (guarded.kind === 'duplicate') { logger.debug({ reason: guarded.reason }, 'NotificationService: deduped at insert'); return { row: null, refusal: 'duplicate' }; }
-    // The fallback is allowed only when the guarded insert could not have
-    // executed. Keep it beside the exact row used for the atomic path.
-    if (guarded.kind === 'missing') logger.warn({ fn: GUARDED_INSERT_FN, why: guarded.why },
-      'NotificationService: guarded insert unavailable; plain insert (no cross-process duplicate guard)');
+    if (guarded.kind === 'missing' && isPostgrestBackedClient(this.db)) {
+      logger.error({ why: guarded.why }, 'NotificationService: guarded writer unavailable');
+      return { row: null, refusal: 'insert_failed' };
+    }
     const { data, error } = guarded.kind === 'missing'
       ? await this.db.from('notifications').insert(row).select('*').single()
       : guarded;
@@ -304,7 +305,7 @@ export class NotificationService {
    * A row that left the inbox after such a walk began moves every older row up
    * one place, so the next offset steps over a notice the person never saw.
    *
-   * Only when NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS is set: rows dismissed,
+   * With the grace window enabled, rows dismissed,
    * expired or (for an unread list) read inside that many seconds keep their
    * PLACE in the ordering this page is cut from, and are left out of the answer.
    * The places before the offset are then the ones the client already counted.
@@ -443,15 +444,9 @@ export class NotificationService {
  * Any error is a STORAGE failure (`insert_failed`), never a duplicate: the
  * caller can retry it, and the retry is then judged by the same ledger.
  *
- * Rollout: the function is applied before this code is deployed. If it is not
- * there yet (PostgREST PGRST202 / Postgres 42883, an unapplied or rolled-back
- * proposal), the write is the plain insert this file always made — today's
- * behaviour, logged — so code ahead of schema loses only the cross-process
- * guarantee, never a notification. That fallback is taken ONLY when the guarded
- * call provably never ran (also: a client with no `rpc` at all). An answer that
- * may hide a committed row (a dropped reply, a fetch failure) is never followed
- * by a second write: it is `insert_failed`, and the producer's retry is judged
- * by the ledger.
+ * Production service clients require the writer and both receipts. Only
+ * unversioned adapters can use a plain insert after a definite missing RPC.
+ * Never repeat a write after an ambiguous response.
  */
 const GUARDED_INSERT_FN = 'notification_insert_unless_duplicate';
 type GuardedInsert = { kind: 'missing'; why: string } | { kind: 'duplicate'; reason: string } | { kind: 'written'; data: any; error: unknown; queued?: boolean };
@@ -484,10 +479,10 @@ async function insertUnlessDuplicate(db: SupabaseClient, row: Record<string, unk
 
 /**
  * NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: how long a retired row keeps its
- * place for offset walkers (listOffsetPageWithRetiredRows). Unset, zero or
- * unreadable means OFF, which is today's behaviour. Capped at one hour.
+ * place for offset walkers (listOffsetPageWithRetiredRows). Default five minutes.
+ * Zero or invalid disables the window. Capped at one hour.
  */
 export function legacyOffsetGraceMs(env: Record<string, string | undefined> = process.env): number {
-  const seconds = Number(env['NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS']);
+  const seconds = Number(env['NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS']?.trim() || '300');
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) * 1000 : 0;
 }

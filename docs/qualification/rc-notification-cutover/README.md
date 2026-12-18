@@ -1,94 +1,160 @@
-# Task 4: mixed-version notification delivery and the 4362 rollback
+# Notification cutover and rollback
 
-Roadmap lines 76 and 255. Branch `claude/rc-notification-cutover`, draft PR
-[portava/portava.app#838](https://github.com/portava/portava.app/pull/838) against
-`rumazi/master-v2-upgrade`. Codex owns integration and merged the branch as it
-stood at `9099147d0` into the release branch (`58b66df70`), then hardened the
-worker and the gateway shutdown there. Everything after `5705d5a7f` on this
-branch is not yet integrated.
+This is the release procedure for [4362](../../../artifacts/api-server/src/migrations/4362_notification_atomic_delivery.sql)
+and [4387](../../../artifacts/api-server/src/migrations/4387_notification_cutover.sql).
+The original qualification work came from [PR 838](https://github.com/portava/portava.app/pull/838).
+The receipt checks, writer and retry gates, and consent patch below supersede
+the [original overlap results](https://github.com/portava/portava.app/blob/14e2bbb4d6b5b3d73ec2c6610f32d5231d7bb9e3/docs/qualification/rc-notification-cutover/README.md).
 
-## Status and results
+## Owner decisions
 
-**Run locally, not in CI.** GitHub Actions was backed up for the whole
-session: every run for this branch was still queued or was cancelled by a later
-push, and none started the database jobs. So there is no hosted result yet,
-and nothing here is evidence about a deployed system.
-
-Local run, 2026-12-18, on a private throwaway cluster:
-
-- PostgreSQL 16.15 with PostGIS and pg_cron; schema built by
-  `scripts/local-db/up.sh` (baseline, then 800 migrations applied in order,
-  3 known-unreplayable).
-- PostgREST 16.6 (CI downloads 16.8).
-- `notificationCutover.db.test.ts`: **28 of 28 pass, five runs in a row**,
-  about 12.5 s each, no skipped case, no clone left behind.
-- Static and unit checks: `check:guard-coverage` and `check:test-registration`
-  pass; 368 of 368 pass across the nine tree-scanning and notification unit
-  files most likely to notice the new files.
-
-What the suite recorded, beyond pass and fail:
-
-| Observation | Value |
-| --- | --- |
-| P0 alert: 3 requests stored plus 1 retry of an unconfirmed store | 4 alerts stored, 4 pushes accepted |
-| Push retry after a sign-out the API never saw | Delivered to 2 of 2 addresses, the signed-out phone included |
-| Two devices registered through `POST /me/devices`, same platform | Answers 201 and 201; 1 address remains |
-| Provider accepted a push and its reply was lost | Device sent the notice 2 times |
-
-Before and after:
-
-| Situation | Base (`e124fac18`) | This branch |
+| # | Decision | Evidence |
 | --- | --- | --- |
-| Rollback with 1 send waiting and 1 started | Exit 0. Writers dropped, both rows left with nothing to dispatch or explain them | Refused, exit 3, nothing changed |
-| Rollback while a session is inside the writer | Not checked | Refused |
-| Rollback by a role that cannot see other sessions | Not checked | Refused unless explicitly waived |
-| Ledger after a rollback | Receipt stays; the planner never offers 4362 again | Receipt removed; the planner offers 4362, alone |
-| Started send after a worker death | No way to classify it | `waiting`, `recorded`, `retrying` or `uncertain` |
-| Offset client, dismissal between pages | Skips one notice | Same by default. With the grace window set: none skipped (P6) |
-| Old writer writes last during cutover | Two notices | Two notices. Not repairable without a migration; see drains |
+| 1 | Support offset clients with a five-minute grace period. Prefer cursors and keep cursor support on all API processes. | P1–P7 |
+| 2 | Notification on-call reviews stranded starts within 24 hours and before rollback. The database owner records each disposition by exact claim. No automatic replay. | D4–D6b, R1 |
+| 3 | Keep accepted provider ticket IDs on the push attempt, including retries. A crash before saving the response still requires independent evidence. | D4, D5, D7 |
+| 4 | Require the guarded writer. Migration 4387 refuses direct PostgREST inserts even during rollback. Appeals, memory tags and event prompts use the storage-only overload. | W1–W4, R4 |
+| 5 | Drain and reconcile before dropping either writer. Refuse rollback while sends or visible writers remain. | R1–R3 |
+| 6 | Retry lost provider replies. Accept possible duplicate alerts rather than silently dropping an alert when acceptance is unknown. | S2 |
+| 7 | Attempt to unregister the outgoing installation before logout. Retry once after 200 ms within the same four-second budget. Never delay logout indefinitely or persist outgoing credentials. A fully offline phone can still receive a push until its registration is removed, transferred or invalidated. | S1, mobile sign-out tests |
+| 8 | Keep other installations on the same platform. Ownership transfer still detaches the same token from other accounts. | S1, push delivery tests |
+| 9 | Use the existing [4362 rollback](../../../db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql) for both migrations. No independent rollback of the consent patch or removal of the safety gates. | R4, R5 |
+| 10 | Delete both receipts in the rollback transaction. Pause unattended apply jobs until restoration is intended. | R4, R5 |
+| 11 | Recover retry claims older than two minutes. A fresh claim nonce prevents a late worker from overwriting its successor. A provider acceptance before a crash can repeat. If enqueue is unconfirmed, log the error and keep the started dispatch for review. | S4, S5, D6, D6b |
+| 12 | Adopt crosswalk proposal C in 4387. A consent trigger returning no row produces a final duplicate refusal with reason `consent_withheld`, no dispatch and no retry. | W3b |
+| 13 | Preserve each unkeyed P0 safety alert, including producer retries after a lost store response. The same source can represent two real emergencies. | W5 |
+| 14 | Refresh the reviewed file hashes and record the effects on the Telegraph, Trips, Trust and Layover censuses. | `check:census-freshness` |
+| 15 | Respect provider waits, reject permanent refusals and retain old records as unverified where ticket evidence is absent. | D5b, D7, D8 |
+| 16 | Require matching receipts for both migrations before the service calls the writer. A failed readiness check returns a retryable refusal to the send endpoint. | V1, R5, capability registry tests |
+| 17 | Stop old retry workers before cutover. The database also refuses a queued-to-processing change without a new claim nonce. It cannot recall an already claimed request. | S3, S4 |
 
-The first row was run by hand against one clone with each version of the
-script; the rest are suite cases.
+## Rollout
 
-## What changed
+1. Pause producers and let outstanding writes finish. Stop old retry workers
+   and check for `processing` rows. A worker that already has the addresses
+   can still send. Pause expiry while reviewing handoffs.
+2. Use the migration planner to install 4362 and 4387 in order. Check both
+   checksums against [the service contracts](../../../artifacts/api-server/src/lib/capability/v2MigrationContracts.ts).
+   Piping SQL without recording receipts leaves the service unavailable.
+3. Start updated API, dispatch and retry workers. Allow the readiness cache
+   to refresh (up to 30 seconds), or restart the workers. Confirm a guarded
+   send, its claim retirement and the retry worker's ability to claim rows
+   before resuming producers. Check the reports below and resume expiry.
+4. For any historical overlap, run [the candidate report](overlap-duplicate-candidates.sql)
+   with the overlap bounds. Begin 30 minutes early to catch a pair crossing
+   the boundary. Review candidates individually. Never bulk-delete P0 events.
 
-| File | Change |
+`NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS` defaults to 300 when unset or
+blank. Zero, negative and invalid values disable it. The maximum is 3600.
+Only later offset pages count recently retired positions in `total`. They omit
+the retired notices, so a page can be short or empty. A prior dismissal or a
+new arrival can cause a repeat. A position aging out mid-walk or an expiry
+sweep can still cause a skip. P6b simulates aging by moving the timestamp.
+First pages and cursor requests keep their existing counts.
+
+## Reconcile a stranded send
+
+Run [the read-only claim report](reconcile-started-deliveries.sql) after the
+affected workers have stopped or finished. Check the notification ID, claim,
+timestamps, attempt statuses, ticket batches and live retry count. Leave
+`waiting` rows for a current dispatcher. For each started row, use the
+following outcomes.
+
+| Report | Operator action |
 | --- | --- |
-| `artifacts/api-server/src/test/db/notificationCutover.db.test.ts` | New suite: 28 cases over two-plus API processes, PostgREST and a throwaway clone of the harness database. |
-| `artifacts/api-server/src/test/db/notificationCutoverWorker.ts` | One API process for the suite. Mounts the real `notifications` router; can be held, killed or have a reply dropped at a named step. |
-| `artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts` | The inbox route as it was before cursors (before `a1602c863`), for the "old API" column. |
-| `artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts` | `main`'s push retry worker at `9cb623a50`, unchanged apart from four import paths. |
-| `artifacts/api-server/package.json` | Registers the suite in the curated `test` list. |
-| `db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql` | Refuses to run while it can see the rollback is unsafe, and removes 4362's ledger receipt. The drops themselves are unchanged. |
-| `artifacts/api-server/scripts/check-guard-coverage.mjs` | One written exemption, for the suite's worker process (it builds a client, from loopback values its parent passes). |
-| `artifacts/api-server/src/services/notifications/NotificationService.ts` | Opt-in grace window for offset pages, off by default. No change to first pages or cursor pages. |
-| `docs/qualification/rc-notification-cutover/reconcile-started-deliveries.sql` | Read-only: every unretired send and what Rumazi recorded about it. |
-| `docs/qualification/rc-notification-cutover/overlap-duplicate-candidates.sql` | Read-only: notices stored more than once inside an overlap window. |
+| `retrying` | Confirm the live queue row and record `retry_owned`. The retry queue remains responsible. |
+| `recorded` | Check the completed attempt, then record `recorded`. Suppression and failure are also completed outcomes. |
+| `uncertain` | Match provider evidence to the notice and destination. Use `accepted` or `refused` only with affirmative evidence. If unresolved after review, use `unknown_no_replay` and retain the incident reference. |
 
-No migration number is claimed and no migration is edited. The Telegraph
-observer harness is untouched. No second queue is introduced: delivery still
-goes through `dispatchStoredNotice`, `recoverNotificationDispatches`,
-`NotificationRouter` and `PushRetryQueue`.
+Run as the database owner in psql using the two UUIDs from the report.
+Set `evidence_ref` to an opaque incident or provider reference, without a
+payload, device address, credentials or personal details.
+
+```sql
+SELECT public.resolve_notification_dispatch(
+  :'notification_id'::uuid, :'claim_id'::uuid, :'outcome', :'evidence_ref'
+);
+```
+
+The function locks the started claim, checks retry ownership, writes the
+outcome, evidence reference, database login and timestamp to
+`notification_dispatch_resolutions`, and retires that exact claim atomically.
+A first resolution returns true. An identical repeat returns false. A
+conflicting resolution, stale claim, waiting row or invalid reference fails.
+Never reset a claim or manually delete it to bypass review. A worker dying
+immediately before the provider request and one dying immediately after
+acceptance can leave identical records. Missing evidence cannot settle D4.
+
+## Rollback and restoration
+
+1. Hold migration apply jobs. Stop intake, in-process producers and expiry.
+   Keep an upgraded dispatcher until no waiting handoff remains. Let active
+   dispatches finish and pause retry workers before adjudicating claims.
+2. Reconcile every started handoff as above. Run the report again and
+   require zero rows. Leave live retries in the queue.
+3. Run the [coupled rollback](../../../db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql)
+   with visibility into other sessions. Investigate any refusal before retrying.
+   The script cannot detect a request still in transit to the database.
+4. Recheck the empty report, absent writer overloads and absent receipts.
+   Notices, dismissals, attempts, the claim operation, audit history and
+   safety gates remain. Keep writers and retry workers paused. While rolled
+   back, guarded sending and new retry claims are unavailable.
+5. Restore through the planner. It offers both files. 4362 alone restores
+   the original writer without the consent fix. Apply 4387 too, verify both
+   receipts, then follow rollout step 3. If the report unexpectedly shows a
+   waiting send, restore both receipts before attempting to drain it.
+
+## Provider timing and historical evidence
+
+
+Retry scheduling now uses the longer of the existing delay (5 or 15 seconds)
+and a valid provider `Retry-After` on HTTP 429 or 5xx. Both the notification
+router and the direct push helper persist the wait on the existing queue.
+A retry reads the new response independently. Integer seconds and standard
+GMT HTTP dates are supported. Missing, malformed and expired values keep
+the local schedule. The three-attempt limit and registration checks remain.
+D7 advances the worker clock across two consecutive refusals with 120 and
+180 second waits. Neither worker sends early and the sink accepts one push.
+
+Run [unverified-push-attempts.sql](unverified-push-attempts.sql) as a read-only
+audit of retained attempts, including those whose handoffs have been retired.
+A new `metadata.pushTicketAccepted` value of true means at least one Expo
+ticket reported success. It says nothing about delivery to a device. A
+legacy `sent` attempt, or one with an unreadable response, lacks that evidence.
+The [claim report](reconcile-started-deliveries.sql) classifies such a started
+send as `uncertain` for individual review. D5b checks both reports. Keep the
+original history and do not resend or mark failed based on missing evidence.
+
+Accepted provider IDs are in `metadata.pushTicketIds` when supplied. A partial
+batch can have only some addresses accepted. The ticket is evidence of that
+provider response only.
+
+## Local verification
+
+On December 18, PostgreSQL 16.15 and PostgREST 16.6 passed 36 cutover and
+eight dispatch tests with a local provider sink. The suite covers interrupted
+requests, mixed workers, consent refusal, failed enqueue, stale claims,
+conflicting resolutions and planner rollback and restoration. The related
+API tests passed 1,243 cases and the mobile push service passed 17 cases.
 
 ## How the suite is built
 
 - **Database.** `CREATE DATABASE … TEMPLATE` from the harness database, dropped
-  afterwards. PostgREST v16.8 (the binary CI already downloads) serves the clone.
+  afterwards. PostgREST (16.8 in CI) serves the clone.
 - **Workers.** Separate Node processes, each with its own supabase-js client
   behind the service client's readiness check (`withV2SchemaCapability`), so a
   call that needs 4362 is refused unless 4362's receipt is in the ledger.
   `G1`, `G2` are current code. `U1`, `U2` stand for old processes (see
   "Versions"). `GRACE` is current code with the grace window set to 300 s.
 - **Receipts.** The harness replays migrations without ledger rows, so the
-  suite records them on its clone, and applies 4362 with the planner's own
+  suite records them on its clone, and applies 4362 and 4387 with the planner's own
   statement (`scripts/src/apply-migrations.ts`), which writes the receipt.
 - **Steering.** The test can hold a worker, drop a reply, or kill the process
-  at: the guarded store, the plain store, the claim, the cleanup, the router's
+  at the guarded store, the plain store, the claim, the cleanup, the router's
   preference read, the dismissal write, and the provider call.
 - **Sink.** A local HTTP server in place of the push provider. It appends one
   fsynced line per accepted message with its own attempt id, and can refuse.
-  It survives every worker death, so "what did the device receive" is read from
-  it and not from Rumazi's own records.
+  Its log survives worker death and records acceptance at the sink.
 - **Auth.** Synthetic sessions in a file the workers read; ending a session is
   visible to every worker at once. This is not Supabase Auth (see "Not covered").
 
@@ -101,199 +167,6 @@ goes through `dispatchStoredNotice`, `recoverNotificationDispatches`,
 | Producer | Guarded writer, from `4b5491749` (4362) | Read-then-insert, before `4b5491749` | Current code with the guarded call answered "function not found". The fallback it takes is real code; the rest of the old process is not reproduced. Approximation. |
 | Dispatcher | Claim from the handoff table, with recovery | Inline route after the insert | The same fallback path. Approximation. |
 | Push retry worker | Current: asks whether each queued token is still registered | `main` at `9cb623a50`: sends to every token on the row | `main`'s own file, run as is (S3). Not an approximation. |
-
-Every "old" cell in the tables below is one of these approximations, except
-the retry worker. No old API process was checked out and run.
-
-## Reproductions
-
-Both defects named in the assignment reproduce, and they stay in the suite as
-assertions about today's behaviour.
-
-**Offset paging skips a notice (P1).** 45 notices at one timestamp. A phone
-reads page one (20 rows, `offset=0`); a tablet dismisses the newest; the phone
-reads `offset=20`. Row 21 has moved into place 20, which the phone already
-counted, and is never shown. Pages come back as 20, 20, 4. Same result against
-the old inbox route and against the current API's offset path.
-
-**Old writer duplicates a notice (W3).** Two producers hold the same event for
-the same person. The new writer stores it; the old writer's duplicate check ran
-before that commit and its plain insert goes last. Two rows, two deliveries.
-Two old writers do the same. `overlap-duplicate-candidates.sql` lists exactly
-those pairs, and is not thrown off when the same source notifies again
-45 minutes later.
-
-**Rollback under traffic duplicates a notice (R4).** A request that has passed
-its duplicate check but not yet called the database is invisible to the
-rollback. The rollback runs, the guarded writer disappears, and the upgraded
-process falls back to the plain insert: two rows.
-
-## Matrix
-
-### Inbox: client × API
-
-| Client | API process | Concurrent dismissal | Case |
-| --- | --- | --- | --- |
-| Old (offset) | Old | Skips one notice | P1 |
-| Old (offset) | New | Skips one notice. With the grace window set: none skipped | P1, P6 |
-| New (cursor) | New, two processes | Complete, each once, no refusals | P2 |
-| New (cursor) | Old (rolled back) | Falls back to offsets and skips one | P4 |
-| New (cursor) | Mixed fleet | Refuses the old process's page, retries, completes | P5 |
-
-A new arrival on its own costs an offset client no notice (P3): rows shift
-down and one row is served twice. `main`'s client appends each page to its
-list, so that row is shown twice. A dismissal whose reply is lost
-answers 503, and the retry confirms without stamping it again (P7).
-
-### Producers: who writes first × who writes last
-
-| First to commit | Second | Stored | Delivered | Case |
-| --- | --- | --- | --- | --- |
-| New | New (either order, or together) | 1 | 1 | W1 |
-| Old | New | 1 | 1 | W2 |
-| New | Old | 2 | 2 | W3 |
-| Old | Old | 2 | 2 | W3 |
-| New, guarded writer rolled back mid-request | New | 2 | not asserted | R4 |
-
-Different events for one person, and one event for two people, are all stored
-(W4): the guard is per recipient and per event, not a global lock.
-
-P0 safety alerts are a deliberate exception (W5). The duplicate rule skips
-them, so two concurrent alerts for the same source are both stored, and a
-producer's retry after an unconfirmed store adds another. That is the existing
-policy ("never suppress"), now with a number on it.
-
-### Dispatch: where a worker stops
-
-| What happens | Result | Case |
-| --- | --- | --- |
-| Store commits, reply lost | 503 `notification_unconfirmed`; retry is a duplicate; two recovery workers deliver once | D1 |
-| Claim commits, reply lost | Same invocation asks again with its claim id; delivers once | D2 |
-| Worker dies before its claim | Row is still `waiting`; another worker delivers once | D3 |
-| Worker dies after its claim, before the provider call | Never replayed. Device got nothing. Row is `uncertain` | D4 |
-| Worker dies after its claim, after the provider accepted | Never replayed. Device got one. Row is `uncertain` | D4 |
-| Send finishes, cleanup lost | Row is `recorded`; retired by its claim | D5 |
-| First push fails, retry queued, cleanup lost | Row is `retrying` while the retry queue holds it; `uncertain` if the retry row is missing | D6 |
-| 4362 installed, its receipt missing or wrong | Sends are stored and queued, none dispatched. Delivered once each when the receipt is right | V1 |
-| Provider refuses once; phone signs out before the retry | Retry goes to the tablet only, once | S1 |
-| Same, but the retry is run by `main`'s retry worker | Goes to the signed-out phone too | S3 |
-| Provider accepts, reply lost | Retried: the device got it twice | S2 |
-| Provider refuses with 429 | Pending, then sent once after the retry succeeds | D7 |
-| Provider refuses with 400 | Failed, no retry or delivery | D8 |
-
-The two D4 rows look identical in Rumazi's tables. Only the sink tells them
-apart. That is the reconciliation problem in one line: Rumazi does not store
-the provider's ticket, and writes no attempt row before it calls the provider.
-
-## Repairs
-
-**Rollback refusal (implemented).** The rollback script now takes a lock on the
-handoff table and raises SQLSTATE 55000, changing nothing, when it finds:
-
-1. a send still waiting (only an upgraded recovery worker can dispatch it);
-2. a started send that was never retired (uncertain, and nobody will repeat it);
-3. another session inside the guarded writer (producers are not quiesced);
-4. sessions this role cannot inspect, which make check 3 impossible. This one
-   can be waived for the session with
-   `SET rollback_4362.accept_uninspected_sessions = 'on'` (R3).
-
-Earlier wording was "roll back, then drain". The script is now stricter than
-that. If Codex prefers the earlier order, checks 1 and 2 are the ones to relax;
-check 3 should stay.
-
-**Ledger receipt (implemented).** The rollback now deletes 4362's row from
-`schema_migration_ledger`, as the 4347 and 4364 rollbacks delete theirs. This
-matters more for 4362 than it looks:
-
-- The planner only offers a file that has no receipt. With the receipt left
-  behind it would never bring the writers back, and every process would write
-  unguarded with nothing reporting it.
-- The service client checks that receipt before it calls the claim or touches
-  the handoff table. So once it is gone, processes stop using both (within
-  30 s). That is safe because the script has just proved the table empty.
-- The reverse state is the dangerous one (V1): 4362's functions present and
-  its receipt absent. The writer is not behind the check, so sends are stored
-  and queued; the claim is, so none is dispatched. Piping the file through
-  `psql` creates exactly that state. Bring 4362 back through the planner.
-
-**Grace window for offset pages (implemented, off by default).** With
-`NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS` set, a row dismissed or expired
-within the window keeps its place on pages after the first and is left out of
-the answer. An offset walker then keeps its position (P6: pages of 20, 19, 5,
-nothing skipped). Costs, which is why it is a decision and not a default:
-
-- `total` on later pages counts retired places (45, where the first page says 43);
-- a page can come back short;
-- a walk slower than the window is unprotected, and rows hard-deleted on expiry
-  hold no place;
-- the server cannot tell when a walk began, so a dismissal from before the
-  walk holds a place too. Later pages then repeat a row the client already has
-  (P6), and `main`'s client shows it twice;
-- if such a row ages out of the window between two pages of one walk, that
-  walk skips a row. Not run here: it needs a clock the suite does not control.
-  It is rarer than the skip the window closes, but it is a skip the window
-  introduces. Only a minimum client version removes the problem.
-
-**Not implemented, and why.** A writer gate that makes old producers fail
-closed during the overlap would close W3 and R4. It needs a database object,
-so a migration number from Codex's inventory; none was claimed here. A "guard
-required" mode in the service was rejected: in-process producers would lose
-notices outright when the function is missing.
-
-## Minimum versions, drains and reconciliation
-
-**Clients.** Any build that pages by offset (before `a1602c863`) can skip a
-notice during a concurrent dismissal, against any API. The server cannot fully
-repair that; the grace window narrows it. Cursor builds are safe only while the
-API they reach supports cursors: rolling the API back below cursor support
-brings the skip back for every client (P4). In a mixed API fleet a cursor
-client is safe but one page stalls until a current process answers (P5).
-
-**Before switching traffic to guarded producers.** In this order:
-
-1. Stop every old push retry worker. It shares `push_retry_queue` with the
-   upgraded router and sends to every token on a row without asking whether
-   the device is still registered, so it will push to a phone that has signed
-   out (S3).
-2. Check `push_retry_queue` for rows left in `processing` by those workers.
-   A current retry worker puts them back to `queued` once they are stale.
-3. Stop every old producer and let its requests finish. An old producer that
-   writes last duplicates the notice (W3), and nothing in the database stops
-   it. Its dispatch is inline, so it leaves nothing else behind.
-
-**Before rolling 4362 back.**
-
-1. Stop intake on every producer (API processes serving
-   `/internal/notifications/send` and anything calling `NotificationService`
-   in-process). R4 shows why the script cannot check this for you. Pause the
-   expiry job (`/internal/notifications/expire`) as well: deleting a notice
-   deletes its handoff row and its delivery attempts with it, which is the
-   evidence the next two steps read.
-2. Keep one upgraded recovery worker running until no row has
-   `started_at IS NULL`.
-3. Run `reconcile-started-deliveries.sql`. `recorded` and `retrying` rows:
-   retire by claim. `uncertain` rows: decide each against the provider, write
-   the decision down, then retire by claim. Never clear `started_at` or
-   `claim_id` to make a worker send again.
-4. Hold migration apply runs. The rollback removes 4362's receipt, so the
-   next apply run would put 4362 back.
-5. Run the rollback. A refusal names what is left and changes nothing.
-6. Run the reconciliation query again. It must return no rows.
-7. The push retry queue is independent of 4362 and keeps running.
-8. To undo the rollback, let the planner apply 4362. Do not pipe the file.
-9. If the reconciliation query in step 6 does show a waiting row (a writer
-   the script could not see), no process will dispatch it while the receipt
-   is gone. Let the planner apply 4362, drain with a recovery worker, and
-   start again from step 1.
-
-The rollback keeps notices, read and dismiss state, delivery attempts, the
-handoff table and the claim function. It removes the two writer overloads and
-4362's ledger receipt. The planner then offers 4362, alone, and applying it
-restores both overloads and the receipt (R5).
-
-**Started deliveries that need a person.** Every row the query calls
-`uncertain`. After a worker death there is one per notice that worker had
-claimed and not finished.
 
 ## Comparison with pg-boss
 
@@ -308,84 +181,6 @@ Read from the pg-boss documentation (pgboss.io, 12.43.0); not run here.
 | Duplicate suppression | Queue policies and `singletonKey` | Per-recipient lock and a re-check inside the writer |
 | After retries | `deadLetter` queue | `uncertain` rows in the handoff table |
 
-Two things pg-boss does that this dispatcher does not, both relevant to D4:
-it expires a stuck claim on its own, and it has a place for jobs that ran out
-of retries. Adopting either here means accepting a second push to a device
-when the first one did arrive, because a push send is not idempotent without
-the provider's ticket. That trade is listed under decisions, not taken.
-
-## Decisions left open
-
-1. **Offset clients.** Set a minimum client version, turn the grace window on
-   (and for how long), or accept the skip. The window changes what `total`
-   means on later pages.
-2. **Uncertain started sends.** Who decides them, against what provider
-   evidence, and within what time. Today the only tool is the query.
-3. **Recording enough to reconcile.** Store the provider ticket, or write an
-   attempt row before the provider call, so D4's two cases can be told apart.
-   Needs a schema change.
-4. **Writer gate for the overlap and the rollback.** Needs a migration number.
-5. **Rollback order.** Refuse-until-drained (this branch) or the earlier
-   roll-back-then-drain.
-6. **At-least-once on a lost provider reply (S2).** A device can receive the
-   same push twice. Accept, or deduplicate on the device.
-7. **Sign-out that never reaches the API.** The device row stays, and a queued
-   retry still goes to that phone. S1 covers only a sign-out the API saw.
-8. **`POST /me/devices` removes the user's other addresses on the same
-   platform when a device registers.** Two phones registered through the route leave one address, so
-   "a second still-authorized device" only exists across platforms, or when
-   rows are written another way. Observed, not changed.
-9. **Rollback file overlap.** Task 6 (migration crosswalk) may also touch
-   `db/rollback/`; reconcile before integrating.
-10. **Migration ledger after the rollback.** Chosen on this branch: delete
-    the receipt, following 4347 and 4364 and the independent review. The cost
-    is that an unattended apply run undoes the rollback, so apply runs must be
-    held. The alternative (keep the receipt) lets a recovery worker keep
-    draining after a rollback, which the original "roll back, then drain"
-    order needed and this branch's order does not. Codex to confirm; flipping
-    it is one statement in the script and two assertions in R4 and R5.
-11. **Stale `processing` rows in the push retry queue.** `recoverStaleProcessing`
-    puts a row stuck in `processing` back to `queued`. If that worker died
-    after the provider accepted the message, the device gets it twice. This is
-    the opposite choice from the dispatcher's (D4), and it is not exercised by
-    this suite; S2 covers only the lost reply.
-    Related, and covered by D6: the router records a pending attempt before
-    it enqueues the retry, and a failed enqueue is only logged. That push is
-    never sent and nothing reports it.
-15. **Provider refusal (D7 and D8).** The original worker marked HTTP 429
-    as sent. The release candidate queues that refusal for retry and records
-    a permanent HTTP 400 as failed. Older records can still include false
-    successes. Treat a recorded outcome as local evidence only when
-    reconciling older claims. It cannot confirm delivery to a device.
-    Two workers competed for a single 429 retry and the test sink received one
-    push. The queue still uses fixed delays and ignores Retry-After.
-16. **A missing receipt fails quietly (V1).** With 4362's functions present
-    and its receipt absent or mismatched, a producer gets 201 and the person
-    gets nothing. Nothing alerts. Either alert on rows in
-    `notification_dispatch_pending` that stay unstarted for more than a
-    minute or two, or put the writer behind the same readiness check so the
-    producer is refused instead.
-17. **Old push retry workers (S3).** `main`'s retry worker sends to signed-out
-    devices. Draining it first is a rule in this document, not something the
-    system enforces.
-12. **Withheld notices and the guarded writer (Task 6, proposal C).** Where a
-    `BEFORE INSERT` trigger drops a notice by returning no row (4067 and 4071,
-    not on this base), 4362 answers `created` with an empty row, and its
-    dispatching overload then fails in a way the service treats as retryable.
-    Proposal C answers `duplicate` with a reason instead, which the service
-    already handles as a final refusal. Read against 4362 here: the proposal's
-    description of 4362 is correct, it pins the function body this branch
-    leaves untouched, and it does not conflict with anything in this PR. One
-    interaction: re-applying 4362 after a rollback removes the patch, so if C
-    is adopted it should be a numbered migration after 4362 whose receipt the
-    4362 rollback also removes, so the planner runs both again.
-13. **Repeated P0 alerts (W5).** A producer that retries an unconfirmed store
-    sends a safety alert again. Accept as the price of never suppressing one,
-    or give P0 producers an idempotency key.
-14. **Census acknowledgement.** The comment and code added to
-    `NotificationService.ts` age `census-telegraph`. The acknowledgement file
-    is left to Codex.
-
 ## Not covered
 
 Everything above ran against a disposable PostgreSQL and a local sink. None of
@@ -397,15 +192,13 @@ it is evidence about a deployed system.
   physical devices on one account.
 - Hosted event delivery between workers (the suite's workers share only the
   database).
-- 4362 on the sanctioned CI target and on any hosted database. It was applied,
+- 4362 and 4387 on the sanctioned CI target and on any hosted database. They were applied,
   rolled back and re-applied only on the clone.
 - `pg_stat_activity` visibility under the role that will run the rollback in a
   hosted project. The script refuses when it cannot see other sessions; whether
   the hosted role can is not known.
-- GitHub Actions. No hosted run of this suite has finished.
-- Real old binaries. See "Versions": every old role is an approximation.
-- The grace window's aging-out skip, and the retry queue's stale `processing`
-  replay. Both are read from the code, not run.
+- GitHub Actions. The hosted suite remains unverified for this revision.
+- Real old binaries. The old API and app are approximations. The old retry worker uses the original source.
 
 ## Running it
 

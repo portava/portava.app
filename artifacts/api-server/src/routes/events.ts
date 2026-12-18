@@ -181,6 +181,7 @@
  * Agenda items                   | events.ts GET+POST /events/:id/agenda-items | event_agenda_items                       | complete      | Host/cohost or RSVP'd attendee; GET lists ordered items
  */
 
+import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js";
 import { readCountryScope, countryPatterns } from "../lib/destinationScope.js";
 import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
 import { legacyPage, recordCardAction, evidenceResponse, menuWriteContext } from "../lib/masterRanking/legacyEvidence.js";
@@ -2854,7 +2855,7 @@ router.patch("/events/:id", async (req, res) => {
           // Insert in-app notifications (fire and forget each)
           await Promise.allSettled(
             (confirmed as any[]).map((r: any) =>
-              sc.from("notifications").insert({
+              insertInAppNotice(sc, {
                 user_id:    r.user_id,
                 actor_id:   user.id,
                 event_type: "event.review_prompt",

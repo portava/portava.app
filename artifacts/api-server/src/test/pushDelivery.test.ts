@@ -833,13 +833,8 @@ describe("NotificationRouter — token preserved on MessageRateExceeded", () => 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 18. POST /api/me/devices — stale token cleanup on re-registration
-//
-//   When a user reinstalls the app a new Expo push token is issued.  The old
-//   token row must be removed immediately at registration time so the table
-//   stays bounded.  Tokens for a different platform must not be affected.
-// ─────────────────────────────────────────────────────────────────────────────
-describe("POST /api/me/devices — stale token cleanup on re-registration", () => {
+// A platform can have multiple active installations on one account.
+describe("POST /api/me/devices — independent installations", () => {
   let cleanupSrv: http.Server;
   let cleanupBase: string;
   let cleanupClient: ReturnType<typeof makeFakeClient>;
@@ -918,7 +913,7 @@ describe("POST /api/me/devices — stale token cleanup on re-registration", () =
     });
   }
 
-  it("deletes all existing expo tokens for the user when a new expo token is registered", async () => {
+  it("keeps other installations when a new Expo token is registered", async () => {
     const r = await reqTo("POST", "/api/me/devices", { pushToken: NEW_EXPO, platform: "expo" });
     assert.equal(r.status, 201, `Expected 201, got ${r.status}: ${JSON.stringify(r.body)}`);
     assert.ok(r.body.deviceId, "should return a deviceId");
@@ -926,8 +921,8 @@ describe("POST /api/me/devices — stale token cleanup on re-registration", () =
     const deleted      = cleanupClient.__deleted["notification_devices"] ?? [];
     const deletedTokens: string[] = deleted.map((d: any) => d.push_token);
 
-    assert.ok(deletedTokens.includes(OLD_TOKEN_A), "first stale token must be deleted");
-    assert.ok(deletedTokens.includes(OLD_TOKEN_B), "second stale token must be deleted");
+    assert.ok(!deletedTokens.includes(OLD_TOKEN_A), "first phone stays registered");
+    assert.ok(!deletedTokens.includes(OLD_TOKEN_B), "second phone stays registered");
     assert.ok(!deletedTokens.includes(NEW_EXPO),   "the newly registered token must not be deleted");
   });
 
@@ -959,7 +954,7 @@ describe("POST /api/me/devices — stale token cleanup on re-registration", () =
     const deleted      = crossClient.__deleted["notification_devices"] ?? [];
     const deletedTokens: string[] = deleted.map((d: any) => d.push_token);
 
-    assert.ok(deletedTokens.includes(EXISTING_FCM),  "old FCM token on same platform must be deleted");
+    assert.ok(!deletedTokens.includes(EXISTING_FCM), "other FCM installation stays registered");
     assert.ok(!deletedTokens.includes(EXISTING_EXPO), "expo token on a different platform must NOT be deleted");
     assert.ok(!deletedTokens.includes(NEW_FCM),       "the newly registered FCM token must not be deleted");
   });
@@ -1083,10 +1078,25 @@ describe("sendPushNotification — a request the provider refused", () => {
     });
   }
 
+  for (const [value, wait] of [
+    ["90", 90000], ["Fri, 18 Dec 2026 10:02:00 GMT", 120000],
+    ["Fri, 18 Dec 2026 09:59:00 GMT", undefined], ["-1", undefined],
+    ["1.5", undefined], ["999999999999999999", undefined], ["", undefined],
+  ] as const) {
+    it(`parses Retry-After ${value} on a transient refusal`, async () => {
+      _setTestFetch(async () => new Response("", { status: 503, headers: {
+        "Retry-After": value, Date: "Fri, 18 Dec 2026 10:00:00 GMT",
+      } }));
+      const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+      assert.equal(result.retryAfterMs, wait);
+      assert.equal(result.retryable, true);
+    });
+  }
+
   it("an accepted request carries no refusedStatus", async () => {
     _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "r" }] }), { status: 200 }));
     const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
-    assert.deepEqual(result, { sent: 1, errors: [] });
+    assert.deepEqual(result, { sent: 1, errors: [], ticketIds: ["r"] });
   });
 });
 
@@ -1106,7 +1116,8 @@ describe("NotificationRouter — a push that reached nobody is never recorded as
     ((client.__inserted["notification_delivery_attempts"] ?? []) as any[]).filter((a) => a.channel === "push");
 
   it("HTTP 429 leaves a pending attempt and one retry row", async () => {
-    _setTestFetch(async () => new Response("Too Many Requests", { status: 429 }));
+    _setTestFetch(async () => new Response("Too Many Requests", { status: 429, headers: { "Retry-After": "75" } }));
+    const before = Date.now();
     const client = makeFakeClient(refusedState());
     await new NotificationRouter(client).route(makeNotification() as any);
 
@@ -1114,6 +1125,7 @@ describe("NotificationRouter — a push that reached nobody is never recorded as
     const retries = (client.__inserted["push_retry_queue"] ?? []) as any[];
     assert.equal(retries.length, 1, "the rate-limited push must be handed to the existing retry queue");
     assert.deepEqual(retries[0].tokens, ["ExponentPushToken[devA]"]);
+    assert.ok(Date.parse(retries[0].next_retry_at) >= before + 75000);
   });
 
   it("HTTP 400 is recorded as failed, with the status, and is not retried", async () => {

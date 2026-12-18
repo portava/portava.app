@@ -28,6 +28,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
 
+import { _markPostgrestBackedForTest } from "../lib/supabase.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 
 const SUPA_URL = "http://supabase.test";
@@ -297,7 +298,19 @@ describe("what the producer is told", () => {
     assert.deepEqual(out, { row: null, refusal: "duplicate" });
   });
 
-  it("before the function is installed (PGRST202) the notice is still stored, by the plain insert", async () => {
+  it("a production client never falls back to a plain write when the function disappears", async () => {
+    const st = makeStore({ producers: 1, fn: "missing" });
+    const db = st.client("A");
+    _markPostgrestBackedForTest(db);
+    const pending = new NotificationService(db).createDetailed(S61);
+    await st.heldCount(1);
+    st.release(["A"]);
+    assert.deepEqual(await pending, { row: null, refusal: "insert_failed" });
+    assert.equal(st.rows.length, 0);
+    assert.ok(!st.calls.some(c => c.method === "POST" && c.path === "/rest/v1/notifications"));
+  });
+
+  it("an unversioned adapter can still model the old plain insert after a missing function", async () => {
     const { st, out } = await single("missing");
     assert.ok(out.row, "created");
     assert.equal(st.rows.length, 1);

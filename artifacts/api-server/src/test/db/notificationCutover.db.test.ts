@@ -42,6 +42,7 @@ import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase 
 const WORKER = fileURLToPath(new URL("./notificationCutoverWorker.ts", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const ROLLBACK = readFileSync(join(ROOT, "db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql"), "utf8");
+const PATCH = "4387_notification_cutover.sql";
 const FILE = "4362_notification_atomic_delivery.sql";
 // Every migration the service client's readiness check knows about, as it is on disk.
 const disk = migrationContracts.map(([filename]) => ({ filename, sql: readFileSync(new URL(`../../migrations/${filename}`, import.meta.url), "utf8") }));
@@ -88,6 +89,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   let sinkUrl = "";
   let sinkRefusals = 0;
   let sinkRefusalStatus = 503;
+  let retryAfter: string | null = null;
   let G1: Worker, G2: Worker, U1: Worker, U2: Worker, GRACE: Worker;
 
   // ── the database ────────────────────────────────────────────────────────────
@@ -338,7 +340,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       let body = "";
       req.on("data", (chunk) => { body += chunk; });
       req.on("end", () => {
-        if (sinkRefusals > 0) { sinkRefusals--; res.writeHead(sinkRefusalStatus).end(); return; }
+        if (sinkRefusals > 0) { sinkRefusals--; res.writeHead(sinkRefusalStatus, retryAfter ? { "Retry-After": retryAfter } : {}).end(); return; }
         const messages = JSON.parse(body) as Array<{ to: string; data?: { notificationId?: string } }>;
         const tickets = messages.map((message) => {
           const record: SinkRecord = { attempt: randomUUID(), notification: message.data?.notificationId ?? null, to: message.to, worker: String(req.headers["x-worker"]) };
@@ -393,15 +395,15 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
 
   // ══ Inbox paging: old and new clients, old and new API processes ═══════════
 
-  it("P1 reproduces the skipped notice: an offset client loses one row when another device dismisses between pages, on the old API and on the new one", async () => {
+  it("P1 the default grace window protects older clients on the new API", async () => {
     for (const [label, api] of [["old API", U1], ["new API", G1]] as const) {
       const box = inbox("skip");
       const walk = await offsetWalk(inboxRead(box.phone, () => api), 20, async (page) => {
         if (page === 1) assert.equal(await dismiss(G2, box.tablet, box.ids[0]!), 200);
       });
       // Row 21 moved up into the place the client had already counted.
-      assert.deepEqual(missing(box.ids, walk.seen), [box.ids[20]], `${label}: exactly the first older notice is never shown`);
-      assert.deepEqual(walk.lengths, [20, 20, 4], label);
+      assert.deepEqual(missing(box.ids, walk.seen), api === U1 ? [box.ids[20]] : [], label);
+      assert.deepEqual(walk.lengths, [20, 20, api === U1 ? 4 : 5], label);
       assert.equal(walk.repeated, 0, label);
     }
   });
@@ -478,6 +480,16 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(again.repeated, 1, "and main's client, which appends pages, shows that row twice");
   });
 
+  it("P6b a retired position expires after five minutes and a long offset walk can still skip a row", async () => {
+    const box = inbox("graceexpired");
+    const walk = await offsetWalk(inboxRead(box.phone, () => G1), 20, async page => {
+      if (page === 1) assert.equal(await dismiss(G2, box.tablet, box.ids[0]!), 200);
+      if (page === 2) exec(`UPDATE public.notifications SET dismissed_at=now()-interval '301 seconds' WHERE id='${box.ids[0]}';`);
+    });
+    assert.deepEqual(walk.totals, [45, 45, 44]);
+    assert.deepEqual(missing(box.ids, walk.seen), [box.ids[40]]);
+  });
+
   it("P7 a dismissal whose reply is lost is confirmed once by the retry", async () => {
     const box = inbox("receipt");
     G1.arm("receipt", "lose-reply");
@@ -503,35 +515,60 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     }
   });
 
-  it("W2 an old writer that commits first is seen by the new one", async () => {
+  it("W2 a plain insert arriving first is refused and the guarded writer succeeds", async () => {
     const who = person("oldfirst");
-    assert.deepEqual(await race(U1, G1, notice(who.id)), [201, 200]);
+    assert.deepEqual(await race(U1, G1, notice(who.id)), [503, 201]);
     await settled(who.id);
     assert.equal(stored(who.id), 1);
     assert.equal(deliveredTo(who.id).length, 1);
   });
 
-  it("W3 reproduces the cutover duplicate: an old writer that writes last stores and delivers the notice twice", async () => {
+  it("W3 late and simultaneous legacy writes are refused while historic duplicates remain detectable", async () => {
     const who = person("oldlast");
     const from = scalar("SELECT clock_timestamp()")!;
-    assert.deepEqual(await race(G1, U1, notice(who.id)), [201, 201]);
+    assert.deepEqual(await race(G1, U1, notice(who.id)), [201, 503]);
     await settled(who.id);
-    assert.equal(stored(who.id), 2, "the old process never takes the recipient lock and never looks again");
-    assert.equal(deliveredTo(who.id).length, 2);
-    // Two old processes: the behaviour before 4362, and of any process after its rollback.
+    assert.equal(stored(who.id), 1);
+    assert.equal(deliveredTo(who.id).length, 1);
     const both = person("oldboth");
-    assert.deepEqual(await race(U1, U2, notice(both.id)), [201, 201]);
-    await settled(both.id);
-    assert.equal(stored(both.id), 2);
+    assert.deepEqual(await race(U1, U2, notice(both.id), true), [503, 503]);
+    assert.equal(stored(both.id), 0);
+    // Seed a historical duplicate as the database owner.
+    exec(`INSERT INTO public.notifications(user_id, category, event_type, title, body, source_type, source_id)
+      SELECT user_id, category, event_type, title, body, source_type, source_id FROM public.notifications WHERE user_id='${who.id}';`);
     // The same source notifying again 45 minutes later is not a duplicate, and must not hide the pair.
     exec(`INSERT INTO public.notifications(user_id, category, event_type, title, body, source_type, source_id, created_at)
       SELECT user_id, category, event_type, title, body, source_type, source_id, created_at + interval '45 minutes'
         FROM public.notifications WHERE user_id='${who.id}' ORDER BY created_at LIMIT 1;`);
-    // The candidate query finds exactly one pair for each of these two people in the overlap.
+    // The candidate query finds the historical pair in the overlap.
     const to = scalar("SELECT clock_timestamp() + interval '2 hours'")!;
     const found = rows<{ user_id: string }>(
       DUPLICATES.trim().replace(/;$/, "").replace(":'overlap_from'", `'${from}'`).replace(":'overlap_to'", `'${to}'`));
-    assert.deepEqual(found.map((r) => r.user_id).sort(), [who.id, both.id].sort());
+    assert.deepEqual(found.map((r) => r.user_id).sort(), [who.id]);
+  });
+
+  it("W3a in-app writes still use the two-argument writer without starting dispatch", async () => {
+    const who = person("inapp");
+    for (const [event_type, category] of [["appeal.approved", "admin"], ["event.review_prompt", "plans"], ["trip.memory_tagged", "trips"]]) {
+      await control(G1, "in-app", { user_id: who.id, event_type, category, title: "In-app", body: "Test" });
+    }
+    assert.deepEqual([stored(who.id), queued(who.id), pushAttempts(who.id)], [3, 0, 0]);
+  });
+
+  it("W3b a consent trigger withholding a notice is a final refusal with no dispatch", async () => {
+    const who = person("consent");
+    exec(`CREATE FUNCTION public.test_withhold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+      CREATE TRIGGER test_withhold BEFORE INSERT ON public.notifications FOR EACH ROW
+        WHEN (new.user_id = '${who.id}') EXECUTE FUNCTION public.test_withhold();`);
+    try {
+      assert.equal((await send(G1, notice(who.id))).status, 200);
+      const withheld = await fetch(G1.url + "/__control/in-app", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ user_id: who.id, event_type: "trip.memory_tagged", category: "trips", title: "Tag", body: "Test" }),
+      });
+      assert.equal(withheld.status, 503);
+      assert.deepEqual([stored(who.id), queued(who.id), deliveredTo(who.id).length], [0, 0, 0]);
+    } finally { exec("DROP TRIGGER test_withhold ON public.notifications; DROP FUNCTION public.test_withhold();"); }
   });
 
   it("W4 different events for one person, and one event for two people, are all stored by racing writers", async () => {
@@ -564,6 +601,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await Promise.all([control(G1, "recover"), control(G2, "recover")]);
     await until("every alert to leave the queue", () => queued(who.id) === 0);
     assert.equal(stored(who.id), 4, "the unconfirmed alert and its retry are both kept");
+    assert.equal(deliveredTo(who.id).length, 4);
     t.diagnostic(`P0: 3 requests reached the store plus 1 retry of an unconfirmed one; 4 alerts stored, ${deliveredTo(who.id).length} push message(s) accepted by the sink`);
   });
 
@@ -646,8 +684,31 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual([deliveredTo(who.id).length, pushAttempts(who.id, "sent")], [1, 1]);
     await control(G1, "recover");
     assert.equal(deliveredTo(who.id).length, 1);
-    exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id='${left!.notification_id}' AND claim_id='${left!.claim_id}';`);
+    assert.equal(scalar(`SELECT metadata->'pushTicketIds'->>0 FROM public.notification_delivery_attempts WHERE notification_id='${left!.notification_id}' AND channel='push'`), deliveredTo(who.id)[0]!.attempt);
+    exec(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'recorded', 'attempt-D5');`);
     assert.deepEqual(reconcile(who.id), []);
+  });
+
+  it("D5b a legacy sent row needs review, including after claim retirement", async () => {
+    const who = person("legacysent");
+    const victim = await startWorker("legacy-cleanup");
+    victim.arm("retire", "die-before");
+    assert.equal((await send(victim, notice(who.id))).status, 201);
+    await victim.reached("retire");
+    await victim.exited;
+    const audit = readFileSync(join(EVIDENCE, "unverified-push-attempts.sql"), "utf8").trim().replace(/;$/, "");
+    const [left] = reconcile(who.id);
+    const candidates = () => count(`SELECT count(*) FROM (${audit}) r WHERE notification_id='${left!.notification_id}'`);
+    assert.equal(candidates(), 0);
+    exec(`UPDATE public.notification_delivery_attempts SET metadata='{"tokenCount":1}' WHERE user_id='${who.id}' AND channel='push'`);
+    assert.equal(reconcile(who.id)[0]?.disposition, "uncertain");
+    assert.equal(candidates(), 1);
+    assert.equal(pushAttempts(who.id, "sent"), 1);
+    await control(G1, "recover");
+    assert.equal(deliveredTo(who.id).length, 1);
+    assert.notEqual(psql(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'recorded', 'legacy');`).status, 0);
+    exec(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'unknown_no_replay', 'incident-D5b');`);
+    assert.equal(candidates(), 1);
   });
 
   it("D6 a pending push is 'retrying' only while the retry queue really holds it", async () => {
@@ -661,23 +722,50 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const [left] = reconcile(who.id);
     assert.equal(left?.disposition, "retrying");
     assert.equal(pushAttempts(who.id, "pending"), 1);
-    // The router writes the attempt first, and an enqueue that fails is only logged: the attempt without its retry row.
+    assert.notEqual(psql(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'refused', 'test');`).status, 0);
+    // Simulate a missing retry after the pending attempt was written.
     exec(`DELETE FROM public.push_retry_queue WHERE user_id='${who.id}';`);
     assert.equal(reconcile(who.id)[0]?.disposition, "uncertain", "nothing will send it again, so it is not safe to retire unread");
-    exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id='${left!.notification_id}' AND claim_id='${left!.claim_id}';`);
+    exec(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'unknown_no_replay', 'incident-D6');`);
+  });
+
+  it("D6b a rejected retry enqueue preserves a started claim and never replays the push", async () => {
+    const who = person("enqueue");
+    exec(`ALTER TABLE public.push_retry_queue ADD CONSTRAINT test_refuse CHECK (user_id <> '${who.id}');`);
+    try {
+      sinkRefusals = 1;
+      assert.equal((await send(G1, notice(who.id))).status, 201);
+      await until("pending attempt", () => pushAttempts(who.id, "pending") === 1);
+      await control(G2, "recover");
+      const [left] = reconcile(who.id);
+      assert.equal(left?.disposition, "uncertain");
+      assert.equal(deliveredTo(who.id).length, 0);
+      exec(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'unknown_no_replay', 'incident-D6b');`);
+    } finally { exec("ALTER TABLE public.push_retry_queue DROP CONSTRAINT test_refuse;"); }
   });
 
   it("D7 a 429 stays pending until a retry is accepted", async () => {
     const who = person("refused");
-    sinkRefusals = 1; sinkRefusalStatus = 429;
+    const start = Date.now();
+    sinkRefusals = 2; sinkRefusalStatus = 429; retryAfter = "120";
     try {
       assert.equal((await send(G1, notice(who.id))).status, 201);
       await until("a pending retry after HTTP 429", () => queued(who.id) === 0
         && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
-    } finally { sinkRefusalStatus = 503; }
-    assert.deepEqual([pushAttempts(who.id, "pending"), pushAttempts(who.id, "sent"), deliveredTo(who.id).length], [1, 0, 0]);
-    const now = new Date(Date.now() + 60_000).toISOString();
-    await Promise.all([control(G1, "retry", { now }), control(G2, "retry", { now })]);
+      const due = () => Date.parse(scalar(`SELECT next_retry_at FROM public.push_retry_queue WHERE user_id='${who.id}'`)!);
+      const run = (ms: number) => Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(ms).toISOString() })));
+      const first = due();
+      assert.ok(first >= start + 120_000);
+      await run(first - 1);
+      assert.equal(sinkRefusals, 1, "no early provider request");
+      retryAfter = "180";
+      await run(first);
+      assert.equal(sinkRefusals, 0);
+      assert.equal(due(), first + 180_000);
+      await run(due() - 1);
+      assert.deepEqual([pushAttempts(who.id, "pending"), pushAttempts(who.id, "sent"), deliveredTo(who.id).length], [1, 0, 0]);
+      await run(due());
+    } finally { sinkRefusals = 0; sinkRefusalStatus = 503; retryAfter = null; }
     assert.deepEqual([pushAttempts(who.id, "pending"), pushAttempts(who.id, "sent"), deliveredTo(who.id).length], [0, 1, 1]);
     assert.equal(count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`), 0);
   });
@@ -697,7 +785,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
 
   // ══ Retry after sign-out, with a second device still signed in ═════════════
 
-  it("S1 a push retry queued before sign-out skips the signed-out phone and reaches the tablet", async (t) => {
+  it("S1 a push retry queued before sign-out skips the signed-out phone and reaches the tablet", async () => {
     const who = person("signout", ["phone", "tablet"]);
     const [phone, tablet] = who.tokens as [string, string];
     const phoneSession = signIn(who.id, "phone"), tabletSession = signIn(who.id, "tablet");
@@ -722,15 +810,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(deliveredTo(who.id).map((r) => r.to), [tablet], "one delivery, to the device that is still signed in");
     assert.deepEqual([pushAttempts(who.id, "sent"), pushAttempts(who.id, "pending")], [1, 0]);
 
-    // Observation, not a requirement: the same sign-out with the address left behind (the app could not reach the API).
+    // Offline sign-out leaves the registry unchanged: the same sign-out with the address left behind (the app could not reach the API).
     const stale = person("signout_offline", ["phone", "tablet"]);
     sinkRefusals = 1;
     assert.equal((await send(G1, notice(stale.id))).status, 201);
     await until("the second retry to be queued", () => count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${stale.id}' AND status='queued'`) === 1);
     await control(G1, "retry", { now: later });
-    t.diagnostic(`sign-out that never reached the API: the queued retry was delivered to ${deliveredTo(stale.id).length} of 2 registered addresses`);
-
-    // Observation: what registering a second device through the product route leaves behind.
+    assert.deepEqual(deliveredTo(stale.id).map(r => r.to).sort(), [...stale.tokens].sort());
     const pair = seedUser("twodevices");
     const answers: number[] = [];
     for (const device of ["phone", "tablet"]) {
@@ -740,10 +826,14 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       await res.arrayBuffer();
       answers.push(res.status);
     }
-    t.diagnostic(`two devices registered through POST /me/devices as platform expo (answers ${answers.join(", ")}): ${count(`SELECT count(*) FROM public.notification_devices WHERE user_id='${pair}'`)} address(es) remain`);
+    assert.deepEqual(answers, [201, 201]);
+    assert.equal(count(`SELECT count(*) FROM public.notification_devices WHERE user_id='${pair}'`), 2);
+    assert.equal((await send(G1, notice(pair))).status, 201);
+    await settled(pair);
+    assert.equal(new Set(deliveredTo(pair).map(r => r.to)).size, 2);
   });
 
-  it("S3 main's retry worker sends the same queued retry to the signed-out phone as well", async () => {
+  it("S3 a legacy retry worker cannot claim a retry after one phone signs out", async () => {
     const who = person("signout_oldretry", ["phone", "tablet"]);
     const [phone, tablet] = who.tokens as [string, string];
     const phoneSession = signIn(who.id, "phone");
@@ -758,8 +848,53 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     // An old retry worker that was not stopped: main's own file, draining the queue the upgraded router filled.
     const oldRetry = await startWorker("main-retry", { retry: "main" });
     await control(oldRetry, "retry", { now: new Date(Date.now() + 60_000).toISOString() });
-    assert.deepEqual(deliveredTo(who.id).map((r) => r.to).sort(), [phone, tablet].sort(),
-      "it never asks whether the phone is still registered, so the signed-out phone is sent the notice");
+    assert.deepEqual(deliveredTo(who.id), []);
+    await control(G1, "retry", { now: new Date(Date.now() + 60_000).toISOString() });
+    assert.deepEqual(deliveredTo(who.id).map(r => r.to), [tablet]);
+  });
+
+  it("S4 stale processing is reclaimed once with a new nonce after a worker dies following acceptance", async () => {
+    const who = person("staleretry");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(who.id))).status, 201);
+    await settled(who.id);
+    const victim = await startWorker("stale-worker");
+    victim.arm("push", "die-after");
+    const now = Date.now() + 60_000;
+    const interrupted = control(victim, "retry", { now: new Date(now).toISOString() }).catch(() => {});
+    await victim.reached("push");
+    await interrupted;
+    const state = `FROM public.push_retry_queue WHERE user_id='${who.id}'`;
+    const claim = scalar(`SELECT claim_nonce ${state} AND status='processing'`);
+    assert.ok(claim);
+    await control(G1, "retry", { now: new Date(now + 119_000).toISOString() });
+    assert.equal(deliveredTo(who.id).length, 1);
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(now + 121_000).toISOString() })));
+    assert.equal(deliveredTo(who.id).length, 2);
+    assert.equal(count(`SELECT count(*) ${state} AND status='sent' AND claim_nonce <> '${claim}'`), 1);
+  });
+
+  it("S5 a late retry completion cannot overwrite the replacement worker's accepted ticket", async () => {
+    const who = person("latereply");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(who.id))).status, 201);
+    await settled(who.id);
+    const now = Date.now() + 60_000;
+    G1.arm("push", "hold");
+    const first = control(G1, "retry", { now: new Date(now).toISOString() });
+    await G1.reached("push");
+    try {
+      await control(G2, "retry", { now: new Date(now + 121_000).toISOString() });
+      assert.equal(deliveredTo(who.id).length, 1);
+    } finally {
+      G1.release("push");
+      await first;
+    }
+    const deliveries = deliveredTo(who.id);
+    assert.equal(deliveries.length, 2);
+    assert.equal(scalar(`SELECT metadata->'pushTicketIds'->>0 FROM public.notification_delivery_attempts
+      WHERE user_id='${who.id}' AND channel='push' AND status='sent'`), deliveries[0]!.attempt);
+    assert.equal(count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='sent'`), 1);
   });
 
   it("S2 a provider reply lost after acceptance is retried; the sink shows what the device received", async (t) => {
@@ -778,7 +913,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
 
   // ══ The readiness check: 4362's functions without its receipt ══════════════
 
-  it("V1 with 4362 installed but its receipt missing or wrong, sends are stored and queued and none is dispatched until the receipt is right", async () => {
+  it("V1 a missing or wrong receipt refuses writes until the ledger is repaired", async () => {
     const who = person("noreceipt");
     const good = receipt()!;
     const states: Array<[string, string]> = [
@@ -786,23 +921,21 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       ["mismatched", `INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ('${FILE}','${"0".repeat(64)}','manual')
          ON CONFLICT (filename) DO UPDATE SET checksum = EXCLUDED.checksum;`],
     ];
-    let sent = 0;
     for (const [what, sql] of states) {
       exec(sql);
       // A process started now reads the ledger fresh; one already running keeps its answer for up to 30 s.
       const fresh = await startWorker(`fresh-${what}`);
-      assert.equal((await send(fresh, notice(who.id))).status, 201, `${what}: the writer itself is not behind the check`);
-      sent++;
-      await fetch(`${fresh.url}/__control/recover`, { method: "POST" }).then((res) => res.arrayBuffer());
-      await sleep(300);
-      assert.deepEqual([stored(who.id), queued(who.id, false), deliveredTo(who.id).length], [sent, sent, 0], `${what}: stored and waiting, never claimed`);
+      for (const worker of [fresh, G1]) {
+        assert.equal((await send(worker, notice(who.id))).status, 503, what);
+      }
+      assert.deepEqual([stored(who.id), queued(who.id), deliveredTo(who.id).length], [0, 0, 0]);
     }
     exec(`UPDATE public.schema_migration_ledger SET checksum='${good}', applied_by='ci' WHERE filename='${FILE}';`);
     assert.deepEqual(plan().pending, []);
     const healed = await startWorker("fresh-restored");
-    await control(healed, "recover");
+    assert.equal((await send(healed, notice(who.id))).status, 201);
     await settled(who.id);
-    assert.equal(deliveredTo(who.id).length, 2, "each waiting send is delivered once when the receipt is right");
+    assert.equal(deliveredTo(who.id).length, 1, "the producer can retry once readiness is restored");
   });
 
   // ══ Rollback of 4362: refused when unsafe, clean after drain ═══════════════
@@ -820,10 +953,21 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.match(refused.stderr, /rollback 4362 refused: 2 started send\(s\) not reconciled/);
     assert.deepEqual(writers(), BOTH);
     assert.ok(receipt(), "a refused rollback leaves the receipt");
-    // The decision is made outside this suite (provider records). Here each is retired by its own claim.
     for (const user of uncertain) {
       const [row] = reconcile(user);
-      exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id='${row!.notification_id}' AND claim_id='${row!.claim_id}';`);
+      const resolution = (claim: string, outcome: string, evidence: string) =>
+        `SELECT public.resolve_notification_dispatch('${row!.notification_id}', '${claim}', '${outcome}', '${evidence}')`;
+      const claim = row!.claim_id!;
+      const decision = deliveredTo(user).length ? "accepted" : "unknown_no_replay";
+      const sql = resolution(claim, decision, "incident-D4");
+      assert.notEqual(psql(`SET ROLE service_role; ${sql};`).status, 0);
+      assert.notEqual(psql(resolution(randomUUID(), decision, "test")).status, 0);
+      assert.notEqual(psql(resolution(claim, decision, " ")).status, 0);
+      assert.notEqual(psql(resolution(claim, "recorded", "test")).status, 0);
+      assert.equal(scalar(sql), "t");
+      assert.equal(scalar(sql), "f");
+      assert.notEqual(psql(resolution(claim, "refused", "conflict")).status, 0);
+      assert.equal(count(`SELECT count(*) FROM public.notification_dispatch_resolutions WHERE claim_id='${claim}' AND outcome='${decision}'`), 1);
     }
     assert.equal(count("SELECT count(*) FROM public.notification_dispatch_pending"), 0);
   });
@@ -871,7 +1015,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.ok(receipt());
   });
 
-  it("R4 reproduces the rollback duplicate: a request the database has not seen yet passes the checks and then writes unguarded", async () => {
+  it("R4 an in-flight request released after rollback cannot write unguarded", async () => {
     const who = person("undrained");
     const body = notice(who.id);
     G1.arm("guarded-store", "hold"); G2.arm("guarded-store", "hold");
@@ -885,13 +1029,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(done.status, 0, done.stderr);
     await untilGateway(false);
     G2.release("guarded-store");
-    assert.equal((await b).status, 201, "the upgraded process falls back to the plain insert");
-    await settled(who.id);
-    assert.equal(stored(who.id), 2, "which is why intake must be stopped before the rollback, not checked by it");
-    assert.equal(deliveredTo(who.id).length, 2);
+    assert.equal((await b).status, 503);
+    assert.equal(stored(who.id), 1);
+    assert.equal(deliveredTo(who.id).length, 1);
     assert.deepEqual(writers(), ["notification_dispatch_start(uuid,uuid,uuid,boolean)"]);
-    assert.deepEqual(plan().pending, [FILE], "the receipt went with the writers, so the planner offers 4362 again");
+    assert.deepEqual(plan().pending, [FILE, PATCH], "the receipt went with the writers, so the planner offers 4362 again");
     apply(FILE);
+    apply(PATCH);
     await untilGateway(true);
   });
 
@@ -908,24 +1052,31 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await untilGateway(false);
     assert.deepEqual(writers(), ["notification_dispatch_start(uuid,uuid,uuid,boolean)"], "both writers are gone; the claim operation stays");
     assert.equal(receipt(), null, "the receipt is gone with them");
-    assert.deepEqual(plan().pending, [FILE], "the planner offers 4362, alone");
+    assert.deepEqual(plan().pending, [FILE, PATCH], "the planner offers the writer and its patch");
     assert.equal(scalar("SELECT to_regclass('public.notification_dispatch_pending')::text"), "notification_dispatch_pending");
     assert.deepEqual(rows(`SELECT id, created_at, title FROM public.notifications WHERE user_id='${who.id}'`), before_);
     assert.equal(count("SELECT count(*) FROM public.notification_delivery_attempts"), attempts);
     assert.deepEqual(rows(RECONCILE.trim().replace(/;$/, "")), [], "still nothing after the rollback");
 
-    // Rolled back: upgraded processes keep serving, unguarded, exactly as before 4362.
     const racing = person("rolledback");
-    G1.arm("plain-store", "hold"); G2.arm("plain-store", "hold");
-    const a = send(G1, notice(racing.id, "same")), b = send(G2, notice(racing.id, "same"));
-    await Promise.all([G1.reached("plain-store"), G2.reached("plain-store")]);
-    G1.release("plain-store"); G2.release("plain-store");
-    assert.deepEqual([(await a).status, (await b).status], [201, 201]);
-    await settled(racing.id);
-    assert.equal(stored(racing.id), 2);
+    // A pre-4362 process does not know about the API readiness check.
+    const legacy = await fetch(gatewayUrl + "/notifications", {
+      method: "POST", headers: { authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ user_id: racing.id, event_type: EVENT, category: "trips", title: "Old", body: "Old" }),
+    });
+    assert.equal((await legacy.json() as { code: string }).code, "55000");
+    const answers = await Promise.all([G1, G2].map(w => send(w, notice(racing.id, "same"))));
+    assert.deepEqual(answers.map(r => r.status), [503, 503]);
+    assert.equal(stored(racing.id), 0);
+    assert.ok(count("SELECT count(*) FROM public.notification_dispatch_resolutions") >= 2);
     assert.equal(count("SELECT count(*) FROM public.notification_dispatch_pending"), 0, "the rolled-back path queues nothing");
 
     apply(FILE);
+    await untilGateway(true);
+    const halfway = await startWorker("partial-restore");
+    assert.equal((await send(halfway, notice(racing.id))).status, 503);
+    assert.equal(stored(racing.id), 0);
+    apply(PATCH);
     await untilGateway(true);
     assert.deepEqual(writers(), BOTH);
     assert.deepEqual([plan().pending, plan().drifted], [[], []], "applied by the planner's statement, with its receipt");

@@ -148,6 +148,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
         // the correct set — rows with a future next_retry_at are excluded.
         if (tableName === "push_retry_queue" && hasSelect) {
           const matched = queueRows.filter(matchesFilters);
+          for (const row of matched) Object.assign(row, pendingUpdate);
           return { data: matched, error: null };
         }
         return { data: null, error: null };
@@ -168,6 +169,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       // SELECT (no pending mutation)
       if (tableName === "push_retry_queue") {
         const matched = queueRows.filter(matchesFilters);
+          for (const row of matched) Object.assign(row, pendingUpdate);
         return { data: matched, error: null };
       }
       // feature_flags: isFlagEnabled reads push_notifications_enabled here.
@@ -322,7 +324,7 @@ describe("PushRetryQueue.processQueue() — success on retry", () => {
     assert.equal(ndaUpdate.filters.id,   ATTEMPT_ID,    "delivery_attempt update must target correct id");
     assert.deepEqual(
       ndaUpdate.patch.metadata,
-      { retryAttempts: 2 },
+      { retryAttempts: 2, pushTicketAccepted: true, pushTicketIds: ["rcpt-ok"] },
       "metadata.retryAttempts must be 2 for a mid-sequence success on attempt 2 (not 1 from a pre-increment bug)",
     );
   });
@@ -2042,7 +2044,7 @@ describe("PushRetryQueue.processQueue() — partial success on final attempt", (
     assert.equal(ndaUpdate.filters.id,   ATTEMPT_ID, "delivery_attempt update must target the correct id");
     assert.deepEqual(
       ndaUpdate.patch.metadata,
-      { retryAttempts: 3 },
+      { retryAttempts: 3, pushTicketAccepted: true, pushTicketIds: ["rcpt-partial-ok"] },
       "delivery_attempt metadata.retryAttempts must be 3 (the post-increment attempt count) — not the pre-increment value 2",
     );
   });
@@ -4298,6 +4300,16 @@ describe("PushRetryQueue.processQueue() — a retry the provider refused", () =>
     next_retry_at:       new Date(Date.now() - 1_000).toISOString(),
   });
   const refuse = (status: number): typeof fetch => async () => new Response("refused", { status }) as unknown as Response;
+
+  for (const [header, delay] of [["90", 90], ["1", 15], ["invalid", 15]] as const) {
+    it(`respects Retry-After ${header} without shortening retry 2`, async () => {
+      const client = makeFakeClient([row(1)]);
+      _setTestFetch(async () => new Response("", { status: 429, headers: { "Retry-After": header } }));
+      await new PushRetryQueue(client as never).processQueue();
+      const update = client.updateCalls.find(c => c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID)!;
+      assert.equal(Date.parse(String(update.patch.next_retry_at)) - Date.parse(String(update.patch.updated_at)), delay * 1000);
+    });
+  }
 
   it("HTTP 429 with attempts left re-queues the row and leaves the delivery attempt alone", async () => {
     const client = makeFakeClient([row(1)]);
