@@ -60,7 +60,7 @@ function cacheKey(mode: WallMode): string {
 }
 
 interface StoredFirstPage {
-  v: number;
+  v: number; /** The account it was saved for; no other account may read it. */ owner: string | null;
   mode: WallMode;
   items: WallProjection[];
   cachedAt: number;
@@ -141,7 +141,7 @@ export async function readFirstPageCache(
   if (
     !parsed ||
     parsed.v !== WALL_PREFETCH_VERSION ||
-    parsed.mode !== mode ||
+    parsed.mode !== mode || parsed.owner === undefined ||
     typeof parsed.cachedAt !== 'number' ||
     !isProjectionArray(parsed.items)
   ) {
@@ -149,7 +149,7 @@ export async function readFirstPageCache(
     return null;
   }
 
-  const ageMs = Math.max(0, now - parsed.cachedAt);
+  const owner = wallPageOwner(); if (parsed.owner !== owner) { if (owner !== null) await storage.removeItem(cacheKey(mode)); return null; } /* not known yet: neither shown nor destroyed */ const ageMs = Math.max(0, now - parsed.cachedAt);
   if (ageMs > FIRST_PAGE_MAX_AGE_MS || parsed.items.length === 0) {
     await storage.removeItem(cacheKey(mode));
     return null;
@@ -176,7 +176,7 @@ export async function writeFirstPageCache(
   const now = opts.now ?? Date.now();
   if (!items || items.length === 0) return;
   const payload: StoredFirstPage = {
-    v: WALL_PREFETCH_VERSION,
+    v: WALL_PREFETCH_VERSION, owner: wallPageOwner(),
     mode,
     items: items.slice(0, FIRST_PAGE_MAX_ITEMS),
     cachedAt: now,
@@ -218,11 +218,11 @@ export async function revalidateFirstPageCache(
 ): Promise<WallProjection[] | null> {
   const storage = opts.storage ?? wallStorage;
   const revalidate = opts.revalidate ?? revalidateCachedObjects;
-  const cached = await readFirstPageCache(mode, { storage, now: opts.now });
+  const asked = currentDiscoveryScope(); const cached = await readFirstPageCache(mode, { storage, now: opts.now });
   if (!cached || cached.items.length === 0) return null;
 
   const result = await revalidate(cached.items.map((i) => i.canonicalObjectId));
-  if (!result.ok) return null; // not a verdict — leave the cache as it is
+  if (!result.ok || !isCurrentDiscoveryScope(asked)) return null; // not a verdict, or one for another account or access — leave the cache as it is
 
   const allowed = new Set(result.eligibleObjectIds);
   const survivors = cached.items.filter((i) => allowed.has(i.canonicalObjectId));
@@ -339,3 +339,5 @@ function currentWallImageTargetPx(): number {
 import { Dimensions } from 'react-native';
 import { drawnWallMediaOf, pickWallImageRef, wallImageTargetPx } from './wallImageVariant.ts';
 import { hydratedMediaSource } from '../../../services/mediaRequestSource.ts';
+import { wallPageOwner } from './wallFirstPageAccess.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
