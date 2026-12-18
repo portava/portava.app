@@ -5484,7 +5484,7 @@ describe("ordinary exact appointment checkout", () => {
     city: "Tokyo", category: "city", meetupLocation: "Station", placeId: "station", reviewedTotalMinor: 5000,
     appointmentProtocol: 1, timeZone: "UTC", termsDigest: digest, sourceVersion: 4, openKey: "checkout-1",
   };
-  function setupOffer(onDecision?: (args: Record<string, unknown>) => void) {
+  function setupOffer(onDecision?: (args: Record<string, unknown>) => void, conflict = false) {
     const calls: string[] = [];
     setupState({ feeRules: { new: { buddy_level: "new", platform_fee_basis_points: 1000, traveler_service_fee_usd: 0, traveler_service_fee_pct: 0 } } }, async (name, args) => {
       calls.push(name);
@@ -5492,6 +5492,7 @@ describe("ordinary exact appointment checkout", () => {
       if (name === "rab_claim_appointment_notices") return { data: [], error: null };
       if (name === "rab_quote_action" && onDecision) {
         onDecision(args);
+        if (conflict) return { data: null, error: { code: "23P01", message: "private booking details" } };
         return { data: { receipt: { action: args.p_action }, replayed: false }, error: null };
       }
       if (name === "rab_read_party_fence" && args.p_viewer === USER_ID && args.p_buddy === buddyId)
@@ -5788,6 +5789,37 @@ describe("ordinary exact appointment checkout", () => {
     const changed=await req("POST",path,{...offer,settlementTerms:{...terms,tipMinor:250}});
     assert.equal(changed.body.error,"action_key_conflict");
   });
+  it("returns a schedule conflict without sending notices when a concurrent appointment wins", async () => {
+    const calls = setupOffer(() => {}, true);
+    const opened = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(opened.status, 201);
+    const id = "00000000-0000-4000-8000-000000008153";
+    state.bookings![id] = { ...state.bookings![opened.body.booking.id], id, rab_request_id: id, rab_generation: 0 };
+    calls.length = 0;
+    const response = await req("POST", "/api/rent-a-buddy/bookings/" + id + "/appointment-actions",
+      { action: "accept", actionKey: "key-conflict", buddyId, quoteVersion: 1, generation: 0 }, BUDDY_TOKEN);
+    assert.equal(response.status, 409);
+    assert.deepEqual(response.body, { error: "schedule_conflict" });
+    assert.equal(calls.filter(name => name === "rab_quote_action").length, 1);
+    assert.ok(!calls.includes("rab_claim_appointment_notices"));
+  });
+
+  it("reports the plan confirmation race without exposing the conflicting reservation", async () => {
+    const token = "a".repeat(64);
+    const calls: string[] = [];
+    setupState({}, async (name) => {
+      calls.push(name);
+      if (name === "rab_plan_view") return { data: { traveler: true, token, occurrences: [] }, error: null };
+      assert.equal(name, "rab_plan_confirm");
+      return { data: null, error: { code: "23P01", message: "private booking details" } };
+    });
+    const response = await req("POST", "/api/rent-a-buddy/service-plans/" + buddyId + "/decisions",
+      { action: "confirm", token, keep: [buddyId], totalMinor: 4000 });
+    assert.equal(response.status, 409);
+    assert.deepEqual(response.body, { error: "schedule_conflict" });
+    assert.equal(calls.filter(name => name === "rab_plan_confirm").length, 1);
+  });
+
   it("refreshes evidence for Buddy acceptance and traveler confirmation and refuses a swapped actor", async () => {
     const writes: Record<string, unknown>[] = [];
     const calls = setupOffer((args) => writes.push(args));

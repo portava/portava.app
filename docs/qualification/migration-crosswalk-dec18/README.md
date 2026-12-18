@@ -53,6 +53,21 @@ The [December 18 hosted PR 827-first run](https://github.com/portava/portava.app
 
 D1 belongs to whoever owns Discovery retention and creator rates. D6 belongs to the Rent a Buddy product owner. I changed none of these tests.
 
+#### D6 booking dates checked separately on December 18
+
+[Compare booking dates](compare-booking-dates.mjs) reads the two original suites and their database helper from commit `6417cb3cc`. It runs each original, then repeats every assertion with the same host and bookings spaced two days apart. Only the fixture dates change. Approval, publication, admission, confirmation and revision clocks stay intact. The pinned suites and their CI results remain unchanged.
+
+| Disposable PostgreSQL 16.15 replay through 4387 where applicable | Original tour / rates | Separate dates tour / rates |
+| --- | --- | --- |
+| PR 827 alone | pass / pass | pass / pass |
+| Release first, then PR 827 | overlap / overlap | pass / pass |
+| Shared CI with proposal G | overlap / overlap | pass / pass |
+
+All four rejections named `rab_active_booking_no_overlap`. Both mixed histories here preserve the creator privilege boundary. The comparison cannot clear D1 in an order where 4383 restores direct inserts. On a disposable replay set `LOCAL_DB_URL` and the expected `PORTAVA_TEST_CLUSTER_ID` from the harness, then run `node docs/qualification/migration-crosswalk-dec18/compare-booking-dates.mjs mixed` from the repository root. Use `pr827` for the control. The pinned commit must be available locally.
+
+The mounted API suites `rabLifecycleTransitions.test.ts` and `rentABuddy.test.ts` passed 241 tests. Injecting SQLSTATE 23P01 at the final write returned HTTP 409 with `schedule_conflict` on open-request acceptance, appointment acceptance and plan confirmation. D6 still needs a product decision on simultaneous group tours. Until then the release retains its occupancy constraint and the original same-day tests remain red on those mixed histories.
+
+
 ### Release tests that fail on a mixed database
 
 Before reconciliation I ran the eight release suites named here on local PostgreSQL 17 copies of `release`, `shared-ci`, `pr827-first` and `shared-ci` with proposals A, C, D, E and F. All eight pass on the clean release: 101 tests, none skipped. On each mixed copy the same 14 tests fail, in seven of the files. Finding N16 covers them. GitHub Actions has confirmed only the two `postconditionAmendments` failures on `shared-ci`, in run 50268675663.
