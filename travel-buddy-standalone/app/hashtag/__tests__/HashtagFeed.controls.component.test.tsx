@@ -3,7 +3,8 @@
  *
  * Accessibility inventory: A11Y-08 (the post row was one press target around
  * the author link and the inline links), A11Y-11 (three unnamed Back buttons)
- * and A11Y-13 (the unnamed report flag).
+ * and A11Y-13 (the unnamed report flag). Also checks that Follow keeps its name
+ * while busy and that the scope and tab choices say which one is on.
  *
  * Mounts the real screen, RichText, TagPreviewSheet and SaveButton with
  * synthetic posts. Every service is a local spy; nothing is sent.
@@ -14,7 +15,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { router } from 'expo-router';
 import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
 import {
-  getHashtag, getHashtagFeed, getUserByHandle, reportHashtag,
+  getHashtag, getHashtagFeed, getUserByHandle, reportHashtag, unfollowHashtag,
   type FeedPostItem,
 } from '../../../src/services/hashtag.ts';
 import HashtagFeedScreen from '../[slug].tsx';
@@ -311,5 +312,46 @@ describe('Hashtag feed — Report hashtag', () => {
     await choose('Spam', 1);
     expect(jest.mocked(reportHashtag).mock.calls).toEqual([['nightmarket', 'spam'], ['nightmarket', 'spam']]);
     expect(alertTitles().at(-1)).toBe('Reported');
+  });
+});
+
+describe('Hashtag feed — Follow, scope and tabs', () => {
+  const on = (role: 'button' | 'tab', labels: string[]) =>
+    labels.filter((name) => screen.getByRole(role, { name }).props.accessibilityState?.selected);
+  const SCOPES = ['Global', 'Current City', 'Nearby'];
+  const TABS = ['Top', 'Recent', 'Events', 'People', 'Places', 'Circles', 'Trips'];
+
+  it('keeps saying Following while an unfollow is pending and after it fails', async () => {
+    let settle!: (value: Awaited<ReturnType<typeof unfollowHashtag>>) => void;
+    jest.mocked(unfollowHashtag).mockImplementationOnce(() => new Promise((resolve) => { settle = resolve; }));
+    jest.mocked(getHashtag).mockResolvedValue({ ok: true, data: { ...META, isFollowing: true } });
+    await openFeed([]);
+    const follow = () => button('Following');
+    expectSeparateAction(follow());
+    expect(follow().props.accessibilityState).toEqual(expect.objectContaining({ selected: true, busy: false, disabled: false }));
+    await fireEvent.press(follow());
+    expect(follow().props.accessibilityState).toEqual(expect.objectContaining({ selected: true, busy: true, disabled: true }));
+    await fireEvent.press(follow());
+    expect(jest.mocked(unfollowHashtag).mock.calls).toEqual([['nightmarket']]);
+    await act(async () => { settle({ ok: false, error: 'Synthetic failure' }); });
+    expect(follow().props.accessibilityState).toEqual(expect.objectContaining({ selected: true, busy: false, disabled: false }));
+  });
+
+  it('says which scope is on and moves it with the choice', async () => {
+    await openFeed([]);
+    for (const name of SCOPES) expectSeparateAction(button(name));
+    expect(on('button', SCOPES)).toEqual(['Global']);
+    await fireEvent.press(button('Nearby'));
+    await waitFor(() => expect(on('button', SCOPES)).toEqual(['Nearby']));
+    expect(on('tab', TABS)).toEqual(['Recent']);
+  });
+
+  it('says which tab is on and moves it with the choice', async () => {
+    await openFeed([]);
+    for (const name of TABS) expectSeparateAction(screen.getByRole('tab', { name }));
+    expect(on('tab', TABS)).toEqual(['Recent']);
+    await fireEvent.press(screen.getByRole('tab', { name: 'People' }));
+    await waitFor(() => expect(on('tab', TABS)).toEqual(['People']));
+    expect(on('button', SCOPES)).toEqual(['Global']);
   });
 });
