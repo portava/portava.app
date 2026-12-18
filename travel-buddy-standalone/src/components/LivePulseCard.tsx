@@ -27,23 +27,14 @@ import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/disc
 import { shareEventLink } from '../lib/shareEventLink.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { getActiveSession, confirmSafe, extendTimer } from '../services/safeReturn.ts';
+import { isLivePulseSession } from '../services/pendingVisibleEvidence.ts';
 import { useRankOutcome } from '../hooks/useRankOutcome.ts';
 
 interface LivePulseCardProps {
   item: LivePulseItem;
   /**
-   * Serve session for the Live Pulse batch this card came from (from
-   * useLivePulse). Sent with every outcome this card reports so the outcome
-   * route matches THIS rail's impression row rather than the most recent
-   * surface='live_pulse' impression for the same entity — which matters when
-   * the same event or trip has been served by several Live Pulse loads.
-   *
-   * This is precision, NOT the safety mechanism. Cross-surface hijacking is
-   * prevented by Live Pulse owning surface='live_pulse', a key space the ranked
-   * /pulse feed never writes into; that holds whether or not a session is sent.
-   * Null when the server returned no session, in which case the outcome still
-   * lands on the correct surface, just on whichever live_pulse impression is
-   * most recent.
+   * Identifies a single rail response. Older cards without a session or
+   * recommendation id can still be used but receive no conversion credit.
    */
   sessionId?: string | null;
   onDismiss?: (id: string) => void;
@@ -237,25 +228,14 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   const [secondaryLoading, setSecondaryLoading] = useState(false);
   // Keep the receipt until the next batch supplies the authoritative relationship.
   const [savedGem, setSavedGem] = useState<string | null>(null);
-  const batchKey = JSON.stringify([item.id, item.item_id, sessionId]);
+  const batchKey = JSON.stringify([item.id, item.item_id, sessionId, item.recommendationId]);
   const gemSaved = item.user_relationship === 'saved' || savedGem === batchKey;
 
   const badge = BADGE_STYLES[item.status_label] ?? BADGE_STYLES['My Plan'];
   const typeLabel = TYPE_LABELS[item.item_type] ?? item.item_type;
   const dismissible = isLivePulseDismissible(item);
 
-  // surface 'live_pulse' — the Live Pulse serve rows are written with
-  // surface='live_pulse', so an outcome must use the same surface to match
-  // them. This is a SEPARATE key space from the ranked /pulse feed, and that
-  // separation is the mechanism that stops a Live Pulse outcome from landing on
-  // a ranked pulse impression for the same entity: the outcome lookup filters
-  // on surface, so the two can never collide regardless of what else is sent.
-  //
-  // sessionId is precision on top of that, not the mechanism. It narrows the
-  // lookup to THIS serve batch when the same entity appeared in more than one
-  // Live Pulse load; when it is null the lookup falls back to the most recent
-  // live_pulse impression for this (user, item), which is still the right
-  // surface. Do not reintroduce a dependency on it being present.
+  // Each poll has its own attribution, even if the same event remains first.
   const { reportSave, reportRsvp } = useRankOutcome({
     surface: 'live_pulse',
     sessionId: sessionId ?? null,
@@ -263,11 +243,11 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
 
   const reportOutcome = useCallback(
     (outcome: CardOutcome) => {
-      if (!OUTCOME_REPORTABLE_TYPES.has(item.item_type)) return;
-      if (outcome === 'save') reportSave(item.item_id);
-      else reportRsvp(item.item_id);
+      if (!OUTCOME_REPORTABLE_TYPES.has(item.item_type) || !isLivePulseSession(sessionId) || !item.recommendationId) return;
+      if (outcome === 'save') reportSave(item.item_id, item.recommendationId);
+      else reportRsvp(item.item_id, item.recommendationId);
     },
-    [item.item_type, item.item_id, reportSave, reportRsvp],
+    [item.item_type, item.item_id, item.recommendationId, sessionId, reportSave, reportRsvp],
   );
 
   const acting = useRef(false);

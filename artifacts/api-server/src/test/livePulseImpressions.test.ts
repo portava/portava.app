@@ -108,7 +108,7 @@ const SAFE_RETURN_ID = "5a000001-1111-4111-8111-111111111111";   // safe_return_
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// rank_events schema — migrations 0153 + 0154 + 0197 + 0199
+// rank_events serve columns — migrations 0153 + 0154 + 0197 + 0199 + 2891
 // ─────────────────────────────────────────────────────────────────────────────
 //
 //   id           uuid        PK  DEFAULT gen_random_uuid()
@@ -130,10 +130,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 //   session_id   uuid        NULL
 //   event_type   text        NULL
 //   content_type text        NULL
+//   recommendation_id text   NULL CHECK 22 base64url characters (2891)
 
 const RANK_EVENTS_COLUMNS = new Set([
   "id", "user_id", "item_id", "item_kind", "position", "features", "outcome",
-  "served_at", "outcome_at", "surface", "session_id", "event_type", "content_type",
+  "served_at", "outcome_at", "surface", "session_id", "event_type", "content_type", "recommendation_id",
 ]);
 
 /** NOT NULL and no DB default — the insert MUST supply these. */
@@ -212,6 +213,10 @@ export function validateRankEventRow(row: unknown): string[] {
     }
   }
 
+  if (row.recommendation_id != null && (typeof row.recommendation_id !== 'string'
+      || !/^[A-Za-z0-9_-]{22}$/.test(row.recommendation_id))) {
+    v.push("invalid rank_events recommendation_id");
+  }
   // 2. NOT NULL without a default — must be present and non-null.
   for (const col of REQUIRED_COLUMNS) {
     if (!(col in row) || row[col] === null || row[col] === undefined) {
@@ -828,6 +833,9 @@ describe("Live Pulse serve telemetry — rank_events rows", () => {
     // A booking PK must never be laundered into the buddy namespace either.
     assert.notEqual(buddyRows[0].item_id, BOOKING_ID);
     assert.equal(buddyRows[0].content_type, "available_buddy");
+    assert.match(served.recommendationId, /^[A-Za-z0-9_-]{22}$/);
+    assert.equal(buddyRows[0].recommendation_id, served.recommendationId);
+    assert.ok(!JSON.stringify(served).includes(BOB_ID));
   });
 
   it("3b — a buddy profile with no user_id emits NO row rather than the profile id", async () => {
@@ -1021,6 +1029,8 @@ describe("Live Pulse serve telemetry — rank_events rows", () => {
       `fixture must serve the same trips.id twice, got ${servedForTrip.length}`);
     const servedTypes = servedForTrip.map((i) => i.item_type).sort();
     assert.deepEqual(servedTypes, ["trip", "trip_request"]);
+    assert.match(rows[0].recommendation_id, /^[A-Za-z0-9_-]{22}$/);
+    assert.deepEqual(servedForTrip.map(i => i.recommendationId), [rows[0].recommendation_id, rows[0].recommendation_id]);
     // Their composite ids differ, which is exactly why addItem() does not dedup them.
     assert.equal(new Set(servedForTrip.map((i) => i.id)).size, 2);
 
@@ -1174,13 +1184,8 @@ describe("Live Pulse serve telemetry — rank_events rows", () => {
     // to the rows. Either leaves the client unable to narrow its outcome report
     // to the exact serve it acted on.
     //
-    // NOTE ON WHAT THIS IS FOR, post-re-cut: session_id is precision, NOT the
-    // mechanism that prevents the cross-surface hijack — the separate surface
-    // is. routes/rankEvents.ts applies `.eq("session_id")` only when the client
-    // sends one, so a null sessionId must never be able to cause WRONG
-    // attribution; it may only cost the ability to distinguish one Live Pulse
-    // poll from another within the live_pulse surface. Keep this test: without
-    // it, dropping the plumbing would be invisible.
+    // The separate surface protects ranked Pulse. Within the live rail the
+    // client must echo this exact poll and the token of its measured card.
     const { body, rows } = await serve(FULL_RAIL, FULL_RAIL_PATH);
     assert.equal(typeof body.sessionId, "string");
     assert.match(body.sessionId, UUID_RE);
@@ -1866,18 +1871,13 @@ describe("GET /admin/ranking/metrics — Live Pulse serves are excluded from ran
 // migration 0199 covers both, and that insert only warns on failure.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** A live_pulse impression row, exactly as buildLivePulseServeRows writes it. */
+/** A recorded view of the gem in the same emitted session. */
 const lpImpressionRow = () => ({
-  id:         "07000001-1111-4111-8111-111111111111",
-  user_id:    ALICE_ID,
-  item_id:    GEM_MNL_ID,
-  item_kind:  "gem",
-  surface:    "live_pulse",
-  outcome:    "impression",
-  position:   0,
-  features:   {},
-  served_at:  new Date().toISOString(),
-  session_id: null,
+  ...buildLivePulseServeRows([{ item_type:"hidden_gem", item_id:GEM_MNL_ID }], ALICE_ID,
+    "5e551011-1111-4111-8111-111111111111", "2026-01-01T00:00:00.000Z")[0]!,
+  id: "07000001-1111-4111-8111-111111111111",
+  features: {},
+  first_visible_at: "2026-01-01T00:00:02Z",
   outcome_at: null,
 });
 
@@ -1910,6 +1910,7 @@ function makeOutcomeClient(rankEventsRows: any[], cap: OutcomeCaptures) {
     const b: any = {
       eq:    (col: string, val: any) => { filtered = filtered.filter((r) => r[col] === val); return b; },
       in:    (col: string, vals: any[]) => { filtered = filtered.filter((r) => vals.includes(r[col])); return b; },
+      neq: (col:string, val:any) => { filtered = filtered.filter(r => r[col] !== val); return b; },
       order: (_c: string, _o?: any) => b,
       limit: (_n: number) => b,
       maybeSingle: () => Promise.resolve({ data: filtered[0] ?? null, error: null }),
@@ -1985,6 +1986,8 @@ describe("POST /rank-events/outcome — surface='live_pulse' is accepted, unknow
     const { status, body } = await postOutcome({
       item_id: GEM_MNL_ID,
       surface: "live_pulse",
+      session_id: lpImpressionRow().session_id,
+      recommendation_id: lpImpressionRow().recommendation_id,
       outcome: "save",
     });
 
@@ -1996,6 +1999,14 @@ describe("POST /rank-events/outcome — surface='live_pulse' is accepted, unknow
       "must upgrade the live_pulse impression row, not some other row");
     assert.equal(updates[0]!.patch.outcome, "save");
     assert.ok(typeof updates[0]!.patch.outcome_at === "string");
+  });
+
+  it("withholds credit for an older sessionless serve even if a matching entity exists", async () => {
+    const cap: OutcomeCaptures = { updates: [], inserts: [] };
+    _setTestClient(makeOutcomeClient([{ ...lpImpressionRow(), first_visible_at:null, session_id:null, recommendation_id:null }], cap), true);
+    const { status } = await postOutcome({ item_id:GEM_MNL_ID, surface:"live_pulse", outcome:"save" });
+    assert.equal(status, 409);
+    assert.deepEqual(rankEventWrites(cap), { updates:[], inserts:[] });
   });
 
   it("still REJECTS an unknown surface with 400 invalid_payload", async () => {
@@ -2074,6 +2085,8 @@ describe("POST /rank-events/outcome — surface='live_pulse' is accepted, unknow
     const { status } = await postOutcome({
       item_id: GEM_MNL_ID,
       surface: "live_pulse",
+      session_id: lpImpressionRow().session_id,
+      recommendation_id: lpImpressionRow().recommendation_id,
       outcome: "save",
     });
     assert.equal(status, 200);

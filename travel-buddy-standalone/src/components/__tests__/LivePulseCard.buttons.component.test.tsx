@@ -176,7 +176,8 @@ describe.each([
     const reportSave = jest.fn(), dismiss = jest.fn();
     jest.mocked(useRankOutcome).mockReturnValue({ reportSave, reportRsvp: jest.fn() } as any);
     jest.mocked(saveGem).mockResolvedValueOnce({} as any).mockResolvedValueOnce({ alreadySaved: false });
-    await render(<LivePulseCard item={gem} onDismiss={dismiss} />);
+    await render(<LivePulseCard item={{ ...gem, recommendationId:'g'.repeat(22) }}
+      sessionId="ef032001-2111-4000-8000-000000000001" onDismiss={dismiss} />);
     await fireEvent.press(screen.getByText('Save'));
     expect(screen.queryByText('Saved')).toBeNull();
     expect(reportSave).not.toHaveBeenCalled();
@@ -185,6 +186,7 @@ describe.each([
     expect(screen.getByText('Saved')).toBeTruthy();
     // The server excludes Compass from Live Pulse serve rows.
     expect(reportSave).toHaveBeenCalledTimes(type === 'hidden_gem' ? 1 : 0);
+    if (type === 'hidden_gem') expect(reportSave).toHaveBeenCalledWith(gem.item_id, 'g'.repeat(22));
     await fireEvent.press(screen.getByRole('button', { name: 'Dismiss Blue cave' }));
     expect(dismiss).toHaveBeenCalledWith(gem.id);
   });

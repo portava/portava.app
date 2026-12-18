@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
 import { enrichSpans } from '../lib/enrichSpans';
 import { rankCandidates } from '../lib/portavaRank';
-import { logImpression, logLivePulseServe, selectServedImpressions } from '../lib/rankLog';
+import { logImpression, buildLivePulseServeRows, logLivePulseServe, selectServedImpressions } from '../lib/rankLog';
 import { isFlagEnabled } from '../lib/featureFlags';
 import { readLayoverSafeReturnLink } from '../services/airport/LayoverSafeReturnService.js';
 import {
@@ -1121,18 +1121,8 @@ router.get("/pulse/live", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-  // Minted here — same position and same name as GET /pulse — so that every
-  // serve row written below carries it and the client can echo it back on
-  // POST /rank-events/outcome, narrowing the attribution lookup in
-  // routes/rankEvents.ts (user_id + item_id + surface + outcome='impression',
-  // most recent served_at wins) to one specific response.
-  //
-  // This is precision, NOT the mechanism that keeps Live Pulse outcomes off
-  // ranked impressions: that lookup only applies .eq("session_id") when the
-  // client actually sends one, so a null would skip it entirely.  What makes
-  // the two streams non-colliding is that these rows are written on
-  // surface='live_pulse' — a separate key space from the ranked writer's
-  // 'pulse'.  See logLivePulseServe in lib/rankLog.
+  // Every poll gets its own receipt namespace. The client echoes the load
+  // session and the issued recommendation id for visibility and conversion.
   const sessionId = randomUUID();
 
   const sc = getServiceClient();
@@ -2018,29 +2008,19 @@ router.get("/pulse/live", async (req, res) => {
     } catch { /* a failed read leaves Save available */ }
   }
 
-  const responseItems: LivePulseItem[] = items.map(
-    ({ _urgency: _u, _rankItemId: _r, ...rest }) => rest,
-  );
+  // Prepare one ordered batch. A serve is a candidate for a later viewport
+  // observation. Never send a private account override or identify excluded cards.
+  const receipts = new Map<LivePulseItem, string>();
+  const rows = buildLivePulseServeRows(items, user.id, sessionId, new Date().toISOString(), receipts);
+  const responseItems = items.map(item => {
+    const { _urgency, _rankItemId, ...card } = item;
+    const recommendationId = receipts.get(item);
+    return recommendationId ? { ...card, recommendationId } : card;
+  });
 
-  // ── Serve telemetry — fire-and-forget, non-fatal ───────────────────────────
-  // Emitted here (and only here) because this is the one point where the served
-  // list is final: the urgency sort above has run, so the array index IS the
-  // position the viewer saw.  These items are urgency-assembled, not ranked, so
-  // no features are written; the rows land on surface='live_pulse' (their own
-  // key space, NOT the ranked writer's 'pulse'), event_type marks the
-  // provenance, and item_id is always the canonical entity id (never the
-  // composite `item.id`).
-  //
-  // Requires migration 0199_rank_events_live_pulse_surface.sql to be live: the
-  // insert below only warns on failure, so shipping ahead of the CHECK widening
-  // drops every row silently.
-  // Excluded item types (circle, safe_return, compass, buddy_request) emit
-  // nothing — see LIVE_PULSE_ITEM_KIND in lib/rankLog.
-  //
-  // `items` is passed rather than `responseItems` because it still carries
-  // _rankItemId; the two arrays are index-identical (responseItems is a 1:1
-  // map of items), so `position` is unaffected.
-  void logLivePulseServe(items, user.id, sessionId, (err) => {
+  // A failed asynchronous insert cannot earn credit. The existing client
+  // observer remeasures after a missed acknowledgement.
+  void logLivePulseServe(rows, (err) => {
     // Optional chaining: pinoHttp is mounted app-wide in production, but tests
     // mount this router on a bare express app where req.log is undefined.
     req.log?.warn({ err, userId: user.id }, "pulse/live: rank_events serve insert failed (non-fatal)");

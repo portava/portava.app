@@ -41,14 +41,8 @@ export interface UseLivePulseResult {
    *
    * Kept in lockstep with `items`: both are written together in the success
    * branch and neither is touched on a failed fetch, so this always identifies
-   * the batch the user is actually looking at. Forward it to any outcome
-   * reported from a Live Pulse card (surface 'live_pulse') so the outcome route
-   * can narrow its impression lookup to this serve instead of picking whichever
-   * live_pulse impression happens to be most recent.
-   *
-   * This is a precision improvement only. Live Pulse cards are safe from
-   * cross-surface mis-attribution because they report under their own surface,
-   * not because a session is present — nothing here is load-bearing.
+   * the batch the user is actually looking at. Live Pulse credit requires
+   * both this load and the observed card's recommendation id.
    */
   sessionId: string | null;
   refresh: () => void;

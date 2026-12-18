@@ -40,6 +40,8 @@ import { setDiscoveryViewerFromSession, currentDiscoveryScope } from '../../serv
 const mockFreshToken = jest.fn<Promise<string | null>, []>(async () => 'test-token');
 jest.mock('../../services/apiToken.ts', () => ({ freshToken: () => mockFreshToken() }));
 
+import { livePulseViewKey, publishView } from '../../services/pendingVisibleEvidence.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { useRankOutcome, fireRankOutcome } from '../useRankOutcome.ts';
 import { onDiscoveryScopeChange, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts';
 
@@ -273,4 +275,33 @@ describe('ownership across token refresh, responses and retained callbacks', () 
     expect(keyOf(3)).not.toBe(keyOf(4));
     expect(keyOf(3)).toBe(keyOf(5));
   });
+});
+
+it.each(['save','rsvp'] as const)('holds a Live Pulse %s for its own in-flight viewport receipt', async outcome => {
+  const session = 'ef032001-2111-4000-8000-000000000001';
+  let finish!: (accepted:boolean) => void;
+  const pending = new Promise<boolean>(resolve => { finish = resolve; });
+  const owner = captureMessagingOwnerRequest()!;
+  const seen = publishView(livePulseViewKey('place', RID, session), owner, () => pending);
+  fireRankOutcome('place', 'live_pulse', outcome, session, RID);
+  await settle();
+  expect(fetchMock).not.toHaveBeenCalled();
+  finish(true);
+  await seen;
+  await settle();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(sentBody(0)).toEqual(expect.objectContaining({
+    item_id:'place', surface:'live_pulse', session_id:session, recommendation_id:RID, outcome,
+  }));
+});
+
+it('does not assign a Live Pulse action to an unissued or refused receipt', async () => {
+  const session = 'ef032001-2111-4000-8000-000000000001';
+  const owner = captureMessagingOwnerRequest()!;
+  void publishView(livePulseViewKey('place', RID, session), owner, async () => false);
+  fireRankOutcome('place', 'live_pulse', 'save', session, RID);
+  fireRankOutcome('place', 'live_pulse', 'save', session);
+  fireRankOutcome('place', 'live_pulse', 'rsvp', null, RID);
+  await settle();
+  expect(fetchMock).not.toHaveBeenCalled();
 });

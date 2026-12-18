@@ -33,6 +33,8 @@ export type LivePulseStatusLabel =
   | 'My Plan';
 
 export interface LivePulseItem {
+  /** Opaque id issued for this exact rail response. Absent on non-attributed cards. */
+  recommendationId?: string;
   id: string;
   item_type: LivePulseItemType;
   item_id: string;
@@ -74,13 +76,8 @@ export interface GetLivePulseParams {
  * writes for this response (one UUID per response, same shape and field name as
  * GET /api/pulse). Those rows carry surface='live_pulse'.
  *
- * Forward it on any outcome reported for a card from this batch: the outcome
- * route only adds `.eq("session_id", …)` when the client sends one, and without
- * it the lookup falls back to "most recent impression for (user, item, surface)
- * wins". Because Live Pulse now owns its own surface, that fallback still picks
- * a Live Pulse row — never a ranked /pulse one — so the session only
- * disambiguates between repeated Live Pulse serves of the same entity. It is
- * precision, not the correctness mechanism.
+ * Actions require both the response session and the issued card id. Older
+ * responses remain usable without attributing a conversion to another poll.
  */
 export interface LivePulseResponse {
   items: LivePulseItem[];

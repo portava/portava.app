@@ -1,6 +1,8 @@
 import React from 'react';
 import { AppState, View } from 'react-native';
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { LivePulseRail } from '../../../components/LivePulseRail.tsx';
+import type { UseLivePulseResult } from '../../../hooks/useLivePulse.ts';
 import { useVisibleEvent } from '../useVisibleEvent.ts';
 import { EventMenuFlatList } from '../EventMenuScrollView.tsx';
 import { VisibleRecommendation } from '../../../components/discovery/VisibleRecommendation.tsx';
@@ -169,6 +171,45 @@ it('does not attach a later sign-in to an anonymous row, even when the same row 
   expect(post).not.toHaveBeenCalled();
   await view.rerender(<EventCard response="fresh"/>);
   await act(async () => {for (const read of measured) read();});
+  expect(post).toHaveBeenCalledTimes(1);
+  await view.unmount();
+});
+
+it('observes only issued Live Pulse cards while expanded and retires a prior poll and login', async () => {
+  const session = 'ef032001-2111-4000-8000-000000000001';
+  const token = 'r'.repeat(22);
+  const live = (sessionId:string|null, recommendationId?:string) => {
+    const card = { id:'event:evening', item_id:'evening', item_type:'event',
+      title:'Evening market', status_label:'Upcoming', reason_labels:[], recommendationId };
+    const pulse = { items:[card, { ...card, id:'compass:other', item_id:'other', item_type:'compass' }],
+      loading:false, error:null, sessionId, refresh:jest.fn(), dismiss:jest.fn(), changeContext:jest.fn() };
+    return <LivePulseRail pulse={pulse as unknown as UseLivePulseResult} />;
+  };
+  const view = await render(live(null, token));
+  expect(measured).toHaveLength(0);
+  await view.rerender(live(session));
+  expect(measured).toHaveLength(0);
+  await view.rerender(live(session, token));
+  expect(measured).toHaveLength(1);
+  expect(post).not.toHaveBeenCalled();
+  const header = () => view.getByRole('button', { name:'Live Pulse' });
+  await fireEvent.press(header());
+  await act(async () => measured[0]!());
+  expect(post).not.toHaveBeenCalled();
+  await fireEvent.press(header());
+  expect(measured).toHaveLength(2);
+  await view.rerender(live(session, 'v'.repeat(22)));
+  await act(async () => measured[1]!());
+  expect(post).not.toHaveBeenCalled();
+  await act(async () => { measured[2]!(); measured[2]!(); });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith('/api/rank-events/visible', expect.objectContaining({
+    owner:expect.objectContaining({sessionId:'a1'}),
+    body:{item_id:'evening',recommendation_id:'v'.repeat(22),session_id:session,surface:'live_pulse'},
+  }));
+  await view.rerender(live(session, 'y'.repeat(22)));
+  login('alice','a2');
+  await act(async () => measured[3]!());
   expect(post).toHaveBeenCalledTimes(1);
   await view.unmount();
 });

@@ -210,11 +210,11 @@ The Buddy screen calls them in `travel-buddy-standalone/app/(rent-a-buddy)/activ
 and `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:278`.
 
 The Live Pulse card asks for confirmation and reads the current timer in
-`travel-buddy-standalone/src/components/LivePulseCard.tsx:292#reviewSafety`.
+`travel-buddy-standalone/src/components/LivePulseCard.tsx:272#reviewSafety`.
 A personal check-in or 15-minute extension uses the reviewed session, status and deadline.
 An airport return opens its Layover dashboard for the checkpoint.
 The rail supplies the refresh callback at
-`travel-buddy-standalone/src/components/LivePulseRail.tsx:179#onActionDone`.
+`travel-buddy-standalone/src/components/LivePulseRail.tsx:176#onActionDone`.
 
 ### Sign-in persistence
 

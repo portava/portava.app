@@ -631,6 +631,66 @@ describe('Discovery audience lab — persistence across a change of access', () 
     assert.deepEqual(failures, []);
   });
 
+  it('Live Pulse persists only the observed session and entity before a real save or RSVP', async () => {
+    const { buildLivePulseServeRows, logLivePulseServe } = await import('../../lib/rankLog.ts');
+    const actor = people['A']!, other = people['B']!;
+    const item = randomUUID(), profile = randomUUID(), buddy = randomUUID();
+    const cards = [
+      { item_type:'hidden_gem', item_id:item }, { item_type:'event', item_id:item },
+      { item_type:'available_buddy', item_id:profile, _rankItemId:buddy },
+      { item_type:'compass', item_id:item }, { item_type:'safe_return', item_id:randomUUID() },
+    ];
+    const serve = async () => {
+      const session = randomUUID(), logged = buildLivePulseServeRows(cards, actor, session, new Date().toISOString());
+      assert.equal(logged.length, 3);
+      const errors: unknown[] = [];
+      await logLivePulseServe(logged, err => errors.push(err));
+      assert.deepEqual(errors, []);
+      return logged.map((row, i) => ({ surface:'live_pulse', recommendation_id:row.recommendation_id,
+        item_id:cards[i]!.item_id, session_id:session }));
+    };
+    const [gem, event, buddyCard] = await serve();
+    const [next] = await serve();
+    assert.ok(gem && event && buddyCard && next);
+    assert.equal(new Set([gem, event, buddyCard, next].map(row => row.recommendation_id)).size, 4);
+    const visible = (body:object, who=actor) => call(who, 'POST', '/api/rank-events/visible', body);
+    const credit = (body:object) => call(actor, 'POST', '/api/rank-events/outcome', body);
+    for (const row of exposures(item)) assert.equal(row.first_visible_at, null);
+    assert.equal((await visible({ ...gem, session_id:next.session_id })).status, 409);
+    assert.equal((await visible(gem,other)).status, 409);
+    assert.equal((await visible({ ...buddyCard, item_id:buddy })).status, 409);
+    assert.equal((await visible(buddyCard)).status, 204);
+    assert.ok(exposures(buddy)[0]?.first_visible_at);
+    assert.equal(exposures(profile).length, 0);
+    assert.equal((await visible(gem)).status, 204);
+    const first = exposures(item)[0]!.first_visible_at;
+    assert.ok(first);
+    assert.deepEqual(exposures(item).map(row => !!row.first_visible_at), [true,false,false,false]);
+    const save = { ...gem, outcome:'save', client_event_id:randomUUID() };
+    const going = { ...event, outcome:'rsvp', client_event_id:randomUUID() };
+    assert.equal((await credit(going)).status, 409);
+    assert.equal((await credit({ ...save, recommendation_id:next.recommendation_id })).status, 409);
+    assert.equal((await credit(save)).status, 200);
+    await idle();
+    assert.equal((await credit(save)).status, 200);
+    await idle();
+    assert.equal(analytics(item), 1);
+    assert.equal((await visible(gem)).status, 204, 'redelivery after analytics is idempotent');
+    assert.equal(exposures(item)[0]!.first_visible_at, first);
+    assert.equal((await visible(event)).status, 204);
+    assert.equal((await credit(going)).status, 200);
+    await idle();
+    assert.deepEqual(exposures(item).map(row => row.outcome), ['save','rsvp','impression','impression']);
+    // The existing analytics mapping emits a companion for save. RSVP
+    // changes the exposure itself and has no separate analytics event.
+    assert.equal(analytics(item), 1);
+    assert.equal(scalar(`SELECT recommendation_id FROM rank_events WHERE user_id='${actor}'
+      AND item_id='${item}' AND outcome='analytics'`), gem.recommendation_id);
+    assert.equal(scalar(`SELECT count(*) FROM rank_event_outcome_receipts WHERE user_id='${actor}'
+      AND item_id='${item}' AND surface='live_pulse'`), '2');
+    note('live-pulse-viewport', {sessions:2, served:6, visible:3, outcomes:2, analytics:1});
+  });
+
   it('a counter failure rolls back the user bookmark and the identical retry can succeed', async () => {
     const actor = people['O']!, item = newPlace();
     exec(`CREATE FUNCTION public.fixture_reject_count() RETURNS trigger LANGUAGE plpgsql AS $$

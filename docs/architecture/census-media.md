@@ -13115,7 +13115,7 @@ too, and the suite checks it over every mode × status (D1).
   Without it, every row reads as `none`.
 - The rule runs on the SERVED page, at `res.json`
   (`artifacts/api-server/src/routes/pulse.ts:924#res.json({ posts: pulsePostsForViewer(rows, orderedPosts, user.id),`),
-  through `artifacts/api-server/src/routes/pulse.ts:2088#export function pulsePostsForViewer`.
+  through `artifacts/api-server/src/routes/pulse.ts:2068#export function pulsePostsForViewer`.
 - A withheld post keeps every field and loses four: `locationName`,
   `venueName`, `locationDistrict` and `canonical_place_id`. It keeps its city
   and country.
