@@ -161,6 +161,6 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4378_account_post_progress.sql", "0399dfb93977fbd53558b9ff4da36b2107e6d22f216e5335d3dbe69a005e93fb", ["account_deletion_terminal_ready()", "erase_account_post()", "erase_account_post_comments()", "prepare_account_auth_deletion()"]],
   ["4379_visual_acceptance.sql", "ea42a31388d3733acd7cf3f69bb044f2465893029d5cb0c92b70e6a4990a5a49", ["accept_generated_visual()"]],
   ["4380_rab_review_release_effects.sql", "e1f93fb95ee108f8da99e844be0f5555310ac34fdb9bcdeb11239b302a6e652f", ["rab_claim_review_effects()", "rab_review_effect_due()", "rab_review_effects_backlog()", "rab_settle_review_effect()"]],
-  ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", ["trail_claim_fare_capture()"]],
+  ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", ["trail_claim_fare_capture()", "trail_claim_funded_fare()"]],
   ["4386_rab_payout_balance.sql", "50922e2bef84479e15599e7e7c53fe62416c4eb910cff27849801d0bcf37549a", ["rab_payout_balance()", "rab_payout_credits()", "rent_buddy_monthly_payouts.gross_minor", "rent_buddy_monthly_payouts.adjustment_minor", "rent_buddy_monthly_payouts.minimum_minor", "rent_buddy_monthly_payouts.resolution"]],
 ];

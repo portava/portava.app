@@ -1,18 +1,21 @@
 # A confirmed withdrawal, then a capture: closed
 
-Roadmap 132, and the withdrawal part of 78. Branch `claude/rc-capture-withdrawal`,
-base `f65e455f8db44881cd80e578f44f2b785ead9122`.
+Roadmap 132, and the withdrawal part of 78. Branch `claude/rc-capture-withdrawal`, started
+from `f65e455f8db44881cd80e578f44f2b785ead9122`. The migration and its first tests are already
+in `rumazi/master-v2-upgrade`; what a second review found is in the follow-up pull request and
+described here as it is now.
 
 **Before.** A worker claims a capture and stalls. The payer withdraws in another session
 and is told it is withdrawn. The worker wakes up and takes USD 12.00. It happened through
 all four ways a payer can withdraw.
 
 **After.** While a claimed capture has no outcome on record, none of the four confirms the
-payment withdrawal. The payer sees that the capture is pending. A withdrawal that comes
-before the claim works as it did.
+payment withdrawal. The payer's screen says that the payment was started and may still go
+through. A withdrawal that comes before the claim works as it did.
 
 This is proved on throwaway PostgreSQL databases with synthetic people and a synthetic card
-processor. Migration 4385 is **not deployed anywhere**, and its number is provisional.
+processor. No real processor is configured. Nothing here applied migration 4385 to a hosted
+database, and CI applies migrations only from `main`.
 
 ## Who owns what
 
@@ -43,18 +46,38 @@ withdrawal could see.
 
 | The payer does this while a capture is pending | Answer |
 | --- | --- |
-| Withdraws the fare permission | 409, nothing written |
+| Withdraws the fare permission | 409 "This payment is already being taken…", nothing written |
 | `withdraw_payment`, `decline_payment` in the review | 409 "This payment is already being taken…", nothing written |
 | `withdraw`: takes back the whole review | Facts and approval go at once, as always. The answer is `{"withdrawn":false,"constraints_withdrawn":true,"payment":"capture_started"}` |
 | Opens the payment history | `capture_pending: true`, `withdrawn: false` |
 
-The way out is always one of two existing actions: capture again (same processor key, so it
-cannot charge twice), or have the carrier release the booking, which cancels the payment at
-the processor. After that every door answers as it did before.
+### The way out
 
-A worker from before 4385 needs no change. It does not say what it claims for, so its claim
-counts as a capture once the payment has been seen held, which every capture needs. A hold
-that such a worker places twice is therefore counted too.
+| | Open when |
+| --- | --- |
+| The payer captures again. The processor key is the same, so it cannot charge twice | Only while everything the payer approved still stands |
+| The carrier releases the booking and the payer asks for the release, which cancels the payment at the processor | Always, if the carrier agrees |
+| The processor ends the hold by itself, and its webhook or the payment history brings that back | When the processor does |
+
+The first one closes for good when anybody shares their limits again, the payer takes the
+whole review back, the fares are quoted again, the review is replaced, or the deadline passes.
+If the capture never reached the processor, the payer then waits for the carrier or the
+processor, and every withdrawal is refused until one of them acts (F27). The money was just as
+stuck before 4385. What is new is that the payer is told so and no longer told "withdrawn".
+
+### Scope
+
+- **One payment.** A review that replaces another asks for its own payment. Its withdrawal is
+  about that one and is answered normally while the old payment is still being taken. The old
+  payment stays protected at every door that names it (F24). Another booking on the same trip is
+  not held back (F25).
+- **Not withdrawals.** `share`, `withdraw_attendance` and `decline_attendance` still answer 200
+  during a capture. They never say that a payment was withdrawn, and the payment stays pending (F26).
+- **Old API processes.** The database holds them to the rule, but their payment history can call
+  a payment withdrawn while a capture can still land (F19, with the real older worker). None may
+  run after the installation: [DRAIN.md](DRAIN.md).
+- **This API without 4385** refuses to open, hold or capture a payment before the processor is
+  asked. Withdrawal, history, release and webhooks keep working (F29).
 
 ## Reproduction
 
@@ -88,14 +111,21 @@ the processor's file, not from what a worker says.
 | Processor outside the worker, kept across a restart | `helpers/persistentPaymentProcessor.ts`: every call is synced to a file before it is answered, and a restart rebuilds from the file and checks each recorded answer |
 | Duplicate and reordered deliveries, replay | F18, the schedules, I2 |
 | Retry after a restart | F17, F18 |
-| Old dispatchers | F21, F22, I5 and the schedules, with a worker that sends no purpose, and in CI with the base revision's real worker |
-| Generated schedules | S1 on the candidate. S2 on the old definitions: seed 4385, path `1:0:0:0`, shrunk to *capture held before the processor; fare withdrawal*. That schedule is saved and replayed in both |
-| Installation, rollback, drain | F7, F9 to F13, `roundtrip.sh` |
+| Recovery when capturing again is no longer possible | F27: the review taken back, limits shared again, fares quoted again; ended by the carrier or by the processor |
+| Scope | F20, F24, F25, F26 |
+| Old dispatchers | F19, F21, F22, I5 and the schedules, with a worker that sends no purpose, and in CI with the base revision's real worker |
+| Generated schedules | S1 on the candidate. S2 on the old definitions: seed 4385, path `4:0:0:0`, shrunk to *capture held before the processor; fare withdrawal*. That schedule is saved and replayed in both |
+| Installation, rollback, drain | F7, F9 to F13, F28 (the preflight's own SQL), F29, `roundtrip.sh` |
 | Roles | F23, and the migration's own checks of every grant |
 | Old implementation still wrong | N1, N2, S2 |
 
 A schedule run fails if fewer than one in five schedules actually asks for a withdrawal
-while a capture is unresolved, so it cannot pass by missing the window.
+while a capture is unresolved, so it cannot pass by missing the window. Whether a capture is
+unresolved is worked out from what the schedule did and from the recorded outcomes, and the
+database's own answer is compared with that.
+
+In the app, `TrailFarePayments.component.test.tsx` covers what the payer reads: a started
+payment, a withdrawal refused because of it, and any other refusal.
 
 ## Run it
 
@@ -115,3 +145,32 @@ bash docs/qualification/rc-capture-withdrawal/suite.sh after artifacts/api-serve
 [DRAIN.md](DRAIN.md), with the read-only [preflight.sql](preflight.sql). The rollback restores
 both definitions and their grants exactly. `roundtrip.sh` compares the whole schema with one
 that never had 4385, and the kept column is the only difference.
+
+## Open decisions
+
+Nothing below was decided here. Each line says what happens today.
+
+1. **A capture that was claimed and never sent, after the review moved on.** Nobody but the
+   carrier or the processor can end it. Should the payer, or an operator, be able to cancel the
+   hold without the carrier?
+2. **Taking back the whole review during a capture.** The limits go at once and the payment
+   part is answered as not withdrawn. The alternative is to refuse the whole request.
+3. **A replaced review.** The old payment's capture does not hold back the new review.
+4. **An earlier quote of the same request.** Its pending capture does hold back
+   `withdraw_payment` and `decline_payment` for the new quote. The new payment's own fare
+   permission can still be withdrawn.
+5. **A confirmed withdrawal leaves the processor's hold in place** until the carrier releases
+   it or it expires. A worker that stalled while placing a hold can still place it afterwards.
+   Neither takes money.
+6. **Leaving a trip, cancelling it or replacing the review** during a capture makes no statement
+   about the payment.
+
+## Known limits
+
+- The migration's header names two ways out and does not mention when the first one closes. The
+  table above is right. The file is pinned by its hash, so the comment stays.
+- A hold that a worker from before 4385 claims twice counts as a capture.
+- The processor is synthetic. A real one's capture timeout, hold expiry and webhook delay have
+  not been measured. No device was used.
+- 4385 pins the definitions it replaces. A later migration that changes the same two functions
+  has to be rolled back before 4385 can be.

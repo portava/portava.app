@@ -15,7 +15,7 @@ const states = {
   reconciling:'Checking the payment outcome', pending:'Payment pending', held:'Funds held', captured:'Payment captured',
   partially_captured:'Payment partially captured', refunded:'Refund confirmed', partially_refunded:'Partial refund confirmed', canceled:'Payment canceled',
 };
-const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
+const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),capture_pending:z.boolean().optional(),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),can_place_hold:z.boolean().optional(),can_capture:z.boolean().optional(),refund_offer:z.object({token:z.string().regex(/^[a-f0-9]{64}$/),amount_minor:n.positive()}).nullable().optional(),
   last_verified:z.object({at:z.string(),captured:n,refunded:n}).nullable().optional(),
   state:z.enum(Object.keys(states) as [keyof typeof states,...(keyof typeof states)[]]),captured:n.optional(),refunded:n.optional(),processorExposure:n});
@@ -53,12 +53,12 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:str
     setData(null);setMessage('');
     if(!owner || (change && (previous?.ownerId!==owner.ownerId || previous.sessionId!==owner.sessionId))) return;
     running.current=true;setBusy(true);
-    let notice='';
+    let notice='', refused=false;
     try {
       if(change) {
         try {
           const saved=await fetchOwnedApi(base+'/'+change.request+'/fare-payments',{owner,method:'POST',body:change.body});
-          if(!saved.ok) notice='The fare decision was refused. Review the current details.';
+          if(!saved.ok) {refused=true;notice='The fare decision was refused. Review the current details.';}
         } catch {notice='The reply was interrupted. Check the recorded status below.';}
       }
       if(!owner.isCurrent()) return;
@@ -73,6 +73,11 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:str
           view.generation!==head.generation || view.revision!==head.revision) throw new Error();
         result=view;
       } else result={...history.parse(body),offers:[]};
+      // Why a withdrawal was refused is read from the payment itself, not from the reply.
+      if(refused && change && 'action' in change.body && change.body.action==='withdraw' && 'instruction' in change.body) {
+        const asked=change.body.instruction;
+        if(result.instructions.some(row=>row.id===asked && row.capture_pending)) notice='Your withdrawal was not confirmed. This payment was already started.';
+      }
       if(owner.isCurrent()){page.current=requestedPage;setData(result);setMessage(notice);}
     } catch {
       if(owner.isCurrent()) setMessage('Current fare details are unavailable. Check your fare payment history before trying again.');
@@ -99,6 +104,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:str
     {data?.instructions.map(row=><View key={row.id}>
       <Text>{row.provider} · Fare {row.line+1} · {money(row.amount,row.currency)}</Text>
       <Text>{states[row.state]}</Text>
+      {row.capture_pending && <Text>This payment was started and its outcome is not confirmed yet. It may still go through.</Text>}
       <Text>Collected or potentially outstanding {money(row.processorExposure,row.currency)}</Text>
       {row.state==='reconciling' && row.last_verified && <Text>Last verified {new Date(row.last_verified.at).toLocaleString()} · Collected {
         money(row.last_verified.captured,row.currency)} · Refunded {money(row.last_verified.refunded,row.currency)}</Text>}
@@ -115,7 +121,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:str
         request:row.request,body:{action:'request_refund',instruction:row.id,token:row.refund_offer!.token}})}/>}
       {row.can_void && <Button label={'Request release of fare hold '+row.id.slice(-6)} onPress={()=>void update({
         request:row.request,body:{action:'request_void',instruction:row.id}})}/>}
-      {!row.withdrawn && <Button label={'Withdraw fare permission '+row.id.slice(-6)} onPress={()=>void update({
+      {!row.withdrawn && !row.capture_pending && <Button label={'Withdraw fare permission '+row.id.slice(-6)} onPress={()=>void update({
         request:row.request,body:{action:'withdraw',instruction:row.id}})}/>}
     </View>)}
     {!head && data?.next && <Button label="Older fare decisions" onPress={()=>void update(undefined,data.next)}/>}
