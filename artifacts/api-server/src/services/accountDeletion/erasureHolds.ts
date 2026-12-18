@@ -22,6 +22,8 @@
  * key that treats nulls as equal, and delete triggers that can raise. A new one of
  * those fails the test. A refusal from an update trigger is not covered. */
 import { logger } from '../../lib/logger.js';
+import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
+import { LASTING_REMOVALS } from './accountFiles.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
 
 export const ERASURE_HELD = 'erasure_held';
@@ -31,6 +33,8 @@ export const ERASURE_HOLD_UNREADABLE = 'erasure_hold_unreadable';
 export const EARLIER_EVIDENCE_UNREADABLE = 'earlier_evidence_unreadable';
 /** The service role has no right to read it. Asking again changes nothing. */
 export const ERASURE_HOLD_FORBIDDEN = 'erasure_hold_not_permitted';
+/** Not a hold: a removal failed, and the identity would go without those rows. */
+export const LASTING_RECORDS = 'lasting_records_remain';
 /** Not a hold either: the claim was made, its reply was lost, and it was given back. */
 export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
@@ -41,8 +45,8 @@ const OWN_LEDGERS = ['creator_attributions', 'creator_earning_entries', 'rent_bu
 /** Rows that go with the account, and the references to them that do not.
  * rab_unsubmitted_releases refuses too, but is private and always sits beside a
  * rab_payer_reservations row for the same booking. rab_rescue_responses (4306) is
- * private with nothing readable beside it, so where it exists a Buddy's holds
- * cannot be read and their deletion stops. `GRANT SELECT (buddy)` would fix that. */
+ * private with nothing readable beside it. 4397 opens the one column this reads;
+ * without it a Buddy's holds cannot be read, and their deletion stops. */
 export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: string; by: string; references: ReadonlyArray<readonly [table: string, column: string]> }> = [
   // A circle thread must name its circle's owner (3660), and a subgroup-only plan
   // must name its subgroup (2780). Both columns are set to null instead.
@@ -139,13 +143,25 @@ async function contributionsCollide(sc: any, userId: string): Promise<boolean> {
 }
 
 /** A dispute is open until it is resolved or closed. The booking says so as well,
- * and is all there is when writing the dispute itself failed. */
+ * and is all there is when writing the dispute itself failed. A reported no-show
+ * is one too: the sweeper turns it into a dispute when its grace period ends. */
 async function disputeOpen(sc: any, userId: string): Promise<boolean> {
   for await (const ids of ownedIds(sc, 'rent_buddy_bookings', 'traveler_id', userId)) {
-    if ((await rowsOf('rent_buddy_bookings', sc.from('rent_buddy_bookings').select('id').in('id', ids).eq('status', 'disputed').limit(1))).length > 0
+    if ((await rowsOf('rent_buddy_bookings', sc.from('rent_buddy_bookings').select('id').in('id', ids).in('status', ['disputed', 'no_show_pending']).limit(1))).length > 0
       || (await rowsOf('rent_buddy_disputes', sc.from('rent_buddy_disputes').select('id').in('booking_id', ids).in('status', ['open', 'reviewing']).limit(1))).length > 0) return true;
   }
   return false;
+}
+
+/** Their own bookings that are agreed and not finished. They go with the account,
+ * for the Buddy as well. Nobody has ruled that they stop a deletion, so this is
+ * for the report and no hold. `confirmed` is on old rows; today it is `scheduled`. */
+export async function bookingsUnderway(sc: any, userId: string): Promise<number> {
+  let found = 0;
+  for await (const ids of ownedIds(sc, 'rent_buddy_bookings', 'traveler_id', userId)) {
+    found += (await rowsOf('rent_buddy_bookings', sc.from('rent_buddy_bookings').select('id').in('id', ids).in('status', [...ACCEPTED_STATUSES, 'in_progress', 'completed_pending_traveler_confirmation']))).length;
+  }
+  return found;
 }
 
 /** Every hold that was found, and whether any could not be read. */
@@ -197,11 +213,14 @@ const REFUSALS: Record<string, string> = {
   [CLAIM_UNCONFIRMED]: 'The reply that authorizes this attempt was lost. The request may be held, and if it is, the account can no longer be recovered. Read the reconciliation report before another attempt.',
 };
 const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)
-  ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}.${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}` : REFUSALS[error] ?? null);
-const vendorHolds = (error: string) => (!error.startsWith(`${IDENTITY_COPY_UNSETTLED}:`) ? 'Whether the identity provider erased its copy could not be read. Try again later.' : [
+  ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}.${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. A reported no-show counts as one until it is settled. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}` : REFUSALS[error] ?? null);
+const vendorHolds = (error: string) => (!error.startsWith(`${IDENTITY_COPY_UNSETTLED}:`) ? 'Whether the identity provider accepted the request to erase its copy could not be read. Try again later.' : [
   error.includes('unanswered') && 'The identity provider may have been asked to erase its copy, and never confirmed it. Another attempt does not ask again: the owner has to decide who checks with the provider, and how the answer is recorded.',
   error.includes('not_erased') && 'The identity provider was not asked to erase its copy, or refused. Check that it is available and configured, then start another reviewed attempt, which asks again.',
 ].filter(Boolean).join(' '));
+
+const lastingRecords = (error: string) => (!error.startsWith(`${LASTING_RECORDS}:`) ? null
+  : `These records could not be removed, and would outlast the account: ${error.slice(LASTING_RECORDS.length + 1).split(',').map(name => LASTING_REMOVALS[name] ?? name).join(', ')}. Start another reviewed attempt, which tries again.`);
 
 interface Stopped { ok: boolean; steps: ReadonlyArray<{ step?: string; error?: string }> }
 /** The words for an operator when an attempt stopped for a reason it can name:
@@ -211,7 +230,8 @@ export function erasureHoldRefusal(outcome: Stopped): string | null {
   const steps = outcome.steps.filter(({ step }) => step !== 'finalize_execution_claim'), first = steps[0], last = steps.at(-1);
   const early = heldBy(first?.error ?? '');
   const claimed = ['check_erasure_holds', 'read_earlier_attempt'].includes(first?.step ?? '') || first?.error === UNSTARTED_CLAIM_RELEASED;
-  const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '') : null;
+  const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
+    : last?.step === 'confirm_lasting_removals' ? lastingRecords(last.error ?? '') : null;
   const refusal = early ? `${early} ${NOTHING_NOW}${claimed ? ` ${RECOVERY_CLOSED}` : ''}` : late && `${late} ${CONTENT_GONE}`;
   return refusal && steps.length < outcome.steps.length ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
 }

@@ -7,7 +7,10 @@
  *   dispatched      the request may have been sent. With no answer recorded it is
  *                   never sent again, because a worker that stopped just before
  *                   sending and one that lost the reply leave the same evidence.
- *   accepted        the vendor answered that it accepted the erasure.
+ *   accepted        the vendor answered that it accepted the request. That is not
+ *                   proof that its copy is gone: Stripe answers 200 while the
+ *                   erasure is still being processed, and Persona documents that
+ *                   related records follow later. Nothing here looks again.
  *   not_performed   there is proof nothing was erased: the request never left, or
  *                   the vendor refused it. Only this state allows another send.
  *

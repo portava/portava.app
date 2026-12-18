@@ -306,7 +306,7 @@ describe("executeAccountDeletion — full cascade", () => {
           moderation_status: "approved", processing_status: "ready", purge_status: "not_requested",
           storage_bucket: "post-media", storage_path: "m/2.jpg", thumbnail_path: null }],
         profiles: [{
-          avatar_url: `https://x/storage/v1/object/public/${PROFILE_MEDIA_BUCKET}/av.jpg`,
+          avatar_url: `https://x/storage/v1/object/public/${PROFILE_MEDIA_BUCKET}/avatars/${USER_ID}/av.jpg`,
           cover_photo_url: null,
         }],
       },
@@ -334,7 +334,7 @@ describe("executeAccountDeletion — full cascade", () => {
     assert.ok(removed.includes("p/1.jpg"));
     assert.ok(removed.includes("p/1_t.jpg"));
     assert.ok(removed.includes("m/2.jpg"));
-    assert.ok(removed.includes("av.jpg"));
+    assert.ok(removed.includes(`avatars/${USER_ID}/av.jpg`));
 
     // Auth user removed — this is what drops the email address.
     assert.deepEqual(c._authDeleted, [USER_ID]);

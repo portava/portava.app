@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { AccountMediaClaim } from './mediaEvents.js';
+import { uploadSiblings } from './accountFiles.js';
 import { validAssetId } from '../../lib/media/adaptive/types.js';
 import { decodeTranslationArtifact } from '../../lib/media/captions/translationArtifactStore.js';
 import { derivativeSchemaStatus } from '../media/DerivedMediaLifecycleService.js';
@@ -109,6 +110,16 @@ function identityFilter<Builder extends { eq(column: string, value: string | num
   return filtered;
 }
 
+/** The upload wrote copies this row does not name. They go while it still names
+ * the original, so an attempt that stops here finds them again. The row decides
+ * what is removed, so the copies are those of its own path, whoever uploaded it. */
+async function removeUnnamedCopies(sc: SupabaseClient, source: Source): Promise<void> {
+  const copies = uploadSiblings(source.storage_path, source.storage_path.split('/')[0]!).filter(copy => copy !== source.thumbnail_path);
+  if (source.storage_bucket !== 'post-media' || copies.length === 0) return;
+  const removed = await sc.storage.from(source.storage_bucket).remove(copies);
+  if (removed.error) unavailable();
+}
+
 async function eraseSource(sc: SupabaseClient, userId: string, source: Source, tables: string[], options: Options, progress?: AccountMediaClaim): Promise<void> {
   let claim = source;
   if (source.purge_status !== 'completed') {
@@ -122,6 +133,7 @@ async function eraseSource(sc: SupabaseClient, userId: string, source: Source, t
       || claim.processing_status !== 'removed' || claim.purge_status !== 'pending') unavailable();
   }
   await sourceBarrier(sc, claim, tables);
+  await removeUnnamedCopies(sc, claim);
   await purgeWithdrawnAccountMedia(sc, claim.id, claim.owner_user_id, { ...options, expectedVersion: claim.version });
   const read = await sc.from('media_assets').select(SOURCE_COLUMNS).eq('id', claim.id).maybeSingle();
   if (read.error) unavailable();

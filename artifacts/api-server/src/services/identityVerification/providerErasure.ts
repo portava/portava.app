@@ -183,8 +183,8 @@ interface VerificationRow { provider?: string | null; provider_verification_ref?
 const vendorHandles = (rows: readonly VerificationRow[]): RedactionTarget[] => rows.filter((r) => r.provider !== "mock")
   .map((r) => ({ provider: r.provider ?? "", reference: r.provider_verification_ref || r.provider_session_id || "" })).filter((r) => r.reference !== "");
 
-/** Throws unless every vendor copy this account can still name is known to be
- * erased. The identity deletion takes the rows and the journal that name them,
+/** Throws unless a vendor accepted the erasure of every copy this account can
+ * still name. The identity deletion takes the rows and the journal that name them,
  * so this is the last moment anybody could ask. Both are read again: a
  * verification may have started since the vendor step.
  * `unanswered` is never sent again. `not_erased` is asked for by the next attempt. */

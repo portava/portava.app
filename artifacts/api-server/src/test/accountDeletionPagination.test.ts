@@ -312,7 +312,8 @@ describe("account deletion — collection pages through every row", () => {
     assert.equal(out.ok, true, JSON.stringify(out.steps));
     assert.equal(stepOf(out, "collect_message_media_paths").count, TOTAL);
     assert.equal(new Set(removedPaths(c)).size, TOTAL);
-    assert.equal(c._reads["messages.select"], 3);
+    // Three pages, and one read for the albums, which name their files in the text.
+    assert.equal(c._reads["messages.select"], 3 + 1);
   });
 
   it("pages EVERY set-returning collection step, not just the one under test", async () => {

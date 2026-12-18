@@ -1,17 +1,17 @@
 # Interrupted account deletion without a repeated erasure
 
-Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. No migration added.
+Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. One provisional migration, 4397, which only grants a read.
 
 ## Answer
 
 **Keep account deletion off.** Nothing here makes it ready to turn on. The [decisions](#decisions-for-the-owner), the [two open defects](#open-defects-outside-the-deletion) that lose a provider's copy, the [records this service cannot read](#what-the-service-cannot-check) and the [Storage reply](#storage-says-an-object-is-gone-in-a-way-the-code-does-not-accept) all come first.
 
-An interrupted deletion can be replayed, by the same worker or a competing one, without sending any outside erasure twice. What an attempt could not confirm stays on the receipt through every later attempt. An administrator can read what is proved about one request without changing it.
+An interrupted deletion can be replayed, by the same worker or a competing one, without sending any outside erasure twice. An unconfirmed count, stored file or provider answer stays on the receipt through every later attempt. Any other failed removal is either repeated by the next attempt, finished by the removal of the sign-in identity, or stops the deletion before it. An administrator can read what is proved about one request without changing it.
 
 Two things stay **blocked** until the owner decides:
 
 - Releasing a claim that never reported back. Nothing stored proves the worker that took it has stopped.
-- Finishing a deletion whose identity provider never answered, or keeps refusing. The sign-in identity stays, and so does everything that is only cleared when it goes: trips, highlights, events, location history, emergency contacts, the e-mail address and more. **This trades a delay in erasing the person's own data for keeping the one record that names the provider's copy.** The merged version made the opposite trade. Decision 6 asks which one is right, and it has to be answered before deletion is turned on.
+- Finishing a deletion whose identity provider never answered, or keeps refusing. The sign-in identity stays, and so does everything that is only cleared when it goes: trips, highlights, events, location history, emergency contacts and more. Of the 360 tables that the database clears with the identity through a direct link, the deletion code names 62. The other 298 wait. **The e-mail address the person signs in with stays as well.** **This trades a delay in erasing the person's own data for keeping the one record that names the provider's copy.** The merged version made the opposite trade. Decision 6 asks which one is right, and it has to be answered before deletion is turned on.
 
 **Use this version, not an earlier one.** Codex merged a first version in `7b0f09d58` and a corrected one in `522635a7c` and `18673bcab` ([PR 850](https://github.com/portava/portava.app/pull/850)). A review of that one found more, and this follow-up fixes it:
 
@@ -23,6 +23,17 @@ Two things stay **blocked** until the owner decides:
 | An open Rent-a-Buddy dispute vanished with the traveller's account | It stops the deletion before the claim |
 | A stop just after the claim did not say that recovery was closed | The reply and the report both say so |
 | A failed attempt returned none of its warnings | It returns them, as a finished one does |
+
+A second review found older faults, on the code before this work as well. They are fixed here:
+
+| Found | Now |
+|---|---|
+| Files stayed in Storage after a deletion that reported success. An upload writes up to four files and a row names one. Highlights, albums, passport memories, recordings, event photos, profile photos and covers were not looked up at all, or only under an old address | Every column that can name a file is read, and the copies beside each file go with it |
+| One refused removal of messages, hidden places, notifications about the person, the assistant's notes or place reports left the text behind for good, and the deletion still reported success | The deletion stops before the sign-in identity, says which records remain, and the next attempt tries again |
+| A reported no-show that nobody had settled disappeared with the traveller's account | It counts as an open dispute and stops the deletion before the claim |
+| Agreed or running Buddy bookings disappeared without a word | The report names them first. They hold nothing until the owner decides (decision 5) |
+| The admin screen dropped the warnings of a failed run | It shows each of them |
+| Nobody with a Buddy profile could be deleted | 4397 opens the one column that is needed |
 
 ## What was wrong
 
@@ -62,7 +73,12 @@ Canonical media already worked this way. The single Auth deletion is unchanged.
 **Before the sign-in identity goes.** Removing it also removes the last records that name a vendor's copy. So the last step before it reads those records again, and stops unless the vendor is known to have accepted each one. The named steps before that point have all run by then: posts, messages, media, the profile's own fields. Most other tables have no step. They are cleared by the cascade from the identity, so they wait with it.
 
 - Refused, or never sent: the next attempt asks again. Fix the provider or its configuration first.
+- Accepted is not the same as erased. Stripe's documentation says a redaction starts as `processing` and can take days, and Persona's says related records follow later. The receipts and the report say accepted, and nothing looks again.
 - Never answered: it is not asked again. The request stays `failed` until the owner decides (decision 6).
+
+The same stop covers our own tables. Most failed steps cost nothing, because the cascade removes the same rows. For five it does not: the database only takes the name off a message, a hidden place or a notification, the assistant's notes have no link to the account at all, and place reports carry a token instead of a name. If one of those steps failed, `confirm_lasting_removals` stops the attempt. A test compares that list with the foreign keys in the live schema.
+
+**Stored files.** `accountFiles.ts` lists the columns that name a file in rows that go with the account, and how to find the copies an upload leaves beside it. A file is removed only if its path carries the person's own id, because most of these columns take what the app sends. A test reads the live schema and fails when a new column that can name a file is neither listed nor given a reason.
 
 Until then the person can still sign in, to an account whose named content is gone. Another attempt is always safe: it repeats nothing, and it erases what they added or what a failed step left behind. So the report keeps offering one, next to the decision that is needed.
 
@@ -79,7 +95,7 @@ The code used to say that a vendor never holds back the erasure of what is kept 
 
 Every erasing step follows one marker row in the database. Where it is missing, no attempt reached such a step, so there is nothing to be unsure of. The next attempt and the report then ignore the marks of earlier ones.
 
-**Holds.** The service reads the records the database would refuse to lose before the claim, again just after it, and again before the one Auth deletion. If there are any, or one cannot be read, it stops. It decides nothing about them. One hold goes further than the schema: an unresolved Rent-a-Buddy dispute on the person's own booking. The database would let it go, but the other party's case goes with it and cannot be brought back. It also stops, with nothing erased, if it cannot read what the last attempt left unconfirmed.
+**Holds.** The service reads the records the database would refuse to lose before the claim, again just after it, and again before the one Auth deletion. If there are any, or one cannot be read, it stops. It decides nothing about them. One hold goes further than the schema: an unresolved Rent-a-Buddy dispute on the person's own booking, or a reported no-show that nobody has settled, which becomes a dispute when its grace period ends. The database would let it go, but the other party's case goes with it and cannot be brought back. It also stops, with nothing erased, if it cannot read what the last attempt left unconfirmed.
 
 **Rows that only needed letting go.** None of these is a retention decision; the schema had already made it.
 
@@ -131,6 +147,8 @@ A worker holding an old request, or waking after another finished, changes nothi
    - A plan that belongs only to a subgroup they made.
    - Two captions in somebody else's moment that would become the same nameless row.
    - An unresolved dispute on a booking they made. This one stops the deletion only because nobody has ruled on it. **Some can never clear today.** Either person can report a booking, which opens a dispute and leaves the booking as it was. The only way to resolve one refuses a booking that is not `disputed`. The same tool refuses a `disputed` booking with two open disputes, or with none until one of them reports it. One such report holds the traveller's account until somebody corrects the record.
+   - A booking the person made that is agreed, under way or waiting for their confirmation. It holds nothing today and disappears for the Buddy as well. Should it stop the deletion, or be cancelled first? The report names such bookings (`bookings_underway`) before anyone executes.
+   - A cover photo on an event, trip or circle that stays without the person. The file stays with it. Should it go?
 6. **An identity vendor that never answered, or keeps refusing.** Who checks with the vendor, and how is the answer recorded? Nothing in the product can record one today. May an operator ask again? And may a deletion finish without an answer? Two ways are open:
    - Keep the sign-in identity until there is an answer, as now. It can be undone, and it needs no migration. The cost is that everything cleared only with the identity stays as long as the vendor is silent.
    - Move the vendor's name and reference to a record that names no person, linked to the request, and let the deletion finish. The cost is that a reference to an identity check outlives the account, so the owner has to say for how long. It needs a migration: the audit table allows a row without a person only for the receipt of a finished deletion (4043).
@@ -146,21 +164,23 @@ Codex owns whether the marks should move to a column of their own. That needs a 
 Some private tables give the service role no read access. Two effects:
 
 - **Trail fares, shared trip funding, Roam outings, parties and trip links, and trip reservation links.** An open one disappears with the account or is left naming a person who is gone. The report lists these under `notChecked` and asks for a look before anyone executes. [target-check.sql](target-check.sql) counts them for open deletions.
-- **`rab_rescue_responses` (4306).** This one would refuse the deletion, so it cannot be skipped. Where the table exists, **nobody with a Buddy profile can be deleted**. Every attempt stops before the claim with `erasure_hold_not_permitted`. [rescue-response-read.proposal.sql](rescue-response-read.proposal.sql) opens the one column that is needed, to the service role alone. A test applies it and then deletes such an account. It is a proposal without a number.
+- **`rab_rescue_responses` (4306).** This one would refuse the deletion, so it cannot be skipped. Without a read, **nobody with a Buddy profile can be deleted**: every attempt stops before the claim with `erasure_hold_not_permitted`. [4397](../../../artifacts/api-server/src/migrations/4397_rescue_response_deletion_read.sql) opens the one column that is needed, to the service role alone, and refuses to apply if anything wider is open. [The rollback](rescue-response-read.down.sql) closes it again. A test runs the rollback, sees the deletion stop, applies 4397 twice and then deletes such an account.
 
-Both need a migration, which is Codex's to number.
+The number 4397 is provisional. Codex owns the final one, and a new number also has to be changed in the interruption test and in the comment in `erasureHolds.ts`. It has been applied to disposable databases only. The first group still needs a migration.
 
 ## Open defects outside the deletion
 
 Both have the same effect: **a verification at the provider that nothing in our database points to**. A later deletion reads no row for it, asks for nothing, and finishes as confirmed while the provider still holds the copy. This work cannot see or report either one. Both were found by reading the code, and no test reproduces them yet. They are not fixed here, and both have to be fixed before deletion is turned on.
 
 1. **A second verification while one is open** (`routes/verification.ts`). The route opens a session at the provider first and stores it second. The database allows one open verification for each person, so the second insert is refused (`23505`). The route then answers with the link of the **new** session and the id of the **old** one, and the new id is stored nowhere. The person can send their document and selfie through that link. The provider's report on it finds no row, is dropped and is answered with 200, so it is not sent again. The person is not verified either. The app hides the button while a check is open, so this takes a second device, an old screen or a direct call. This is certain for a provider that opens a new session on each call. What Sumsub does with a second applicant for the same person has not been checked.
-2. **The 90-day clean-up** (`identityVerification/retention.ts`). Every six hours, unless configured otherwise, it deletes `failed` and `expired` verifications that have not changed for 90 days, and does not ask the provider first. The row holds the only reference. A failed check can have a document behind it just like a successful one. A deletion request can wait for 90 days before it runs, so the row can also go while a request is waiting.
+2. **The 90-day clean-up** (`identityVerification/retention.ts`). Every six hours, unless configured otherwise, it deletes `failed` and `expired` verifications that have not changed for 90 days, and does not ask the provider first. The row holds the only reference. A failed check can have a document behind it just like a successful one. A deletion request can wait for 90 days before it runs, so the row can also go while a request is waiting. The provider is then never asked.
 
 All three providers receive the account id when a session is opened, so such a copy can still be looked up there by that id. Nothing in the product does it.
 
 ## Known limits
 
+- **A dispute opened between the last hold read and the identity deletion is lost.** `prepare_account_auth_deletion` checks the keys the database refuses, and a dispute is not one of them. The window is short, and closing it needs a check inside that function, which is a migration.
+- A file that no row names any more is not found. Replacing a profile photo leaves the old one if its removal fails at that moment. Listing the person's folders would find such files, and nothing does that today.
 - A hold written after the second read and before the third is met only once the content is gone. Two people with captions on one moment can reach this: when the first is deleted, their caption takes the nameless place, and the second can no longer lose their name. Closing the gap needs a lock or a fence in a migration. Relaxing the unique key instead would let a moment collect nameless duplicates, so do not do that.
 - A verification started between the last vendor check and the identity deletion is not seen. The same lock would close that.
 - A stop just after the claim erases nothing and still closes recovery. Undoing that needs a migration (decision 1).
@@ -183,10 +203,11 @@ Record one real reply for a missing key from a sandbox bucket before relying on 
 ## Before release
 
 1. Run [target-check.sql](target-check.sql) on each target as the database owner. It is a read-only transaction that returns counts and object names. It stops with an error rather than count under row-level security. Open every receipt it counts in the report.
-2. Fix the two [open defects](#open-defects-outside-the-deletion), and settle the two grants and the Storage reply above. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person stops before the identity. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
+2. Fix the two [open defects](#open-defects-outside-the-deletion). Number and apply 4397. Settle the read for the other private tables and the Storage reply above. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person stops before the identity. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
 3. Deploy one version at a time, and no older worker beside it, the merged version included. That one goes on after a vendor refuses, and erases an open dispute. Start no new attempt, wait until no request is `executing`, then stop the older workers. Stopping one in the middle leaves a claim that nothing can release (decision 1).
-4. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal would stop that person's deletion every time), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
-5. `intel_evidence.media_asset_id` would also refuse to be emptied, because that table is append-only. No application code writes the column today.
+4. **Correct the Persona adapter before Persona is used.** It sends `POST /api/v1/inquiries/{id}/redact`. Persona documents only `DELETE /api/v1/inquiries/{id}` ([reference](https://docs.withpersona.com/api-reference/inquiries/redact-an-inquiry), read 18 December 2026). A 404 to the wrong address would count as a refusal and stop every deletion of a person Persona checked. No Persona key is certified, so this is not live, and it is not changed here.
+5. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal would stop that person's deletion every time), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
+6. `intel_evidence.media_asset_id` would also refuse to be emptied, because that table is append-only. No application code writes the column today.
 
 ## Rollback
 
@@ -195,17 +216,18 @@ Turn deletion off first, and open the report of every unfinished request before 
 - To undo this follow-up only, revert its merge. That returns to the version in PR 850, with the faults listed at the top.
 - To undo all of it, revert the changes under `src/services/accountDeletion`, in `providerErasure.ts`, and in `routes/admin.ts`, `routes/adminDeletionReconciliation.ts` and the lines of `routes/index.ts` that mount it. They go together: `admin.ts` does not load without the new files. The release merges also carry other work, so do not revert those whole.
 
-There is no schema to undo. The vendor records stay in the admin audit table, older code ignores them, and they go with the profile.
+The only schema change is the grant in 4397. [Its rollback](rescue-response-read.down.sql) removes no data; without the grant, a Buddy's deletion stops before the claim. The vendor records stay in the admin audit table, older code ignores them, and they go with the profile.
 
 **Run no deletion on an older worker, neither a first attempt nor a retry.** The protections stop with the code:
 
 - It erases without looking for holds, or without looking for disputes. A dispute is then gone for good. Before PR 850, a ledger row left the account erased and stuck.
 - It overwrites a marked version with its own and gives no warning, so the mark is lost. This was checked by running the older worker on a marked receipt. Find them first: `SELECT deletion_request_id FROM user_deletion_requests WHERE worker_version LIKE '%+%'`.
+- It leaves copies of photos in Storage, and can finish with messages still stored.
 - It can ask the identity vendor a second time, or remove the last record that names the vendor's copy.
 
 ## Commands and results
 
-From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4390. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
+From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4390, and 4397. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
 
 ```bash
 node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
@@ -213,21 +235,25 @@ node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
 
 | Check | Result |
 |---|---|
-| `accountDeletionInterruption.db.test.ts` | 81 pass. It also passed six repeats in a row, two at a time |
+| `accountDeletionInterruption.db.test.ts` | 97 pass |
 | `accountDeletionTargetCheck.db.test.ts` | 10 pass, two of them from the release branch |
 | `accountDeletionRecovery.db.test.ts` and `accountRecovery.db.test.ts` | 82 and 58 pass |
-| The deletion, media, identity and admin unit files | 24 files, 396 pass |
-| 193 unit files that scan the source, among them those that read a changed file | 5,054 pass, 2 fail. `docCitations` and `frozenDirCheck` run two of the guards below and fail on the same files |
+| 216 unit files: the deletion, media, identity and admin ones, and those that scan the source | 5,493 pass, 2 fail. `docCitations` and `frozenDirCheck` run two of the guards below and fail on the same files |
+| 20 component test files of the admin app | 396 pass, and the app typecheck is clean |
 | The failing case of `schemaColumnProductionScan`, run alone | Passes. The whole file was not run; it spins when a case fails |
 | Source typecheck | Clean |
 | Test typecheck | 860 errors. Two are in `adminProfileActions.test.ts` and were there before |
 | `before-after.test.mts` | 0 of 14 at `6b60c992b`, 7 at `746b29612`, 10 at `ad229d2e4`, 14 now |
 
-To check that the tests can fail, the code behind a protection was removed in a throwaway copy. All 19 removals for this follow-up made the test for that protection fail. One had survived at first, so a test was added for it.
+To check that the tests can fail, the code behind a protection was removed in a throwaway copy. All 19 removals for the first part of this follow-up, and all 18 for the second, made a test fail. For 4397 the failing check is its own: it refuses to apply when the grant is wider. One removal had survived at first, so a test was added for it.
+
+Each of the 79 writes of one deletion was also refused once. 39 of those deletions still finished. In each, the cascade clears the rows the refused step would have removed, or the receipt carries a mark.
+
+An earlier version of this page gave 5,054 and 396 passes for the unit files. Those runs used `--test-force-exit`, which can drop tests from the count without saying so. The figures here come from runs without it.
 
 53 of 61 repository guards pass. The other eight:
 
-- `check:census-freshness` names `accountDeletionInterruption.db.test.ts`. That one is from this change, and the acknowledgement is Codex's to renew.
+- `check:census-freshness` names `accountDeletionInterruption.db.test.ts` and `accountDeletionTargetCheck.db.test.ts`. Both are from this change, and the acknowledgement is Codex's to renew.
 - `check:doc-citations`: nine citations of `portavaRoutes.ts`, whose lines moved on the release branch.
 - `check:production-drift`: `roam_calendar_links` (4389) is not on its list.
 - `check:frozen-dir`, `check:test-registration`, `check:writerless-reads` and `check:silent-supabase-writes` name files of other work.
@@ -238,6 +264,11 @@ To check that the tests can fail, the code behind a protection was removed in a 
 - `accountDeletionRecovery.db.test.ts`: the attempt from before counts were recorded now carries the erasure marker, as every worker that could claim a request wrote it first. Its assertions are the same. A new case covers the same attempt without the marker.
 - `accountDeletionInterruption.db.test.ts` and `accountDeletionReconciliation.test.ts`: earlier attempts that had erased something carry the marker too. A vendor that did not answer now stops the deletion before the identity, so the cases that expected a finished deletion expect that stop. The report offers another attempt there instead of telling the reader to wait.
 - `adminProfileActions.test.ts`: its fake can hold a verification and refuse one database function.
+- `accountDeletionOrphanedMedia.test.ts`: it recorded as a known gap that a passport memory's photo is kept, because the row survived. The row goes with the identity now, so it expects the photo to go, and to stay when only content is removed.
+- `accountDeletionEvidenceMedia.test.ts`: the copies of an evidence photo go with it.
+- `accountDeletionPagination.test.ts`: one more read of messages, for albums.
+- `accountDeletionCascade.test.ts`: the profile photo in the fixture has the path the app really writes. The old one carried no owner, and a file without one is not removed.
+- `accountDeletionTargetCheck.db.test.ts`: two cases about a missing Buddy read first take that read away, because 4397 grants it.
 
 **MSW was not added.** It is not installed, and CI installs from a frozen lockfile. Every worker process installs the same local handlers before it loads the service, and any other host is refused.
 

@@ -231,7 +231,7 @@ function collectOwnedReference(
     if (ref.kind !== "path") continue;
     if (ref.path.includes("..")) return false;
     if (ownerFromPath(ref.path) !== userId) return false;
-    targets.push({ bucket, path: ref.path });
+    for (const path of [ref.path, ...(bucket === POST_MEDIA_BUCKET ? uploadSiblings(ref.path, userId) : [])]) targets.push({ bucket, path });
     return true;
   }
   return false;
@@ -612,7 +612,7 @@ async function executeAccountDeletionSteps(
           return rows.length;
         },
       ),
-  ); await collectPostUploadReferences(sc, userId, steps, warnings, storageTargets); // 2026-10-24: uploads named only by posts.media_urls / media_thumbnail_url (no post_media row before #795) — section 1, before tombstone_or_delete_posts blanks or deletes the row
+  ); await collectPostUploadReferences(sc, userId, steps, warnings, storageTargets); if (!opts.contentOnly) await collectNamedFiles(sc, userId, steps, warnings, storageTargets); // 2026-10-24: uploads named only by posts.media_urls / media_thumbnail_url (no post_media row before #795) — section 1, before tombstone_or_delete_posts blanks or deletes the row
 
   // The ONE collection read that is not paged, and the reason is structural
   // rather than an oversight: it is a single row addressed by primary key
@@ -628,11 +628,11 @@ async function executeAccountDeletionSteps(
     if (error) throw new Error(error.message);
     let found = 0;
     for (const url of [(data as any)?.avatar_url, (data as any)?.cover_photo_url]) {
-      const path = storagePathFromPublicUrl(url, PROFILE_MEDIA_BUCKET);
-      if (path) {
-        storageTargets.push({ bucket: PROFILE_MEDIA_BUCKET, path });
-        found += 1;
-      }
+      // Uploads are stored as `profile-media/avatars/<uid>/…`. The shared guard
+      // reads that form and the older public URL, and refuses anybody else's
+      // file: the column takes what the client sends.
+      if (collectOwnedReference(url, userId, storageTargets)) found += 1;
+      // A replaced photo that was not removed at the time is named by nothing.
     }
     return found;
   });
@@ -678,14 +678,14 @@ async function executeAccountDeletionSteps(
           (rows) => {
             let n = 0;
             for (const it of rows) {
-              const path = storagePathFromPublicUrl(it?.media_url, POST_MEDIA_BUCKET);
               // media_url is client-supplied at insert time (addItemSchema only checks
               // it is a URL), so an owner could point an item at another user's object.
-              // Removing only paths under this user's own memories/{userId}/ prefix means
-              // account deletion can never be weaponised to delete someone else's media —
-              // the exact guard DELETE /memories/:id/items already enforces.
-              if (path && path.startsWith(`memories/${userId}/`)) {
-                storageTargets.push({ bucket: POST_MEDIA_BUCKET, path });
+              // The shared guard removes only what is under this user's own name, so
+              // account deletion can never be used to delete someone else's media.
+              // It reads both stored forms: an upload through POST /media/upload is
+              // `post-media/<uid>/…`, an older one `…/memories/<uid>/…`. Until
+              // 2026-12-18 only the older form was read, and only as a public URL.
+              if (collectOwnedReference(it?.media_url, userId, storageTargets)) {
                 n += 1;
               }
             }
@@ -1088,13 +1088,13 @@ async function executeAccountDeletionSteps(
   // comments, and called from nowhere, so erasure removed our opaque reference
   // and left the document with the vendor.
   //
-  // A provider that is down does NOT block the erasure. The user's right to
-  // have Portava's copy deleted does not depend on a third party being up, and
-  // refusing would keep their data here indefinitely for a reason that is not
-  // theirs. But it is not swallowed either: the step records the failure with
-  // the refs in its message — which may be the only surviving record of what
-  // still needs redacting once the rows below are gone — and the warning
-  // carries them to the caller. confirm_identity_provider_erasure stops later.
+  // A provider that is down does not stop the steps below: the right to have
+  // Portava's copy deleted does not depend on a third party being up. It does
+  // stop the end: confirm_identity_provider_erasure keeps the sign-in identity,
+  // and with it the only record that names a copy nobody confirmed. Content-only
+  // removal has no such record or stop, so there the step's message keeps the
+  // refs, which may be all that is left once the rows below are gone, and the
+  // warning carries them to the caller.
   let providerErasureRefs: string[] = [], keepReferenceRows = false, readIds: string[] = [];
   const provErasureOk = await step(steps, "request_provider_verification_deletion", async () => {
     const r = await requestProviderDeletionForUser(sc, userId, undefined, vendorJournal, (ids) => { readIds = ids; }).catch((err) => { providerErasureRefs = unresolvedReferences(err); keepReferenceRows = Boolean(receipt) && mustKeepReferences(err); throw err; });
@@ -1642,10 +1642,10 @@ async function executeAccountDeletionSteps(
   // record, which goes with the account. That key is checked at commit, after
   // the dispatch, so let go of it first.
   if (!await step(steps, "release_kept_profile_shares", () => releaseKeptProfileShares(sc, userId))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
-
+  if (!await step(steps, "confirm_lasting_removals", () => assertLastingRemovals(steps))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   // Every named step has run by now, whatever a vendor did. Rows with no step of
   // their own go with the sign-in identity, and so do the only records that name a
-  // vendor's copy. Until each copy is known to be erased, all of that stays.
+  // vendor's copy. Until the vendor has accepted each request, all of that stays.
   if (!await step(steps, "confirm_identity_provider_erasure", () => assertVendorCopiesSettled(sc, userId, vendorJournal!))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
 
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
@@ -1758,7 +1758,7 @@ async function collectPostUploadReferences(
             // An array: one bad element drops only itself (as reviews.photos).
             const urls = Array.isArray(row?.media_urls) ? row.media_urls : [];
             for (const ref of urls) {
-              if (collectOwnedUpload(ref, userId, targets)) found += 1;
+              if (collectOwnedReference(ref, userId, targets)) found += 1;
             }
             if (collectOwnedReference(row?.media_thumbnail_url, userId, targets)) found += 1;
           }
@@ -1769,48 +1769,41 @@ async function collectPostUploadReferences(
 }
 
 /**
- * ── The objects ONE general upload writes, beyond the one it names ──────────
- *
- * POST /media/upload (routes/posts.ts) stores an upload at `<uid>/<ms>.<ext>`
- * and, beside it, `<uid>/<ms>.thumb.jpg` and `<uid>/<ms>.feed.jpg`; a video may
- * later get `<uid>/<ms>.<ext>.poster.jpg` (routes/mediaVideoPoster.ts, through
- * lib/mediaPosterPath). The client is handed only the first key, so a record
- * that names the upload — a posts.media_urls entry, or a post_media row written
- * by #795's create path (storage_path, and the poster only if it existed then)
- * — does not name the rest.
- *
- * Returned ONLY for a path in exactly that server-written layout whose first
- * segment is the account being erased. Anything else — another user's key, a
- * client-writable `memories/` or `stories/` prefix, a derivative itself — gets
- * no siblings, so this can never widen a removal past this user's own uploads.
- * A sibling that was never written is a no-op for storage.remove().
+ * The other columns that name a file (accountFiles.ts), one step each, so a
+ * table that cannot be read does not hide the rest. Their rows go with the
+ * sign-in identity. Content-only removal keeps that, so it does not come here:
+ * a highlight that stays must keep its photo.
  */
-export function uploadSiblings(path: string, userId: string): string[] {
-  const m = GENERAL_UPLOAD_PATH.exec(typeof path === "string" ? path : "");
-  if (!m || m[1]!.toLowerCase() !== String(userId).toLowerCase()) return [];
-  const base = `${m[1]}/${m[2]}`;
-  const out = [`${base}.thumb.jpg`, `${base}.feed.jpg`];
-  if (GENERAL_UPLOAD_VIDEO_EXT.test(m[3]!)) out.push(posterPathFor(path));
-  return out;
-}
-const GENERAL_UPLOAD_PATH =
-  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9]{10,16})\.([a-z0-9]{2,5})$/i;
-const GENERAL_UPLOAD_VIDEO_EXT = /^(mp4|mov|webm)$/i;
-
-/** collectOwnedReference, plus the upload's siblings when it landed in post-media. */
-function collectOwnedUpload(
-  raw: unknown,
+async function collectNamedFiles(
+  sc: any,
   userId: string,
+  steps: DeletionStepResult[],
+  warnings: string[],
   targets: Array<{ bucket: string; path: string }>,
-): boolean {
-  if (!collectOwnedReference(raw, userId, targets)) return false;
-  const last = targets[targets.length - 1]!;
-  if (last.bucket === POST_MEDIA_BUCKET) {
-    for (const sibling of uploadSiblings(last.path, userId)) targets.push({ bucket: POST_MEDIA_BUCKET, path: sibling });
+): Promise<void> {
+  for (const { table, by, columns, bare, only } of ACCOUNT_FILE_COLUMNS) {
+    await pagedCollectStep(steps, warnings, { name: `collect_${table}_file_paths`, subject: table.replaceAll("_", " "), noun: "references" }, (readAll) =>
+      readAll(
+        () => {
+          const query = sc.from(table).select(columns.join(", ")).eq(by, userId);
+          return (only ? query.in(only[0], only[1]) : query).order("id", { ascending: true });
+        },
+        (rows) => rows.flatMap((row) => columns.flatMap((column) => textsIn(row?.[column])))
+          .filter((text) => collectOwnedReference(bare ? `${bare}/${text}` : text, userId, targets)).length,
+      ));
   }
-  return true;
 }
-import { posterPathFor } from "../../lib/mediaPosterPath.js";
+import { ACCOUNT_FILE_COLUMNS, LASTING_REMOVALS, textsIn, uploadSiblings } from "./accountFiles.js";
+export { uploadSiblings };
+
+/** A failed step normally costs nothing: its rows go with the identity. For these
+ * few the database only takes the name off, or does nothing, and the text would
+ * stay behind a finished deletion with nobody left to ask. So the identity stays,
+ * and the next attempt tries again. */
+async function assertLastingRemovals(steps: readonly DeletionStepResult[]): Promise<void> {
+  const remain = steps.filter(({ step: name, ok }) => !ok && name in LASTING_REMOVALS).map(({ step: name }) => name);
+  if (remain.length > 0) throw new Error(`${LASTING_RECORDS}:${remain.join(",")}`);
+}
 
 // lib/hotPathCache.ts: deletion ends what THIS instance remembers about the
 // account — after the tombstone (an optional-auth route then answers the token
@@ -1823,7 +1816,7 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 // Appended at the foot so no cited line moves.
 import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, isAbsentTable, ownedIds, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
+import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, isAbsentTable, LASTING_RECORDS, ownedIds, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
 import { assertVendorCopiesSettled, mustKeepReferences, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';

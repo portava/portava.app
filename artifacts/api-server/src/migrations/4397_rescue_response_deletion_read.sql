@@ -1,16 +1,13 @@
--- PROPOSAL. Not numbered, not applied and not in the migrations folder. Codex
--- gives it a number if it is accepted.
---
 -- 4306 keeps rab_rescue_responses private from every API role. Its rows refuse
 -- to let a Buddy profile go, so a deletion has to know whether there is one. The
--- service role cannot read the table, so today no Buddy profile can be deleted.
--- It stops before the claim, with nothing erased.
+-- service role cannot read the table, so without this no account with a Buddy
+-- profile can be deleted: it stops before the claim, with nothing erased.
 --
 -- This opens one column: which Buddy a reply belongs to. The offer, the proof,
 -- the price and the answer stay private. The service role already bypasses row
 -- security, so no policy is needed, and no other role gains anything.
 --
--- Undo: REVOKE SELECT (buddy) ON public.rab_rescue_responses FROM service_role;
+-- Rollback: docs/qualification/claude-erasure-reconciliation/rescue-response-read.down.sql
 BEGIN;
 GRANT SELECT (buddy) ON public.rab_rescue_responses TO service_role;
 DO $$ BEGIN

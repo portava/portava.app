@@ -20,7 +20,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
-import { DELETION_WORKER_VERSION, type DeletionOutcome, type reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
+import { DELETION_WORKER_VERSION, executeAccountDeletion, type DeletionOutcome, type reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
+import { ACCOUNT_FILE_COLUMNS, LASTING_REMOVALS } from '../../services/accountDeletion/accountFiles.js';
 import type { DeletionPhase, DeletionReason, DeletionReconciliation, DeletionReconciliationResult } from '../../services/accountDeletion/DeletionReconciliation.js';
 import { erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_RECORDS } from '../../services/accountDeletion/erasureHolds.js';
 import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';
@@ -29,6 +30,19 @@ import { openErasureProviders, type ErasureProviders } from '../helpers/erasureP
 import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
 import type { Stop } from '../helpers/erasureWorker.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
+
+/** Columns whose name sounds like a file, in rows that go with an account. */
+const REVIEWED_FILE_COLUMNS: Record<string, string> = {
+  'media_assets.public_url': 'the address of storage_path on the same row', 'media_assets.thumbnail_url': 'the address of thumbnail_path on the same row',
+  'post_media.public_url': 'the address of storage_path on the same row', 'post_media.feed_url': 'the address of feed_storage_path on the same row',
+  'post_media.thumbnail_url': 'the address of thumbnail_storage_path on the same row',
+  'media_caption_manifests.object_path': 'the canonical cleanup lists and removes the caption folder of each asset', 'media_derivative_jobs.source_path': 'a copy of the storage_path of its asset',
+  'roam_group_uploads.path': 'a copy of the storage_path of its asset', 'roam_outing_media.asset_path': 'a copy of the storage_path of its asset',
+  'telegraph_report_evidence.media_url_snapshot': 'a file of the person who was reported, and goes when they do',
+  'notifications.image_url': 'a picture of somebody else', 'notifications.action_url': 'a link inside the app', 'compass_sense_nudges.action_url': 'a link inside the app',
+  'media_assets.hls_path': 'no code writes it', 'media_assets.subtitle_paths': 'no code writes it', 'compass_media_preload_manifest.url': 'no code writes the table',
+  'media_upload_sessions.completed_url': 'no code writes the table', 'media_upload_chunks.storage_path': 'no code writes the table',
+};
 
 /** A stopped case fails by name instead of holding the whole job. */
 const it = (name: string, run: () => Promise<void>) => test(name, { timeout: 120_000 }, run);
@@ -680,17 +694,24 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const outcomes = await replay(s);
     assert.equal(ok(outcomes), 1, JSON.stringify(outcomes.map(outcome => outcome.steps.filter(step => !step.ok)))); await assertComplete(s);
   });
-  it('a hold that cannot be read stops the deletion too', async () => {
-    // rab_rescue_responses is private even from the service role (4306).
+  it('a hold that cannot be read stops the deletion too, and 4397 opens just the read it needs', async () => {
+    // 4306 keeps rab_rescue_responses private even from the service role.
+    const sql = (path: string) => db.exec(readFileSync(new URL(path, import.meta.url), 'utf8'));
+    const grant = () => sql('../../migrations/4397_rescue_response_deletion_read.sql');
+    const readable = async () => (await db.query<Row>(`SELECT r||'.'||attname AS key FROM pg_attribute, unnest(ARRAY['anon','authenticated','service_role']) r
+      WHERE attrelid='rab_rescue_responses'::regclass AND attnum>0 AND NOT attisdropped AND has_column_privilege(r,attrelid,attnum,'SELECT,INSERT,UPDATE,REFERENCES')`)).map(row => row.key);
     const s = await subject(); await db.exec(`INSERT INTO rent_buddy_profiles(user_id,city) VALUES('${s.user}','SYNTHETIC')`);
-    const before = await snapshot(s);
-    for (const outcome of await replay(s)) assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_hold_not_permitted']);
-    assert.deepEqual(await snapshot(s), before);
-    assert.deepEqual([(await report(s)).nextAction, (await report(s)).reasons], ['resolve_hold_then_review', ['erasure_hold_not_permitted', 'records_not_checked']]);
-    // The proposed grant is enough. Once a migration makes it, the part above goes.
-    await db.exec(readFileSync(new URL('../../../../../docs/qualification/claude-erasure-reconciliation/rescue-response-read.proposal.sql', import.meta.url), 'utf8'));
-    try { assert.equal(ok(await replay(s)), 1); await assertComplete(s); }
-    finally { await db.exec('REVOKE SELECT (buddy) ON public.rab_rescue_responses FROM service_role'); }
+    await sql('../../../../../docs/qualification/claude-erasure-reconciliation/rescue-response-read.down.sql');
+    try {
+      assert.deepEqual(await readable(), []);
+      const before = await snapshot(s);
+      for (const outcome of await replay(s)) assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_hold_not_permitted']);
+      assert.deepEqual(await snapshot(s), before);
+      assert.deepEqual([(await report(s)).nextAction, (await report(s)).reasons], ['resolve_hold_then_review', ['erasure_hold_not_permitted', 'records_not_checked']]);
+    } finally { await grant(); }
+    await grant();
+    assert.deepEqual(await readable(), ['service_role.buddy']);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s);
   });
   it('a hold that appears with the claim stops the attempt before it erases anything', async () => {
     const s = await subject(), before = await snapshot(s), worker = await take();
@@ -855,6 +876,128 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const keys = raising.map(row => String(row.key));
     assert.deepEqual(keys.filter(key => !(key in reviewed)), [], 'a new raising delete trigger needs a hold or a reason');
     assert.deepEqual(Object.keys(reviewed).filter(key => !keys.includes(key)), []);
+  });
+  // ── Every stored file, and every row that outlasts the account ────────────
+  /** One upload is three objects, and a row names only the first (routes/posts.ts). */
+  let uploads = 0;
+  const upload = (owner: string) => { const base = `post-media/${owner}/${1_700_000_001_000 + ++uploads}`;
+    for (const kind of ['.jpg', '.thumb.jpg', '.feed.jpg']) providers.put(base + kind);
+    return `${base}.jpg`; };
+  const thread = `WITH t AS (INSERT INTO message_threads(thread_type) VALUES('direct') RETURNING id)`;
+  /** One statement for each column that can name a file of theirs. */
+  const NAMED: Record<string, (user: string, file: string, other: string) => string> = {
+    'stories.media_url': (u, f) => `INSERT INTO stories(owner_id,media_url,media_type) VALUES('${u}','${f}','image')`,
+    'messages.media_url': (u, f) => `${thread} INSERT INTO messages(thread_id,sender_id,body,msg_type,media_url,media_type) SELECT id,'${u}','SYNTHETIC','media','${f}','image' FROM t`,
+    'messages.body': (u, f) => `${thread} INSERT INTO messages(thread_id,sender_id,body,msg_type) SELECT id,'${u}','{"kind":"MEDIA_ALBUM","envelopeVersion":"1","schema":"media_album.v1","payload":{"assets":[{"url":"https://elsewhere.invalid/1.jpg","mediaType":"image"},{"url":"${f}","mediaType":"image"}]}}','media_album' FROM t`,
+    'hidden_gems.image_url': (u, f) => `INSERT INTO hidden_gems(name,category,city,submitted_by,image_url) VALUES('SYNTHETIC','other','SYNTHETIC','${u}','${f}')`,
+    'reviews.photos': (u, f) => `INSERT INTO reviews(reviewer_id,entity_type,entity_id,rating,photos) VALUES('${u}','trip','${randomUUID()}',5,ARRAY['${f}'])`,
+    'posts.media_urls': (u, f) => `INSERT INTO posts(author_id,content,visibility,status,media_urls) VALUES('${u}','SYNTHETIC','private','active',ARRAY['${f}'])`,
+    'memory_items.media_url': (u, f) => `WITH m AS (INSERT INTO memories(owner_id) VALUES('${u}') RETURNING id) INSERT INTO memory_items(memory_id,media_url) SELECT id,'${f}' FROM m`,
+    'highlights.media_url': (u, f) => `INSERT INTO highlights(owner_id,media_url,media_type,expires_at) VALUES('${u}','${f}','image',now()+interval '1 day')`,
+    'highlights.media_thumbnail_url': (u, f) => `INSERT INTO highlights(owner_id,media_url,media_thumbnail_url,media_type,expires_at) VALUES('${u}','https://elsewhere.invalid/1.mp4','${f}','video',now()+interval '1 day')`,
+    'passport_memories.photo_url': (u, f) => `INSERT INTO passport_memories(user_id,photo_url) VALUES('${u}','${f}')`,
+    'passport_postcards.media_url': (u, f) => `WITH p AS (INSERT INTO posts(author_id,content,visibility,status) VALUES('${u}','SYNTHETIC','private','active') RETURNING id) INSERT INTO passport_postcards(post_id,user_id,media_url) SELECT id,'${u}','${f}' FROM p`,
+    'rent_buddy_profiles.cover_photo_url': (u, f) => `INSERT INTO rent_buddy_profiles(user_id,city,cover_photo_url) VALUES('${u}','SYNTHETIC','${f}')`,
+    'rent_buddy_profiles.gallery_urls': (u, f) => `UPDATE rent_buddy_profiles SET gallery_urls=ARRAY['${f}'] WHERE user_id='${u}'`,
+    'rent_buddy_profiles.intro_video_url': (u, f) => `UPDATE rent_buddy_profiles SET intro_video_url='${f}' WHERE user_id='${u}'`,
+    // A live review needs a verified visit, which is not what this is about.
+    'rent_buddy_reviews.photos': (u, f, o) => `BEGIN; SET LOCAL session_replication_role=replica; WITH b AS (INSERT INTO rent_buddy_profiles(user_id,city) VALUES('${o}','SYNTHETIC') RETURNING id), k AS (INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,booking_date,duration_h,city,category,status)
+      SELECT id,'${u}',current_date,1,'SYNTHETIC','local_guide','completed' FROM b RETURNING id) INSERT INTO rent_buddy_reviews(booking_id,reviewer_id,reviewee_id,role,rating,photos) SELECT id,'${u}','${o}','traveler',5,ARRAY['${f}'] FROM k; COMMIT`,
+    'event_media.media_url': (u, f, o) => `WITH e AS (INSERT INTO events(title,host_id) VALUES('SYNTHETIC','${o}') RETURNING id) INSERT INTO event_media(event_id,uploader_id,media_url) SELECT id,'${u}','${f}' FROM e`,
+    'event_posts.media_urls': (u, f, o) => `WITH e AS (INSERT INTO events(title,host_id) VALUES('SYNTHETIC','${o}') RETURNING id) INSERT INTO event_posts(event_id,author_id,body,media_urls) SELECT id,'${u}','SYNTHETIC',ARRAY['${f}'] FROM e`,
+    'event_drafts.data': (u, f) => `INSERT INTO event_drafts(host_id,data) VALUES('${u}','{"title":"SYNTHETIC","cover":{"url":"${f}"}}')`,
+    'collections.cover_url': (u, f) => `INSERT INTO collections(owner_id,name,cover_url) VALUES('${u}','SYNTHETIC','${f}')`,
+    'appeals.evidence_url': (u, f) => `INSERT INTO appeals(appellant_id,target_type,target_id,reason,evidence_url) VALUES('${u}','post','${randomUUID()}','SYNTHETIC','${f}')`,
+  };
+  const keep = async (user: string, file: string) => db.exec(`INSERT INTO media_assets(owner_user_id,uploader_user_id,storage_bucket,storage_path,thumbnail_path,media_type,mime_type,size_bytes,width,height,moderation_status,processing_status)
+    VALUES('${user}','${user}','post-media','${file.replace('post-media/', '')}','${file.replace('post-media/', '').replace('.jpg', '.thumb.jpg')}','image','image/jpeg',100,10,10,'approved','ready')`);
+  for (const registered of [false, true]) it(`every copy of every file they stored goes${registered ? ', registered as a media asset or not' : ''}`, async () => {
+    const s = await subject(), other = await stranger(), files: Record<string, string> = {};
+    for (const [column, name] of Object.entries(NAMED)) { files[column] = upload(s.user); await db.exec(name(s.user, files[column]!, other)); if (registered) await keep(s.user, files[column]!); }
+    const outcomes = await replay(s), left = providers.objectsUnder(s.user);
+    assert.equal(ok(outcomes), 1, JSON.stringify(outcomes.map(outcome => outcome.steps.filter(step => !step.ok))));
+    assert.deepEqual(Object.entries(files).flatMap(([column, file]) => left.filter(path => path.startsWith(file.slice(0, -4))).map(path => `${column} ${path.slice(file.length - 4)}`)), [], 'every file is gone');
+    assert.deepEqual([left, (await receipt(s)).status], [[], 'completed']);
+  });
+  it('Storage refusing the copies of a registered photo leaves the attempt unfinished, and the next one removes them', async () => {
+    const s = await subject(), file = upload(s.user), copy = file.replace('.jpg', '.feed.jpg'); await keep(s.user, file);
+    providers.fail('storage.remove', copy, 'refuse');
+    const worker = await take(), first = (await execute(worker, s).result)!; give(worker);
+    assert.deepEqual([first.ok, first.steps.find(step => !step.ok)!.step, providers.requests('auth.delete', s.user).length], [false, 'erase_canonical_account_media', 0]);
+    assert.deepEqual(providers.objectsUnder(s.user).filter(path => path.startsWith(file.slice(0, -4))).sort(), [copy, file.replace('.jpg', '.thumb.jpg'), file].sort(), 'the row still names the original, so nothing is lost sight of');
+    assert.equal(ok(await replay(s)), 1);
+    assert.deepEqual([providers.objectsUnder(s.user), (await receipt(s)).status, providers.requests('auth.delete', s.user).length], [[], 'completed', 1]);
+  });
+  it('a file of somebody else, named by one of their rows, stays', async () => {
+    const s = await subject(), other = await stranger(), files = Object.entries(NAMED).map(([, name]) => { const file = upload(other); return { file, sql: name(s.user, file, other) }; });
+    for (const { sql } of files) await db.exec(sql);
+    const before = providers.objectsUnder(other);
+    assert.equal(ok(await replay(s)), 1);
+    assert.deepEqual([providers.objectsUnder(other), before.length], [before, files.length * 3]);
+  });
+  it('a profile photo, a cover and a recording nobody published go too', async () => {
+    const s = await subject(), recording = randomUUID(), named = [`profile-media/avatars/${s.user}/${randomUUID()}.jpg`, `profile-media/covers/${s.user}/cover.jpg`, `post-media/${s.user}/capture-stamps/${recording}.mp4`, `post-media/memories/${s.user}/1.jpg`];
+    named.forEach(path => providers.put(path));
+    await db.exec(`UPDATE profiles SET avatar_url='${named[0]}',cover_photo_url='${named[1]}' WHERE id='${s.user}';
+      INSERT INTO recording_capture_stamps(id,owner_id,token_hash,expires_at,sha256,storage_path,sealed_at) VALUES('${recording}','${s.user}','${'a'.repeat(64)}',now()+interval '1 hour','${randomUUID().replaceAll('-', '').repeat(2)}','${named[2]!.replace('post-media/', '')}',now());
+      WITH m AS (INSERT INTO memories(owner_id) VALUES('${s.user}') RETURNING id) INSERT INTO memory_items(memory_id,media_url) SELECT id,'${named[3]}' FROM m`);
+    assert.equal(ok(await replay(s)), 1);
+    assert.deepEqual(providers.objectsUnder(s.user), []);
+  });
+  for (const [call, place, left] of [
+    ['DELETE messages', (u: string) => `${thread} INSERT INTO messages(thread_id,sender_id,body) SELECT id,'${u}','SYNTHETIC outlasting ${u}' FROM t`, (u: string) => `SELECT count(*)::int AS n FROM messages WHERE body LIKE '%${u}'`],
+    ['DELETE hidden_gems', (u: string) => `INSERT INTO hidden_gems(name,category,city,submitted_by) VALUES('SYNTHETIC ${u}','other','SYNTHETIC','${u}')`, (u: string) => `SELECT count(*)::int AS n FROM hidden_gems WHERE name LIKE '%${u}'`],
+    ['DELETE compass_memories', (u: string) => `INSERT INTO compass_memories(user_id,scope,content) VALUES('${u}','long_term','SYNTHETIC')`, (u: string) => `SELECT count(*)::int AS n FROM compass_memories WHERE user_id='${u}'`],
+    ['rpc/erase_intel_for_actor', () => 'SELECT 1', () => 'SELECT 0 AS n'],
+  ] as const) it(`one refused ${call} keeps the identity, and the next attempt finishes`, async () => {
+    const s = await subject(); await db.exec(place(s.user));
+    const first = await failOnce(s, fails(call)), last = first.steps.at(-1)!;
+    assert.deepEqual([last.step, last.ok, providers.requests('auth.delete', s.user).length], ['confirm_lasting_removals', false, 0]);
+    assert.match(erasureHoldRefusal(first)!, /would outlast the account: [a-z ]+\. Start another reviewed attempt/);
+    assert.deepEqual([(await report(s)).phase, (await report(s)).nextAction], ['failed', 'review_and_execute']);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+    assert.equal((await db.query<Row>(left(s.user)))[0]!.n, 0);
+  });
+  it('a reported no-show that nobody has settled stops the deletion as an open dispute', async () => {
+    const s = await subject(), id = await booking(s.user, await stranger());
+    await db.exec(`UPDATE rent_buddy_bookings SET status='no_show_pending' WHERE id='${id}'`);
+    const before = await snapshot(s);
+    for (const outcome of await replay(s)) assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_held:open_dispute']);
+    assert.deepEqual([await snapshot(s), (await report(s)).nextAction], [before, 'resolve_hold_then_review']);
+  });
+  it('every column that can name a file, in a table that goes with the account, is collected or has a reason', async () => {
+    const found = (await db.query<Row>(`${GONE_TABLES} SELECT g.rel::regclass::text||'.'||a.attname AS key FROM gone g JOIN pg_attribute a ON a.attrelid=g.rel AND a.attnum>0 AND NOT a.attisdropped JOIN pg_class c ON c.oid=g.rel AND c.relnamespace='public'::regnamespace
+      WHERE a.atttypid IN ('text'::regtype,'text[]'::regtype,'varchar'::regtype,'jsonb'::regtype) AND a.attname ~ '(url|urls|path|paths|photo|photos|image|images|avatar|thumbnail|poster|video|audio|selfie|attachment|attachments|media|media_url_snapshot)$' ORDER BY 1`)).map(row => String(row.key));
+    const byHand = ['stories.media_url', 'messages.media_url', 'messages.media_thumbnail_url', 'hidden_gems.image_url', 'reviews.photos', 'memory_items.media_url', 'profiles.avatar_url', 'profiles.cover_photo_url',
+      'posts.media_urls', 'posts.media_thumbnail_url', 'post_media.storage_path', 'post_media.feed_storage_path', 'post_media.thumbnail_storage_path', 'media_assets.storage_path', 'media_assets.thumbnail_path', 'composer_upload_intents.storage_paths'];
+    const collected = new Set([...byHand, ...ACCOUNT_FILE_COLUMNS.flatMap(({ table, columns }) => columns.map(column => `${table}.${column}`))]);
+    const reviewed: Record<string, string> = REVIEWED_FILE_COLUMNS;
+    assert.deepEqual(ACCOUNT_FILE_COLUMNS.flatMap(({ table, columns }) => columns.map(column => `${table}.${column}`)).filter(key => !(key in NAMED) && key !== 'recording_capture_stamps.storage_path'), [], 'the cases above run on every one of them');
+    assert.deepEqual(found.filter(key => !collected.has(key) && !(key in reviewed)), [], 'a new column that can name a file has to be collected, or given a reason');
+    assert.deepEqual(Object.keys(reviewed).filter(key => collected.has(key) || !found.includes(key)), [], 'a reviewed column no longer needs a reason');
+  });
+  it('the removals that must succeed are exactly those whose rows the identity would leave behind', async () => {
+    const account = await h.requested(), worker = h.worker(account.user);
+    assert.equal((await executeAccountDeletion(worker.client, account.user, account.opts)).ok, true);
+    assert.ok(worker.writes.size > 40, 'the steps were seen');
+    const links = new Map((await db.query<Row>(`SELECT c.conrelid::regclass::text||'.'||a.attname AS key, string_agg(c.confdeltype::text,'') AS rule FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey) WHERE c.contype='f' GROUP BY 1`)).map(row => [String(row.key), String(row.rule)]));
+    const behind = [...worker.writes].filter(write => !links.get(write.split(' ')[1]!)?.includes('c')).sort();
+    const lasting = ['DELETE compass_memories.user_id', 'DELETE hidden_gems.submitted_by', 'DELETE messages.sender_id', 'DELETE notifications.actor_id'];
+    // The foreign key empties the first one as well, which is all that step does.
+    // The other steps already stop the attempt when they fail.
+    const harmless = ['PATCH intel_mission_candidates.accepted_by', 'PATCH layover_objective_facts.stated_by', 'PATCH posts.author_id', 'DELETE shared_moment_contributions.contributor_id'];
+    assert.deepEqual(behind, [...lasting, ...harmless].sort());
+    // erase_intel_for_actor is the fifth: its tables carry a token and no link to the account.
+    assert.deepEqual(Object.keys(LASTING_REMOVALS).sort(), ['delete_compass_memories', 'delete_hidden_gems', 'delete_messages', 'delete_notifications_actor', 'erase_intel_contributions']);
+  });
+  for (const status of ['confirmed', 'scheduled', 'in_progress', 'completed_pending_traveler_confirmation']) it(`a ${status} booking is named before anyone executes, and holds nothing`, async () => {
+    const s = await subject(), id = await booking(s.user, await stranger());
+    assert.equal((await report(s)).evidence.bookingsUnderway, 0);
+    await db.exec(`UPDATE rent_buddy_bookings SET status='${status}' WHERE id='${id}'`);
+    const found = await report(s);
+    assert.deepEqual([found.nextAction, found.reasons, found.evidence.bookingsUnderway], ['review_and_execute', ['bookings_underway', 'records_not_checked'], 1]);
+    assert.match(found.decisionNeeded!, /disappear with the account, for the Buddy as well/);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s);
   });
   it('a restarted provider remembers everything it did', async () => {
     const s = await subject(); assert.equal(ok(await replay(s)), 1);

@@ -182,10 +182,16 @@ describe("account deletion — intel_evidence media objects", () => {
     );
 
     // The bucket comes from the reference, not from a default: these two went to
-    // post-media because that is what the key said.
+    // post-media because that is what the key said. The upload wrote copies that
+    // no reference names, and they go with it.
     assert.deepEqual(removedIn(c, POST_MEDIA_BUCKET).sort(), [
+      `${USER_ID}/1756600000000.feed.jpg`,
       `${USER_ID}/1756600000000.jpg`,
+      `${USER_ID}/1756600000000.thumb.jpg`,
+      `${USER_ID}/1756600000001.feed.jpg`,
       `${USER_ID}/1756600000001.mp4`,
+      `${USER_ID}/1756600000001.mp4.poster.jpg`,
+      `${USER_ID}/1756600000001.thumb.jpg`,
     ]);
 
     // And the step reports what it found, so a receipt can show it.

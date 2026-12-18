@@ -90,8 +90,10 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,user_id,'USD',100,1,0 FROM user_deletion_requests;`);
     assert.deepEqual([found.verdict, found.open_deletions_with_unread_records], ['review_receipts', { trail_trip_funding: 1 }]);
   });
+  /** 4397 gives the service role this one read. A target without it is the case here. */
+  const BEFORE_4397 = 'REVOKE SELECT (buddy) ON public.rab_rescue_responses FROM service_role;';
   it('flags an open Buddy profile even with zero rescue replies when the worker cannot check the hold', () => {
-    const owner = `${row('pending')} INSERT INTO public.rent_buddy_profiles(user_id,city)
+    const owner = `${BEFORE_4397} ${row('pending')} INSERT INTO public.rent_buddy_profiles(user_id,city)
       SELECT user_id,'SYNTHETIC' FROM public.user_deletion_requests WHERE status='pending';`;
     const found = check(owner);
     assert.equal(found.verdict, 'review_receipts');
@@ -107,7 +109,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
   });
   it('counts only open Buddy owners and keeps retired objects blocking even when there are unread holds', () => {
     const world = [
-      row('pending'), row('failed', { retry_count: '1' }), row('executing', claimed("'infinity'")),
+      BEFORE_4397, row('pending'), row('failed', { retry_count: '1' }), row('executing', claimed("'infinity'")),
       row('executed'), "INSERT INTO public.rent_buddy_profiles(user_id,city) SELECT user_id,'SYNTHETIC' FROM public.user_deletion_requests;",
       'ALTER TABLE public.user_deletion_requests ADD COLUMN auth_check_after timestamptz;',
     ].join('\n');
