@@ -193,7 +193,7 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   const files: Set<string> = requiredDatabaseTestFiles(scripts, workflow, db, race);
   // The 14 paid-change and settlement suites joined the original 10 database
   // suites. Three mixed and retired replacement suites also require PostgreSQL.
-  // Nine additional recovery suites must survive renames and merges.
+  // Ten additional recovery suites must survive renames and merges.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
   assert.equal(databaseFiles.length, 37);
