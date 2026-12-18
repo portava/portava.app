@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-18.2";
+export const DELETION_WORKER_VERSION = "2026-12-18.3";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -489,7 +489,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
     if (readiness.error || readiness.data !== true) return refused('Permanent deletion reconciliation schema is unavailable');
   } catch { return refused('Permanent deletion reconciliation schema is unavailable'); }
-  const token = randomUUID();
+  const hold = await accountErasureHold(sc, userId); if (hold) return refused(hold); const token = randomUUID();
   let claim: { requestId: string; token: string };
   try {
     const { data, error } = await sc.rpc('claim_account_permanent_deletion', { p_actor: opts.actorId, p_user: userId, p_generation: opts.generation, p_token: token, p_reason: opts.reason, p_protocol: 1 });
@@ -498,7 +498,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   } catch { return refused(await releaseUnstartedClaim(sc, userId, token, opts)); }
   // Never release an uncertain execution for automatic retry. A thrown operation
   // leaves its existing claim visible for reconciliation, and recovery closed.
-  const outcome = await executeAccountDeletionSteps(sc, userId, opts, token, claim.requestId, await uncountedAttemptWarnings(sc, claim.requestId));
+  const inherited = await earlierAttemptCaveats(sc, claim.requestId), outcome = await executeAccountDeletionSteps(sc, userId, opts, token, claim.requestId, inherited);
   try {
     // A confirmed pre-dispatch failure and its partial counts must commit
     // together. A prepared or uncertain Auth dispatch stays held by 4043.
@@ -507,7 +507,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
       ...(!outcome.ok && {
         p_actor: opts.actorId, p_generation: opts.generation,
         p_deleted: remainingDeletionCounts(outcome.deletedCounts), p_tombstoned: remainingDeletionCounts(outcome.tombstonedCounts),
-        p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
+        p_policy: DELETION_POLICY_VERSION, p_worker: receiptStamp(DELETION_WORKER_VERSION, inherited, outcome),
       }),
     });
     if (finishError || finished !== true) throw new Error('Execution receipt not confirmed');
@@ -522,7 +522,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
 export async function reconcileAccountDeletion(sc: any, requestId: string,
   opts: { actorId: string | null; generation: string; reason: string },
 ): Promise<{ ok: true; completed: true; alreadyCompleted: boolean } | { ok: false; error: string }> {
-  try {
+  try { const present = await identityNotYetRemoved(sc, requestId); if (present) return { ok: false, error: present };
     const { data, error } = await sc.rpc('settle_account_auth_deletion', {
       p_actor: opts.actorId, p_request: requestId, p_generation: opts.generation, p_reason: opts.reason,
     });
@@ -550,16 +550,16 @@ async function executeAccountDeletionSteps(
   userId: string,
   opts: ExecuteOptions,
   executionToken?: string,
-  deletionRequestId?: string, warnings: string[] = [],
+  deletionRequestId?: string, inherited: readonly ReceiptCaveat[] = [],
 ): Promise<DeletionOutcome> {
   const executedAt = new Date().toISOString();
-  // `warnings` starts with what is already known about an earlier attempt.
+  const warnings = caveatWarnings(inherited); // starts with what is already known about an earlier attempt
   const steps: DeletionStepResult[] = [];
   const tombstonedCounts: Record<string, number> = {};
   const deletedCounts: Record<string, number> = {};
   const receipt = opts.contentOnly ? undefined : {
     p_request: deletionRequestId!, p_token: executionToken!, p_admin: opts.actorId!,
-    p_generation: opts.generation!, p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
+    p_generation: opts.generation!, p_policy: DELETION_POLICY_VERSION, get p_worker() { return receiptStamp(DELETION_WORKER_VERSION, inherited, { steps, warnings }); },
   };
   if (receipt) {
     const eventsOk = await step(steps, 'erase_account_media_events', async () => {
@@ -1097,7 +1097,7 @@ async function executeAccountDeletionSteps(
   // carries them to the caller.
   let providerErasureRefs: string[] = [];
   const provErasureOk = await step(steps, "request_provider_verification_deletion", async () => {
-    const r = await requestProviderDeletionForUser(sc, userId);
+    const r = await requestProviderDeletionForUser(sc, userId, undefined, receipt && identityRedactionJournal(sc, userId, receipt)).catch((err) => { providerErasureRefs = unresolvedReferences(err); throw err; });
     providerErasureRefs = r.refs;
     return r.requested;
   });
@@ -1630,14 +1630,24 @@ async function executeAccountDeletionSteps(
 
   if (!accountStateOk) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
 
+  // 0071 refuses to delete a default Saved collection so nobody removes one by
+  // accident. It refuses the identity cascade too, after everything else is gone.
+  // Unset the flag, as the guard itself instructs, and the cascade takes the row.
+  const collectionOk = await step(steps, "release_default_collection", async () => {
+    must(await sc.from("collections").update({ is_default: false }).eq("owner_id", userId).eq("is_default", true), "release default collection");
+  });
+  if (!collectionOk) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
   // acknowledgement leaves this receipt executing; neither a clock nor retry
   // may authorize another Auth write.
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
+    const held = await accountErasureHold(sc, userId);
+    if (held) throw new Error(held);
     const result = must(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
       p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: remainingDeletionCounts(tombstonedCounts),
-      p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
+      p_policy: DELETION_POLICY_VERSION, p_worker: receipt!.p_worker,
     }), 'prepare auth deletion');
     if (result.data !== true) throw new Error('Auth dispatch was not newly authorized; reconcile the existing receipt');
   });
@@ -1802,22 +1812,20 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 
 // ── Claims and receipts left by an attempt that never reported (2026-12-18) ──
 // Appended at the foot so no cited line moves.
+import { caveatWarnings, earlierCounts, inheritedCaveats, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
+import { identityRedactionJournal } from './identityRedactionJournal.js';
+import { accountErasureHold } from './erasureHolds.js';
+import { unresolvedReferences } from '../identityVerification/providerErasure.js';
 
-/** The earlier attempt ended before any worker recorded its counts: either it
- * predates the partial receipt writer, or the request is a legacy one whose old
- * executor could erase while still pending (4040). `{}` there means unknown. */
-function hasUncountedAttempt(row: any): boolean {
-  return !row?.worker_version && (Number(row?.retry_count ?? 0) > 0 || row?.recovery_verified === false);
-}
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified';
 
-async function uncountedAttemptWarnings(sc: any, requestId: string): Promise<string[]> {
-  let unknown = true;
+/** What the receipt says earlier attempts left open. Every receipt this attempt
+ * writes carries it on. An unreadable receipt is unknown, never clean. */
+async function earlierAttemptCaveats(sc: any, requestId: string): Promise<ReceiptCaveat[]> {
   try {
     const { data, error } = await sc.from('user_deletion_requests').select(CLAIM_EVIDENCE).eq('deletion_request_id', requestId).maybeSingle();
-    unknown = !!error || !data || hasUncountedAttempt(data);
-  } catch { /* unreadable evidence is unknown, never zero */ }
-  return unknown ? ['Removals made by an earlier attempt are unknown; the receipt totals cover recorded attempts only'] : [];
+    return inheritedCaveats(error ? null : data);
+  } catch { return inheritedCaveats(null); }
 }
 
 /** The claim's reply was lost or malformed. If the claim committed, the request
@@ -1833,13 +1841,29 @@ async function releaseUnstartedClaim(sc: any, userId: string, token: string, opt
     if (error || !row) return held;
     const released = await sc.rpc('finish_account_deletion_attempt', {
       p_request: row.deletion_request_id, p_token: token, p_success: false,
-      // Stamping a worker version would hide that an earlier attempt is uncounted.
-      ...(!hasUncountedAttempt(row) && {
+      // Leave the receipt alone when an earlier attempt is uncounted: this call
+      // recorded nothing, and an unstamped row already reads as unknown.
+      ...(earlierCounts(row) === 'recorded' && {
         p_actor: opts.actorId, p_generation: opts.generation, p_deleted: {}, p_tombstoned: {},
-        p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
+        p_policy: DELETION_POLICY_VERSION, p_worker: receiptStamp(DELETION_WORKER_VERSION, inheritedCaveats(row), { steps: [], warnings: [] }),
       }),
     });
     return !released.error && released.data === true
       ? 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt' : held;
   } catch { return held; }
+}
+
+/** Settlement locks the receipt and then the identity. An Auth deletion still
+ * cascading holds the identity and then needs the receipt, so settling during it
+ * deadlocks, and PostgreSQL cancels the Auth deletion that is never sent again.
+ * Asking about the identity first, in its own transaction, waits for that
+ * deletion instead. Settlement still decides; this only says "not yet". */
+async function identityNotYetRemoved(sc: any, requestId: string): Promise<string | null> {
+  const unavailable = 'Deletion outcome unavailable; keep the existing claim';
+  const { data: row, error } = await sc.from('user_deletion_requests').select('status, execution_subject_id').eq('deletion_request_id', requestId).maybeSingle();
+  if (error) return unavailable;
+  if (row?.status !== 'executing' || !row.execution_subject_id) return null;
+  const identity = await sc.rpc('lock_recoverable_account_identity', { p_user: row.execution_subject_id });
+  if (identity.error || typeof identity.data !== 'boolean') return unavailable;
+  return identity.data ? 'auth_deletion_unsettled' : null;
 }

@@ -57,7 +57,7 @@ function fakeClient(fx: Fixture) {
       order() { return api; },
       limit() { return api; },
       select() { return api; },
-      maybeSingle: async () => ({ data: null, error: null }),
+      maybeSingle: async () => ({ data: (rows[table] ?? []).find(row => Object.entries(eq).every(([col, value]) => row[col] === value)) ?? null, error: null }),
       then(resolve: (v: any) => void) {
         if (op === "delete") deletes.push({ table, eq });
         if (op === "update") updates.push({ table, values, eq });
