@@ -2866,9 +2866,9 @@ The only caller is still the GPS hidden-gem verify-visit route. The complete pat
 | `hidden_gems_passport_enabled` | Passport side effect, before calling the Place-stamp writer | ON |
 | `passport_place_stamps_enabled` | Place-stamp service, before protected-zone and stamp reads | OFF |
 
-The route gates are at `artifacts/api-server/src/routes/hiddenGems.ts:958#if (!await isFlagEnabled(sc, "hidden_gems_enabled"))`,
-`artifacts/api-server/src/routes/hiddenGems.ts:961#if (!await isFlagEnabled(sc,` and
-`artifacts/api-server/src/routes/hiddenGems.ts:984#.from("feature_flags").select("enabled")`; the last gate is in
+The route gates are at `artifacts/api-server/src/routes/hiddenGems.ts:963#if (!await isFlagEnabled(sc, "hidden_gems_enabled"))`,
+`artifacts/api-server/src/routes/hiddenGems.ts:966#if (!await isFlagEnabled(sc,` and
+`artifacts/api-server/src/routes/hiddenGems.ts:989#.from("feature_flags").select("enabled")`; the last gate is in
 `artifacts/api-server/src/services/passport/PlaceStampService.ts:72#export async function awardPlaceStampForCheckin(`.
 The ON entries above are existing repository policy, not requests to flip additional flags.
 

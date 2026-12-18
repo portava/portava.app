@@ -3275,7 +3275,7 @@ there) nor routed anywhere (feasibility is declared unverified, by design).
 
 ### 26.13 CG-01 — the client consumes the shared layer's starters
 
-The server's set is the one set: `artifacts/api-server/src/lib/inputAssistance/projection.ts:325#export const COMPASS_STARTER_SET` (nine),
+The server's set is the one set: `artifacts/api-server/src/lib/inputAssistance/projection.ts:332#export const COMPASS_STARTER_SET` (nine),
 served through the ordinary gateway at zero characters, each row carrying its `starterId`. The
 client's own list and builder are gone; `travel-buddy-standalone/src/platform/input-assistance/compass/compassPrompt.ts:33#export function startersFromSuggestions`
 adapts served rows to chips and the screen reads them through the shared hook
@@ -3745,7 +3745,7 @@ gates; **Recent nudges** lists it, and **Check now** runs a check on demand.
   asks on sign-in, on return to the foreground (≥ 10 min apart) and when the resolved location moves to
   another ~1 km cell or city (≥ 2 min apart); it is mounted beside the geofence monitor
   (`travel-buddy-standalone/app/(tabs)/_layout.tsx:380#useGeofenceMonitor(); useSenseAutoCheck(`).
-- `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:38#export function SenseNudgesPanel(` in the Sense section
+- `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:42#export function SenseNudgesPanel(` in the Sense section
   (`travel-buddy-standalone/app/compass-preferences.tsx:238#<SenseNudgesPanel />`): **Check now** says what was
   delivered and held back and why — never "nothing to nudge you about" — and **Recent nudges** opens
   each nudge's surface. A failed Sense settings read is now said with Try again instead of an
@@ -4063,9 +4063,9 @@ PUT is the same class of defect and was closed with it.
 - `runSenseCheck` reads `failedSources` on a 200 and on a 503 — `liveRequest` now keeps a 5xx body
   (`travel-buddy-standalone/src/features/live/liveApi.ts:81#body: parsed ?? null`, `travel-buddy-standalone/src/features/live/senseNudges.ts:57#failedSources: named`).
 - **Check now**: a partial 200 shows `Some checks couldn't run: … Nothing from them is included above — this is not everything.`
-  beside what was delivered (`travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:78#sense-check-partial`, words from
+  beside what was delivered (`travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:128#sense-check-partial`, words from
   `travel-buddy-standalone/src/features/live/senseNudges.ts:117#export const SENSE_SOURCE_WORDS`). A 503 is an error that names the checks, with
-  **Try again** (`travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:87#sense-check-retry`); it is never "nothing to nudge you about".
+  **Try again** (`travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:137#sense-check-retry`); it is never "nothing to nudge you about".
 - **Recent nudges**: verified, not changed — its 503 is already `unavailable` with Try again, pinned by §29.4's `senseNudges.component.test.tsx`.
 - **Auto-checks** never record a partial or failed check as clean (`travel-buddy-standalone/src/features/live/senseNudges.ts:143#export function senseCheckIsClean(`):
   after one, the next trigger may ask again after `travel-buddy-standalone/src/features/live/useSenseAutoCheck.ts:88#SENSE_RETRY_MIN_INTERVAL_MS = 60_000`
