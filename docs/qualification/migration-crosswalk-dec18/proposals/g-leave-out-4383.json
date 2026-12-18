@@ -1,0 +1,16 @@
+{
+  "_what": "PROPOSAL G, not in force: one entry for artifacts/api-server/src/migrations/ORDER_OVERRIDES.json, for decision D1 = \"PR 827's boundaries stand\". plan-merged-tree.mjs tests it. Without it the planner refuses every pending file while 4383 and a PR 827 withdrawal are both known. Remove the entry to undo it, before 4383 has been recorded anywhere.",
+  "overrides": [
+    {
+      "skip": "4383_restore_service_grants.sql",
+      "superseded_by": [
+        "2093_discovery_shadow_serves_grants.sql",
+        "2920_creator_attributions.sql",
+        "3376_discovery_recommendations_per_request.sql",
+        "3486_trail_moderation_audit.sql"
+      ],
+      "why": "4383 repeats four service_role privileges that 2093, 2920, 3376 and 3486 already grant. They are absent only where PR 827's 4053, 4059, 4075 and 4076 removed them on purpose, so there 4383 undoes a decision and everywhere else it changes nothing.",
+      "evidence": "Disposable replays on PostgreSQL 16 and 17 (docs/qualification/migration-crosswalk-dec18): 4383 changes 0 catalog facts after the release history alone and exactly those four grants in every order that runs it after PR 827's files. Nothing later depends on it."
+    }
+  ]
+}

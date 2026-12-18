@@ -52,6 +52,26 @@ it('sends only the chosen scope and resolves a lost reply from the current revie
   expect(write()).toHaveLength(1);
   expect(write()[0]?.[1]?.body).toEqual({action:'approve_attendance',expected:1,version,generation:3,quote});
 });
+it('keeps the payment warning after withdrawing shared constraints and refreshing the review', async () => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:true}))
+    .mockResolvedValueOnce(ok({withdrawn:false, constraints_withdrawn:true, payment:'capture_started', revision:2}))
+    .mockResolvedValueOnce(ok({...head, facts_shared:false, revision:2}));
+  await open(); await tap('Withdraw my shared constraints and approval');
+  expect(await screen.findByText(/A payment is still processing and may go through/)).toBeTruthy();
+  await waitFor(() => expect(call).toHaveBeenCalledTimes(4));
+  expect(screen.getByText(/Your shared constraints were withdrawn/)).toBeTruthy();
+  expect(screen.queryByText('Share approval withdrawn')).toBeNull();
+  expect(write()).toHaveLength(1);
+});
+it('does not confirm a contradictory withdrawal receipt when the follow-up read fails', async () => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head))
+    .mockResolvedValueOnce(ok({withdrawn:true, payment:'capture_started'}))
+    .mockRejectedValueOnce(new Error('offline'));
+  await open(); await tap('Withdraw my shared constraints and approval');
+  expect(await screen.findByText('Current Trail reviews could not be read.')).toBeTruthy();
+  expect(screen.getByText(/Withdrawal could not be confirmed/)).toBeTruthy();
+  expect(write()).toHaveLength(1);
+});
 it('reserves the approved whole party against the displayed version and quote',async()=>{
   const approved=ok({...head,payment_approved:true});
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(approved).mockResolvedValueOnce(ok({reserved:true})).mockResolvedValueOnce(approved);

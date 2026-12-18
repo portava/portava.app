@@ -1722,6 +1722,21 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       assert.deepEqual((await db.query('SELECT filename FROM schema_migration_ledger')).rows,[{filename:'4275_trail_review_parties.sql'}]);
       await db.exec(titleSql);
     }
+    const fenceSql=migration('4385_trail_capture_withdrawal_fence');
+    const fenced=()=>db.query(`SELECT pg_get_functiondef(oid) body,proacl::text FROM pg_proc
+      WHERE pronamespace='public'::regnamespace AND proname ~ '^trail_(fare|review_action|claim)' ORDER BY 1`);
+    const unfenced=(await fenced()).rows;
+    await db.exec(fenceSql);
+    if (!serviceKind) {
+      const installed=(await fenced()).rows;
+      assert.notDeepEqual(installed,unfenced);
+      await assert.rejects(db.exec(fenceSql),/already installed/);
+      await db.exec('ROLLBACK');
+      await db.exec(readFileSync(join(SRC,'../../../db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql'),'utf8'));
+      assert.deepEqual((await fenced()).rows,unfenced);
+      await db.exec(fenceSql);
+      assert.deepEqual((await fenced()).rows,installed);
+    }
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
       INSERT INTO event_menu_evidence_actors VALUES ('${VIEWER}',true);
