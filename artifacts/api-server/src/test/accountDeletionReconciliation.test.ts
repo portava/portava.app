@@ -280,10 +280,11 @@ describe('schema holds', () => {
     const refused = (error: string, before: Row[] = []) => erasureHoldRefusal({ ok: false, steps: [...before, { error }] });
     assert.match(refused('erasure_held:ledger_records,report_evidence')!, /: ledger records, report evidence\. This attempt erased nothing\. An earlier attempt may/);
     assert.match(refused('erasure_hold_unreadable')!, /could not be read\. This attempt erased nothing\./);
+    assert.match(refused('earlier_evidence_unreadable')!, /earlier attempt could not confirm could not be read\. This attempt erased nothing\./);
     assert.match(refused('erasure_hold_not_permitted')!, /Trying again will not help/);
     assert.equal(refused('terminal_dispatch_unverified'), null);
     assert.equal(refused('erasure_held:ledger_records', [{}]), null, 'a later check, after content may be gone');
-    assert.match(erasureHoldRefusal({ ok: false, steps: [{ step: 'check_erasure_holds', error: 'erasure_held:ledger_records' }, { step: 'finalize_execution_claim', error: 'x' }] })!, /ledger records\..*still claimed.*reconciled\.$/);
+    assert.match(erasureHoldRefusal({ ok: false, steps: [{ step: 'check_erasure_holds', error: 'erasure_held:ledger_records' }, { step: 'finalize_execution_claim', error: 'x' }] })!, /ledger records\..*may still be held\. Read the reconciliation report before another attempt\.$/);
     assert.equal(erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: 'x' }, { step: 'finalize_execution_claim', error: 'x' }] }), null);
   });
 });

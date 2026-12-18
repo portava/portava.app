@@ -22,6 +22,7 @@ import pg from 'pg';
 import { DELETION_WORKER_VERSION, type DeletionOutcome, type reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
 import type { DeletionPhase, DeletionReconciliation, DeletionReconciliationResult } from '../../services/accountDeletion/DeletionReconciliation.js';
 import { REFUSING_REFERENCES, UNCHECKED_RECORDS } from '../../services/accountDeletion/erasureHolds.js';
+import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openErasureProviders, type ErasureProviders } from '../helpers/erasureProviders.js';
 import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
@@ -351,12 +352,19 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.deepEqual([released.status, released.worker_version], ['failed', `${DELETION_WORKER_VERSION}+storage-unconfirmed`]);
     assert.equal(ok(await replay(s)), 1); await assertComplete(s, `${DELETION_WORKER_VERSION}+storage-unconfirmed`);
   });
-  it('an earlier attempt that cannot be read is assumed to have confirmed nothing', async () => {
-    const s = await marked(), worker = await take(), read = (nth: number): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' });
-    const finished = await execute(worker, s, ...[1, 2].map(read)).result; give(worker);
-    assert.equal(finished!.ok, true, JSON.stringify(finished!.steps.filter(step => !step.ok)));
-    await assertComplete(s, `${DELETION_WORKER_VERSION}+earlier-counts-unknown.identity-copy-unconfirmed.identity-requests-unrecorded.storage-unconfirmed`);
-    assert.equal(providers.requests('vendor.redact', s.redaction).length, 0);
+  it('an attempt that cannot read what the earlier one left erases nothing, and loses nothing', async () => {
+    const unread = [1, 2, 3, 4].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' }));
+    // Readable again before the attempt closes: its mark survives. Never readable: every mark is assumed.
+    for (const [reads, mark, asked] of [[2, 'storage-unconfirmed', 1], [4, RECEIPT_CAVEATS.join('.'), 0]] as const) {
+      const s = await marked(), worker = await take(), before = await snapshot(s);
+      const stopped = await execute(worker, s, ...unread.slice(0, reads)).result; give(worker);
+      assert.deepEqual([stopped!.ok, stopped!.steps], [false, [{ step: 'read_earlier_attempt', ok: false, error: 'earlier_evidence_unreadable' }]]);
+      const after = await snapshot(s), row = await receipt(s);
+      assert.deepEqual([after.content, after.objects, after.sends], [before.content, before.objects, before.sends], 'nothing was erased or sent');
+      assert.deepEqual([row.status, row.worker_version], ['failed', `${DELETION_WORKER_VERSION}+${mark}`]);
+      assert.equal(ok(await replay(s)), 1); await assertComplete(s, `${DELETION_WORKER_VERSION}+${mark}`);
+      assert.equal(providers.requests('vendor.redact', s.redaction).length, asked);
+    }
   });
   it('a vendor refusal that a later attempt settles leaves no caveat', async () => {
     const s = await subject(), worker = await take();

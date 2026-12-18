@@ -22,6 +22,8 @@ import { logger } from '../../lib/logger.js';
 export const ERASURE_HELD = 'erasure_held';
 /** A read failed. It may work later. */
 export const ERASURE_HOLD_UNREADABLE = 'erasure_hold_unreadable';
+/** Not a hold: the stamp an earlier attempt left could not be read after the claim. */
+export const EARLIER_EVIDENCE_UNREADABLE = 'earlier_evidence_unreadable';
 /** The service role has no right to read it. Asking again changes nothing. */
 export const ERASURE_HOLD_FORBIDDEN = 'erasure_hold_not_permitted';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
@@ -163,9 +165,10 @@ export async function uncheckedRecords(sc: any): Promise<UncheckedRecord[]> {
 }
 
 const NOTHING_NOW = 'This attempt erased nothing. An earlier attempt may already have removed content; the reconciliation report says so.';
-const STILL_CLAIMED = 'The request could not be released afterwards, so it is still claimed. Another attempt is refused until that claim is reconciled.';
+const MAY_BE_CLAIMED = 'Its release could not be confirmed, so the request may still be held. Read the reconciliation report before another attempt.';
 const REFUSALS: Record<string, string> = {
   [ERASURE_HOLD_UNREADABLE]: `Records that could block this deletion could not be read. ${NOTHING_NOW}`,
+  [EARLIER_EVIDENCE_UNREADABLE]: `What an earlier attempt could not confirm could not be read. ${NOTHING_NOW}`,
   [ERASURE_HOLD_FORBIDDEN]: `This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision. ${NOTHING_NOW}`,
 };
 /** The words for an operator when an attempt stopped on a hold before its first removal. */
@@ -174,5 +177,5 @@ export function erasureHoldRefusal(outcome: { ok: boolean; steps: ReadonlyArray<
   if (outcome.ok) return null;
   const refusal = error.startsWith(`${ERASURE_HELD}:`)
     ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}. ${NOTHING_NOW}` : REFUSALS[error] ?? null;
-  return refusal && outcome.steps.some(({ step }) => step === 'finalize_execution_claim') ? `${refusal} ${STILL_CLAIMED}` : refusal;
+  return refusal && outcome.steps.some(({ step }) => step === 'finalize_execution_claim') ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
 }

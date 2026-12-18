@@ -498,7 +498,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   } catch { return refused(await releaseUnstartedClaim(sc, userId, token, opts)); }
   // Never release an uncertain execution for automatic retry. A thrown operation
   // leaves its existing claim visible for reconciliation, and recovery closed.
-  const inherited = await earlierAttemptCaveats(sc, claim.requestId), outcome = await executeAccountDeletionSteps(sc, userId, opts, token, claim.requestId, inherited);
+  const { inherited, outcome } = await runClaimedAttempt(sc, userId, opts, token, claim.requestId);
   try {
     // A confirmed pre-dispatch failure and its partial counts must commit
     // together. A prepared or uncertain Auth dispatch stays held by 4043.
@@ -1818,21 +1818,31 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 // Appended at the foot so no cited line moves.
 import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold, isAbsentTable, ownedIds } from './erasureHolds.js';
+import { accountErasureHold, EARLIER_EVIDENCE_UNREADABLE, isAbsentTable, ownedIds } from './erasureHolds.js';
 import { mustKeepReferences, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';
 
 /** What the receipt says earlier attempts left open. Every receipt this attempt
- * writes carries it on, so it asks twice. Unreadable is unknown, never clean. */
-async function earlierAttemptCaveats(sc: any, requestId: string): Promise<ReceiptCaveat[]> {
+ * writes carries it on, so it asks twice. No row is unknown, never clean; null is
+ * a read that failed. */
+async function earlierAttemptCaveats(sc: any, requestId: string): Promise<ReceiptCaveat[] | null> {
   for (let tries = 0; tries < 2; tries++) {
     try {
       const { data, error } = await sc.from('user_deletion_requests').select(CLAIM_EVIDENCE).eq('deletion_request_id', requestId).maybeSingle();
-      if (!error && data) return inheritedCaveats(data);
-    } catch { /* asked once more, then unknown */ }
+      if (!error) return inheritedCaveats(data ?? null);
+    } catch { /* asked once more, then unreadable */ }
   }
-  return inheritedCaveats(null);
+  return null;
+}
+
+/** Without the earlier evidence nothing is erased. The claim left that stamp in
+ * place, so it is read once more before this attempt writes its own over it. */
+async function runClaimedAttempt(sc: any, userId: string, opts: ExecuteOptions, token: string, requestId: string): Promise<{ inherited: ReceiptCaveat[]; outcome: DeletionOutcome }> {
+  const evidence = await earlierAttemptCaveats(sc, requestId);
+  if (evidence) return { inherited: evidence, outcome: await executeAccountDeletionSteps(sc, userId, opts, token, requestId, evidence) };
+  return { inherited: await earlierAttemptCaveats(sc, requestId) ?? inheritedCaveats(null), outcome: { ok: false, userId, executedAt: new Date().toISOString(),
+    steps: [{ step: 'read_earlier_attempt', ok: false, error: EARLIER_EVIDENCE_UNREADABLE }], warnings: [], deletedCounts: {}, tombstonedCounts: {} } };
 }
 
 /** Holds are read before the claim, just after it, and before the identity goes.
