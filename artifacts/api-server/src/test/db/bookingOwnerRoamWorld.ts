@@ -23,6 +23,8 @@ type Json = Record<string, any>;
 type Store = Parameters<typeof runRoamCoordinator>[0];
 export type RoamWorld = Awaited<ReturnType<typeof roamWorld>>;
 export type Stop = Awaited<ReturnType<RoamWorld["stop"]>>;
+/** What a worker needs to know of a stop. Named apart from Stop, whose type is inferred from this module's own return. */
+type Dispatch = { principal: string; link: string };
 
 /** Thirty seconds pass: the lease of whoever claimed this job is due. */
 const LEASE_DUE = "UPDATE public.roam_core_jobs SET due=clock_timestamp()-interval '1 second' WHERE operation=$1 AND state='queued'";
@@ -143,7 +145,7 @@ export async function roamWorld(w: World) {
 
   type Call = { fn: string; args: Record<string, any>; data: any };
   /** The same worker as a separate operating-system process (bookingOwnerRoamWorkerProcess.ts). */
-  function workerProcess(s: Stop, stop = "") {
+  function workerProcess(s: Dispatch, stop = "") {
     const child = fork(fileURLToPath(new URL("./bookingOwnerRoamWorkerProcess.ts", import.meta.url)), [], { execArgv: ["--import", "tsx/esm"],
       env: { ...process.env, BOOKING_OWNER_DB: w.url, BOOKING_OWNER_BASE: endpoint.base, BOOKING_OWNER_PRINCIPAL: s.principal, BOOKING_OWNER_STOP: stop } });
     const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => child.on("exit", (code, signal) => done({ code, signal })));
@@ -157,7 +159,7 @@ export async function roamWorld(w: World) {
       async kill() { child.kill("SIGKILL"); assert.deepEqual(await exited, { code: null, signal: "SIGKILL" }); } };
   }
   /** A worker process killed at a Core call: `before` it was sent, or `after` it committed and before the next line ran. */
-  async function killedAt(s: Stop, fn: string, when: "before" | "after") {
+  async function killedAt(s: Dispatch, fn: string, when: "before" | "after") {
     const p = workerProcess(s, `${fn}:${when}`);
     const at = await p.told;
     assert.equal(at.stopped, `${when} ${fn}`, JSON.stringify(at));
@@ -169,7 +171,7 @@ export async function roamWorld(w: World) {
    * owner has the request and has not started it; it then runs to its commit
    * and answers a socket nobody holds.
    */
-  async function killedDuring(s: Stop, action: "reserve" | "execute") {
+  async function killedDuring(s: Dispatch, action: "reserve" | "execute") {
     let open!: () => void;
     const held = ownerFault(s.link, action, { hold: new Promise<void>((r) => { open = r; }) });
     const before = ownerCalls(s.link, action).length;
