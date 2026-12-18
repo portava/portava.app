@@ -247,7 +247,7 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
     const refused = psql(`${body}\nROLLBACK;`, { single: true });
     assert.notEqual(refused.status, 0);
     assert.match(refused.stderr, /ROLLBACK REFUSED \(4344\): 1 accepted loss\(es\) not booked/);
-    const out = exec(`DELETE FROM public.rent_buddy_booking_payments WHERE id IN (SELECT payment_id FROM public.rab_dispute_findings() WHERE finding='loss_not_booked');
+    const out = exec(`DELETE FROM public.rent_buddy_booking_payments WHERE id IN (SELECT payment_id FROM public.rab_dispute_findings() WHERE finding IN ('loss_not_booked','outcome_changed','amount_changed','currency_differs','reopened_after_close','exceeds_charge','state_moved'));
       ${body}
       SELECT count(*) FROM pg_constraint WHERE conname IN ('rbbp_dispute_state','rbbp_dispute_evidence_shape');
       SELECT count(*) FROM pg_proc WHERE proname LIKE 'rab\\_dispute\\_%' OR proname IN

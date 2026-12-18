@@ -184,6 +184,9 @@ describe("HTTP refusals", () => {
     assert.equal(r.status, 403);
     const p = await call("POST", "/api/admin/rent-a-buddy/payouts/plan", "t-traveler", { period: "2026-07" });
     assert.equal(p.status, 403);
+    const path = "/api/admin/rent-a-buddy/payouts/0ea7f5d4-62bc-4a51-948a-52237592fbd6/resolve-payout";
+    assert.equal((await call("POST", path, "t-traveler", { actor: "admin-1" })).status, 403);
+    assert.equal((await call("POST", path, "t-admin", { outcome: "unknown" })).status, 400);
     const ok = await call("POST", "/api/admin/rent-a-buddy/payouts/plan", "t-admin", { period: "2026-07" });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
   });

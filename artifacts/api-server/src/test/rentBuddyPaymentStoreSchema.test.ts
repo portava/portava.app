@@ -40,6 +40,10 @@ function columnsOf(sql: string, table: string): Set<string> {
     const name = /^([a-z_][a-z0-9_]*)\s/.exec(t)?.[1];
     if (name) cols.add(name);
   }
+  if (table === T_PAYOUTS) {
+    const alter = readFileSync(join(here, "../migrations/4386_rab_payout_balance.sql"), "utf8");
+    for (const match of alter.matchAll(/ADD COLUMN (\w+)/g)) cols.add(match[1]!);
+  }
   return cols;
 }
 
@@ -66,7 +70,7 @@ describe("every column the store names exists", () => {
     [T_REFUNDS, REFUND_COLUMNS, refundRow],
     [T_PAYOUTS, PAYOUT_COLUMNS, payoutRow],
   ] as const) {
-    it(`${table}: every selected column, and every column a write produces, is in 3931`, () => {
+    it(`${table}: every selected column, and every column a write produces, is in the migrated schema`, () => {
       const cols = columnsOf(migration, table);
       for (const c of list(select)) assert.ok(cols.has(c), `${table}.${c} (select)`);
       if (row) {
@@ -148,7 +152,7 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
   });
 
-  it("every column a 3931 write or read names, as the extractor sees it, is a 3931 column (or 4344's dispute evidence)", () => {
+  it("every column a 3931 write or read names, as the extractor sees it, exists after 3931, 4344 and 4386", () => {
     const m4344 = readFileSync(join(here, "../migrations/4344_rab_payment_dispute_evidence.sql"), "utf8");
     for (const s of sites) {
       if (![T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS].includes(s.table)) continue;
@@ -158,7 +162,7 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     }
   });
 
-  it("4344's dispute evidence is read and written by the dispute path alone, so a worker ahead of 4344 fails nothing else", () => {
+  it("4344 dispute evidence stays separate from ordinary payment reads and writes", () => {
     assert.ok(!list(PAYMENT_COLUMNS).includes("disputes"), "not in the payment select every path uses");
     const full = new Proxy({}, { get: (_t, p) => (p === "amount" ? { amountMinor: 1, currency: "USD" } : p === "components" ? { serviceMinor: 1, payerFeeMinor: 0, tipMinor: 0, taxMinor: 0 } : p === "platformFee" ? { commissionMinor: 0, payerFeeMinor: 0, taxMinor: 0 } : p === "taxCalculationRefs" || p === "bookingPaymentIds" ? [] : "x") });
     assert.ok(!Object.keys(paymentRow(full as never)).includes("disputes"), "not in the payment row every write uses (a FULL record, as above)");

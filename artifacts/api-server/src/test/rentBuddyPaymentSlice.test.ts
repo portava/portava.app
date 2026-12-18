@@ -31,7 +31,7 @@ import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps
 import { quoteBookingPayment, startBookingCheckout, confirmBookingPayment } from "../services/payments/bookingPayments/checkout.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { requestBookingRefund, settleReviewedSegment } from "../services/payments/bookingPayments/refunds.js";
-import { planMonthlyPayouts, executePlannedPayouts, holdOrReleasePayout } from "../services/payments/bookingPayments/payouts.js";
+import { resolvePayout, planMonthlyPayouts, executePlannedPayouts, holdOrReleasePayout } from "../services/payments/bookingPayments/payouts.js";
 import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { createMemoryStore, createMemoryLedger, partyIdFor, type MemoryStore, type MemoryLedger } from "./helpers/memoryBookingPayments.js";
 import type { BookingForPayment } from "../services/payments/bookingPayments/model.js";
@@ -998,6 +998,73 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     return String(rows(plan.body["report"])[0].payoutId);
   }
 
+  for (const outcome of ["paid", "failed"] as const) {
+    it(`resolve-payout ${outcome} requires evidence, records the operator and settles once`, async () => {
+      const payoutId = await plannedPayout();
+      answering(async () => noAnswer("provider_unreachable"));
+      await runOnce(payoutId);
+      const input = { outcome, reference: "po_verified", reason: "Provider settlement statement" };
+      const resolve = () => resolvePayout(w.deps, payoutId, ADMIN, input);
+      assert.equal((await resolve()).httpStatus, 409);
+      hoursPass(24);
+      assert.equal((await resolvePayout(w.deps, payoutId, ADMIN, { ...input, reason: "" })).httpStatus, 400);
+      assert.equal((await resolve()).httpStatus, 200);
+      const p = w.store.payouts.get(payoutId)!;
+      assert.deepEqual(p.resolution, { ...input, actor: ADMIN, at: w.clock.now.toISOString() });
+      hoursPass(1);
+      assert.equal((await resolve()).httpStatus, 200);
+      assert.equal((await resolvePayout(w.deps, payoutId, ADMIN, { ...input, reference: "other" })).httpStatus, 409);
+      assert.deepEqual(w.store.payouts.get(payoutId), p);
+      assert.equal([...w.store.payments.values()][0]!.payoutId, outcome === "paid" ? payoutId : null);
+      assert.equal([...w.ledger.postings.values()].filter(x => x.kind === "payout").length, outcome === "paid" ? 1 : 0);
+    });
+  }
+
+  it("a dispute on one of two planned charges leaves the other payable", async () => {
+    const first = await finalisedPayment();
+    const p = w.store.payments.get(first)!;
+    w.store.payments.set("second", { ...p, id: "second" });
+    const plan = await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08");
+    const id = String(rows(plan.body["report"])[0]!.payoutId);
+    assert.equal(w.store.payouts.get(id)?.amountMinor, 7200);
+    w.fake.control.openDispute(p.intentRef!, "fraudulent");
+    await deliverAll(w);
+    await executePlannedPayouts(w.deps, [id]);
+    assert.deepEqual([w.store.payouts.get(id)?.state, w.store.payouts.get(id)?.amountMinor], ["requested", 3600]);
+  });
+
+  it("a partial dispute after planning holds only the disputed amount", async () => {
+    const id = await plannedPayout();
+    const [p] = [...w.store.payments.values()];
+    w.store.payments.set(p!.id, { ...p!, state: "disputed" });
+    w.store.disputeEvidence.set(p!.id, { dp: { accepted: { state: "under_review", amountMinor: 500, currency: "USD", updatedAt: w.clock.now.toISOString() }, reconcile: null } });
+    await executePlannedPayouts(w.deps, [id]);
+    assert.deepEqual([w.store.payouts.get(id)!.state, w.store.payouts.get(id)!.amountMinor], ["requested", 3100]);
+  });
+
+  for (const state of ["in_transit", "paid"] as const) {
+    it(`loss while ${state} carries forward and offsets once across months`, async () => {
+      const id = await plannedPayout();
+      const p = [...w.store.payments.values()][0]!;
+      w.store.payouts.set(id, { ...w.store.payouts.get(id)!, state, payoutRef: "po_original" });
+      const d = w.fake.control.openDispute(p.intentRef!, "fraudulent");
+      w.fake.control.resolveDispute(d.disputeRef, "lost");
+      await deliverAll(w);
+      const add = (key: string) => w.store.payments.set(key, { ...p, id: key, payoutId: null });
+      const plan = async (period: string) => rows((await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, period)).body["report"])[0]!;
+      hoursPass(24 * 100);
+      add("next");
+      assert.equal((await plan("2026-09")).amountMinor, 0);
+      add("another");
+      const next = await plan("2026-10");
+      assert.equal(next.amountMinor, 2800);
+      const key = String(next.payoutId);
+      w.store.payouts.set(key, { ...w.store.payouts.get(key)!, state: "paid", payoutRef: "po_next" });
+      add("last");
+      assert.equal((await plan("2026-11")).amountMinor, 3600);
+    });
+  }
+
   it("planning never validates another provider's recipient or reserves its earnings", async () => {
     const paymentId = await finalisedPayment();
     const payment = w.store.payments.get(paymentId)!;
@@ -1242,7 +1309,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.deepEqual([kinds(sent), w.store.payouts.get(payoutId)!.state], [["refund"], "planned"]);
   });
 
-  it("Follow-up A: a payout worker that dies after saying it is leaving holds back every refund and hold, and the next worker pays it once", async () => {
+  it("Follow-up A: a payout worker that dies after saying it is leaving holds back every refund and hold, and the next worker cannot resend", async () => {
     const payoutId = await plannedPayout();
     const provider = w.deps.provider;
     void executePlannedPayouts({ ...w.deps, provider: { ...provider, requestPayout: () => new Promise<never>(() => {}) } }, [payoutId]);
@@ -1251,10 +1318,10 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     const refund = await part();
     const hold = await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN });
     assert.deepEqual([refund.httpStatus, refund.body["error"], w.store.refunds.size, hold.httpStatus, hold.body["error"]], [409, "prior_payout_review", 0, 409, "payout_outcome_unknown"]);
-    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "requested");
-    const { payoutRef } = w.store.payouts.get(payoutId)!;
-    for (let n = 0; n < 5 && w.store.payouts.get(payoutId)!.state !== "paid"; n++) { w.fake.control.advancePayout(payoutRef!); await deliverAll(w); }
-    assert.deepEqual([kinds(sent), w.fake.control.balances().paidOut], [["payout"], { USD: 3600 }]);
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "outcome_unknown");
+    assert.deepEqual(kinds(sent), []);
+
+
   });
 
   it("Follow-up A: a held payout is not leaving, so a refund goes; released, the payout waits for the refund and is never sent at its old amount", async () => {
@@ -1305,7 +1372,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     });
   }
 
-  it("Follow-up B: an uncertain payout is reconciled by running it again; the provider's own receipt is kept and the month is paid once", async () => {
+  it("Follow-up B: an uncertain payout is reconciled by signed events; the provider's own receipt is kept and the month is paid once", async () => {
     const payoutId = await plannedPayout();
     const provider = w.deps.provider, answered = w.deps;
     let accepted = "";
@@ -1319,7 +1386,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     const before = structuredClone(w.store.payouts.get(payoutId));
     const hold = await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN });
     assert.deepEqual([hold.httpStatus, hold.body["error"], w.store.payouts.get(payoutId)], [409, "payout_outcome_unknown", before]);
-    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "requested");
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "outcome_unknown");
+    await deliverAll(w);
     assert.deepEqual([w.store.payouts.get(payoutId)!.payoutRef, w.store.payouts.get(payoutId)!.failureCode], [accepted, null]);
     const late = await holdOrReleasePayout(w.deps, { payoutId, action: "hold", reason: "independent review", actorUserId: ADMIN });
     assert.deepEqual([late.httpStatus, late.body["error"]], [409, "payout_not_in_state"]);
@@ -1464,8 +1532,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     ["a refund that has landed", "payments_changed", async () => { assert.equal((await part()).httpStatus, 202); await deliverAll(w); }],
     ["a refund the books have not heard of", "refund_pending", async () => { assert.equal((await part()).httpStatus, 202); }],
     ["a refund whose reply was lost", "refund_pending", async () => { w.fake.control.script.failNextOperation("refundPayment", "provider_unreachable"); assert.equal((await part()).httpStatus, 503); }],
-    ["an open dispute", "payments_changed", async () => { w.fake.control.openDispute(charge().intentRef!, "fraudulent"); await deliverAll(w); }],
-    ["a lost dispute", "payments_changed", async () => { const d = w.fake.control.openDispute(charge().intentRef!, "fraudulent"); w.fake.control.resolveDispute(d.disputeRef, "lost"); await deliverAll(w); }],
+    ["an open dispute", "carried_forward", async () => { w.fake.control.openDispute(charge().intentRef!, "fraudulent"); await deliverAll(w); }],
+    ["a lost dispute", "carried_forward", async () => { const d = w.fake.control.openDispute(charge().intentRef!, "fraudulent"); w.fake.control.resolveDispute(d.disputeRef, "lost"); await deliverAll(w); }],
     ["a Finance review", "segment_settlement_review", async () => { w.store.bookings.set(BOOKING, { ...w.store.bookings.get(BOOKING)!, settlementHold: true }); }],
     ["a charge that belongs to another payout", "payments_changed", async () => { w.store.payments.set(charge().id, { ...charge(), payoutId: "another" }); }],
     ["payments that cannot be read", "payments_unreadable", async () => { w.store.failNext("listPaymentsForPayout"); }],
@@ -1483,7 +1551,10 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       const result = await executePlannedPayouts(w.deps, [payoutId]);
       assert.equal(rows(result.body["results"])[0].result, expected);
       assert.equal(requests, 0);
-      assert.deepEqual(w.store.payouts.get(payoutId), planned);
+      if (expected === "carried_forward") {
+        assert.equal(w.store.payouts.get(payoutId)?.state, "canceled");
+        assert.equal(charge().payoutId, null);
+      } else assert.deepEqual(w.store.payouts.get(payoutId), planned);
       assert.deepEqual(w.fake.control.balances().paidOut, paidOut);
     });
   }
@@ -1524,14 +1595,15 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     const provider = w.deps.provider, answered = w.deps;
     w.deps = { ...w.deps, provider: { ...provider, requestPayout: async (request) => { await provider.requestPayout(request); return { status: "unavailable", provider: provider.id, reason: "provider_unreachable", retriable: true, detail: "scripted" }; } } };
     const sent = await executePlannedPayouts(w.deps, [payoutId]);
-    assert.equal(rows(sent.body["results"])[0].result, "retry_later:provider_unreachable");
+    assert.equal(rows(sent.body["results"])[0].result, "outcome_unknown");
     w.deps = answered;
     const before = structuredClone([w.store.payouts.get(payoutId)!, charge(), w.fake.control.balances()]);
     const refused = await part();
     assert.deepEqual([refused.httpStatus, refused.body["error"], w.store.refunds.size], [409, "prior_payout_review", 0]);
     assert.deepEqual([w.store.payouts.get(payoutId)!, charge(), w.fake.control.balances()], before);
-    // The next worker asks with the same key, hears the first answer, and the month is paid once.
-    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0].result, "requested");
+    // The signed provider event binds the reference without another request.
+    assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0].result, "outcome_unknown");
+    await deliverAll(w);
     const { payoutRef } = w.store.payouts.get(payoutId)!;
     for (let n = 0; n < 5 && w.store.payouts.get(payoutId)!.state !== "paid"; n++) { w.fake.control.advancePayout(payoutRef!); await deliverAll(w); }
     assert.deepEqual([w.store.payouts.get(payoutId)!.state, w.store.payouts.get(payoutId)!.failureCode, w.fake.control.balances().paidOut], ["paid", null, { USD: 3600 }]);
@@ -1585,7 +1657,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     w.deps = { ...deps, provider: { ...provider, requestPayout: async (request) => { const answer = await provider.requestPayout(request); w.store.failNext("transitionPayout"); w.deps = deps; return answer; } } };
   }
 
-  it("a lost persistence response retries with the same payout key and never pays twice", async () => {
+  it("a lost persistence response keeps the same payout key and never pays twice", async () => {
     const payoutId = await plannedPayout();
     const key = w.store.payouts.get(payoutId)!.idempotencyKey;
     loseTheRecord();
@@ -1593,11 +1665,11 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.equal(rows(first.body["results"])[0].result, "write_failed");
     const balances = w.fake.control.balances();
     const retry = await executePlannedPayouts(w.deps, [payoutId]);
-    assert.equal(rows(retry.body["results"])[0].result, "requested");
+    assert.equal(rows(retry.body["results"])[0].result, "outcome_unknown");
     assert.equal(w.store.payouts.get(payoutId)!.idempotencyKey, key);
     assert.deepEqual(w.fake.control.balances(), balances);
     const again = await executePlannedPayouts(w.deps, [payoutId]);
-    assert.equal(rows(again.body["results"])[0].result, "skipped_requested");
+    assert.equal(rows(again.body["results"])[0].result, "outcome_unknown");
     assert.deepEqual(w.fake.control.balances(), balances);
   });
 
@@ -1615,24 +1687,24 @@ describe("payout eligibility is current and bound to the recorded provider", () 
   it("a payout that may have left says so with its result: the answer lost, and the answer not written down", async () => {
     let payoutId = await plannedPayout();
     answering(async (real) => { await real(); return noAnswer("provider_unreachable"); });
-    assert.deepEqual(await runOnce(payoutId), { payoutId, result: "retry_later:provider_unreachable", unresolved: "payout_outcome_unknown" });
+    assert.deepEqual(await runOnce(payoutId), { payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" });
     w = world();
     payoutId = await plannedPayout();
     loseTheRecord();
     assert.deepEqual(await runOnce(payoutId), { payoutId, result: "write_failed", unresolved: "payout_outcome_unknown" });
-    assert.deepEqual(await runOnce(payoutId), { payoutId, result: "requested" });
+    assert.deepEqual(await runOnce(payoutId), { payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" });
   });
 
-  it("asking again does not restart the day the provider keeps a request: lost at hour 0 and 20, it is not asked at hour 30", async () => {
+  it("an unanswered dispatch is never retried inside or outside the provider key lifetime", async () => {
     const payoutId = await plannedPayout();
     const seen = answering(async (real) => { await real(); return noAnswer("provider_unreachable"); });
-    const lost = { payoutId, result: "retry_later:provider_unreachable", unresolved: "payout_outcome_unknown" };
+    const lost = { payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" };
     assert.deepEqual(await runOnce(payoutId), lost);
     hoursPass(20);
-    assert.deepEqual(await runOnce(payoutId), lost);
+    assert.deepEqual(await runOnce(payoutId), { payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" });
     hoursPass(10);
     assert.deepEqual(await runOnce(payoutId), { payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" });
-    assert.equal(seen.requests, 2);
+    assert.equal(seen.requests, 1);
   });
 
   it("the write before the request failed: nothing was sent, and the result says what the row says", async () => {
@@ -1649,7 +1721,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       } } };
       assert.deepEqual([await runOnce(payoutId), seen.requests], [{ payoutId, result: "write_failed", ...(landed && { unresolved: "payout_outcome_unknown" }) }, 0]);
       hoursPass(landed ? 22 : 72);
-      assert.deepEqual([await runOnce(payoutId), seen.requests], [{ payoutId, result: "requested" }, 1]);
+      assert.deepEqual([await runOnce(payoutId), seen.requests], landed ? [{ payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" }, 0] : [{ payoutId, result: "requested" }, 1]);
     }
   });
 
@@ -1664,8 +1736,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.deepEqual([await runOnce(payoutId), first, seen.requests], [{ payoutId, result: "changed_concurrently" }, { payoutId, result: "requested" }, 1]);
   });
 
-  it("a worker that stopped after marking the payout leaves it open: asked within a day it is sent, after that it is not", async () => {
-    for (const [hours, result, requests] of [[22, "requested", 1], [24, "outcome_unknown", 0]] as const) {
+  it("a worker that stopped after marking the payout leaves it open: neither worker resends", async () => {
+    for (const [hours, result, requests] of [[22, "outcome_unknown", 0], [24, "outcome_unknown", 0]] as const) {
       w = world();
       const payoutId = await plannedPayout(), deps = w.deps;
       w.deps = { ...deps, provider: { ...deps.provider, requestPayout: () => Promise.reject(new Error("worker gone")) } };
@@ -1685,7 +1757,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.deepEqual(await runOnce(payoutId), { payoutId, result: "requested" });
   });
 
-  it("refused for its API key while another worker's request was taken: the payout is not recorded as failed and its charges stay in it", async () => {
+  it("only the dispatching worker can release a refused request", async () => {
     const payoutId = await plannedPayout(), refused = () => ({ status: "failed" as const, provider: w.deps.provider.id, reason: "provider_error" as const, retriable: false, detail: "scripted" });
     const tied = () => [...w.store.payments.values()].filter((p) => p.payoutId === payoutId).length;
     let other: unknown;
@@ -1695,8 +1767,9 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       return refused();
     });
     const open = { unresolved: "payout_outcome_unknown" };
-    assert.deepEqual([await runOnce(payoutId), other], [{ payoutId, result: "changed_concurrently", ...open }, { payoutId, result: "retry_later:provider_unreachable", ...open }]);
-    assert.deepEqual([w.store.payouts.get(payoutId)!.state, tied()], ["planned", 1]);
+    assert.deepEqual([await runOnce(payoutId), other], [{ payoutId, result: "failed:provider_error" }, { payoutId, result: "outcome_unknown", ...open }]);
+    assert.deepEqual([w.store.payouts.get(payoutId)!.state, tied()], ["failed", 0]);
+
     w = world();
     const alone = await plannedPayout();
     answering(async () => refused());
@@ -1743,7 +1816,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.deepEqual(await runOnce(payoutId), { payoutId, result: "skipped_paid" });
   });
 
-  it("a rate-limited request was never taken: the payout is unsent again, unless somebody else has asked since", async () => {
+  it("a rate-limited request was never taken: the payout is unsent again, and a concurrent worker cannot send it", async () => {
     let payoutId = await plannedPayout();
     answering(async (real, n) => n === 1 ? noAnswer("rate_limited") : real());
     assert.deepEqual([await runOnce(payoutId), w.store.payouts.get(payoutId)!.failureCode], [{ payoutId, result: "retry_later:rate_limited" }, null]);
@@ -1758,8 +1831,9 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       return noAnswer("provider_unreachable");
     });
     const first = await runOnce(payoutId);
-    assert.deepEqual([other, first, w.store.payouts.get(payoutId)!.failureCode], [{ payoutId, result: "retry_later:provider_unreachable", unresolved: "payout_outcome_unknown" },
-      { payoutId, result: "retry_later:rate_limited", unresolved: "payout_outcome_unknown" }, "no_answer_recorded"], "the other worker's payout did leave");
+    assert.deepEqual([other, first, w.store.payouts.get(payoutId)!.failureCode], [{ payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" },
+      { payoutId, result: "retry_later:rate_limited" }, null]);
+
   });
 
   it("asked again, no refusal says what became of the first request: the payout stays open and keeps its charges", async () => {
@@ -1767,8 +1841,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     const failed = (reason: "provider_error" | "idempotency_conflict" | "payout_rejected") => ({ status: "failed" as const, provider, reason, retriable: false, detail: "scripted" });
     const answers = [noAnswer("provider_unreachable"), failed("provider_error"), failed("idempotency_conflict"), failed("payout_rejected"), { status: "declined" as const, provider, reason: "insufficient_balance" as const, detail: "scripted", value: null }];
     answering(async (_real, n) => answers[n - 1]!);
-    for (const { reason } of answers) {
-      assert.deepEqual([await runOnce(payoutId), w.store.payouts.get(payoutId)!.state], [{ payoutId, result: `retry_later:${reason}`, unresolved: "payout_outcome_unknown" }, "planned"]);
+    for (let attempt = 0; attempt < answers.length; attempt++) {
+      assert.deepEqual([await runOnce(payoutId), w.store.payouts.get(payoutId)!.state], [{ payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" }, "planned"]);
     }
     assert.equal([...w.store.payments.values()].filter((p) => p.payoutId === payoutId).length, 1);
   });
@@ -1804,8 +1878,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       const provider = w.deps.provider;
       w.deps = { ...w.deps, provider: { ...provider, requestPayout: async (request) => { requests++; return provider.requestPayout(request); } } };
       const retry = await executePlannedPayouts(w.deps, [payoutId]);
-      assert.equal(rows(retry.body["results"])[0].result, revoked === "identity_removed" ? "identity_removed"
-        : revoked === "identity_revoked" ? "recipient_not_verified" : "recipient_payouts_not_enabled");
+      assert.equal(rows(retry.body["results"])[0].result, "outcome_unknown");
+
       w.fake.control.advancePayout(payoutRef);
       w.fake.control.advancePayout(payoutRef);
       const paid = w.fake.control.webhooks.deliver().find((entry) => JSON.parse(entry.rawBody).data.payout?.state === "paid")!;

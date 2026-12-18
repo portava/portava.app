@@ -276,17 +276,22 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     assert.match(refused.stderr, /ROLLBACK REFUSED \(4344\): 1 accepted loss\(es\) not booked in the journal/);
     assert.deepEqual([everything(), functions()], before_, "no row and no function changed");
     assert.equal((await processPaymentWebhook(f.deps, loss)).httpStatus, 200);
+    const blocked = psql(DOWN_4344);
+    assert.notEqual(blocked.status, 0);
+    assert.match(blocked.stderr, /contradictory dispute reports/);
+    exec(`UPDATE public.rent_buddy_booking_payments SET state='succeeded',
+      disputes=jsonb_set(disputes,'{dp_contradicted,reconcile}','null') WHERE id='${heldId}'`);
     const kept = rows(`SELECT id, state, disputes FROM public.rent_buddy_booking_payments ORDER BY id`), booked = scalar("SELECT md5(string_agg(to_jsonb(t)::text, '|' ORDER BY id)) FROM public.payment_transactions t");
     const done = psql(DOWN_4344);
     assert.equal(done.status, 0, done.stderr);
-    assert.match(done.stderr, /WARNING:  4344 rollback: left for a person, and not listed again until 4344 is back: loss_booked_then_reversed=1, outcome_changed=1/, "said, not hidden");
+    assert.match(done.stderr, /WARNING:  4344 rollback: left for a person, and not listed again until 4344 is back: loss_booked_then_reversed=1/, "said, not hidden");
     assert.equal(psql(DOWN_4344).status, 0, "twice");
     assert.deepEqual([rows(`SELECT id, state, disputes FROM public.rent_buddy_booking_payments ORDER BY id`), scalar("SELECT md5(string_agg(to_jsonb(t)::text, '|' ORDER BY id)) FROM public.payment_transactions t")], [kept, booked]);
     assert.equal(scalar("SELECT to_regprocedure('public.rab_dispute_findings()')::text"), null);
     assert.deepEqual([chargebacks(id).length, chargebacks(heldId).length], [1, 0]);
   });
 
-  it("L6 4347's rollback refuses over a loss still owed and over an unknown recorder; with the recovery run it goes, and counts what is held", async () => {
+  it("L6 4347's rollback refuses over a loss still owed and over an unknown recorder; conflicts and erased debt still block after recovery", async () => {
     // The fares of L4: one contradicted, one owed, one owed by an erased account, one still open.
     const before_ = [everything(), functions()];
     const refused = psql(DOWN_4347);
@@ -303,13 +308,13 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     assert.notEqual(unknown.status, 0);
     assert.match(unknown.stderr, /ROLLBACK REFUSED \(4347\): trail_record_fare_dispute is neither 4347's nor 4320's/);
     const reports = scalar("SELECT md5(string_agg(to_jsonb(d)::text, '|' ORDER BY d.dispute, d.state)) FROM public.trail_fare_disputes d");
-    const done = psql(DOWN_4347);
-    assert.equal(done.status, 0, done.stderr);
-    assert.match(done.stderr, /WARNING:  4347 rollback: held for a person, and not listed again until 4347 is back: conflicting_reports=1, loss_booked_then_reversed=1, owed_by_erased_account=1/);
-    assert.equal(psql(DOWN_4347).status, 0, "twice");
+    for (const filter of ["true", "dispute='dp_e'", "dispute='dp_h'"]) {
+      const check = psql(`BEGIN; DELETE FROM public.trail_fare_disputes WHERE NOT (${filter});
+        ${DOWN_4347.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "")} ROLLBACK;`);
+      assert.notEqual(check.status, 0);
+      assert.match(check.stderr, /conflicting reports or loss owed by erased account/);
+    }
     assert.equal(scalar("SELECT md5(string_agg(to_jsonb(d)::text, '|' ORDER BY d.dispute, d.state)) FROM public.trail_fare_disputes d"), reports);
-    const back = psql(UP_4347);
-    assert.equal(back.status, 0, back.stderr);
-    assert.deepEqual(rows("SELECT status FROM public.trail_fare_losses(NULL) ORDER BY 1"), [{ status: "conflicting_reports" }, { status: "owed" }, { status: "posted" }, { status: "posted" }], "the recovery lists them again");
+    assert.ok(scalar("SELECT to_regprocedure('public.trail_fare_losses(uuid)')::text"));
   });
 });

@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+// RAB_API_URL includes the API mount prefix. Use the operator's admin JWT.
+const [id, ...args] = process.argv.slice(2);
+const { RAB_API_URL, RAB_ADMIN_TOKEN } = process.env;
+if (!RAB_API_URL || !RAB_ADMIN_TOKEN || !/^[a-f0-9-]{36}$/i.test(id) || args.length !== 6 ||
+    !["--outcome","--reference","--reason"].every(flag => args.some((x,i) => !(i%2) && x === flag))) {
+  console.error("Set RAB_API_URL and RAB_ADMIN_TOKEN. Usage: resolve-payout <uuid> --outcome paid|failed --reference <provider-ref> --reason <verification>");
+  process.exit(2);
+}
+const url = new URL(RAB_API_URL.replace(/\/$/, "") + "/admin/rent-a-buddy/payouts/" + id + "/resolve-payout");
+if (url.protocol !== "https:" && !["localhost","127.0.0.1"].includes(url.hostname)) throw Error("HTTPS required");
+fetch(url, { method: "POST", redirect: "error", headers: {
+  Authorization: "Bearer " + RAB_ADMIN_TOKEN, "Content-Type": "application/json",
+}, body: JSON.stringify(Object.fromEntries([0,2,4].map(i => [args[i].slice(2), args[i+1]]))) })
+.then(async response => { console.log(await response.text()); if (!response.ok) process.exitCode = 1; })
+.catch(() => { console.error("Response unavailable. Verify payout status."); process.exitCode = 1; });

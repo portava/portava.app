@@ -241,7 +241,13 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     assert.deepEqual([(await payout.row()).state, (await payout.row()).payout_ref], ["planned", null], "all the database knows");
     const refused = await maya.refund(next, { trigger: "support_decision", amountMinor: 1100, requestKey: "refund", actorUserId: w.id.ben, actorIsAdmin: true });
     assert.deepEqual([refused.httpStatus, refused.body.error], [409, "prior_payout_review"]);
-    assert.equal(await payout.send(next), "requested", "the same key, so the same payout");
+    let retries = 0;
+    w.distort((method, real) => { if (method === "requestPayout") retries++; return real; });
+    assert.equal(await payout.send(next), "outcome_unknown");
+    assert.equal(retries, 0, "the replacement worker must not resend an uncertain payout");
+    assert.equal((await payout.row()).failure_code, "no_answer_recorded");
+    await w.deliver(next);
+    assert.ok((await payout.row()).payout_ref, "the provider event identifies the original payout");
     for (let n = 0; n < 5 && (await payout.row()).state !== "paid"; n++) { w.processor.control.advancePayout(String((await payout.row()).payout_ref)); await w.deliver(next); }
     const b = w.processor.control.balances();
     assert.deepEqual([(await payout.row()).state, (await payout.row()).failure_code, b.paidOut, b.recipients[maya.recipient]], ["paid", null, { USD: 3600 }, { USD: 0 }]);

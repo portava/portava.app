@@ -13,6 +13,7 @@
  *   GET  /rent-a-buddy/me/payouts/account                     buddy: onboarding state (codes only)
  *   POST /admin/rent-a-buddy/payouts/plan                     admin: plan a month's payouts
  *   POST /admin/rent-a-buddy/payouts/execute                  admin: request planned payouts
+ *   POST /admin/rent-a-buddy/payouts/:payoutId/resolve-payout  admin: record a verified outcome
  *   POST /admin/rent-a-buddy/payouts/:payoutId/hold|release   admin: hold / release a planned payout
  *   POST /api/payments/webhooks/:endpoint                     provider → us; RAW body, mounted in app.ts
  *                                                             before the JSON parser
@@ -39,7 +40,7 @@ import { supabaseBookingPaymentStore } from "../services/payments/bookingPayment
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
 import { REFUND_TRIGGERS, requestBookingRefund, type RefundTrigger } from "../services/payments/bookingPayments/refunds.js";
 import { refreshRecipient, startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
-import { executePlannedPayouts, holdOrReleasePayout, payoutPolicyFromEnv, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
+import { resolvePayout, executePlannedPayouts, holdOrReleasePayout, payoutPolicyFromEnv, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { requireRentBuddyEnabled } from "./rentABuddy.js";
 
@@ -219,6 +220,14 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     const ids = Array.isArray(req.body?.payoutIds) ? req.body.payoutIds.filter((x: unknown) => typeof x === "string" && UUIDISH.test(x)) : [];
     if (ids.length === 0 || ids.length > 500) return sendError(res, "invalid_payload", "payoutIds must be 1..500 ids");
     send(res, await executePlannedPayouts(makeDeps(admin.sc), ids));
+  }));
+
+  router.post("/admin/rent-a-buddy/payouts/:payoutId/resolve-payout", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const id = String(req.params.payoutId);
+    if (!UUIDISH.test(id)) return sendError(res, "invalid_payload", "Invalid payout id");
+    send(res, await resolvePayout(makeDeps(admin.sc), id, admin.userId, req.body ?? {}));
   }));
 
   for (const action of ["hold", "release"] as const) {
