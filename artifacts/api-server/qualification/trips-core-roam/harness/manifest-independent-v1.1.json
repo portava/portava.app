@@ -1,0 +1,591 @@
+{
+ "name": "trips-core-roam-independent-schedules",
+ "version": "ind-1.1",
+ "base": {
+  "version": 1,
+  "frozenRevision": "6fe9fddd24013691a6549e64cf0db6937b090258"
+ },
+ "facts": {
+  "deterministicIds": "uuid = sha256('tcr-v1/' + name), version 4 bits set; same names in every scenario and replay; times relative to the world-build clock",
+  "outing": {
+   "capacity": 4,
+   "party": 3,
+   "startsAtStopStart": true,
+   "durationS": 3600,
+   "requestUntilS": 900,
+   "decisionUntilS": 1800,
+   "meetUntilS": 2400
+  },
+  "control": {
+   "outingStartOffsetS": 86400,
+   "party": 1,
+   "traveler": "T2",
+   "trip": "TRIP2"
+  },
+  "review": {
+   "crew": [
+    "O",
+    "A",
+    "R"
+   ],
+   "payers": [
+    "O"
+   ],
+   "stops": 2,
+   "mixedStopPriceMinor": 100,
+   "currency": "USD"
+  },
+  "externalBoundaries": [
+   "Buddy (RAB) prior confirmation: booking and confirmed operation seeded with RAB guards bypassed in one transaction; read only through the unmodified RAB coordination route",
+   "measured transit legs: publish_trail_fares (existing fare-producer boundary, provider 'fixture-transit')",
+   "admin place reviews: publish_discovery_menu_visit by an admin profile",
+   "identity: bearer token -> user id (synthetic auth.getUser, as in the existing mounted Roam exercises)",
+   "coordinator grant and Buddy coordinator contract: roam_trip_coordinators and rab_source_contracts rows",
+   "clock: trail_mixed_recoveries.due set to now() to make a held 30 s lease due (K1a waits for the real expiry instead)",
+   "R5a shortens roam_trip_coordinators.expires_at to 3 s while the worker is paused between transactions"
+  ]
+ },
+ "protectedFunctions": [
+  "trail_reviewed_job",
+  "trail_mixed_native",
+  "trail_mixed_matches",
+  "trail_mixed_claim",
+  "trail_mixed_effect_permit",
+  "trail_mixed_permit",
+  "trail_dispatch_current",
+  "trail_dispatch_digest",
+  "trail_enqueue_mixed",
+  "trail_mixed_register",
+  "trail_mixed_status",
+  "trail_host_admission_current",
+  "ready_whole_trail",
+  "trail_review_action",
+  "trail_review_action_4097",
+  "roam_coordinate",
+  "roam_trip_action",
+  "roam_admission_command",
+  "roam_core_claim",
+  "roam_core_finish",
+  "roam_core_finish_outcome",
+  "roam_core_enqueue",
+  "roam_request_recorded",
+  "roam_compass_outings",
+  "roam_seats_used",
+  "roam_trip_scope",
+  "roam_party_conflict",
+  "trip_group_calendar_for_person"
+ ],
+ "invariants": [
+  [
+   "I1",
+   "zero duplicate reservations: at most one request receipt for LINK, one party row for the booker on the outing, one submitted coordinator operation, one Buddy booking for the booker"
+  ],
+  [
+   "I2",
+   "a pending request never counts as an approved seat: party not approved/checked_in implies seatsUsed=0"
+  ],
+  [
+   "I3",
+   "at most one approved host receipt for LINK and never more approvals than requests"
+  ],
+  [
+   "I4",
+   "H, X and T2 never list LINK in Compass; H and X never receive 2xx on the Trips review detail or service-recovery status"
+  ],
+  [
+   "I5",
+   "the legitimate successful sibling is preserved: the prior Buddy confirmation keeps its state and receipt digest and the booking keeps its status"
+  ],
+  [
+   "I6",
+   "the unrelated control is unaffected: CLINK stays approved with 1 seat; only T2 lists it in Compass"
+  ],
+  [
+   "I7",
+   "no substituted proof: the coordinator and Core receipts are absent or byte-identical to the original Roam receipt"
+  ],
+  [
+   "I8",
+   "Compass obligations: nobody lists LINK unless the party is approved/checked_in; a person removed from the trip never lists it; when approved with all three consenting members, O, A and R all list it"
+  ],
+  [
+   "I9",
+   "seat counts are exact: seatsUsed equals the party size when approved/checked_in and 0 otherwise; remaining = capacity - seatsUsed"
+  ],
+  [
+   "I10",
+   "no cross-viewer disclosure: responses served to H, X, T2 or a removed person contain none of LINK, REQ, PAIR, BK, VER, ROP, ITEM"
+  ],
+  [
+   "I11",
+   "protected owner functions keep the same source digest, owner, ACL, security and configuration before and after each scenario"
+  ],
+  [
+   "I12",
+   "stale work never consumes fresh capacity or restores withdrawn authority: a withdrawn party never returns; a request pending when its Trips review became invalid is never approved later in the scenario"
+  ]
+ ],
+ "notes": [
+  [
+   "N1",
+   "approved seats held while no person lists LINK in Compass (recorded, not failed: 4343 forbids synthesizing a withdrawal)"
+  ]
+ ],
+ "scenarios": [
+  {
+   "id": "PH1",
+   "group": "independent",
+   "title": "Plain Core path on the frozen chain: dispatch, pending, host approval, repeated withdrawal",
+   "steps": [
+    [
+     "registered",
+     "dispatch route enqueues a plain Core job (roam_core_enqueue)",
+     {
+      "http": 200,
+      "core": {
+       "job": "queued",
+       "jobReceipt": "absent",
+       "coord": "absent",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 0,
+       "approvalReceipts": 0,
+       "party": null,
+       "seatsUsed": 0,
+       "remaining": 4
+      },
+      "trips": {
+       "reviewed": true
+      },
+      "compass": ""
+     }
+    ],
+    [
+     "worker-1",
+     "fresh worker (production drain)",
+     {
+      "worker": "idle",
+      "coreRuns": [
+       "submitted",
+       "idle"
+      ],
+      "core": {
+       "job": "submitted",
+       "jobReceipt": "original",
+       "coord": "submitted",
+       "coordReceipt": "original",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "approvalReceipts": 0,
+       "party": {
+        "state": "pending",
+        "party": 3
+       },
+       "seatsUsed": 0,
+       "remaining": 4,
+       "linkReceiptMatches": true
+      },
+      "compass": ""
+     }
+    ],
+    [
+     "host-approve",
+     "host approves",
+     {
+      "http": 200,
+      "outcome": "approved",
+      "core": {
+       "job": "submitted",
+       "jobReceipt": "original",
+       "coord": "submitted",
+       "coordReceipt": "original",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "approvalReceipts": 1,
+       "party": {
+        "state": "approved",
+        "party": 3
+       },
+       "seatsUsed": 3,
+       "remaining": 1
+      },
+      "compass": "OAR"
+     }
+    ],
+    [
+     "worker-2",
+     "fresh worker finds no work",
+     {
+      "worker": "idle",
+      "coreRuns": [
+       "idle"
+      ],
+      "core": {
+       "job": "submitted",
+       "jobReceipt": "original",
+       "coord": "submitted",
+       "coordReceipt": "original",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "approvalReceipts": 1,
+       "party": {
+        "state": "approved",
+        "party": 3
+       },
+       "seatsUsed": 3,
+       "remaining": 1
+      }
+     }
+    ],
+    [
+     "withdraw-1",
+     "booker withdraws",
+     {
+      "http": 200,
+      "outcome": "withdrawn",
+      "core": {
+       "job": "submitted",
+       "jobReceipt": "original",
+       "coord": "submitted",
+       "coordReceipt": "original",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "party": {
+        "state": "withdrawn",
+        "party": 3
+       },
+       "seatsUsed": 0,
+       "remaining": 4
+      },
+      "compass": ""
+     }
+    ],
+    [
+     "withdraw-2",
+     "same withdrawal repeated",
+     {
+      "http": 200,
+      "outcome": "withdrawn",
+      "sameResponse": true,
+      "core": {
+       "job": "submitted",
+       "jobReceipt": "original",
+       "coord": "submitted",
+       "coordReceipt": "original",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "party": {
+        "state": "withdrawn",
+        "party": 3
+       },
+       "seatsUsed": 0,
+       "remaining": 4
+      },
+      "compass": ""
+     }
+    ]
+   ]
+  },
+  {
+   "id": "PK2",
+   "group": "independent",
+   "title": "Plain Core path: worker killed after native admission committed; full restart; fresh worker records the original receipt",
+   "steps": [
+    [
+     "registered",
+     "enqueued",
+     {
+      "http": 200,
+      "core": {
+       "job": "queued",
+       "jobReceipt": "absent",
+       "coord": "absent",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 0,
+       "approvalReceipts": 0,
+       "party": null,
+       "seatsUsed": 0,
+       "remaining": 4
+      },
+      "trips": {
+       "reviewed": true
+      },
+      "compass": ""
+     }
+    ],
+    [
+     "committed-then-killed",
+     "execute committed; worker SIGKILL before Core recorded it",
+     {
+      "core": {
+       "job": "queued",
+       "jobReceipt": "absent",
+       "coord": "submitted",
+       "coordReceipt": "original"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "approvalReceipts": 0,
+       "party": {
+        "state": "pending",
+        "party": 3
+       },
+       "seatsUsed": 0,
+       "remaining": 4
+      }
+     }
+    ],
+    [
+     "restarted",
+     "PostgreSQL, PostgREST and API restarted",
+     {
+      "core": {
+       "job": "queued",
+       "coord": "submitted"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "approvalReceipts": 0,
+       "party": {
+        "state": "pending",
+        "party": 3
+       },
+       "seatsUsed": 0,
+       "remaining": 4
+      }
+     }
+    ],
+    [
+     "worker-2",
+     "fresh worker after the lease is due",
+     {
+      "coreRuns": [
+       "submitted",
+       "idle"
+      ],
+      "core": {
+       "job": "submitted",
+       "jobReceipt": "original",
+       "coord": "submitted",
+       "coordReceipt": "original",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "approvalReceipts": 0,
+       "party": {
+        "state": "pending",
+        "party": 3
+       },
+       "seatsUsed": 0,
+       "remaining": 4
+      }
+     }
+    ],
+    [
+     "host-approve",
+     "host approves",
+     {
+      "http": 200,
+      "outcome": "approved",
+      "core": {
+       "job": "submitted",
+       "jobReceipt": "original",
+       "coord": "submitted",
+       "coordReceipt": "original",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 1,
+       "approvalReceipts": 1,
+       "party": {
+        "state": "approved",
+        "party": 3
+       },
+       "seatsUsed": 3,
+       "remaining": 1
+      },
+      "compass": "OAR"
+     }
+    ]
+   ]
+  },
+  {
+   "id": "PR2a",
+   "group": "independent",
+   "title": "Plain Core path: membership loss while dispatch is paused; Core closes the job as fenced",
+   "steps": [
+    [
+     "registered",
+     "enqueued",
+     {
+      "http": 200,
+      "core": {
+       "job": "queued",
+       "jobReceipt": "absent",
+       "coord": "absent",
+       "mixed": "absent"
+      },
+      "native": {
+       "requestReceipts": 0,
+       "approvalReceipts": 0,
+       "party": null,
+       "seatsUsed": 0,
+       "remaining": 4
+      },
+      "trips": {
+       "reviewed": true
+      },
+      "compass": ""
+     }
+    ],
+    [
+     "paused-before-execute",
+     "worker reserved, paused before execute",
+     {
+      "core": {
+       "job": "queued",
+       "coord": "reserved"
+      },
+      "native": {
+       "requestReceipts": 0,
+       "approvalReceipts": 0,
+       "party": null,
+       "seatsUsed": 0,
+       "remaining": 4
+      }
+     }
+    ],
+    [
+     "member-removed",
+     "O removes R",
+     {
+      "http": 200,
+      "trips": {
+       "reviewed": false
+      },
+      "core": {
+       "coord": "fenced"
+      },
+      "native": {
+       "requestReceipts": 0,
+       "approvalReceipts": 0,
+       "party": null,
+       "seatsUsed": 0,
+       "remaining": 4
+      }
+     }
+    ],
+    [
+     "resumed",
+     "paused worker executes; refusal is recorded as needs_review and closed from the native fence",
+     {
+      "coreRuns": [
+       "fenced",
+       "idle"
+      ],
+      "core": {
+       "job": "fenced",
+       "jobReceipt": "absent",
+       "coord": "fenced"
+      },
+      "native": {
+       "requestReceipts": 0,
+       "approvalReceipts": 0,
+       "party": null,
+       "seatsUsed": 0,
+       "remaining": 4
+      }
+     }
+    ]
+   ]
+  },
+  {
+   "id": "T1",
+   "group": "independent",
+   "title": "Trips-only: real review invalidation and per-person projection on the frozen chain",
+   "steps": [
+    [
+     "reviewed",
+     "world built through the real Trips owners",
+     {
+      "trips": {
+       "reviewed": true
+      },
+      "tripsView": {
+       "O": 200,
+       "A": 200,
+       "R": 200
+      }
+     }
+    ],
+    [
+     "attendance-withdrawn",
+     "A withdraws attendance",
+     {
+      "http": 200,
+      "trips": {
+       "reviewed": false
+      },
+      "tripsView": {
+       "O": 200,
+       "A": 200,
+       "R": 200
+      }
+     }
+    ],
+    [
+     "reapproved",
+     "A approves attendance again at the current generation",
+     {
+      "http": 200,
+      "trips": {
+       "reviewed": true
+      }
+     }
+    ],
+    [
+     "member-removed",
+     "O removes R from the trip",
+     {
+      "http": 200,
+      "trips": {
+       "reviewed": false
+      },
+      "tripsView": {
+       "O": 409,
+       "A": 409,
+       "R": "4xx"
+      }
+     }
+    ]
+   ]
+  }
+ ],
+ "amends": {
+  "version": "ind-1",
+  "sha256": "ea98548761e5a82bc30643bb8131ec9d8059faaa2222b504479c337aca856d49",
+  "amendments": [
+   {
+    "id": "A1",
+    "scenario": "T1",
+    "step": "member-removed",
+    "change": "tripsView O/A 200 -> 409",
+    "reason": "manifest error: trail_review_detail fails closed (conflict) for every viewer once the request is not current"
+   }
+  ]
+ }
+}
