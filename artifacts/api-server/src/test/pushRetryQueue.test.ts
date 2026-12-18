@@ -78,6 +78,10 @@ interface FakeClientOpts {
   currentAddresses?: () => string[] | { message: string };
   /** Answers for other tables a retry reads (message_thread_members, safe_return_sessions): the `data` of the reply. */
   tables?: Record<string, () => unknown>;
+  /** How many of the next final writes (status sent or failed) are stored while their reply is lost. */
+  loseFinalReplies?: number;
+  /** How many of the next final writes are lost before they are stored. */
+  dropFinalWrites?: number;
 }
 
 function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeClientOpts = {}) {
@@ -164,8 +168,11 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
         // Returns only queueRows that pass all filters (eq + lte + lt) so processItem() works on
         // the correct set — rows with a future next_retry_at are excluded.
         if (tableName === "push_retry_queue" && hasSelect) {
+          const final = pendingUpdate.status === "sent" || pendingUpdate.status === "failed";
+          if (final && (opts.dropFinalWrites ?? 0) > 0) { opts.dropFinalWrites!--; updateCalls.pop(); return { data: null, error: { message: "connection reset" } as never }; }
           const matched = queueRows.filter(matchesFilters);
           for (const row of matched) Object.assign(row, pendingUpdate);
+          if (final && (opts.loseFinalReplies ?? 0) > 0) { opts.loseFinalReplies!--; return { data: null, error: { message: "reply lost" } as never }; }
           return { data: matched, error: null };
         }
         return { data: null, error: null };
@@ -4923,8 +4930,9 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     await refused.run(60);
     assert.deepEqual([refused.item.status, refused.alarms.length, refused.alarms[0]?.reason], ["failed", 1, "push provider refused the request (HTTP 403)"]);
 
+    // No address for the whole useful hour (it waits for one first: see the round-four cases below).
     const nowhere = life([], { fake: { currentAddresses: () => [] } });
-    await nowhere.run(60);
+    await nowhere.run(4_000);
     assert.deepEqual([nowhere.item.status, nowhere.alarms.length, nowhere.alarms[0]?.reason], ["failed", 1, "no current destination for this recipient"]);
 
     const lost = life([LOST, LOST], { marks: { outcomeUnknown: true, lostReplies: 1 } });
@@ -5021,6 +5029,65 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual([stopped.item.status, stopped.item.last_error, stopped.sends.length], ["failed", OUTCOME_UNKNOWN, 1]);
   });
 
+  // ── Review of 77eb62e79 ────────────────────────────────────────────────────
+  it("a safety push with no usable address waits for one without using an attempt, and is sent when a phone registers", async () => {
+    let addresses: string[] = [];
+    const l = life([], { fake: { currentAddresses: () => addresses }, beforeTick: (tick) => { if (tick === 30) addresses = [PUSH_TOKEN]; } });
+    await l.run(600);
+    assert.deepEqual([l.item.status, l.sends.length, l.item.attempt_count, l.alarms.length], ["sent", 1, 2, 0]);
+    assert.ok(l.sends[0]!.at >= 150, `sent only once the address existed (at ${l.sends[0]!.at}s)`);
+
+    // An ordinary push does not wait: it ends at once, as before.
+    const ordinary = life([], { data: { category: "trips", eventType: "trip.updated", priority: "normal" } });
+    ordinary.item.tokens = [];
+    await ordinary.run(60);
+    assert.deepEqual([ordinary.item.status, ordinary.item.last_error], ["failed", "no current destination for this recipient"]);
+  });
+
+  it("addresses the provider client would not send to are no destination: never recorded as sent", async () => {
+    const ordinary = life([], { data: { category: "trips", eventType: "trip.updated", priority: "normal" } });
+    ordinary.item.tokens = ["fcm:not-an-expo-address"];
+    await ordinary.run(60);
+    assert.deepEqual([ordinary.item.status, ordinary.item.last_error, ordinary.sends.length], ["failed", "no current destination for this recipient", 0]);
+
+    const safety = life([], { fake: { currentAddresses: () => ["fcm:not-an-expo-address"] } });
+    await safety.run(4_000);
+    assert.deepEqual([safety.item.status, safety.item.last_error, safety.sends.length, safety.alarms.length], ["failed", "no current destination for this recipient", 0, 1]);
+  });
+
+  it("addresses accepted on the first dispatch are stored by enqueue and left out by the safety retry", async () => {
+    const SECOND = "ExponentPushToken[second-device-xxxxxxxxxxxx]";
+    const db = makeFakeClient([]);
+    await new PushRetryQueue(db as never).enqueue({ notificationId: null, userId: USER_ID, tokens: [SECOND], payload: { ...BASE_PAYLOAD, data: SAFETY } as never, deliveryAttemptId: null, accepted: [PUSH_TOKEN] });
+    assert.deepEqual((db.insertedRows["push_retry_queue"]![0]!.payload as { accepted?: string[] }).accepted, [PUSH_TOKEN]);
+
+    const l = life([], { marks: { accepted: [PUSH_TOKEN] }, fake: { currentAddresses: () => [PUSH_TOKEN, SECOND] } });
+    await l.run(60);
+    assert.deepEqual([l.item.status, l.sends.map((x) => x.tokens)], ["sent", [[SECOND]]], "the phone that already has the alert is not sent it again");
+  });
+
+  it("a final write that was stored although its reply was lost still completes: attempt updated, alarm raised", async () => {
+    const attempt = (l: ReturnType<typeof life>) => l.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => c.patch.status);
+
+    const refused = life([R403], { fake: { loseFinalReplies: 1 } });
+    await refused.run(5);
+    assert.deepEqual([refused.item.status, refused.alarms.length, attempt(refused)], ["failed", 1, ["failed"]], "the alert was lost; saying nothing was the defect");
+
+    const sent = life([], { fake: { loseFinalReplies: 1 } });
+    await sent.run(5);
+    assert.deepEqual([sent.item.status, attempt(sent)], ["sent", ["sent"]], "the attempt does not stay pending");
+
+    // The write itself was lost: the row is still this worker's, so it is written once more.
+    const dropped = life([R403], { fake: { dropFinalWrites: 1 } });
+    await dropped.run(5);
+    assert.deepEqual([dropped.item.status, dropped.alarms.length, attempt(dropped)], ["failed", 1, ["failed"]]);
+
+    // Another worker holds the row: this one confirms nothing and raises nothing.
+    const superseded = life([() => { superseded.item.claim_nonce = "another-worker"; return R403; }], { fake: { loseFinalReplies: 1 } });
+    await superseded.run(5);
+    assert.deepEqual([superseded.alarms.length, attempt(superseded)], [0, []]);
+  });
+
   it("500, 502 and 504 are their own class: resent like a refusal today, and stopped at once when the setting says do not resend", async () => {
     const today = life([R502, R502, R502, R502]);
     await today.run(1_800);
@@ -5076,5 +5143,66 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const unreadable = life([], { fake: fake(), noticeId: NOTIF_ID, data });
     await unreadable.run(60);
     assert.deepEqual([unreadable.item.status, unreadable.sends.length], ["sent", 1]);
+  });
+});
+
+// ── Review of 77eb62e79: the place on a Safe Return retry follows the first dispatch's rule ──
+describe("safeReturnAlertWithoutPlace — who may still be sent the place", () => {
+  const T = "aaaaaaaa-1111-4111-8111-111111111111", R = "bbbbbbbb-2222-4222-8222-222222222222", TRIP = "cccccccc-3333-4333-8333-333333333333", OWNER = "dddddddd-4444-4444-8444-444444444444";
+  interface World { contact?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string }
+  /** Answers the reads the function makes, table by table. `fail` makes one table answer an error. */
+  function world(w: World) {
+    const from = (table: string) => {
+      const eq: Record<string, unknown> = {};
+      const answer = (): { data: unknown; error: unknown; count?: number } => {
+        if (w.fail === table) return { data: null, error: { message: "db down" } };
+        if (table === "safe_return_sessions") return { data: { user_id: T, trip_id: w.trip ? TRIP : null, timer_end_at: "2026-12-18T10:00:00.000Z" }, error: null };
+        if (table === "blocks") { const data = w.blocked ? [{ id: "b1", blocker_id: T, blocked_id: R }] : []; return { data, count: data.length, error: null }; }
+        if (table === "safe_return_contacts") return { data: w.contact ? [{ id: "c1" }] : [], error: null };
+        if (table === "trips") return { data: { owner_id: OWNER }, error: null };
+        if (table === "trip_members") {
+          const on = eq.user_id === T ? w.travellerOnTrip : w.recipientOnTrip;
+          return { data: { role: "member", status: on ? "accepted" : "left" }, error: null };
+        }
+        if (table === "profiles") return { data: { name: "Tess", display_name: "Tess", handle: "tess" }, error: null };
+        return { data: null, error: null };
+      };
+      const b: Record<string, unknown> = new Proxy({}, { get(_t, prop) {
+        if (prop === "then") return (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(answer()).then(res, rej);
+        if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve(answer());
+        if (prop === "eq") return (col: string, val: unknown) => { eq[col] = val; return b; };
+        return () => b;
+      } });
+      return b;
+    };
+    return { from } as never;
+  }
+  const place = async (w: World): Promise<"kept" | "hidden"> => {
+    const { safeReturnAlertWithoutPlace } = await import("../services/safeReturn/SafeReturnNotificationService.js");
+    const text = await safeReturnAlertWithoutPlace(world(w), "eeeeeeee-5555-4555-8555-555555555555", R);
+    if (text) assert.match(text.body, /an unknown area/);
+    return text ? "hidden" : "kept";
+  };
+
+  it("a trusted-circle contact keeps the place unless there is a block; the trip is not asked", async () => {
+    assert.equal(await place({ contact: true }), "kept");
+    assert.equal(await place({ contact: true, blocked: true }), "hidden");
+    assert.equal(await place({ contact: true, trip: true, travellerOnTrip: false, recipientOnTrip: false }), "kept");
+  });
+
+  it("a host or crew member keeps the place only while the traveller and they are both still on the trip", async () => {
+    const onTrip = { trip: true, travellerOnTrip: true, recipientOnTrip: true };
+    assert.equal(await place(onTrip), "kept");
+    assert.equal(await place({ ...onTrip, travellerOnTrip: false }), "hidden", "the traveller left after the first dispatch");
+    assert.equal(await place({ ...onTrip, recipientOnTrip: false }), "hidden", "the crew member left after the first dispatch");
+    assert.equal(await place({ ...onTrip, blocked: true }), "hidden");
+    assert.equal(await place({ trip: false }), "hidden", "neither a contact nor a trip: no rule lets the place through");
+  });
+
+  it("any read that fails hides the place; the alert text is still produced", async () => {
+    const onTrip = { trip: true, travellerOnTrip: true, recipientOnTrip: true };
+    for (const fail of ["safe_return_sessions", "blocks", "safe_return_contacts", "trips", "trip_members"]) {
+      assert.equal(await place({ ...onTrip, fail }), "hidden", fail);
+    }
   });
 });

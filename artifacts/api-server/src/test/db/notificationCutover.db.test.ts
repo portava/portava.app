@@ -1047,40 +1047,69 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   };
   const told = (who: { tokens: string[] }) => sunk().filter((r) => who.tokens.includes(r.to));
 
-  it("S10 a help request that went straight to the router is retried only to somebody who may still get it", async () => {
-    const sender = person("sos_sender");
-    const thread = randomUUID();
-    exec(`INSERT INTO public.message_threads(id, thread_type, title, created_by) VALUES ('${thread}', 'group', 'Synthetic group', '${sender.id}');
-          INSERT INTO public.message_thread_members(thread_id, user_id, role) VALUES ('${thread}', '${sender.id}', 'admin');`);
-    /** A member whose first push the provider refuses; `since` is what changes before the retry runs. */
-    const afterRefusal = async (label: string, since: (memberId: string) => string) => {
-      const member = person(label);
-      exec(`INSERT INTO public.message_thread_members(thread_id, user_id) VALUES ('${thread}', '${member.id}');`);
-      sinkPlan.push(503);
-      // As safetyNotifications.ts stores it: the sender is the actor, the thread is the source, and no audience check runs.
-      await control(G1, "route-direct", { userId: member.id, actorId: sender.id, eventType: "telegraph.sos",
-        params: { actor: "Synthetic sender", signal: "asked for help", threadId: thread }, sourceType: "thread_safety_alert", sourceId: thread });
-      await retryQueued(member.id);
-      const change = since(member.id);
-      if (change) exec(change);
-      const row = await retryUntilDone(member.id);
-      return { state: [row.status, row.last_error], pushes: told(member).length };
-    };
+  it("S10 a help request and a circle need-help alert, from their real producers, are retried only to somebody who may still get them", async () => {
     try {
-      assert.deepEqual(await afterRefusal("sos_stays", () => ""), { state: ["sent", null], pushes: 1 }, "positive control");
-      assert.deepEqual(await afterRefusal("sos_blocks_sender", (id) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${id}', '${sender.id}');`),
-        { state: ["failed", "recipient may no longer receive this notice"], pushes: 0 }, "the member blocked the sender");
-      assert.deepEqual(await afterRefusal("sos_blocked_by_sender", (id) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${sender.id}', '${id}');`),
-        { state: ["failed", "recipient may no longer receive this notice"], pushes: 0 }, "the sender blocked the member");
-      assert.deepEqual(await afterRefusal("sos_left", (id) => `UPDATE public.message_thread_members SET left_at = now() WHERE thread_id='${thread}' AND user_id='${id}';`),
-        { state: ["failed", "recipient has left the conversation"], pushes: 0 });
-      // The producer never routes a help request to a member who archived the conversation; neither does its retry.
-      assert.deepEqual(await afterRefusal("sos_archived", (id) => `UPDATE public.message_thread_members SET archived_at = now() WHERE thread_id='${thread}' AND user_id='${id}';`),
-        { state: ["failed", "recipient has archived the conversation"], pushes: 0 });
-      // Only the account state is left out, because this first dispatch never asked it (S9).
-      assert.deepEqual(await afterRefusal("sos_deactivated", (id) => `UPDATE public.profiles SET account_status='deactivated' WHERE id='${id}';`),
-        { state: ["sent", null], pushes: 1 });
-    } finally { sinkPlan.length = 0; }
+      // ── The conversation's help request, through notifySafetySignal ──────────────────────
+      const sender = person("sos_sender");
+      const thread = randomUUID();
+      exec(`INSERT INTO public.message_threads(id, thread_type, title, created_by) VALUES ('${thread}', 'group', 'Synthetic group', '${sender.id}');
+            INSERT INTO public.message_thread_members(thread_id, user_id, role) VALUES ('${thread}', '${sender.id}', 'admin');`);
+      // What changes for each member after the first push was refused and before its retry runs.
+      const since: Record<string, (id: string) => string> = {
+        stays: () => "",
+        blocks_sender: (id) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${id}', '${sender.id}');`,
+        blocked_by_sender: (id) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${sender.id}', '${id}');`,
+        left: (id) => `UPDATE public.message_thread_members SET left_at = now() WHERE thread_id='${thread}' AND user_id='${id}';`,
+        archived: (id) => `UPDATE public.message_thread_members SET archived_at = now() WHERE thread_id='${thread}' AND user_id='${id}';`,
+        // Only the account state is left out on retry, because this first dispatch never asked it (S9).
+        deactivated: (id) => `UPDATE public.profiles SET account_status='deactivated' WHERE id='${id}';`,
+      };
+      const members = Object.fromEntries(Object.keys(since).map((label) => [label, person(`sos_${label}`)]));
+      for (const m of Object.values(members)) exec(`INSERT INTO public.message_thread_members(thread_id, user_id) VALUES ('${thread}', '${m.id}');`);
+
+      sinkRefusals = Object.keys(members).length; // every member's first push is answered 503
+      await control(G1, "safety-signal", { threadId: thread, senderId: sender.id, messageId: randomUUID(), signal: "need_help" });
+      for (const m of Object.values(members)) await retryQueued(m.id);
+      assert.equal(count(`SELECT count(*) FROM public.notifications WHERE source_id='${thread}' AND event_type='telegraph.sos' AND actor_id='${sender.id}'`),
+        Object.keys(members).length, "the producer stores the sender as each notice's actor");
+      for (const [label, change] of Object.entries(since)) { const sql = change(members[label]!.id); if (sql) exec(sql); }
+
+      const result: Record<string, unknown> = {};
+      for (const [label, m] of Object.entries(members)) {
+        const row = await retryUntilDone(m.id);
+        result[label] = [row.status, row.last_error, told(m).length];
+      }
+      assert.deepEqual(result, {
+        stays: ["sent", null, 1],
+        blocks_sender: ["failed", "recipient may no longer receive this notice", 0],
+        blocked_by_sender: ["failed", "recipient may no longer receive this notice", 0],
+        left: ["failed", "recipient has left the conversation", 0],
+        archived: ["failed", "recipient has archived the conversation", 0],
+        deactivated: ["sent", null, 1],
+      });
+
+      // ── The circle's need-help alert, through POST /circle/contexts/trip/:id/need-help ───
+      const needHelp = async (label: string, blockAfter: boolean) => {
+        const host = person(`nh_host_${label}`);
+        const asker = seedUser(`nh_asker_${label}`);
+        const trip = randomUUID();
+        exec(`INSERT INTO public.trips(id, owner_id, title, destination_city) VALUES ('${trip}', '${host.id}', 'Synthetic trip', 'Lisbon');
+              INSERT INTO public.trip_members(trip_id, user_id, role, status) VALUES ('${trip}', '${asker}', 'member', 'accepted');`);
+        sinkPlan.push(503);
+        const res = await fetch(`${G1.url}/api/circle/contexts/trip/${trip}/need-help`, {
+          method: "POST", headers: { authorization: `Bearer ${signIn(asker, "phone")}`, "content-type": "application/json" }, body: "{}" });
+        const body = await res.json() as { acknowledged?: boolean; hostAlerted?: boolean };
+        assert.deepEqual([res.status, body.acknowledged, body.hostAlerted], [200, true, true], label);
+        await retryQueued(host.id);
+        assert.deepEqual(rows<{ actor_id: string | null }>(`SELECT actor_id FROM public.notifications WHERE user_id='${host.id}' AND event_type='circle.need_help_host_alert'`),
+          [{ actor_id: asker }], "the route stores the asker as the notice's actor; without it the retry has nobody to read blocks against");
+        if (blockAfter) exec(`INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${host.id}', '${asker}');`);
+        const row = await retryUntilDone(host.id);
+        return [row.status, row.last_error, told(host).length];
+      };
+      assert.deepEqual(await needHelp("kept", false), ["sent", null, 1], "positive control");
+      assert.deepEqual(await needHelp("blocked", true), ["failed", "recipient may no longer receive this notice", 0], "the host blocked the asker after the first dispatch");
+    } finally { sinkPlan.length = 0; sinkRefusals = 0; }
   });
 
   it("S11 a Safe Return retry leaves the place out for a contact the traveller has blocked since, and still tells them", async () => {
@@ -1089,7 +1118,8 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const afterRefusal = async (label: string, since: (contactId: string) => string) => {
       const contact = person(label);
       const session = randomUUID();
-      exec(`INSERT INTO public.safe_return_sessions(id, user_id, status, timer_end_at, trusted_circle_enabled) VALUES ('${session}', '${traveller.id}', 'missed', now(), true);`);
+      exec(`INSERT INTO public.safe_return_sessions(id, user_id, status, timer_end_at, trusted_circle_enabled) VALUES ('${session}', '${traveller.id}', 'missed', now(), true);
+            INSERT INTO public.safe_return_contacts(session_id, contact_user_id, contact_method) VALUES ('${session}', '${contact.id}', 'in_app');`);
       sinkPlan.push(503);
       await control(G1, "trusted-circle", { travellerId: traveller.id, contactId: contact.id, sessionId: session });
       await retryQueued(contact.id);

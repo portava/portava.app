@@ -400,3 +400,8 @@ export const RETRY_RATE_LIMITED_SAFETY_PUSH = false;
 let retryRateLimitedSafetyPush: boolean = RETRY_RATE_LIMITED_SAFETY_PUSH;
 /** @internal Only call from tests. Pass null to restore the setting. */
 export function _setTestRetryRateLimited(on: boolean | null): void { retryRateLimitedSafetyPush = on ?? RETRY_RATE_LIMITED_SAFETY_PUSH; }
+
+/** What sendPushNotification will send to. Anything else is dropped there without an error, so a list with none of these reaches nobody. */
+export function isExpoPushAddress(token: unknown): token is string {
+  return typeof token === "string" && token.startsWith("ExponentPushToken[");
+}

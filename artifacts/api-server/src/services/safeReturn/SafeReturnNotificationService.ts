@@ -511,23 +511,20 @@ function statusReadFailure(error: { code?: string } | null): string {
 /**
  * For a late push retry of a trusted-circle, host or crew alert: the text a
  * first dispatch would write now for a recipient who must not see the place,
- * or null when the place may still be shown. The rule is placeReader's block
- * rule: blocked either way, or blocks unreadable, hides the place. A retry does
- * not know whether its alert went through the trip, so the trip-membership half
- * of placeReader is not asked again here. Never throws: when the session cannot
- * be read the place is hidden and the alert keeps its generic wording.
+ * or null when the place may still be shown. The rule is placeReader's, asked
+ * again (placeStillAllowed, below): a block either way, a traveller or
+ * recipient no longer on the trip the alert went through, or a read that fails
+ * hides the place. Never throws for a failed read.
  */
 export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId: string, recipientId: string): Promise<{ title: string; body: string } | null> {
   let travellerId: string | null = null;
+  let tripId: string | null = null;
   let timerEndAt: string | null = null;
   try {
-    const { data, error } = await db.from("safe_return_sessions").select("user_id, timer_end_at").eq("id", sessionId).maybeSingle();
-    if (!error && data) { travellerId = (data as any).user_id ?? null; timerEndAt = (data as any).timer_end_at ?? null; }
+    const { data, error } = await db.from("safe_return_sessions").select("user_id, trip_id, timer_end_at").eq("id", sessionId).maybeSingle();
+    if (!error && data) { travellerId = (data as any).user_id ?? null; tripId = (data as any).trip_id ?? null; timerEndAt = (data as any).timer_end_at ?? null; }
   } catch { /* hidden below */ }
-  if (travellerId) {
-    const blocked = await fetchBlockedSet(db, travellerId);
-    if (blocked && !blocked.has(recipientId)) return null;
-  }
+  if (travellerId && await placeStillAllowed(db, sessionId, travellerId, tripId, recipientId)) return null;
   const { renderTemplate } = await import("../notifications/NotificationTemplateService.js");
   const rendered = renderTemplate("safe_return.trusted_circle_alert", {
     travelerName: travellerId ? await fetchDisplayName(db, travellerId) : "A traveler",
@@ -537,4 +534,28 @@ export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId:
   // The template is registered in this repository; without it the queued text is all there is, and it names the place.
   if (!rendered) throw new Error("safe_return.trusted_circle_alert template missing");
   return { title: rendered.title, body: rendered.body };
+}
+
+/**
+ * placeReader's rule, asked again for one recipient of a stored alert. The notice does not record
+ * which of the three alerts it was, so the session's own contact list decides: a trusted-circle
+ * contact is held to the block rule alone (placeReader with viaTrip false). Anybody else was told
+ * as the trip's host or crew (viaTrip true): the traveller must still be on the trip, and so must
+ * the recipient, who would not be alerted at all by a first dispatch after leaving. Any read that
+ * fails answers false: the alert goes out without the place.
+ */
+async function placeStillAllowed(db: SupabaseClient, sessionId: string, travellerId: string, tripId: string | null, recipientId: string): Promise<boolean> {
+  try {
+    const blocked = await fetchBlockedSet(db, travellerId);
+    if (!blocked || blocked.has(recipientId)) return false;
+    const contact = await db.from("safe_return_contacts").select("id").eq("session_id", sessionId).eq("contact_user_id", recipientId).limit(1);
+    if (contact.error || !Array.isArray(contact.data)) return false;
+    if (contact.data.length > 0) return true;
+    if (!tripId) return false;
+    const [traveller, recipient] = await Promise.all([
+      readAcceptedTripMembership(db, tripId, travellerId),
+      readAcceptedTripMembership(db, tripId, recipientId),
+    ]);
+    return traveller.readable && traveller.member && recipient.readable && recipient.member;
+  } catch { return false; }
 }

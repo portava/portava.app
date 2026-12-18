@@ -13,8 +13,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { pushEvidence, pushRetryClass, sendPushNotification } from "../../lib/push.js";
-import { PushRetryQueue } from "../../lib/pushRetryQueue.js";
+import { isExpoPushAddress, pushEvidence, pushRetryClass, sendPushNotification } from "../../lib/push.js";
+import { PushRetryQueue, acceptedAddresses } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { TEMPLATES } from "./NotificationTemplateService.js";
@@ -183,18 +183,18 @@ export class NotificationRouter {
   private async sendPush(notification: NotificationRow, userId: string, audienceChecked = false): Promise<void> {
     try {
       // ── Admin kill switch ──────────────────────────────────────────────────
-      // push_notifications_enabled is a CAPABILITY gate: true = push on.
-      // isFlagEnabled returns false on any DB error (fail-closed), which is the
-      // conservative direction — suppressing push on a DB error is preferable to
-      // sending during an incident after an operator toggled this off.
-      if (!(await isFlagEnabled(this.db, "push_notifications_enabled"))) {
-        logger.debug(
-          { notificationId: notification.id },
-          "NotificationRouter: push suppressed — push_notifications_enabled=false",
-        );
+      // push_notifications_enabled is a CAPABILITY gate: true = push on. Off suppresses the
+      // push. A switch that cannot be read is not recorded as off: the attempt is recorded as
+      // suppressed with its own reason, and a safety push goes to the retry queue instead of the
+      // provider (`deferred`); the retry worker reads the switch again before it sends anything.
+      const safetyPush = pushRetryClass({ title: "", body: "", data: { category: notification.category } }) === "safety";
+      const pushSwitch = await pushSwitchState(this.db);
+      let deferred: string | null = pushSwitch === "unreadable" && safetyPush ? SWITCH_UNREADABLE : null;
+      if (pushSwitch !== "on" && !deferred) {
+        (pushSwitch === "off" ? logger.debug : logger.error).call(logger, { notificationId: notification.id }, `NotificationRouter: push not sent — push_notifications_enabled ${pushSwitch === "off" ? "=false" : "unreadable"}`);
         await this.logAttempt(
-          notification.id, userId, "push", "suppressed",
-          "push_notifications_enabled=false",
+          notification.id, userId, "push", "suppressed", // also when unreadable: notificationRouterPushKillSwitch.test.ts pins the status; the reason tells the two apart
+          pushSwitch === "off" ? "push_notifications_enabled=false" : "push switch unreadable",
         );
         return;
       }
@@ -253,13 +253,13 @@ export class NotificationRouter {
       // ── End Compass gate ───────────────────────────────────────────────────
 
       // Gather all push tokens registered for this user
-      const { data: devices, error: devicesErr } = await this.db
+      const { data: devices, error: devicesErr } = deferred ? NOT_READ : await this.db
         .from('notification_devices')
         .select('push_token')
         .eq('user_id', userId);
 
       // Also check legacy expo_push_token on profiles
-      const { data: profile, error: profileErr } = await this.db
+      const { data: profile, error: profileErr } = deferred ? NOT_READ : await this.db
         .from('profiles')
         .select('expo_push_token')
         .eq('id', userId)
@@ -306,18 +306,18 @@ export class NotificationRouter {
       if (devicesErr || (profileErr && tokens.length === 0)) {
         const readErr = devicesErr ?? profileErr;
         logger.error(
-          {
-            err: readErr,
-            notificationId: notification.id,
-            userId,
-            source: devicesErr ? 'notification_devices' : 'profiles',
-          },
+          { err: readErr, notificationId: notification.id, userId, source: devicesErr ? 'notification_devices' : 'profiles' },
           'NotificationRouter: push token registry unreadable — recording a FAILED attempt, not "no push tokens"',
         );
-        await this.logAttempt(
-          notification.id, userId, 'push', 'failed', 'push_tokens_unreadable',
-        );
-        return;
+        // A safety push is not lost to one failed read: it goes to the retry queue, whose worker
+        // reads the registry again. Anything else ends here, as before.
+        deferred ??= safetyPush ? "push_tokens_unreadable" : null;
+        if (!deferred) {
+          await this.logAttempt(
+            notification.id, userId, 'push', 'failed', 'push_tokens_unreadable',
+          );
+          return;
+        }
       }
       if (profileErr) {
         logger.warn(
@@ -326,7 +326,7 @@ export class NotificationRouter {
         );
       }
 
-      if (tokens.length === 0) {
+      if (!deferred && !tokens.some(isExpoPushAddress)) { // none at all, or none the provider client would send to: that reached nobody, and is not "sent"
         await this.logAttempt(notification.id, userId, 'push', 'suppressed', 'no push tokens');
         return;
       }
@@ -355,15 +355,20 @@ export class NotificationRouter {
         ...((pushChannelId ?? returnDelivery.channelId) !== undefined ? { channelId: pushChannelId ?? returnDelivery.channelId } : {}), ...(timeSensitiveTokens.length > 0 ? { timeSensitiveTokens } : {}),
       };
 
-      const pushResult = await sendPushNotification(tokens, pushPayload);
+      // A deferred safety push (a read above failed) asks the provider nothing now and is queued.
+      const pushResult: Awaited<ReturnType<typeof sendPushNotification>> = deferred
+        ? { sent: 0, errors: [], retryable: true }
+        : await sendPushNotification(tokens, pushPayload);
 
       // ── Retry queue for transient failures ─────────────────────────────────
       if (pushResult.retryable) {
         // Create a 'pending' delivery attempt — the retry queue will update it
         // to 'sent' or 'failed' once the delivery is resolved.
+        // A deferred push keeps the status its failed read had before it was queued (pinned by
+        // the kill-switch and registry tests); the retry worker writes the final one.
         const attemptId = await this.logAttemptReturnId(
-          notification.id, userId, 'push', 'pending',
-          'transient failure — retry requested',
+          notification.id, userId, 'push', deferred === SWITCH_UNREADABLE ? 'suppressed' : deferred ? 'failed' : 'pending',
+          deferred === SWITCH_UNREADABLE ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
           { tokenCount: tokens.length },
         );
 
@@ -375,9 +380,18 @@ export class NotificationRouter {
           payload:            pushPayload,
           audienceChecked, outcomeUnknown: pushResult.outcomeUnknown, acceptancePossible: pushResult.acceptancePossible,
           deliveryAttemptId:  attemptId, retryAfterMs: pushResult.retryAfterMs,
-          lastError:          'transient failure on initial attempt',
+          lastError:          deferred ?? 'transient failure on initial attempt',
+          // What the provider took on this dispatch, so a safety retry that reads the current
+          // addresses does not send to them a second time.
+          accepted:           acceptedAddresses(tokens as string[], pushResult),
         });
-        if (!queued) throw new UnconfirmedPushRetry('Push retry enqueue unconfirmed');
+        if (!queued) {
+          if (safetyPush) {
+            routerAlarm({ notificationId: notification.id, userId },
+              'NotificationRouter: ALARM — a safety push could not be queued for retry; its attempt stays pending and nothing will send it');
+          }
+          throw new UnconfirmedPushRetry('Push retry enqueue unconfirmed');
+        }
         // A send split into several requests can name dead addresses in the requests that were
         // answered. They are cleared now, not left for a retry that no longer carries them.
         const deadBeforeRetry = pushResult.errors
@@ -438,7 +452,7 @@ export class NotificationRouter {
             : 'no address accepted the push', { tokenCount: tokens.length });
         // No retry follows a 4xx or an all-refused send. For a safety push that is a lost alert.
         if (pushRetryClass(pushPayload) === "safety") {
-          logger.error(
+          routerAlarm(
             { notificationId: notification.id, userId, refusedStatus: pushResult.refusedStatus },
             'NotificationRouter: ALARM — a safety push reached nobody on its first dispatch and is not retried',
           );
@@ -454,6 +468,9 @@ export class NotificationRouter {
         throw err;
       }
       logger.warn({ err, notificationId: notification.id }, 'NotificationRouter: push failed');
+      if (pushRetryClass({ title: "", body: "", data: { category: notification.category } }) === "safety") {
+        routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push failed on its first dispatch with an error and is not retried');
+      }
       await this.logAttempt(notification.id, userId, 'push', 'failed', String(err));
     }
   }
@@ -648,4 +665,28 @@ export class NotificationRouter {
       return null;
     }
   }
+}
+
+/**
+ * The push switch in three states. `isFlagEnabled` answers false both for "off" and for "could
+ * not be read"; when it says false the row is read once more, directly, to tell the two apart.
+ */
+async function pushSwitchState(db: SupabaseClient): Promise<"on" | "off" | "unreadable"> {
+  if (await isFlagEnabled(db, "push_notifications_enabled")) return "on";
+  try {
+    const { data, error } = await db.from("feature_flags").select("enabled").eq("flag", "push_notifications_enabled").maybeSingle();
+    if (error) return "unreadable";
+    return (data as { enabled?: unknown } | null)?.enabled ? "on" : "off";
+  } catch { return "unreadable"; }
+}
+
+const SWITCH_UNREADABLE = "push switch unreadable";
+/** Stands in for the two address reads of a push that is already deferred: the retry worker reads the addresses itself. */
+const NOT_READ: { data: any; error: any } = { data: null, error: null };
+
+let _testRouterAlarm: ((fields: Record<string, unknown>, message: string) => void) | null = null;
+/** @internal Only call from tests. Pass null to restore the log line. */
+export function _setTestRouterAlarm(fn: typeof _testRouterAlarm): void { _testRouterAlarm = fn; }
+function routerAlarm(fields: Record<string, unknown>, message: string): void {
+  (_testRouterAlarm ?? logger.error.bind(logger))(fields, message);
 }

@@ -61,11 +61,23 @@ const DB_ERROR = { code: "XX000", message: "internal error: relation unavailable
 /** Every `req.log.error(...)` message seen since the last reset. */
 let errorLogs: string[] = [];
 
+/** Notices the fake stored, and how many of the next notice inserts it refuses. */
+let storedNotices: Array<Record<string, unknown>> = [];
+let failNoticeInserts = 0;
+
 function makeClient(o: { failReads?: string[] }) {
   const failReads = new Set(o.failReads ?? []);
   const builder = (table: string): any => {
     let op = "select";
+    let written: Record<string, unknown> | null = null;
     const settle = () => {
+      // The host's notice is the one write this file follows: it is stored, or refused on request.
+      if (op === "insert" && table === "notifications") {
+        if (failNoticeInserts > 0) { failNoticeInserts--; return { data: null, error: DB_ERROR }; }
+        const row = { id: `00000000-0000-4000-8000-${String(storedNotices.length + 1).padStart(12, "0")}`, created_at: new Date().toISOString(), ...written };
+        storedNotices.push(row);
+        return { data: row, error: null };
+      }
       if (op !== "select") return { data: null, error: null };
       if (failReads.has(table)) return { data: null, error: DB_ERROR };
       if (table === "profiles") return { data: { id: USER, account_status: "active", handle: "u", name: null, display_name: null }, error: null };
@@ -79,7 +91,7 @@ function makeClient(o: { failReads?: string[] }) {
         if (prop === "then") return (res: any, rej: any) => Promise.resolve(settle()).then(res, rej);
         if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve(settle());
         if (prop === "insert" || prop === "update" || prop === "upsert" || prop === "delete") {
-          return (..._a: any[]) => { op = String(prop); return b; };
+          return (...a: any[]) => { if (op === "select") { op = String(prop); written = a[0] ?? null; } return b; };
         }
         return (..._a: any[]) => b;
       },
@@ -92,7 +104,8 @@ function makeClient(o: { failReads?: string[] }) {
   } as any;
 }
 
-function install(o: { failReads?: string[] }) {
+function install(o: { failReads?: string[]; failNoticeInserts?: number }) {
+  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0;
   const c = makeClient(o);
   _setTestClient(c, true);
   _setTestServiceClient(c);
@@ -204,5 +217,45 @@ describe("POST /circle/contexts/trip/:id/need-help — the message is honest", (
     assert.doesNotMatch(r.body.message, /circle has been notified/i);
     assert.doesNotMatch(r.body.message, /\b(everyone|all members|your circle) (has|have) been (notified|alerted)/i);
     await new Promise((res) => setTimeout(res, 300));
+  });
+});
+
+// ── Review of 77eb62e79: a need-help request whose notice could not be stored ──
+// `if (row) await router.route(row)` had no else. A notice that failed to store once left no
+// notice, no push, no retry and no log line, and the asker was told the host was being alerted.
+describe("POST /circle/contexts/trip/:id/need-help — the host's notice", () => {
+  it("is stored for the host with the asker as its actor, and the response says the host is being alerted", async () => {
+    install({});
+    const r = await post(PATH);
+    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, true, true]);
+    assert.match(r.body.message, /alerting your host/i);
+    assert.equal(storedNotices.length, 1);
+    // The actor is what a late push retry reads blocks against. Without it the retry checks nobody.
+    assert.deepEqual([storedNotices[0]!.user_id, storedNotices[0]!.actor_id, storedNotices[0]!.event_type], [HOST, USER, "circle.need_help_host_alert"]);
+  });
+
+  it("a store that fails twice is tried a third time: the host is alerted and nothing is logged as lost", async () => {
+    install({ failNoticeInserts: 2 });
+    const r = await post(PATH);
+    assert.deepEqual([r.status, r.body.hostAlerted, storedNotices.length], [200, true, 1]);
+    await new Promise((res) => setTimeout(res, 100));
+    assert.equal(errorLogs.some((l) => /need-help host alert FAILED/i.test(l)), false, errorLogs.join(" | "));
+  });
+
+  it("a store that keeps failing is logged as a lost alert, and the asker is not told the host is being alerted", async () => {
+    install({ failNoticeInserts: 99 });
+    const r = await post(PATH);
+    // Still acknowledged: the presence row is written, so the circle can see the request.
+    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, storedNotices.length], [200, true, false, 0]);
+    assert.doesNotMatch(r.body.message, /alerting your host/i);
+    assert.match(r.body.message, /could not alert your host/i);
+    assert.equal(errorLogs.some((l) => /need-help host alert FAILED/i.test(l)), true, "logged before the response, not after");
+  });
+
+  it("an unreadable host is answered the same honest way", async () => {
+    install({ failReads: ["trips"] });
+    const r = await post(PATH);
+    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, true, false]);
+    assert.doesNotMatch(r.body.message, /alerting your host/i);
   });
 });

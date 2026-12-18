@@ -43,8 +43,8 @@ import notifications from "../../routes/notifications.ts";
 import { _markPostgrestBackedForTest } from "../../lib/supabase.ts";
 import { insertInAppNotice } from "../../services/notifications/insertInAppNotice.ts";
 import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.ts";
-import { NotificationRouter } from "../../services/notifications/NotificationRouter.ts";
-import { NotificationService } from "../../services/notifications/NotificationService.ts";
+import circle from "../../routes/circle.ts";
+import { notifySafetySignal } from "../../services/telegraph/safetyNotifications.ts";
 import { notifyTrustedCircle } from "../../services/safeReturn/SafeReturnNotificationService.ts";
 import type { SafeReturnContact, SafeReturnSession } from "../../services/safeReturn/SafeReturnService.ts";
 import { legacyInboxRouter } from "./fixtures/legacyNotificationInbox.ts";
@@ -185,15 +185,14 @@ app.post("/__control/trusted-circle", async (req, res) => {
   try { res.json({ ok: true, outcome: await notifyTrustedCircle(client, session, [contact]) }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
 });
-// What the producers that skip the internal send path do (the circle need-help alert, for one):
-// store the notice, then hand it straight to the router.
-app.post("/__control/route-direct", async (req, res) => {
-  try {
-    const row = await new NotificationService(client).create(req.body);
-    if (row) await new NotificationRouter(client).route(row);
-    res.json({ ok: !!row });
-  } catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+// The real producer of a conversation's help request and ALL CLEAR: it reads the roster and the
+// blocks, stores one notice per member and hands each straight to the router.
+app.post("/__control/safety-signal", async (req, res) => {
+  try { res.json({ ok: true, outcome: await notifySafetySignal(client, { ...req.body, nowMs: Date.now() }, { retryDelaysMs: [] }) }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
 });
+// The real circle routes, for POST /circle/contexts/:type/:id/need-help.
+app.use("/api", circle);
 if (cfg.inbox === "offset") app.use("/api", legacyInboxRouter());
 app.use("/api", notifications);
 

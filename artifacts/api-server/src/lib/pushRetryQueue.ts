@@ -16,7 +16,7 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "./logger.js";
-import { pushEvidence, pushRetryClass, sendPushNotification, type PushPayload, type PushRetryClass } from "./push.js";
+import { isExpoPushAddress, pushEvidence, pushRetryClass, sendPushNotification, type PushPayload, type PushRetryClass } from "./push.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { isFlagEnabled } from "./featureFlags.js";
@@ -238,6 +238,20 @@ async function readNotice(db: SupabaseClient, notificationId: string): Promise<R
 }
 
 /** What the worker keeps with a queued payload. None of it is sent to the provider. */
+/** How long a safety retry with no address to send to waits before it looks again. */
+const NO_ADDRESS_WAIT_SECONDS = 30;
+
+/**
+ * The addresses of one provider request that were taken: those it does not ask to be sent again
+ * and reports no error for. Empty unless the push client names the refused ones (`retryTokens`),
+ * because without that a retryable result says nothing about single addresses.
+ */
+export function acceptedAddresses(asked: readonly string[], result: { retryTokens?: string[]; errors: Array<{ token: string }> }): string[] {
+  if (!result.retryTokens) return [];
+  const refused = new Set(result.retryTokens);
+  return asked.filter((t) => isExpoPushAddress(t) && !refused.has(t) && !result.errors.some((e) => e.token === t));
+}
+
 interface RetryMarks {
   /** The first dispatch asked the audience check. */
   audienceChecked?: boolean;
@@ -274,6 +288,8 @@ export interface EnqueueOpts {
   deliveryAttemptId: string | null;
   lastError?: string;
   retryAfterMs?: number;
+  /** Addresses the provider took on the first dispatch. A safety retry leaves them out. */
+  accepted?: string[];
 }
 
 /** Only retry original destinations with positive, unambiguous registration.
@@ -339,6 +355,7 @@ export class PushRetryQueue {
           ...opts.payload, ...(opts.audienceChecked ? { audienceChecked: true } : {}),
           ...(opts.outcomeUnknown || opts.acceptancePossible ? { outcomeUnknown: true } : {}),
           ...(opts.outcomeUnknown ? { lostReplies: 1 } : {}),
+          ...(opts.accepted?.length ? { accepted: opts.accepted } : {}),
         },
         attempt_count:       1,
         max_attempts:        MAX_ATTEMPTS,
@@ -493,7 +510,9 @@ export class PushRetryQueue {
       let sendable: string[];
       try {
         const wanted = safety ? (await currentPushAddresses(this.db, userId)).filter((t) => !accepted.includes(t)) : tokens;
-        sendable = await registeredDestinations(this.db, userId, wanted);
+        // Only what the push client will send to: it drops anything else without an error, and
+        // a row with nothing else left has no destination, which is not "sent".
+        sendable = (await registeredDestinations(this.db, userId, wanted)).filter(isExpoPushAddress);
       } catch (err) {
         // An unreadable registry says nothing about the recipient, and nothing was sent. A safety
         // push loses no attempt to it. Every other push keeps the counted attempt it had before.
@@ -501,7 +520,13 @@ export class PushRetryQueue {
       }
       if (!sendable.length) {
         if (safety && accepted.length > 0) { await end("sent", prevAttemptCount); return; }
-        await end("failed", newAttemptCount, "no current destination for this recipient");
+        // A safety push waits for an address (a phone that signs in again registers one) until
+        // its useful time ends, without using an attempt. Everything else ends here, as before.
+        if (safety && stillUseful(payload, item.created_at, getNow())) {
+          await putBack(NO_ADDRESS_WAIT_SECONDS, 0, "no current destination for this recipient; waiting for one");
+          return;
+        }
+        await end("failed", safety ? prevAttemptCount : newAttemptCount, "no current destination for this recipient");
         return;
       }
 
@@ -613,8 +638,7 @@ export class PushRetryQueue {
           const untilUseless = safety && !lost;
           const delays: readonly number[] = untilUseless ? SAFETY_RETRY_DELAYS_SECONDS : RETRY_DELAYS_SECONDS;
           const step = Math.max(0, (safety ? (lost ? lostReplies : newAttemptCount - lostReplies) : newAttemptCount) - 1);
-          const refused = new Set(result.retryTokens ?? sendable);
-          const acceptedNow = result.retryTokens ? sendable.filter((t) => !refused.has(t) && !result.errors.some((e) => e.token === t)) : [];
+          const acceptedNow = acceptedAddresses(sendable, result);
           const nextRetryAt = await putBack(delays[step] ?? delays[delays.length - 1]!, providerWait(result.retryAfterMs), "retryable failure", {
             attempt_count: newAttemptCount,
             // Only the addresses the provider refused go again; the rest were accepted.
@@ -699,6 +723,16 @@ export class PushRetryQueue {
     }
   }
 
+  /** After a final write with no usable reply: does the row hold this worker's final state? */
+  private async finalStateStored(queueId: string, claim: string, outcome: "sent" | "failed"): Promise<"stored" | "unfinished" | "other"> {
+    try {
+      const { data, error } = await this.db.from("push_retry_queue").select("status, claim_nonce").eq("id", queueId);
+      const row = (Array.isArray(data) ? data[0] : null) as { status?: unknown; claim_nonce?: unknown } | null;
+      if (error || !row || row.claim_nonce !== claim) return "other";
+      return row.status === outcome ? "stored" : row.status === "processing" ? "unfinished" : "other";
+    } catch { return "other"; }
+  }
+
   /**
    * Mark the retry queue row as terminal (sent/failed) and update the
    * corresponding notification_delivery_attempts row. True when this worker's
@@ -726,8 +760,20 @@ export class PushRetryQueue {
       .eq("id", queueId).eq("status", "processing").eq("claim_nonce", claim).select("id");
 
     if (completion.error || !completion.data?.length) {
-      logger.warn({ queueId }, "push retry: completion unconfirmed or claim superseded");
-      return false;
+      // The write may be stored although its reply was lost. Read the row back: when it holds
+      // this worker's final state the completion stands, and the attempt and the alarm follow.
+      // Still claimed by this worker and unfinished: the write is made once more.
+      let stored = await this.finalStateStored(queueId, claim, outcome);
+      if (stored === "unfinished") {
+        const again = await this.db.from("push_retry_queue")
+          .update({ status: outcome, attempt_count: attemptCount, last_error: errorMessage ?? null, updated_at: now })
+          .eq("id", queueId).eq("status", "processing").eq("claim_nonce", claim).select("id");
+        stored = !again.error && again.data?.length ? "stored" : await this.finalStateStored(queueId, claim, outcome);
+      }
+      if (stored !== "stored") {
+        logger.warn({ queueId }, "push retry: completion unconfirmed or claim superseded");
+        return false;
+      }
     }
 
     if (deliveryAttemptId) {

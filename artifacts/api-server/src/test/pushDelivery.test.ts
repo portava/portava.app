@@ -1375,3 +1375,138 @@ describe("NotificationRouter — after queueing a retry", () => {
     }
   });
 });
+
+// ── Review of 77eb62e79: one failed read on the first dispatch ───────────────
+describe("NotificationRouter — a safety push is not lost to one failed read on its first dispatch", () => {
+  let fetched = 0;
+  let alarms: string[] = [];
+  const DOWN = { message: "db down" };
+  const SAFETY = { category: "safe_return", eventType: "safe_return.trusted_circle_alert", priority: "urgent" };
+  const baseState = (tokens: string[] = ["ExponentPushToken[devA]"]): FakeState => ({
+    profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+    notificationDevices: tokens.map((push_token, i) => ({ id: `dev-${i}`, user_id: USER_ID, push_token, platform: "expo" })),
+    notificationPreferences: basePrefs(),
+    notificationCategoryPreferences: [],
+    notificationDeliveryAttempts: [],
+    locationPreferences: [],
+    featureFlags: { notifications_enabled: true, push_notifications_enabled: true },
+  });
+  /** The fake client with chosen reads or inserts failing, as a database that answers an error would. */
+  function client(fail: { reads?: string[]; inserts?: string[] }, state = baseState()) {
+    const c = makeFakeClient(state);
+    const from = c.from;
+    c.from = (table: string) => {
+      const b = from(table);
+      let kind: "read" | "insert" | "other" = "read";
+      for (const op of ["insert", "update", "upsert", "delete"] as const) {
+        const real = b[op];
+        b[op] = (...a: unknown[]) => { kind = op === "insert" ? "insert" : "other"; return real(...a); };
+      }
+      const failed = () => (kind === "read" ? fail.reads : kind === "insert" ? fail.inserts : undefined)?.includes(table);
+      for (const end of ["maybeSingle", "single"] as const) {
+        const real = b[end];
+        b[end] = () => (failed() ? Promise.resolve({ data: null, error: DOWN }) : real());
+      }
+      const then = b.then;
+      b.then = (onF: unknown, onR: unknown) => (failed() ? Promise.resolve({ data: null, error: DOWN, count: null }).then(onF as never, onR as never) : then(onF, onR));
+      return b;
+    };
+    return c;
+  }
+  const attempts = (c: ReturnType<typeof makeFakeClient>) =>
+    ((c.__inserted["notification_delivery_attempts"] ?? []) as any[]).filter((a) => a.channel === "push").map((a) => [a.status, a.error_message]);
+  const retries = (c: ReturnType<typeof makeFakeClient>) => (c.__inserted["push_retry_queue"] ?? []) as any[];
+
+  before(async () => {
+    const { _setTestRouterAlarm } = await import("../services/notifications/NotificationRouter.js");
+    _setTestRouterAlarm((_fields, message) => { alarms.push(message); });
+  });
+  after(async () => {
+    const { _setTestRouterAlarm } = await import("../services/notifications/NotificationRouter.js");
+    _setTestRouterAlarm(null);
+  });
+  afterEach(() => { _setTestFetch(null); fetched = 0; alarms = []; });
+  const countingFetch = (status = 200) => _setTestFetch((async (_u: unknown, init: { body: string }) => {
+    fetched++;
+    return status === 200
+      ? new Response(JSON.stringify({ data: JSON.parse(init.body).map((_m: unknown, i: number) => ({ status: "ok", id: `t-${i}` })) }), { status: 200 })
+      : new Response("no", { status });
+  }) as never);
+
+  it("push switch unreadable: a safety push is queued for the retry worker and is not recorded as switched off", async () => {
+    countingFetch();
+    const c = client({ reads: ["feature_flags"] });
+    await new NotificationRouter(c).route(makeNotification(SAFETY) as any);
+    assert.equal(fetched, 0, "nothing is sent while the switch cannot be read");
+    assert.deepEqual(attempts(c), [["suppressed", "push switch unreadable; queued for retry"]]);
+    assert.equal(retries(c).length, 1, "the retry worker reads the switch again and sends");
+    assert.deepEqual([retries(c)[0].notification_id, retries(c)[0].payload.data.category, retries(c)[0].last_error], [NOTIF_ID, "safe_return", "push switch unreadable"]);
+  });
+
+  it("push switch unreadable: an ordinary push is not queued, and its record names the outage, not the switch position", async () => {
+    countingFetch();
+    const c = client({ reads: ["feature_flags"] });
+    await new NotificationRouter(c).route(makeNotification() as any);
+    assert.deepEqual([fetched, retries(c).length], [0, 0]);
+    assert.deepEqual(attempts(c), [["suppressed", "push switch unreadable"]]);
+  });
+
+  it("a switch that really is off still suppresses a safety push, with nothing queued", async () => {
+    countingFetch();
+    const state = baseState();
+    state.featureFlags = { notifications_enabled: true, push_notifications_enabled: false };
+    const c = client({}, state);
+    await new NotificationRouter(c).route(makeNotification(SAFETY) as any);
+    assert.deepEqual([fetched, retries(c).length], [0, 0]);
+    assert.deepEqual(attempts(c), [["suppressed", "push_notifications_enabled=false"]]);
+  });
+
+  it("device table unreadable: a safety push is queued; an ordinary one ends failed as before", async () => {
+    countingFetch();
+    const safety = client({ reads: ["notification_devices"] });
+    await new NotificationRouter(safety).route(makeNotification(SAFETY) as any);
+    assert.equal(fetched, 0);
+    assert.deepEqual(attempts(safety), [["failed", "push_tokens_unreadable"]], "the record of this dispatch is unchanged");
+    assert.equal(retries(safety).length, 1, "and the retry worker, which reads the registry itself, is given the push");
+    assert.deepEqual(retries(safety)[0].tokens, []);
+
+    const ordinary = client({ reads: ["notification_devices"] });
+    await new NotificationRouter(ordinary).route(makeNotification() as any);
+    assert.deepEqual(attempts(ordinary), [["failed", "push_tokens_unreadable"]]);
+    assert.equal(retries(ordinary).length, 0);
+  });
+
+  it("the queue insert fails after a 503: one ALARM for a safety push, none for an ordinary one", async () => {
+    countingFetch(503);
+    await assert.rejects(new NotificationRouter(client({ inserts: ["push_retry_queue"] })).route(makeNotification(SAFETY) as any));
+    assert.equal(alarms.length, 1);
+    assert.match(alarms[0]!, /ALARM — a safety push could not be queued for retry/);
+    alarms = [];
+    await assert.rejects(new NotificationRouter(client({ inserts: ["push_retry_queue"] })).route(makeNotification() as any));
+    assert.deepEqual(alarms, []);
+  });
+
+  it("no address the provider client would send to is 'no push tokens', not a push recorded as sent", async () => {
+    countingFetch();
+    const c = client({}, baseState(["fcm:not-an-expo-address"]));
+    await new NotificationRouter(c).route(makeNotification(SAFETY) as any);
+    assert.equal(fetched, 0);
+    assert.deepEqual(attempts(c), [["suppressed", "no push tokens"]]);
+  });
+
+  it("the addresses the provider took on the first dispatch are stored with the queued retry", async () => {
+    _setTestFetch((async (_u: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      return n === 100
+        ? new Response(JSON.stringify({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "DeviceNotRegistered" } } : { status: "ok", id: `t-${i}` })) }), { status: 200 })
+        : new Response("busy", { status: 503 });
+    }) as never);
+    const many = Array.from({ length: 101 }, (_, i) => `ExponentPushToken[many-${i}]`);
+    const c = client({}, baseState(many));
+    await new NotificationRouter(c).route(makeNotification(SAFETY) as any);
+    const row = retries(c)[0];
+    assert.deepEqual(row.tokens, [many[100]]);
+    assert.equal(row.payload.accepted.length, 99, "100 answered, one of them dead");
+    assert.ok(!row.payload.accepted.includes(many[7]) && !row.payload.accepted.includes(many[100]));
+  });
+});

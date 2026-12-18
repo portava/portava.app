@@ -48,8 +48,15 @@ repaired in code or in the steps below. The lettered decisions need the owner.
 | A safety alert was lost after three attempts, about 20 seconds, when the provider refused | Repaired for definite refusals (429, 503, a connection that was never made): a safety push is asked again with growing waits (5, 15, 30, 60, 120 seconds, then every 300) until its useful time ends. Lost replies are counted apart from refusals (next row). 500, 502 and 504 and lost replies: **owner decision G** |
 | Refusals raised the attempt count and every other failure was compared with the limit of three: 503, 503, one lost reply and then a healthy provider ended a safety alert at 20 seconds, unsent and with no alarm | Repaired: the queued row counts lost replies on their own (`lostReplies` in its payload). Only they are held to three for a safety push. An unreadable device registry or profile address puts the row back without counting. S12 runs 503, a refused connection, an unreadable registry and a lost reply in one outage |
 | `ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN` and a connect timeout were treated as "the provider may have accepted" | Repaired: no request left the server, so they are definite refusals |
-| A safety push could end undelivered with no alarm (lost replies, a 4xx, no address left) | Repaired: every safety push that ends undelivered or with its outcome unknown logs one line containing `ALARM`, from the worker whose final write was confirmed, and from the router when the first dispatch is refused with no retry. Ends that are a decision (dismissed, blocked, left the conversation) log none. It is a log line; nothing pages anybody yet |
+| A safety push could end undelivered with no alarm (lost replies, a 4xx, no address left) | Repaired for the cases listed under "Where the alarm is logged" below, which also lists the cases that still log none. It is a log line containing `ALARM`; nothing pages anybody yet |
 | A safety retry kept the addresses of its first attempt: a phone that registered a new address in the meantime was not reached, and an address already accepted could be sent again | Repaired: a safety retry reads the recipient's current addresses and leaves out those the provider accepted earlier (`accepted` in the queued payload) |
+| One failed read on the first dispatch lost a safety push: an unreadable push switch was recorded as "suppressed, push_notifications_enabled=false", an unreadable device table ended as failed with nothing queued, and a queue insert that failed after a 503 left the attempt pending without a word | Repaired. With the switch or the device table unreadable, a safety push is queued for the retry worker, which reads both again before it sends. The reason recorded for an unreadable switch is "push switch unreadable", for every push. A failed queue insert logs `ALARM` for a safety push. Two statuses are pinned by older tests and kept: `suppressed` for the unreadable switch (`notificationRouterPushKillSwitch.test.ts`) and `failed` / `push_tokens_unreadable` for the device table (`notificationPushTokenRegistryUnreadable.test.ts`); the retry worker writes the final status over them |
+| A circle need-help request was lost when storing the host's notice failed once: no notice, no push, no retry, no log, and the asker was told the host was being alerted | Repaired: the route stores the notice itself, up to three times, before it answers. The push is still detached. When nobody could be alerted (store failed, host unreadable, no host on record) the answer is still 200 `acknowledged`, with `hostAlerted: false` and a message that does not claim an alert. The wording of that message is provisional (**owner decision K**) |
+| A Safe Return retry did not read trip membership again: after the traveller or a crew member left the trip, the place was still sent | Repaired: the retry applies the first dispatch's rule. A trusted-circle contact (listed in the session's contacts) is held to the block rule; a host or crew member keeps the place only while the traveller and they are both on the trip. Any read that fails hides the place. The notice already in the inbox is not rewritten: it keeps the text of the first dispatch, place included |
+| Addresses the provider took on the first dispatch were not stored, so a safety retry that reads the current addresses could send to them again (more than 100 addresses, or with `RETRY_RATE_LIMITED_SAFETY_PUSH` on) | Repaired: the router stores them with the queued retry (`accepted`) |
+| A safety retry with no usable address ended at once | Repaired: it is put back every 30 seconds without using an attempt until its useful time ends, then ends with the alarm |
+| A final write that was stored while its reply was lost raised no alarm and left the attempt pending | Repaired: the worker reads the row back. Stored: the attempt is updated and the alarm raised. Still its own and unfinished: the write is made once more |
+| A send with no address the provider client accepts (zero accepted, nothing refused) was recorded as `sent` | Repaired: the router records `suppressed`, "no push tokens"; the retry worker treats it as no current destination |
 | "Safety" included every urgent push (booking disputes, admin notices, layover warnings) | Repaired: only the categories `safety` and `safe_return`. Layover leave-now and get-help get a useful time of their own (**owner decision E**) |
 | A failed read of the notice or its audience used up one of the three attempts | Repaired: the row goes back without counting. Its useful time ends a row that can never be read; that check now runs first, raises the alarm for a safety push and writes the final state (before, such a row was put back for ever) |
 | Router and worker queued every address again when only some were refused | Repaired: both queue only the refused addresses when the push client names them |
@@ -179,6 +186,49 @@ repairs the credentials or the address. For a safety push the alarm above is
 logged and nothing else happens. Whether somebody should be paged, or the
 alert sent another way, is undecided.
 
+**K. What the asker reads when nobody could be alerted.** Today:
+"Your request for help is saved and your circle can see it, but we could not
+alert your host. Please contact them directly." (`NEED_HELP_NOBODY_ALERTED` in
+`routes/circle.ts`). The mobile app shows its own "Alert sent to the host"
+text and does not yet read `hostAlerted`; that client change is not in this
+branch.
+
+**Open, not changed here (each needs one rule):**
+
+- A host who had already blocked the member before the need-help request is
+  alerted by the first dispatch, which reads no blocks, and refused by the
+  retry, which does.
+- A help message the sender deleted before the retry is still pushed.
+- When the trip gets a new host while a retry waits, the former host gets the
+  push and the new one does not.
+
+### Where the alarm is logged
+
+One log line containing `ALARM`, for a push in the categories `safety` or
+`safe_return`:
+
+- from the retry worker, when a retry ends undelivered or with its outcome
+  unknown and its final write is confirmed, read back if the reply was lost
+  (refused with a 4xx, lost replies at their limit, no address for the whole
+  useful time, a check that could not be read for the whole useful time);
+- from the router, when the first dispatch is refused with no retry (a 4xx,
+  or every address rejected), fails with an error, or cannot be queued.
+
+No alarm is logged, and these are known:
+
+- a deliberate end: dismissed, expired, blocked, left or archived the
+  conversation, a withdrawn notice;
+- a recipient with no device at the first dispatch (`suppressed`, "no push
+  tokens") and a push the switch really holds off;
+- a first dispatch refused because preferences or the attention gate could
+  not be read (`failed`, `preferences_unreadable`): not retried, not changed
+  in this branch;
+- a notice that could not be stored at all. The need-help route logs that as
+  an error of its own ("need-help host alert FAILED"); other producers log in
+  their own words;
+- a final write that can be neither confirmed nor read back. The row stays
+  claimed and stale recovery takes it again after two minutes.
+
 Not done: started handoffs that nobody will repeat appear in no health
 endpoint and no log, although decision 2 promises a review within 24 hours.
 
@@ -197,6 +247,9 @@ Every API process is at once a producer, a dispatcher and a retry worker.
    started earlier caches "not ready" for up to 30 seconds. Confirm a guarded
    send, its claim retirement and the retry worker's ability to claim rows.
    Check the reports below and resume expiry.
+   Need-help alerts queued for retry by the previous server in the hour
+   before this step carry no actor, so their retry reads no block against the
+   asker. They end within the hour.
 4. For any historical overlap, run [the candidate report](overlap-duplicate-candidates.sql)
    with the overlap bounds. Begin 30 minutes early to catch a pair crossing
    the boundary. Review candidates individually. Never bulk-delete P0 events.
@@ -363,6 +416,16 @@ On the source of `ca083d7d5` all three fail, and so do 23 of the unit cases
 runs passed all 44 cases. The alarm is asserted in the unit cases only: the
 database suite does not read the workers' logs.
 
+The review of `77eb62e79` adds no case and changes two (44 cases). S10 now
+runs the real producers: `notifySafetySignal` for a help request to six
+members (one stays, one blocks the sender, one is blocked, one leaves, one
+archives, one is deactivated), and `POST /circle/contexts/trip/:id/need-help`
+for the host alert, which also asserts the stored actor. S11 stores the
+session's contact, as a real session has. On the source of `77eb62e79` S10
+fails and so do 18 unit cases. 3 of 3 runs passed all 44 cases. The failed
+first-dispatch reads, the need-help store failure, the trip rule for the place
+and the lost final reply are asserted in unit cases only.
+
 An ordinary (not safety) push still uses one of its three attempts when the
 device registry cannot be read. `notificationRedeliveryAfterAccessChange.test.ts`
 pins that ("re-queued for the next attempt") and it is left as it is.
@@ -377,8 +440,12 @@ reset in W3, then a five-minute headers timeout in W3a, with the machine's
 load average near 40 from other jobs. It was seen once in about 60 runs. A
 hosted run on a quiet machine is the next evidence to get.
 
-413 related unit cases passed (nine files), and 1,178 cases in the 42 other
-test files that import the changed code.
+427 related unit cases passed (nine files). Of the 42 other test files that
+import the changed code, 41 passed (1,180 cases). In `eventFailedReads.test.ts`
+one case ran past its 240 second limit on a busy machine (a fare read answered
+503 "Fare publication is unconfigured"); it passed on `77eb62e79`, this branch
+does not edit it, and its timing is being repaired on `claude/rc-ci-green`. It
+was not re-run to a pass here.
 
 No hosted run of this suite has finished. On the latest hosted run of the
 release candidate the database shards stopped earlier, in an account deletion
