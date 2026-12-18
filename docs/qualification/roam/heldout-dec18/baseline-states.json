@@ -1,0 +1,537 @@
+{
+ "H39": [
+  {
+   "outings": {
+    "O": {
+     "remaining": 3,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       3
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 0,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       3
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 0,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       3
+      ],
+      "jude": [
+       "waitlisted",
+       2
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 3,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "withdrawn",
+       3
+      ],
+      "jude": [
+       "waitlisted",
+       2
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 1,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "withdrawn",
+       3
+      ],
+      "jude": [
+       "held",
+       2
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 3,
+     "checkpoint": 1,
+     "parties": {
+      "jude": [
+       "expired",
+       2
+      ],
+      "ines": [
+       "withdrawn",
+       3
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 3,
+     "checkpoint": 1,
+     "parties": {
+      "jude": [
+       "expired",
+       2
+      ],
+      "ines": [
+       "withdrawn",
+       3
+      ],
+      "kofi": [
+       "pending",
+       3
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 0,
+     "checkpoint": 1,
+     "parties": {
+      "jude": [
+       "expired",
+       2
+      ],
+      "ines": [
+       "withdrawn",
+       3
+      ],
+      "kofi": [
+       "approved",
+       3
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  }
+ ],
+ "T06": [
+  {
+   "outings": {
+    "O": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {}
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    },
+    "P": {
+     "remaining": 6,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    },
+    "P": {
+     "remaining": 5,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ],
+      "jude": [
+       "approved",
+       1
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  },
+  {
+   "outings": {
+    "O": {
+     "remaining": 4,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "approved",
+       2
+      ],
+      "jude": [
+       "pending",
+       1
+      ]
+     }
+    },
+    "P": {
+     "remaining": 5,
+     "checkpoint": 1,
+     "parties": {
+      "ines": [
+       "pending",
+       2
+      ],
+      "jude": [
+       "approved",
+       1
+      ],
+      "kofi": [
+       "pending",
+       1
+      ]
+     }
+    }
+   },
+   "links": {},
+   "calendar": {}
+  }
+ ]
+}
