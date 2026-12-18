@@ -1860,7 +1860,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "0544e342566581e9aee83a9fb65a418b6feb4945",
+        "docs/architecture/telegraph-phase0-inventory.md": "c28b97094528047897a7bc3648fd1ff134a073a8",
         "travel-buddy-standalone/app/messages/[id].tsx": "8a428e85666cda1357940a1848d3c68bd93a4eee",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
@@ -1917,7 +1917,7 @@
       "review20261217DeviceRemoval": "On device removal, the notification route clears the matching Buddy profile address for the same owner before the conditional delete. The new tests cover a failed clear, retry, no Buddy profile and other owners. Message delivery, Layover timing, device identity and retry queue selection are unchanged. This does not establish physical push delivery.",
       "review20261217MixedRecovery": "The generated inventory now covers 1,065 migrations. The same 63 touch messaging. The three Trail migrations leave every Telegraph path and verdict unchanged.",
       "review20261217SenderWithdrawal": "TEL-F03 retains the pending-only sender action and rereads status after a withdrawal. TG-03 W3 adds a private refresh for the sender\u2019s sessions, with no recipient notification. O1 explains a superseded confirmation only to its initiating viewer. The mounted cases cover both orders of the response and signal, stale reads and replaced sessions.",
-      "review20261217LivePulse": "Stream frames now wait for session confirmation, with bounded buffering and cleanup on disconnect. No change to Telegraph message storage, calls or delivery receipts. The generated inventory counts two additional migrations and the number touching messaging is unchanged. The combined service keeps the original insert fallback for a missing guarded function and writes the same read or dismiss column explicitly."
+      "review20261217LivePulse": "Stream frames now wait for session confirmation, with bounded buffering and cleanup on disconnect. No change to Telegraph message storage, calls or delivery receipts. The generated inventory counts three additional migrations including 4370 for account deletion progress and the number touching messaging is unchanged. The combined service keeps the original insert fallback for a missing guarded function and writes the same read or dismiss column explicitly."
     },
     {
       "census": "census-compass.md",
