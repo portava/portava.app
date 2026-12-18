@@ -3,6 +3,10 @@ import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 // Only measurements in flight live here. The server owns accepted receipts.
 export const discoveryViewKey = (item: string, recommendation: string) =>
   JSON.stringify(['discovery', recommendation, item]);
+export const isLivePulseSession = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
+export const livePulseViewKey = (item: string, recommendation: string, session: string) =>
+  JSON.stringify(['live_pulse', session, recommendation, item]);
 type PendingView = { owner: MessagingOwnerRequest; request: Promise<boolean> };
 const pendingViews = new Map<string, PendingView>();
 

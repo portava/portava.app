@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { View, type ViewProps } from 'react-native';
 import { useVisibleEvent } from '../../features/eventMenu/useVisibleEvent.ts';
-import { discoveryViewKey, publishView } from '../../services/pendingVisibleEvidence.ts';
+import { discoveryViewKey, livePulseViewKey, isLivePulseSession, publishView } from '../../services/pendingVisibleEvidence.ts';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
@@ -11,7 +11,7 @@ type Props = ViewProps & {
   session?: string | null;
   page?: object;
   onConfirmed?: () => void;
-  surface?: 'discovery' | 'compass';
+  surface?: 'discovery' | 'compass' | 'live_pulse';
 };
 
 export function VisibleRecommendation({ item, token, session = null, surface = 'discovery', page, onConfirmed, ...props }: Props) {
@@ -20,7 +20,8 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
   const binding = useRef<{ item: string; token: string; session: string | null; surface: string;
     owner: NonNullable<ReturnType<typeof captureMessagingOwnerRequest>> } | null>(null);
   const tokenShape = surface === 'compass' ? /^[A-Za-z0-9_-]{23,4096}$/ : /^[A-Za-z0-9_-]{22}$/;
-  const served = token && tokenShape.test(token) ? token : undefined;
+  const validSession = surface !== 'live_pulse' || isLivePulseSession(session);
+  const served = validSession && token && tokenShape.test(token) ? token : undefined;
 
   useEffect(() => {
     const owner = served ? captureMessagingOwnerRequest() : null;
@@ -42,9 +43,9 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
       });
       return result.ok;
     };
-    const accepted = surface === 'discovery'
-      ? await publishView(discoveryViewKey(id, recommendation), current.owner, send)
-      : await send();
+    const key = surface === 'discovery' ? discoveryViewKey(id, recommendation)
+      : surface === 'live_pulse' && session ? livePulseViewKey(id, recommendation, session) : null;
+    const accepted = key ? await publishView(key, current.owner, send) : await send();
     if (!accepted) throw new Error('Visible recommendation could not be matched');
     if (binding.current === current && current.owner.isCurrent()) confirmation.current?.();
   }, [session, surface, page]);

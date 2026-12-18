@@ -11,7 +11,6 @@ import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
-  FlatList,
   ScrollView,
   Pressable,
   TouchableOpacity,
@@ -21,6 +20,8 @@ import {
 import { router } from 'expo-router';
 import { ChevronDown, ChevronUp, RefreshCw } from 'lucide-react-native';
 import { color, space, type as t } from '../theme/tokens.ts';
+import { EventMenuFlatList } from '../features/eventMenu/EventMenuScrollView.tsx';
+import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import { LivePulseCard } from './LivePulseCard.tsx';
 import { buildSummaryText, filterItems, RAIL_FILTERS, type RailFilter } from './LivePulseRail.machine.ts';
 import type { UseLivePulseResult } from '../hooks/useLivePulse.ts';
@@ -164,21 +165,24 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
               </Pressable>
             </View>
           ) : (
-            <FlatList
+            <EventMenuFlatList
               data={filteredItems}
               horizontal
               showsHorizontalScrollIndicator={false}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.cardRow}
               ItemSeparatorComponent={() => <View style={{ width: space.md }} />}
-              renderItem={({ item }) => (
-                <LivePulseCard
-                  item={item}
-                  sessionId={sessionId}
-                  onDismiss={dismiss}
-                  onActionDone={refresh}
-                />
-              )}
+              renderItem={({ item }) => {
+                const card = <LivePulseCard item={item} sessionId={sessionId} onDismiss={dismiss} onActionDone={refresh} />;
+                if (!item.recommendationId || !['event', 'trip', 'trip_request', 'hidden_gem', 'available_buddy'].includes(item.item_type)) {
+                  return card;
+                }
+                return (
+                  <VisibleRecommendation surface="live_pulse" item={item.item_id} token={item.recommendationId} session={sessionId}>
+                    {card}
+                  </VisibleRecommendation>
+                );
+              }}
             />
           )}
         </>

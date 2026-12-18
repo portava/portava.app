@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useMemo } from 'react';
-import { discoveryViewKey, pendingFor } from '../services/pendingVisibleEvidence.ts';
+import { discoveryViewKey, livePulseViewKey, isLivePulseSession, pendingFor } from '../services/pendingVisibleEvidence.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../services/messagingOwnerRequest.ts';
 import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
 import { invalidateDiscoveryCaches } from '../services/discoveryViewerScope.ts';
@@ -138,7 +138,12 @@ export function fireRankOutcome(
     try {
       const owner = captureMessagingOwnerRequest();
       if (!owner) return;
-      if (surface === 'discovery' && recommendationId && (outcome === 'save' || outcome === 'trip_add')) {
+      if (surface === 'live_pulse') {
+        const issued = servedRecommendationId(recommendationId);
+        if (!issued || !isLivePulseSession(sessionId)) return;
+        const pending = pendingFor(livePulseViewKey(itemId, issued, sessionId), owner);
+        if (pending && (!await pending || !owner.isCurrent())) return;
+      } else if (surface === 'discovery' && recommendationId && (outcome === 'save' || outcome === 'trip_add')) {
         const pending = pendingFor(discoveryViewKey(itemId, recommendationId), owner);
         if (pending && (!await pending || !owner.isCurrent())) return;
       }

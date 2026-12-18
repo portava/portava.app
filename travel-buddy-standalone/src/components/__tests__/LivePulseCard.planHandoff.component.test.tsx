@@ -36,14 +36,14 @@ it.each([
 });
 
 it.each(['waitlisted','going','refused'])('credits only a confirmed Live Pulse RSVP for %s', async status => {
-  const item: LivePulseItem = { ...trip, id:'event:abc', item_type:'event',user_relationship:'available',
+  const item: LivePulseItem = { ...trip, id:'event:abc', item_type:'event',user_relationship:'available', recommendationId:'e'.repeat(22),
     primary_action:{ type:'rsvp_event_going',label:'Join' } };
   const report = jest.fn();
   (useRankOutcome as jest.Mock).mockReturnValue({ reportRsvp:report, reportSave:jest.fn() });
   (rsvpEvent as jest.Mock).mockResolvedValue({ ok:status!=='refused',data:{ status, eventId:'abc' } });
-  const screen = await render(<LivePulseCard item={item} sessionId="this-batch" />);
+  const screen = await render(<LivePulseCard item={item} sessionId="ef032001-2111-4000-8000-000000000001" />);
   await fireEvent.press(screen.getByText('Join'));
   expect(rsvpEvent).toHaveBeenCalledWith('abc','going');
   expect(report).toHaveBeenCalledTimes(status==='going'?1:0);
-  if (status==='going') expect(report).toHaveBeenCalledWith('abc');
+  if (status==='going') expect(report).toHaveBeenCalledWith('abc','e'.repeat(22));
 });
