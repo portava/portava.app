@@ -262,6 +262,23 @@ describe("B: a transition that matches nothing is a 409, never a 200", () => {
   }
 });
 
+it("a concurrent booking winning after the availability read returns a schedule conflict", async () => {
+  const inner = responder("requested", [], BUDDY_USER);
+  const client = realClient(c => c.path === ANSWER_RPC
+    ? new Response(JSON.stringify({ code: "23P01", message: "private booking details" }),
+        { status: 409, headers: { "content-type": "application/json" } })
+    : inner(c));
+  const verified = withVerifiedBookingParties(client, [TRAVELER_ID, BUDDY_USER]);
+  _setTestClient(verified as any, true);
+  _setTestServiceClient(verified as any);
+  const res = await httpReq(`/api/rent-a-buddy/bookings/${BOOKING_ID}/accept`, {}, BUDDY_USER);
+  await settle();
+  assert.equal(res.status, 409);
+  assert.deepEqual(res.body, { error: "schedule_conflict", message: "Another session occupies this time." });
+  assert.equal(calls.filter(c => c.path === ANSWER_RPC).length, 1);
+  assert.deepEqual(bookingPatches(), []);
+});
+
 describe("C: a failed transition is reported, not answered 200", () => {
   for (const t of TRANSITIONS) {
     it(`${t.name} — a DB error on the UPDATE returns 500, not ok`, async () => {
