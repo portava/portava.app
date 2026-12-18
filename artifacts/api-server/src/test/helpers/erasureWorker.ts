@@ -15,7 +15,7 @@ import { lit, makeBridge, type BridgeEngine } from '../db/postgrestSqlBridge.js'
 
 const [databaseUrl, providerUrl, name] = process.argv.slice(2) as [string, string, string];
 if (!process.send) throw new Error('erasureWorker runs only as a child of its test');
-for (const url of [databaseUrl, providerUrl]) if (new URL(url).hostname !== '127.0.0.1') throw new Error('erasureWorker reaches loopback only');
+for (const url of [databaseUrl, providerUrl]) if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname)) throw new Error('erasureWorker reaches loopback only');
 Object.assign(process.env, { IDENTITY_PROVIDER: 'stripe', STRIPE_IDENTITY_SECRET_KEY: 'sk_test_synthetic' });
 
 const pool = new pg.Pool({ connectionString: databaseUrl, max: 4, application_name: `erasure-worker-${name}` });
@@ -40,10 +40,11 @@ const loopback = globalThis.fetch;
 
 /** Where this process is interrupted. `before`: the call is never made. `after`:
  * it was made and answered, and this process never acted on the answer.
- * `die` is SIGKILL, `pause` waits for the test, `fail` turns the reply into a 503. */
+ * `die` is SIGKILL, `pause` waits for the test, `fail` turns the reply into
+ * a 500, because the client quietly repeats a read that gets a 503. */
 export interface Stop { call: string; nth?: number; at: 'before' | 'after'; then: 'die' | 'pause' | 'fail' }
 let stops: Array<Stop & { seen: number }> = [], resume: (() => void) | undefined;
-const unavailable = () => new Response(JSON.stringify({ code: 'synthetic', message: 'Synthetic 503' }), { status: 503, headers: { 'content-type': 'application/json' } });
+const unavailable = () => new Response(JSON.stringify({ code: 'synthetic', message: 'Synthetic 500' }), { status: 500, headers: { 'content-type': 'application/json' } });
 async function through(call: string, send: () => Promise<Response>): Promise<Response> {
   const mine = stops.filter(stop => stop.call === call && ++stop.seen === (stop.nth ?? 1));
   const gate = async (at: Stop['at']): Promise<boolean> => {

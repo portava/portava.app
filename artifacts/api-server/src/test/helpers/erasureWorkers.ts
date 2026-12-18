@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 export interface Run<Value = any> {
   /** The result, or null when the process died first. */
   result: Promise<Value | null>;
+  /** Rejects when the run ends without ever pausing there. */
   paused: Promise<string>;
   resume(): void;
 }
@@ -25,8 +26,9 @@ export function erasureWorkers(databaseUrl: string, providerUrl: string) {
       void ended.then(how => failed(new Error(`Worker ${name} ended before it was ready (${how})`)));
     });
     return { name, alive: () => children.has(child), run(command, args, ...stops) {
-      const run = ++runs; let hear: (call: string) => void;
-      const paused = new Promise<string>(done => { hear = done; });
+      const run = ++runs; let hear: (call: string) => void, missed: (error: Error) => void;
+      const paused = new Promise<string>((done, failed) => { hear = done; missed = failed; });
+      paused.catch(() => {});
       const result = new Promise<any>((done, failed) => {
         const listen = (message: any) => {
           if (message.paused) { hear(message.paused); return; }
@@ -37,6 +39,7 @@ export function erasureWorkers(databaseUrl: string, providerUrl: string) {
         child.on('message', listen);
         void ended.then(how => (how === 'SIGKILL' ? done(null) : failed(new Error(`Worker ${name} ended unexpectedly (${how})`))));
       });
+      result.catch(() => {}).finally(() => missed(new Error(`${command} ended without reaching the pause`)));
       child.send({ run, command, args, stops });
       return { result, paused, resume: () => { child.send({ resume: true }); } };
     } };

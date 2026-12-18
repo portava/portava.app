@@ -145,6 +145,26 @@
     "why": "The 4040 recovery flag is read only after protocol 4 readiness and a claim attempt. Unreadable evidence leaves an uncertain claim held or marks earlier counts unknown on a confirmed claim. 4378 protocol 4 requires matching migration receipts, the locked post and comment writers, the 4376 asset and event writers, 4370 count accumulation and the 4043 terminal readiness probe before any destructive step. Missing, false or unreadable readiness refuses before claim or erasure; the protocol-1 claim gates every subsequent dispatch/settlement/finalization. Exact request/token/generation and authoritative Auth absence are required; no missing-RPC legacy fallback or time-based redispatch. Existing native/account SQL proofs cover these refusals. Old deployed workers still require quiescence. No production application or original834 closure is claimed."
   },
   {
+    "file": "src/services/accountDeletion/AccountDeletionService.ts",
+    "verdict": "fail-soft",
+    "names": [
+      "column user_deletion_requests.execution_subject_id",
+      "function lock_recoverable_account_identity"
+    ],
+    "why": "Settlement asks whether the dispatched identity is still present before it locks the receipt (4040/4043). An error or a non-boolean answer returns 'outcome unavailable' and the claim stays held; nothing is erased, sent or finished on it. The settlement RPC decides by itself either way."
+  },
+  {
+    "file": "src/services/accountDeletion/DeletionReconciliation.ts",
+    "verdict": "fail-soft",
+    "names": [
+      "column user_deletion_requests.execution_subject_id",
+      "column user_deletion_requests.recovery_generation",
+      "column user_deletion_requests.recovery_verified",
+      "function lock_recoverable_account_identity"
+    ],
+    "why": "The read-only report. A failed receipt read answers 503 unavailable; an identity that cannot be read is reported as unknown and never as absent. It writes nothing to the request, so a missing 4040/4043 can only make the report unavailable."
+  },
+  {
     "file": "src/lib/mediaAccess.ts",
     "verdict": "fail-soft",
     "names": [

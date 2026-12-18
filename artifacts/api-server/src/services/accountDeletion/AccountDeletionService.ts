@@ -561,17 +561,17 @@ async function executeAccountDeletionSteps(
     p_request: deletionRequestId!, p_token: executionToken!, p_admin: opts.actorId!,
     p_generation: opts.generation!, p_policy: DELETION_POLICY_VERSION, get p_worker() { return receiptStamp(DELETION_WORKER_VERSION, inherited, { steps, warnings }); },
   };
-  if (receipt) {
+  if (receipt) { if (!await step(steps, 'check_erasure_holds', () => refuseHeldAccount(sc, userId))) { return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
     const eventsOk = await step(steps, 'erase_account_media_events', async () => {
       const deleted = await eraseAccountMediaEvents(sc, userId, receipt); deletedCounts.media_events = deleted; return deleted;
     });
     if (!eventsOk) { warnings.push('Media event erasure unconfirmed — deletion remains pending before content removal'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   }
-  // Set on each verified removal, so a failed attempt still reports them.
+  if (!await step(steps, 'delete_sourceless_moment_contributions', () => deleteSourcelessContributions(sc, userId))) { warnings.push('Shared moment contributions could not be removed — nothing they point at was erased; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   const mediaOk = await step(steps, "erase_canonical_account_media", () =>
     eraseAccountMedia(sc, userId, {
       receipt,
-      onVerified: removed => { deletedCounts.media_assets = removed; },
+      onVerified: removed => { deletedCounts.media_assets = removed; }, // set on each verified removal, so a failed attempt still reports them
     }));
   if (!mediaOk) {
     warnings.push("Media cleanup unconfirmed — account deletion remains pending; retry is safe");
@@ -898,7 +898,7 @@ async function executeAccountDeletionSteps(
       if (!ok) warnings.push(`storage objects in ${bucket} may remain`);
     }
   }
-
+  if (receipt && !await recordStorageOutcome(sc, userId, receipt, steps, deletedCounts)) { warnings.push('Unconfirmed object removals could not be recorded — the rows that name them are kept; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   // ── 3. Content rows ───────────────────────────────────────────────────────
   // ── Posts: tombstone or delete, per owner ruling 4 (2026-08-23) ──────────
   //
@@ -1095,9 +1095,9 @@ async function executeAccountDeletionSteps(
   // the refs in its message — which may be the only surviving record of what
   // still needs redacting once the rows below are gone — and the warning
   // carries them to the caller.
-  let providerErasureRefs: string[] = [];
+  let providerErasureRefs: string[] = [], keepReferenceRows = false;
   const provErasureOk = await step(steps, "request_provider_verification_deletion", async () => {
-    const r = await requestProviderDeletionForUser(sc, userId, undefined, receipt && identityRedactionJournal(sc, userId, receipt)).catch((err) => { providerErasureRefs = unresolvedReferences(err); throw err; });
+    const r = await requestProviderDeletionForUser(sc, userId, undefined, receipt && identityRedactionJournal(sc, userId, receipt, inherited.includes('identity-requests-unrecorded'))).catch((err) => { providerErasureRefs = unresolvedReferences(err); keepReferenceRows = Boolean(receipt) && mustKeepReferences(err); throw err; });
     providerErasureRefs = r.refs;
     return r.requested;
   });
@@ -1107,7 +1107,7 @@ async function executeAccountDeletionSteps(
         ? `provider copy of identity verification may remain; redact by hand: ${providerErasureRefs.join(", ")}`
         : "provider copy of identity verification may remain (references unavailable — see the step error)",
     );
-  }
+  } if (keepReferenceRows) { warnings.push('An identity provider request could not be recorded, so it was not sent and its row is kept; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
 
   // Verification rows: provider reference, over-18 flag, document country.
   const verOk = await step(steps, "delete_identity_verifications", async () => {
@@ -1638,12 +1638,16 @@ async function executeAccountDeletionSteps(
   });
   if (!collectionOk) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
 
+  // A shared post kept for other people's replies still points at its share
+  // record, which goes with the account. That key is checked at commit, after
+  // the dispatch, so let go of it first.
+  if (!await step(steps, "release_kept_profile_shares", () => releaseKeptProfileShares(sc, userId))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
   // acknowledgement leaves this receipt executing; neither a clock nor retry
   // may authorize another Auth write.
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
-    const held = await accountErasureHold(sc, userId);
-    if (held) throw new Error(held);
+    await refuseHeldAccount(sc, userId);
     const result = must(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
       p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: remainingDeletionCounts(tombstonedCounts),
@@ -1812,20 +1816,54 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 
 // ── Claims and receipts left by an attempt that never reported (2026-12-18) ──
 // Appended at the foot so no cited line moves.
-import { caveatWarnings, earlierCounts, inheritedCaveats, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
+import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold } from './erasureHolds.js';
-import { unresolvedReferences } from '../identityVerification/providerErasure.js';
+import { accountErasureHold, isAbsentTable, ownedIds } from './erasureHolds.js';
+import { mustKeepReferences, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
-const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified';
+const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';
 
 /** What the receipt says earlier attempts left open. Every receipt this attempt
- * writes carries it on. An unreadable receipt is unknown, never clean. */
+ * writes carries it on, so it asks twice. Unreadable is unknown, never clean. */
 async function earlierAttemptCaveats(sc: any, requestId: string): Promise<ReceiptCaveat[]> {
-  try {
-    const { data, error } = await sc.from('user_deletion_requests').select(CLAIM_EVIDENCE).eq('deletion_request_id', requestId).maybeSingle();
-    return inheritedCaveats(error ? null : data);
-  } catch { return inheritedCaveats(null); }
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      const { data, error } = await sc.from('user_deletion_requests').select(CLAIM_EVIDENCE).eq('deletion_request_id', requestId).maybeSingle();
+      if (!error && data) return inheritedCaveats(data);
+    } catch { /* asked once more, then unknown */ }
+  }
+  return inheritedCaveats(null);
+}
+
+/** Holds are read before the claim, just after it, and before the identity goes.
+ * A record written by someone else between the last two is met by the third read,
+ * after the content is gone. Closing that gap needs a database lock. */
+async function refuseHeldAccount(sc: any, userId: string): Promise<void> {
+  const held = await accountErasureHold(sc, userId);
+  if (held) throw new Error(held);
+}
+
+/** A contribution with no caption is only a pointer to the person's own post or
+ * photo. Once that is erased the row would be empty, which the schema refuses, and
+ * the refusal would undo the erasure of the post after its objects are gone.
+ * A captioned one survives without the name, as 2139 ruled. */
+async function deleteSourcelessContributions(sc: any, userId: string): Promise<void> {
+  const result = await sc.from('shared_moment_contributions').delete().eq('contributor_id', userId).is('caption', null);
+  if (!isAbsentTable(result?.error)) must(result, 'delete sourceless moment contributions');
+}
+
+async function releaseKeptProfileShares(sc: any, userId: string): Promise<void> {
+  for await (const ids of ownedIds(sc, 'post_destination_references', 'owner_id', userId)) {
+    must(await sc.from('posts').update({ post_reference_id: null }).in('post_reference_id', ids), 'release kept profile shares');
+  }
+}
+
+/** Objects that may remain are named only by rows deleted in later steps. Most of
+ * those deletes write no receipt, so store the caveat first. The existing 4376
+ * owner writes the stamp; repeating it erases only what arrived since. */
+async function recordStorageOutcome(sc: any, userId: string, receipt: NonNullable<Parameters<typeof eraseAccountMediaEvents>[2]>, steps: DeletionStepResult[], deletedCounts: Record<string, number>): Promise<boolean> {
+  if (!readReceiptStamp(receipt.p_worker).caveats.includes('storage-unconfirmed')) return true;
+  return step(steps, 'record_storage_outcome', async () => { deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); });
 }
 
 /** The claim's reply was lost or malformed. If the claim committed, the request

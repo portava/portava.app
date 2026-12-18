@@ -67,10 +67,10 @@ export async function requestProviderDeletionForUser(
     .not("provider_verification_ref", "is", null);
 
   if (error) {
-    throw new Error(
+    throw keepReferences(new Error(
       `read identity_verifications for provider erasure: ${error.message} — ` +
         `REFUSING to report 'nothing to redact' about a table that could not be read`,
-    );
+    ));
   }
 
   const stored = ((data ?? []) as Array<{ provider?: string | null; provider_verification_ref?: string | null }>)
@@ -85,12 +85,12 @@ export async function requestProviderDeletionForUser(
 
   const provider = configuredProvider(providerFactory), failed: string[] = [];
 
-  const failures: string[] = []; let refusedByGuard = 0; // sandbox-guard refusals (lib/paymentsMode.ts), counted apart
+  const failures: string[] = []; let refusedByGuard = 0, keep = false; // sandbox-guard refusals (lib/paymentsMode.ts), counted apart
   for (const target of targets) { const ref = target.reference;
     try {
       await sendRedaction(provider, target, journal);
     } catch (err: any) {
-      if (isPaymentsLiveModeRefusal(err)) refusedByGuard++; failures.push(`${ref}: ${err?.message ?? String(err)}`); failed.push(ref);
+      if (isPaymentsLiveModeRefusal(err)) refusedByGuard++; failures.push(`${ref}: ${err?.message ?? String(err)}`); failed.push(ref); keep ||= mustKeepReferences(err);
     }
   }
 
@@ -98,10 +98,10 @@ export async function requestProviderDeletionForUser(
     // The refs are in the message on purpose: the rows that hold them are about
     // to be deleted, so this string may be the only surviving record of what
     // still needs redacting at the vendor.
-    throw new ProviderErasureFailure(
+    const failure = new ProviderErasureFailure(
       `provider erasure failed for ${failures.length} of ${refs.length} reference(s) — ` +
         `${refusedByGuard > 0 ? `${GUARD_REFUSED_TEXT} ` : ""}redact by hand at the provider: ${failures.join("; ")}`, refusedByGuard > 0, failed,
-    );
+    ); throw keep ? keepReferences(failure) : failure;
   }
 
   return { refs, requested: refs.length };
@@ -136,7 +136,7 @@ export class ProviderErasureFailure extends Error {
 
 // ── One request per reference, to the vendor that issued it (2026-12-18) ─────
 // Appended at the foot so every cited line keeps its number.
-import type { IdentityRedactionJournal, RedactionTarget } from "../accountDeletion/identityRedactionJournal.js";
+import { keepReferences, type IdentityRedactionJournal, type RedactionTarget } from "../accountDeletion/identityRedactionJournal.js";
 
 /** Stored references, plus any an earlier attempt could not settle and whose row
  * is already gone. Without those, a retry reports "nothing to redact". */
@@ -144,8 +144,9 @@ async function redactionTargets(
   stored: ReadonlyArray<{ provider?: string | null; provider_verification_ref?: string | null }>,
   journal: IdentityRedactionJournal | undefined,
 ): Promise<RedactionTarget[]> {
-  const targets = stored.map((r) => ({ provider: r.provider ?? "", reference: r.provider_verification_ref! }));
-  for (const owed of (await journal?.outstanding()) ?? []) {
+  const targets: RedactionTarget[] = [];
+  // Two rows can hold one reference. It is asked for once.
+  for (const owed of [...stored.map((r) => ({ provider: r.provider ?? "", reference: r.provider_verification_ref! })), ...((await journal?.outstanding()) ?? [])]) {
     if (!targets.some((t) => t.provider === owed.provider && t.reference === owed.reference)) targets.push(owed);
   }
   return targets;
@@ -175,3 +176,5 @@ async function sendRedaction(provider: Redactor, target: RedactionTarget, journa
 
 /** The references a failed erasure leaves for a person to check at the vendor. */
 export const unresolvedReferences = (err: unknown): string[] => (err instanceof ProviderErasureFailure ? [...err.refs] : []);
+/** True when a reference was never asked for and only its row still names it. */
+export const mustKeepReferences = (err: unknown): boolean => (err as { keepReferences?: unknown } | null)?.keepReferences === true;

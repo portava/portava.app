@@ -23,7 +23,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
 
   it('runs as shipped, read-only, and finds a current schema clear', () => {
     const found = JSON.parse(exec(script).at(-1)!);
-    assert.deepEqual([found.verdict, found.retired_objects, found.terminal_protocol_ready], ['clear', [], true]);
+    assert.deepEqual([found.verdict, found.retired_objects, found.worker_gate_ready, found.profile_goes_with_its_identity], ['clear', [], true, true]);
     assert.match(script, /^BEGIN TRANSACTION READ ONLY;$/m);
     assert.notEqual(psql(`BEGIN TRANSACTION READ ONLY; ${row('pending')} ROLLBACK;`).status, 0, 'a write inside it is refused');
   });
@@ -38,19 +38,40 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       assert.deepEqual([found.verdict, found.retired_objects], ['blocked', [object]]);
     }
   });
+  it('blocks where the worker itself would refuse, or could never settle', () => {
+    const refused = check('CREATE OR REPLACE FUNCTION public.account_deletion_terminal_ready(p_protocol integer) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT false$$;');
+    assert.deepEqual([refused.verdict, refused.worker_gate_ready], ['blocked', false]);
+    const missing = check('DROP FUNCTION public.account_deletion_terminal_ready(integer) CASCADE;');
+    assert.deepEqual([missing.verdict, missing.worker_gate_ready], ['blocked', false]);
+    const kept = check(`DO $$ DECLARE c record; BEGIN FOR c IN SELECT conname FROM pg_constraint WHERE conrelid='public.profiles'::regclass AND confrelid='auth.users'::regclass AND contype='f'
+      LOOP EXECUTE format('ALTER TABLE public.profiles DROP CONSTRAINT %I',c.conname); END LOOP; END $$;`);
+    assert.deepEqual([kept.verdict, kept.profile_goes_with_its_identity], ['blocked', false]);
+  });
+  it('refuses to answer a role that row-level security hides receipts from', () => {
+    const asked = psql(`BEGIN; ${row('failed', { retry_count: '1' })} CREATE ROLE synthetic_auditor; GRANT USAGE ON SCHEMA public TO synthetic_auditor; GRANT SELECT ON ALL TABLES IN SCHEMA public TO synthetic_auditor;
+      SET LOCAL ROLE synthetic_auditor; SET LOCAL row_security = off; ${query} ROLLBACK;`);
+    assert.notEqual(asked.status, 0); assert.match(asked.stderr, /row-level security/);
+  });
   it('counts the receipts each past writer left for a person', () => {
     const dispatched = { ...claimed("'infinity'"), execution_subject_id: "'$id'", failure_code: "'auth_delete_dispatched'" };
+    const done = (worker: string) => row('completed', { user_id: 'NULL', failure_code: "'auth_delete_confirmed'", worker_version: `'${worker}'` });
+    const failed = (worker: string, retries = 1) => row('failed', { retry_count: String(retries), worker_version: `'${worker}'` });
     const found = check([
-      row('pending'), row('failed', { retry_count: '1', worker_version: "'2026-12-18.3'" }),
-      row('completed', { user_id: 'NULL', failure_code: "'auth_delete_confirmed'", worker_version: "'2026-12-18.3+storage-unconfirmed'" }),
+      row('pending'), failed('2026-12-18.3'), failed('2026-12-18.10', 4), failed('2026-12-18.3+earlier-counts-unknown'), failed('2026-12-18.2'), failed('2026-12-18.2', 2), failed('2026-12-17.2'),
+      done('2026-12-18.3'), done('2026-12-18.3+earlier-counts-unknown'), done('2026-12-18.3+storage-unconfirmed'), done('2026-12-18.3+identity-requests-unrecorded'), done('2026-12-18.2'),
       row('executed'), row('failed', { retry_count: '1' }), row('failed', { recovery_verified: 'false' }),
       row('executing', claimed("'infinity'")), row('executing', claimed("now()+interval '1 hour'")), row('executing', dispatched),
     ].join('\n'));
     assert.equal(found.verdict, 'review_receipts');
-    assert.deepEqual(found.receipts_needing_review, { completed_without_confirmed_identity_removal: 1, earlier_removals_unknown: 1, from_before_recovery: 1,
-      claimed_and_never_reported_back: 1, claimed_under_a_retired_lease: 1, identity_deletion_dispatched: 1 });
-    assert.deepEqual(found.worker_versions, { none: 7, '2026-12-18.3': 2 });
-    assert.equal(found.dispatched_and_held_by_a_saved_collection, 0);
+    assert.deepEqual(found.receipts_needing_review, { completed_without_confirmed_identity_removal: 1, earlier_removals_unknown: 4, failed_without_a_vendor_record: 1, finished_with_unconfirmed_copies: 2,
+      from_before_recovery: 1, claimed_and_never_reported_back: 1, claimed_under_a_retired_lease: 1, identity_deletion_dispatched: 1 });
+    assert.deepEqual([found.receipts, found.finished_before_outcomes_were_recorded, found.dispatched_and_held_by_a_saved_collection], [18, 1, 0]);
+    assert.deepEqual(found.worker_versions, { none: 7, '2026-12-17.2': 1, '2026-12-18.2': 3, '2026-12-18.3': 6, '2026-12-18.10': 1 });
+  });
+  it('finds open deletions with commitments the service cannot read', () => {
+    const found = check(`${row('pending')} INSERT INTO public.trail_party_funding(trip,request,version,generation,payer,currency,planned,valid_until,uncovered)
+      SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,user_id,'USD',100,1,0 FROM user_deletion_requests;`);
+    assert.deepEqual([found.verdict, found.open_deletions_with_unread_records], ['review_receipts', { trail_trip_funding: 1 }]);
   });
   it('finds a dispatched deletion that a Saved collection refuses', () => {
     const found = check(`${row('executing', { ...claimed("'infinity'"), execution_subject_id: "'$id'", failure_code: "'auth_delete_dispatched'" })}

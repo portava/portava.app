@@ -180,8 +180,8 @@ describe("media event erasure boundary", () => {
     assert.equal(outcome.ok, true, JSON.stringify(outcome.steps));
     assert.equal(client._ops[0]?.table, "rpc:account_deletion_terminal_ready");
     const { before, after } = aroundClaim(client); assert.ok(before.length > 0 && before.every(op => op.op === "select"), "only reads precede the claim");
-    assert.deepEqual(after.slice(0, 2).map(op => op.table), ["user_deletion_requests", "rpc:erase_media_events_for_actor"]);
-    assert.equal(outcome.steps[0]?.step, "erase_account_media_events");
+    const erased = after.findIndex(op => op.table === "rpc:erase_media_events_for_actor"); assert.ok(after[0]?.table === "user_deletion_requests" && erased > 0 && after.slice(0, erased).every(op => op.op === "select"), "only the receipt and the holds are read before events are erased");
+    assert.deepEqual(outcome.steps.slice(0, 2).map(step => step.step), ["check_erasure_holds", "erase_account_media_events"]);
     assert.equal(outcome.deletedCounts.media_events, 0);
     assert.ok(opFor(client, "media_assets", "select"));
     assert.equal(client._rows.user_deletion_requests[0].deleted_counts.media_events, 0);
