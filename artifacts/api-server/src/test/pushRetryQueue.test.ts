@@ -4597,3 +4597,46 @@ describe("PushRetryQueue — a worker that dies after every send", () => {
     assert.equal(await sendsUntilEnded("trip.updated"), 29);
   });
 });
+
+describe("PushRetryQueue — a retry that waited while push was switched off", () => {
+  // The queue is paused, not emptied, while push_notifications_enabled is false. When push comes back the
+  // row is claimed like any other, so everything a claim checks is checked then, however long it waited.
+  const QUEUED_AT = "2026-12-16T10:00:00.000Z";
+  const NOTICE = { id: NOTIF_ID, user_id: USER_ID, actor_id: null, source_type: null, source_id: null, dismissed_at: null, expires_at: null };
+  const row = (eventType: string) => ({
+    id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: NOTIF_ID, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data: { eventType } },
+    attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", created_at: QUEUED_AT, next_retry_at: QUEUED_AT,
+  });
+  async function tick(pushEnabled: boolean, now: string, eventType = "trip.updated") {
+    let sends = 0;
+    _setTestNow(() => now);
+    _setTestSendPush(async (tokens) => { sends++; return { sent: tokens.length, errors: [] }; });
+    const db = makeFakeClient([row(eventType)], { pushEnabled, notice: NOTICE });
+    await new PushRetryQueue(db as never).processQueue();
+    const last = db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).at(-1);
+    return { sends, status: last?.patch.status, error: last?.patch.last_error };
+  }
+  afterEach(() => { _allowRetryAudience(async () => true); _setTestNow(null); _setTestSendPush(null); });
+  const TWO_DAYS_LATER = "2026-12-18T10:00:00.000Z";
+  const SOON = "2026-12-16T10:00:30.000Z";
+
+  it("while push is off the row is neither sent nor ended", async () => {
+    assert.deepEqual(await tick(false, TWO_DAYS_LATER), { sends: 0, status: undefined, error: undefined });
+  });
+
+  it("push back on after two days: an incoming call is ended as too old, not sent", async () => {
+    assert.deepEqual(await tick(true, TWO_DAYS_LATER, "call.incoming"),
+      { sends: 0, status: "failed", error: "queued too long ago to be worth sending" });
+  });
+
+  it("push back on inside the useful time: the audience is asked again, and a block made meanwhile stops the push", async () => {
+    let asked = 0;
+    _allowRetryAudience(async () => { asked++; return false; });
+    assert.deepEqual(await tick(true, SOON), { sends: 0, status: "failed", error: "recipient may no longer receive this notice" });
+    assert.equal(asked, 1);
+  });
+
+  it("push back on inside the useful time with nothing changed: sent", async () => {
+    assert.equal((await tick(true, SOON)).sends, 1);
+  });
+});

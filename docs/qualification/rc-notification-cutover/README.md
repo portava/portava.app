@@ -252,9 +252,30 @@ unit cases written for them fail.
 
 No hosted run of this suite has finished. On the latest hosted run of the
 release candidate the database shards stopped earlier, in an account deletion
-suite, and `check-test-registration` fails on the release branch because the
-runner lists `roamRefusedReview.db.test.ts` and the required list does not.
+suite, and `check-test-registration` fails on `03b549b62` because three test files outside
+this work are not registered (`db/proposals/discoveryReportSources.test.ts`,
+`db/proposals/roamWithdrawalRollback.test.ts`, `roamUpcomingPlans.test.ts`).
 Neither is changed here.
+
+Nine notification unit tests were failing on the release branch (hosted run
+50356225767). Both causes are in tests, not in delivery:
+
+- `eventAdmissionAuthority.test.ts`, W5, seven modes. The retry worker claims
+  with `push_retry_queue.claim_nonce`, which 4387 adds. The test's database
+  double checks column names against a snapshot of the live schema, which
+  predates 4387, so it answered "no such column" and the row stayed queued.
+  A real database without 4387 behaves the same, and the service's readiness
+  check refuses the worker there first. The W5 cases now leave that one table
+  out of the column check; every assertion is kept, and all seven pass with
+  the audience check above in place. Remove the exception when the snapshot is
+  regenerated after 4387 is applied.
+- `routerRegression.test.ts`, two tests. Since `20a200819` the router records
+  the provider's ticket on every push it logs as sent (`pushTicketAccepted`,
+  `pushTicketIds` in the attempt's metadata). Nothing else differs from the
+  recorded decisions of `main`: who is sent what, and with which status, is
+  the same, so nothing changes for users. The recorded digests are still
+  `main`'s; the comparison sets those two keys aside, and a new test pins that
+  they are on every sent push, on nothing else, and are the whole difference.
 
 ## How the suite is built
 

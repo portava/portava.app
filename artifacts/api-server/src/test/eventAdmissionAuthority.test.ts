@@ -83,8 +83,8 @@ const isWrite = (calls: Call[]) => calls.some(([m]) => m === "update" || m === "
 const has = (calls: Call[], m: string, ...args: unknown[]) => calls.some(([n, a]) => n === m && args.every((x, i) => JSON.stringify(a[i]) === JSON.stringify(x)));
 const op = (calls: Call[]) => calls.find(([m]) => ["update", "insert", "upsert", "delete"].includes(m))?.[0] ?? "select";
 
-function install(seed: Seed, o: { overrides?: Record<string, Override>; rpc?: (fn: string, args: unknown) => Answer | Promise<Answer> } = {}) {
-  const strict = makeSchemaStrictClient(seed);
+function install(seed: Seed, o: { overrides?: Record<string, Override>; rpc?: (fn: string, args: unknown) => Answer | Promise<Answer>; unchecked?: string[] } = {}) {
+  const strict = makeSchemaStrictClient(seed, o.unchecked ? { unchecked: o.unchecked } : {});
   const statements: Array<{ table: string; calls: Call[] }> = [];
   const from = (table: string) => {
     const b = strict.from(table);
@@ -495,7 +495,12 @@ describe("a holder whose offer a capacity cut withdrew is pushed once (A20)", ()
       seed.push_retry_queue = [];
       seed.notifications = [{id: "n1", user_id: W1, source_type: "event", source_id: EV, created_at: at(12),
         event_type: "event.waitlist_offer_withdrawn", metadata: {push: "claimed", queueCreatedAt: at(10)} }];
-      const d = install(seed, {rpc: one});
+      // The retry worker claims with push_retry_queue.claim_nonce, which migration 4387 adds. The live column
+      // snapshot predates 4387, so the strict double answers 42703 for the claim and the row stays queued, as it
+      // would on a database without 4387 (where the service's readiness check refuses the worker first). These
+      // cases are about what a claimed retry checks, so that one table is not column-checked here. Remove the
+      // exception when the snapshot is regenerated after 4387 is applied.
+      const d = install(seed, {rpc: one, unchecked: ["push_retry_queue"]});
       _setTestFetch(async () => new Response("temporary", { status: 503 }));
       assert.equal(await pushOfferWithdrawals(d.client, EV), 0);
       assert.equal(d.seed.push_retry_queue!.length, 1);
