@@ -394,6 +394,76 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     assert.equal(final.worker_version, held.worker_version);
     assert.equal(final.policy_version, held.policy_version);
   });
+  // The real service, canonical rows, purge receipts and 4370 writer. Only
+  // Storage and Auth transport are synthetic. Deltas are observed in transit,
+  // never supplied by the test.
+  for (const plan of [
+    { name: 'after a second-page read failure', total: 26, acknowledged: 25, interrupt: true },
+    { name: 'across the bounded 100-source pass', total: 101, acknowledged: 100, interrupt: false },
+  ]) it(`keeps every verified media removal on the original receipt ${plan.name}`, { timeout: 120_000 }, async () => {
+    const user = (await db.seedUser('media-count-owner')).id, bystander = (await db.seedUser('media-count-bystander')).id;
+    const seed = (owner: string, total: number) => db.exec(`INSERT INTO media_assets(owner_user_id,uploader_user_id,storage_bucket,storage_path,media_type,mime_type,size_bytes,width,height,moderation_status,processing_status)
+      SELECT '${owner}','${owner}','post-media','${owner}/count-'||n||'.jpg','image','image/jpeg',100,10,10,'approved','ready' FROM generate_series(1,${total}) n`);
+    await seed(user, plan.total); await seed(bystander, 1);
+    const objects = new Set((await db.query<{ storage_path: string }>(`SELECT storage_path FROM media_assets WHERE owner_user_id IN ('${user}','${bystander}')`)).map(row => row.storage_path));
+    const request = await rpc('request_recoverable_account_deletion', { p_user: user });
+    const s = { user, generation: String(request.generation) }, underlying = executionClient(user);
+    const opts = { actorId: admin, generation: s.generation, reason: 'Synthetic reviewed media retry' };
+    const left = async (owner: string) => Number((await db.query(`SELECT count(*) AS n FROM media_assets WHERE owner_user_id='${owner}'`))[0]!.n);
+    const receipt = async () => (await db.query<{ deletion_request_id: string; status: string; retry_count: number; deleted_counts: Record<string, number> }>(`SELECT deletion_request_id,status,retry_count,deleted_counts FROM user_deletion_requests WHERE recovery_generation='${s.generation}'`))[0]!;
+    const sent: { name: string; args: Record<string, any> }[] = [], removals: string[] = [];
+    let interrupt = plan.interrupt, authCalls = 0;
+    const failLaterPage = (builder: any): any => new Proxy(builder, { get(target, key) {
+      if (key === 'gt') return () => Promise.resolve({ data: null, error: { message: 'Synthetic later page outage' } });
+      const value = Reflect.get(target, key);
+      return typeof value !== 'function' ? value : (...args: unknown[]) => { const next = value.apply(target, args); return key === 'then' ? next : failLaterPage(next); };
+    } });
+    const client = new Proxy(underlying, { get(target, property) {
+      if (property === 'auth') return { admin: { deleteUser: async (id: string) => { authCalls++; return underlying.auth.admin.deleteUser(id); } } };
+      if (property === 'from') return (table: string) => interrupt && table === 'media_assets' ? failLaterPage(db.client.from(table)) : db.client.from(table);
+      if (property === 'rpc') return (name: string, args: Record<string, any>) => {
+        if (name === 'prepare_account_auth_deletion' || name === 'finish_account_deletion_attempt' && args.p_success === false) sent.push({ name, args: structuredClone(args) });
+        return db.client.rpc(name, args);
+      };
+      if (property === 'storage') return { getBucket: async (id: string) => ({ data: { id, public: false }, error: null }), from: (bucket: string) => ({
+        list: async () => ({ data: [], error: null }),
+        info: async (path: string) => objects.has(path) ? { data: { id: randomUUID(), version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null }
+          : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } },
+        remove: async (paths: string[]) => { for (const path of paths) { removals.push(path); objects.delete(path); } return { data: [], error: null }; },
+      }) };
+      return Reflect.get(target, property);
+    } });
+
+    const first = await executeAccountDeletion(client, user, opts), held = await receipt();
+    assert.equal(first.ok, false);
+    assert.equal(authCalls, 0);
+    assert.equal(await left(user), plan.total - plan.acknowledged);
+    assert.equal(held.status, 'failed');
+    assert.equal(first.deletionRequestId, held.deletion_request_id);
+    assert.deepEqual(sent.map(call => [call.name, call.args.p_request, call.args.p_generation, call.args.p_deleted.media_assets]),
+      [['finish_account_deletion_attempt', held.deletion_request_id, s.generation, plan.acknowledged]]);
+    assert.equal(held.deleted_counts.media_assets, plan.acknowledged);
+    // Repeating the acknowledged delivery cannot add the same delta again.
+    assert.equal(await rpc(sent[0]!.name, sent[0]!.args), false);
+    assert.deepEqual(await receipt(), held);
+
+    interrupt = false;
+    const retry = await executeAccountDeletion(client, user, opts), final = await receipt();
+    assert.equal(retry.ok, true, JSON.stringify(retry.steps.filter(step => !step.ok)));
+    assert.equal(retry.deletionRequestId, first.deletionRequestId);
+    assert.equal(authCalls, 1);
+    assert.deepEqual(sent.slice(1).map(call => [call.name, call.args.p_request, call.args.p_generation, call.args.p_deleted.media_assets]),
+      [['prepare_account_auth_deletion', held.deletion_request_id, s.generation, plan.total - plan.acknowledged]]);
+    assert.notEqual(sent[1]!.args.p_token, sent[0]!.args.p_token);
+    assert.equal(final.status, 'completed');
+    assert.equal(final.deletion_request_id, held.deletion_request_id);
+    assert.equal(final.deleted_counts.media_assets, plan.total);
+    for (const call of sent) assert.equal(await rpc(call.name, call.args), false);
+    assert.deepEqual(await receipt(), final);
+    assert.equal(removals.length, plan.total);
+    assert.equal(new Set(removals).size, plan.total, 'no object is dispatched for removal twice');
+    assert.equal(await left(user), 0); assert.equal(await left(bystander), 1);
+  });
   it('applies each acknowledged cleanup delta once, only to its original attempt', async () => {
     const s = await source(), c = await claim(s);
     const common = { p_request:c.requestId, p_actor:admin, p_generation:s.generation,

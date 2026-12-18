@@ -29,6 +29,9 @@ const RETAINED = [
   { table: 'media_dubbing_artifacts', marker: 'media_dubbing_enabled' },
 ] as const;
 type Options = { signal?: AbortSignal; timeoutMs?: number; operationTimeoutMs?: number; env?: NodeJS.ProcessEnv };
+/** Receives this pass's running total after each removal's exact row receipt is
+ * validated, so a later failure cannot discard the removals already proved. */
+type EraseOptions = Options & { onVerified?: (removed: number) => void };
 
 function unavailable(): never { throw new Error('Account Media cleanup unconfirmed; retry required'); }
 function scopedSource(raw: unknown, userId: string): Source {
@@ -141,7 +144,7 @@ export async function assertAccountMediaEmpty(client: SupabaseClient, userId: st
   await withMediaCleanup(client, sc => assertEmpty(sc, userId), options).catch(unavailable);
 }
 
-export async function eraseAccountMedia(client: SupabaseClient, userId: string, options: Options = {}): Promise<number> {
+export async function eraseAccountMedia(client: SupabaseClient, userId: string, { onVerified, ...options }: EraseOptions = {}): Promise<number> {
   if (!validAssetId(userId)) unavailable();
   return withMediaCleanup(client, async (sc, signal) => {
     const tables = await retainedTables(sc);
@@ -160,6 +163,7 @@ export async function eraseAccountMedia(client: SupabaseClient, userId: string, 
         await eraseSource(sc, userId, source, tables, { ...options, signal });
         cursor = source.id;
         deleted++;
+        onVerified?.(deleted);
       }
       if (listed.data.length < SOURCE_PAGE) break;
     }
