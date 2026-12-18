@@ -3,7 +3,7 @@
 # Builds one replayed database, clones the stopped cluster once per shard and runs
 # that tree's database suites against the clones. Suites stay serial within a
 # shard, as scripts/local-db/run-tests.sh requires, and every arm uses the same
-# split, so arms can be compared test by test. "shared-ci+a" applies proposals/a-*.sql
+# split, so arms can be compared test by test. "shared-ci+d" applies proposals/d-*.sql
 # to this disposable database first. Writes $OUT/suites/<tree>/<arm>/.
 set -Eeuo pipefail
 # Exit 3 means "only listed failures", and psql also ends 3 on an SQL error. Whatever stops

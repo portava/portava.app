@@ -67,6 +67,14 @@ const HIST_2279 = '2279_intel_historical_patterns.sql';
 const CAMP_2292 = '2292_intel_stmt_trigger_removal_ig_campaign.sql';
 const KERNEL_3974 = '3974_trip_kernel_admin_restore_participant.sql';
 const REISSUE_3979 = '3979_trip_kernel_admin_restore_participant_reissue.sql';
+const GRANTS_4383 = '4383_restore_service_grants.sql';
+/** The files that already make 4383's four grants. */
+const GRANTED_BY = [
+  '2093_discovery_shadow_serves_grants.sql',
+  '2920_creator_attributions.sql',
+  '3376_discovery_recommendations_per_request.sql',
+  '3486_trail_moderation_audit.sql',
+];
 
 const ov = (move: string, where: { before: string } | { after: string }): MoveOverride => ({
   move,
@@ -241,7 +249,7 @@ describe('the declared overrides on the real migration list', () => {
     assert.deepEqual(files, [...files].sort(compareMigrationFilenames));
   });
 
-  it('declares exactly the four measured entries, in this order', () => {
+  it('declares exactly the five measured entries, in this order', () => {
     assert.deepEqual(
       overrides.map((o) =>
         isSkipOverride(o)
@@ -253,6 +261,7 @@ describe('the declared overrides on the real migration list', () => {
         ['skip', STMT_2137, `${REISSUE_2134},${CAMP_2292}`],
         [RCPT_2140, 'after', CHECK_2178],
         ['skip', KERNEL_3974, REISSUE_3979],
+        ['skip', GRANTS_4383, GRANTED_BY.join(',')],
       ],
     );
   });
@@ -282,15 +291,37 @@ describe('the declared overrides on the real migration list', () => {
     }
   });
 
-  it('is the byte-wise list minus 2137 and 3974, and moves nothing but 2136 and 2140', () => {
-    assert.equal(order.length, files.length - 2);
-    assert.deepEqual([...order].sort(compareMigrationFilenames), without(files, [STMT_2137, KERNEL_3974]));
-    assert.deepEqual(without(order, [CONV_2136, RCPT_2140]), without(files, [CONV_2136, RCPT_2140, STMT_2137, KERNEL_3974]));
+  it('leaves 4383 out of the chain (owner decision D1): the planner refuses nothing for it, and every grant it makes comes from an earlier file', () => {
+    assert.equal(at(GRANTS_4383), -1);
+    const withdrawals = ['4053_trail_audit_minimization.sql', '4059_discovery_request_event_retention.sql', '4075_discovery_shadow_event_retention.sql', '4076_creator_booking_rate_publication.sql'];
+    const ledger = withdrawals.map((filename) => ({ filename, checksum: 'backfill', applied_by: 'backfill' }));
+    const onDisk = files.map((filename) => ({ filename, sql: '' }));
+    // Even asked for by name on a database that holds PR 827's withdrawals, it is never pending.
+    const plan = planApply(onDisk, ledger, [GRANTS_4383], overrides);
+    assert.ok(!plan.pending.includes(GRANTS_4383));
+    assert.deepEqual(serviceGrantConflicts(plan.pending, ledger), []);
+    assert.deepEqual(plan.supersededUnrecorded.filter((f) => f === GRANTS_4383), [GRANTS_4383]);
+    // Without the entry the same database is refused, so the refusal still guards a removed entry.
+    const entryRemoved = planApply(onDisk, ledger, [], overrides.filter((o) => !(isSkipOverride(o) && o.skip === GRANTS_4383)));
+    assert.deepEqual(serviceGrantConflicts(entryRemoved.pending, ledger), withdrawals);
+    const sql = (f: string) => readFileSync(join(MIGRATIONS_DIR, f), 'utf8').replace(/--[^\n]*/g, '');
+    const grants = [...sql(GRANTS_4383).matchAll(/GRANT (\w+) ON TABLE (public\.\w+) TO service_role;/g)].map(([, priv, table]) => [priv, table] as const);
+    assert.equal(grants.length, 4);
+    for (const [priv, table] of grants) {
+      const pattern = new RegExp(`GRANT[^;]*\\b${priv}\\b[^;]*\\bON (?:TABLE )?(?:public\\.)?${table.replace('public.', '')}\\b[^;]*\\bTO[^;]*\\bservice_role\\b`, 'i');
+      assert.ok(GRANTED_BY.some((f) => at(f) >= 0 && pattern.test(sql(f))), `${priv} on ${table} is made by none of ${GRANTED_BY.join(', ')}`);
+    }
+  });
+
+  it('is the byte-wise list minus 2137, 3974 and 4383, and moves nothing but 2136 and 2140', () => {
+    assert.equal(order.length, files.length - 3);
+    assert.deepEqual([...order].sort(compareMigrationFilenames), without(files, [STMT_2137, KERNEL_3974, GRANTS_4383]));
+    assert.deepEqual(without(order, [CONV_2136, RCPT_2140]), without(files, [CONV_2136, RCPT_2140, STMT_2137, KERNEL_3974, GRANTS_4383]));
   });
 
   it('the dry-run description names each move\'s neighbours and each skip\'s successors', () => {
     const lines = describeOrderOverrides(order, overrides, new Set([CONV_2136]), new Set([STMT_2137]));
-    assert.equal(lines.length, 4);
+    assert.equal(lines.length, 5);
     assert.equal(
       lines[0],
       `${CONV_2136} AFTER ${TOMB_2139} — now ${TOMB_2139} < ${CONV_2136} < ${order[at(CONV_2136) + 1]}` +
@@ -307,25 +338,26 @@ describe('the declared overrides on the real migration list', () => {
       `${KERNEL_3974} SKIPPED — never applied; superseded by ${REISSUE_3979} [ledger row present: left untouched]`,
       'portava-ci holds 3974 applied by run 37737811561; its row is left exactly as it is',
     );
+    assert.ok(lines[4].startsWith(`${GRANTS_4383} SKIPPED — never applied; superseded by ${GRANTED_BY.join(', ')}`));
     assert.match(describeOrderOverrides(order, overrides)[1], /\[ledger row present: left untouched\]$/);
   });
 
-  it('planApply on an empty ledger (a fresh database): pending is the chain; 2137 and 3974 are superseded and unrecorded', () => {
+  it('planApply on an empty ledger (a fresh database): pending is the chain; 2137, 3974 and 4383 are superseded and unrecorded', () => {
     const onDisk = files.map((filename) => ({ filename, sql: '' }));
     const plan = planApply(onDisk, [], [], overrides);
     assert.deepEqual(plan.pending, order);
-    assert.deepEqual(plan.superseded, [STMT_2137, KERNEL_3974]);
-    assert.deepEqual(plan.supersededUnrecorded, [STMT_2137, KERNEL_3974]);
+    assert.deepEqual(plan.superseded, [STMT_2137, KERNEL_3974, GRANTS_4383]);
+    assert.deepEqual(plan.supersededUnrecorded, [STMT_2137, KERNEL_3974, GRANTS_4383]);
     assert.ok(plan.pending.includes(REISSUE_3979) && !plan.pending.includes(KERNEL_3974));
   });
 
-  it('planApply on portava-ci\'s shape: every file proven except 2137 (backfill) and the new 2134 and 3979 (no row)', () => {
+  it('planApply on portava-ci\'s shape: every file proven except 2137 (backfill), the new 2134 and 3979, and 4383 (no row)', () => {
     const onDisk = files.map((filename) => ({
       filename,
       sql: readFileSync(join(MIGRATIONS_DIR, filename), 'utf8'),
     }));
     const ledger: LedgerRow[] = onDisk
-      .filter((m) => m.filename !== REISSUE_2134 && m.filename !== REISSUE_3979)
+      .filter((m) => m.filename !== REISSUE_2134 && m.filename !== REISSUE_3979 && m.filename !== GRANTS_4383)
       .map((m) =>
         m.filename === STMT_2137
           ? { filename: m.filename, checksum: 'backfill', applied_by: 'backfill' }
@@ -334,10 +366,10 @@ describe('the declared overrides on the real migration list', () => {
     const plan = planApply(onDisk, ledger, [], overrides);
     assert.deepEqual(plan.pending, [REISSUE_2134, REISSUE_3979], 'only the new files are pending');
     assert.deepEqual(plan.unproven, [], '2137 is not reported as an unproven candidate for --apply-unproven');
-    assert.deepEqual(plan.superseded, [STMT_2137, KERNEL_3974]);
-    assert.deepEqual(plan.supersededUnrecorded, [], 'existing rows (2137 backfill, 3974 applied) are left untouched');
+    assert.deepEqual(plan.superseded, [STMT_2137, KERNEL_3974, GRANTS_4383]);
+    assert.deepEqual(plan.supersededUnrecorded, [GRANTS_4383], 'existing rows (2137 backfill, 3974 applied) are left untouched; 4383 gets a backfill row');
     assert.deepEqual(plan.drifted, [], '3974 is out of the chain, but its file is unchanged, so its recorded checksum still matches');
-    assert.equal(plan.skipped.length, files.length - 4);
+    assert.equal(plan.skipped.length, files.length - 5);
   });
 
   it('3974 as committed at 2de186f820 is byte-identical on disk (portava-ci recorded its checksum; it must never be edited)', () => {

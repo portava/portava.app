@@ -57,17 +57,13 @@ jobs:
             scripts/package.json
             artifacts/api-server/baseline
             artifacts/api-server/scripts/local-db
-            artifacts/api-server/src/migrations
-            artifacts/api-server/src/routes
-            artifacts/api-server/src/services
-            artifacts/api-server/src/lib
-            artifacts/api-server/src/scripts/lib
+            artifacts/api-server/src
+            !artifacts/api-server/src/test
             db/rollback
             docs/qualification/migration-crosswalk-dec18
             docs/qualification/ci-ledger-dec18.md
             docs/qualification/rc-capture-withdrawal
             docs/qualification/rc-notification-cutover
-            artifacts/api-server/src/scripts/resolve-payout.md
             artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
@@ -111,7 +107,7 @@ jobs:
           bash "$CROSSWALK/run-arm.sh" shared-ci 54334 > "$OUT/logs/shared-ci.log" 2>&1 & pids+=($!)
           bash "$CROSSWALK/run-arm.sh" release-first 54335 > "$OUT/logs/release-first.log" 2>&1 & pids+=($!)
           bash "$CROSSWALK/run-arm.sh" merged 54336 > "$OUT/logs/merged.log" 2>&1 & pids+=($!)
-          bash "$CROSSWALK/run-arm.sh" shared-ci-g 54337 > "$OUT/logs/shared-ci-g.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" shared-ci-4383 54337 > "$OUT/logs/shared-ci-4383.log" 2>&1 & pids+=($!)
           rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
           tail -n 12 "$OUT"/logs/*.log
           exit $rc
@@ -122,8 +118,21 @@ jobs:
         run: |
           set -uo pipefail
           rc=0; port=54331
-          for arm in release pr827 pr827-first shared-ci release-first merged shared-ci-g; do
+          for arm in release pr827 pr827-first shared-ci release-first merged shared-ci-4383; do
             LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$port/crosswalk" node "$CROSSWALK/recheck-postconditions.mjs" --arm "$arm" --pr827 pr827 --out "$OUT" || rc=1
+            port=$((port + 1))
+          done
+          exit $rc
+      # Decision D1 keeps four privileges away from the server role. This runs what the server does
+      # with those tables, and lists the database code that would need them.
+      - name: Check what the server needs of the privileges that PR 827 takes away
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0; port=54331
+          for arm in release pr827 pr827-first shared-ci release-first merged shared-ci-4383; do
+            LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$port/crosswalk" node "$CROSSWALK/check-service-boundary.mjs" --arm "$arm" --out "$OUT" || rc=1
             port=$((port + 1))
           done
           exit $rc
@@ -150,7 +159,7 @@ jobs:
         shell: bash
         run: |
           rc=0
-          for arm in pr827 merged shared-ci-g; do pg_ctl -D "$(echo "$RUNNER_TEMP/crosswalk-$arm."*/data)" -m fast -w stop || rc=1; done
+          for arm in pr827 merged shared-ci-4383; do pg_ctl -D "$(echo "$RUNNER_TEMP/crosswalk-$arm."*/data)" -m fast -w stop || rc=1; done
           df -h "$RUNNER_TEMP"; free -m
           exit $rc
       # What a schema differ would do to make each mixed database look like a clean
@@ -177,6 +186,7 @@ jobs:
             crosswalk-out/*/verify-*.txt
             crosswalk-out/*/scenarios.json
             crosswalk-out/*/proposals.json
+            crosswalk-out/*/service-boundary.json
             crosswalk-out/*/result.json
             crosswalk-out/shared-ci/verifier-tamper.json
             crosswalk-out/shared-ci/verifier-rows-*.json
