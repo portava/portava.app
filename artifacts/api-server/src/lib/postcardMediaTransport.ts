@@ -159,7 +159,7 @@ export function summarizeParts(
 export interface StorageBucketLike {
   list(
     path: string,
-    options?: { limit?: number; offset?: number; sortBy?: { column: string; order: string } },
+    options?: { limit?: number; offset?: number; sortBy?: { column: string; order: string }; search?: string },
   ): Promise<{ data: Array<{ name: string; metadata?: { size?: number } | null }> | null; error: { message: string } | null }>;
   createSignedUploadUrl(
     path: string,
@@ -203,6 +203,59 @@ export async function listParts(
       size: typeof o.metadata?.size === "number" ? o.metadata.size : null,
     })),
   };
+}
+
+/**
+ * The size of the slot's OWN object, or null when it is absent. `assemble`
+ * writes that object and only then removes the parts, so a session whose
+ * assemble committed but whose answer was lost lists no parts at all while
+ * this object sits at exactly the declared size. Unreadable is infra, never
+ * "absent".
+ */
+export async function slotObjectSize(
+  bucket: StorageBucketLike,
+  storagePath: string,
+): Promise<{ ok: true; size: number | null } | { ok: false; failure: TransportFailure }> {
+  const cut = storagePath.lastIndexOf("/");
+  const folder = cut > 0 ? storagePath.slice(0, cut) : "";
+  const name = storagePath.slice(cut + 1);
+  let res: Awaited<ReturnType<StorageBucketLike["list"]>>;
+  try {
+    res = await bucket.list(folder, { limit: 100, search: name });
+  } catch (err) {
+    return { ok: false, failure: { kind: "infra", message: err instanceof Error ? err.message : "object listing threw" } };
+  }
+  if (res.error || !Array.isArray(res.data)) {
+    return { ok: false, failure: { kind: "infra", message: res.error?.message ?? "object listing failed" } };
+  }
+  const hit = res.data.find((o) => o.name === name);
+  const size = hit && typeof hit.metadata?.size === "number" ? hit.metadata.size : null;
+  return { ok: true, size };
+}
+
+/**
+ * An assembly that already committed, proven from the stored bytes: the slot's
+ * object is exactly the declared size and sniffs as the declared kind. Null
+ * when there is no such object (the session is simply incomplete).
+ */
+export async function verifyAssembledObject(
+  bucket: StorageBucketLike,
+  storagePath: string,
+  totalBytes: number,
+  declaredKind: MediaKind,
+): Promise<{ ok: true; sniffed: SniffResult } | { ok: false; failure: TransportFailure } | null> {
+  const stat = await slotObjectSize(bucket, storagePath);
+  if (!stat.ok) return stat;
+  if (stat.size !== totalBytes) return null;
+  const dl = await bucket.download(storagePath);
+  if (dl.error || !dl.data) {
+    return { ok: false, failure: { kind: "infra", message: dl.error?.message ?? "assembled object download failed" } };
+  }
+  const buffer = Buffer.from(await dl.data.arrayBuffer());
+  if (buffer.length !== totalBytes) return null;
+  const verified = verifyUploadedBytes(buffer, declaredKind);
+  if (!verified.ok) return null;
+  return { ok: true, sniffed: verified.value };
 }
 
 /** Mint a signed upload URL (upsert, so a re-sent part replaces a partial one) for each missing part. */

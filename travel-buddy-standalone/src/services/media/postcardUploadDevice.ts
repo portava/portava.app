@@ -8,7 +8,7 @@
  */
 import type { QueueRuntime } from './postcardUploadQueue.ts';
 import type { ApiResult, PipelineDeps, PostcardUploadInput } from './postcardUploadPipeline.ts';
-import type { FileLike } from './resumableUpload.ts';
+import type { FileLike, ResumableTransport } from './resumableUpload.ts';
 import { acknowledgedPostcard, apiCall, deviceResumableTransport, putPart, readFileBlob, uploadPoster } from './uploadHttp.ts';
 import { backgroundFile, backgroundPartTransport, loadExpoFs, sweepStagedParts, type FsLike, type PartDescriptor, type StagedSweepResult } from './backgroundTransfer.ts';
 import { extractVideoPoster } from './mediaProcessing.ts';
@@ -100,7 +100,10 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
   catch (error) { data.subscription.unsubscribe(); lifetime.dispose(); throw error; }
   // A cancelled user's pending shell may be removed under its ORIGINAL session.
   const cleanupLifetime = { ...lifetime, signal: new AbortController().signal };
-  const transport = fs ? backgroundPartTransport((m, p, b) => apiCall(m, p, b, m === 'DELETE' ? cleanupLifetime : lifetime), fs) : deviceResumableTransport(lifetime);
+  const cleanupApi: ResumableTransport['api'] = (m, p, b) => apiCall(m, p, b, m === 'DELETE' ? cleanupLifetime : lifetime);
+  // Without the native transport (or when a native cancel receipt made loadExpoFs fall back), the
+  // abandon DELETE after a cancel must still leave the device; the aborted lifetime would drop it.
+  const transport = fs ? backgroundPartTransport(cleanupApi, fs) : { ...deviceResumableTransport(lifetime), api: cleanupApi };
   const slotPath = (postId: string, mediaId: string) =>
     `/api/postcards/${encodeURIComponent(postId)}/media/${encodeURIComponent(mediaId)}`;
   return {

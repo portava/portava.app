@@ -53,6 +53,6 @@ for kind in ('debug','androidTest/debug'):
 subprocess.run([*adb,'shell','pm','grant','com.portava.media.upload.fixtures','android.permission.POST_NOTIFICATIONS'],env=env,check=True,timeout=15)
 run = subprocess.run([*adb,'shell','am','instrument','-w','-r','com.portava.media.upload.fixtures.test/androidx.test.runner.AndroidJUnitRunner'],env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,check=True,timeout=240)
 (out/'device-tests.log').write_text(run.stdout)
-assert re.search(r'OK \(5 tests\)',run.stdout), 'See device-tests.log'
-(out/'evidence.json').write_text(json.dumps({'policyTests':4,'deviceTests':5,'physicalDevice':False,'expoBridgeIncluded':False,'serial':a.serial,'sourceSha256':hashes},indent=2)+'\n')
+assert re.search(r'OK \(6 tests\)',run.stdout), 'See device-tests.log'
+(out/'evidence.json').write_text(json.dumps({'policyTests':4,'deviceTests':6,'physicalDevice':False,'expoBridgeIncluded':False,'serial':a.serial,'sourceSha256':hashes},indent=2)+'\n')
 print('Android upload fixtures passed:',out/'evidence.json')

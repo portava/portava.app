@@ -512,6 +512,40 @@ describe("MD281 on the wire — a resumable part upload into the postcard slot",
     assert.equal(state.objects.has(`post-media/${SLOT_PATH}`), false);
   });
 
+  it("an assemble whose answer was lost: the session is complete, signs nothing, and assemble answers again without rewriting", async () => {
+    const bytes = payload();
+    for (let i = 0; i < 3; i++) {
+      const start = i * RESUMABLE_CHUNK_BYTES;
+      state.objects.set(`post-media/${partPathFor(SLOT_PATH, i)}`, bytes.subarray(start, start + partSizeFor(i, SIZE)!));
+    }
+    const first = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {});
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    // The app died before reading that answer. On relaunch it asks for the session again.
+    const signedBefore = state.signedUploads.length;
+    const session = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.equal(session.status, 200, JSON.stringify(session.body));
+    assert.equal(session.body.complete, true);
+    assert.deepEqual(session.body.missingParts, [], "no part is re-sent");
+    assert.equal(session.body.receivedBytes, SIZE);
+    assert.equal(state.signedUploads.length, signedBefore, "nothing is signed");
+    const stored = state.objects.get(`post-media/${SLOT_PATH}`)!;
+    const again = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {});
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.deepEqual(again.body, { assembled: true, totalBytes: SIZE });
+    assert.equal(state.objects.get(`post-media/${SLOT_PATH}`), stored, "the assembled object is not written again");
+  });
+
+  it("a slot object of the WRONG size, or of the wrong kind, is never mistaken for a finished assembly", async () => {
+    state.objects.set(`post-media/${SLOT_PATH}`, payload().subarray(0, SIZE - 1));
+    const short = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.deepEqual(short.body.missingParts.map((p: any) => p.index), [0, 1, 2]);
+    assert.equal((await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {})).status, 409);
+    state.objects.set(`post-media/${SLOT_PATH}`, Buffer.alloc(SIZE, 1));
+    const junk = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.deepEqual(junk.body.missingParts.map((p: any) => p.index), [0, 1, 2], "bytes that do not sniff as the declared kind are re-sent");
+    assert.equal((await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session/assemble`, {})).status, 409, "and are not an assembly");
+  });
+
   it("a part whose BYTES disagree with the listing (replaced mid-assembly) is refused, not concatenated", async () => {
     const bytes = payload();
     for (let i = 0; i < 3; i++) {

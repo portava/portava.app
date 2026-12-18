@@ -29,6 +29,11 @@ import type { FileLike, ResumableEnv, ResumableTransport } from './resumableUplo
 import { abandonSlotSession, uploadSlotResumable } from './resumableUpload.ts';
 import { DEFAULT_RETRY, withRetry } from './uploadRetry.ts';
 
+/** A part was needed from a local file that no longer exists (see the 'slot' stage). */
+class LocalFileGoneError extends Error {
+  constructor() { super('The original file is no longer on this device.'); }
+}
+
 export type PostcardUploadStage =
   | 'queued'
   | 'shell'
@@ -215,24 +220,39 @@ export async function runPostcardUpload(
     if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
     if (cancelled()) { await cancel(); return job; }
     let file: FileLike;
+    let localFileGone = false;
     try {
       file = await deps.readFile(asset.uri);
     } catch {
       // The local file is gone (the OS reclaimed the picker's cache copy). No
-      // retry can bring it back; this is a refusal, not a pause.
-      await fail('The original file is no longer on this device.');
-      return job;
+      // retry can bring it back; this is a refusal, not a pause — unless a
+      // resumable slot already holds every byte, which only the server knows.
+      const size = job.fileSizeBytes;
+      if (!(deps.resumable.enabled && job.transport === 'resumable' && typeof size === 'number' && size > 0)) {
+        await fail('The original file is no longer on this device.');
+        return job;
+      }
+      localFileGone = true;
+      file = { size, slice() { throw new LocalFileGoneError(); } };
     }
     const slot = { postId: job.postId!, mediaId: job.mediaId! };
     let landed = false;
     if (deps.resumable.enabled && job.transport !== 'single') {
       if (job.transport !== 'resumable') await save({ transport: 'resumable' });
-      const r = await uploadSlotResumable(
-        slot, file, asset.mimeType, deps.resumable.transport,
-        { ...deps.env, isCancelled: interrupted },
-        hooks.onProgress,
-      );
+      let r: Awaited<ReturnType<typeof uploadSlotResumable>>;
+      try {
+        r = await uploadSlotResumable(
+          slot, file, asset.mimeType, deps.resumable.transport,
+          { ...deps.env, isCancelled: interrupted },
+          hooks.onProgress,
+        );
+      } catch (err) {
+        if (!(err instanceof LocalFileGoneError)) throw err;
+        await fail('The original file is no longer on this device.');
+        return job;
+      }
       if (r.ok) landed = true;
+      else if (localFileGone) { await (r.cancelled ? (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancel()) : r.retryable ? pause(r.reason) : fail('The original file is no longer on this device.')); return job; }
       else if ('unsupported' in r && r.unsupported) await save({ transport: 'single' });
       else if (r.cancelled) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancel()); return job; }
       else if (r.retryable) { await pause(r.reason); return job; }

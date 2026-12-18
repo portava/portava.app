@@ -99,6 +99,27 @@ class UploadServiceTest {
     assertFalse(UploadRuntime.running)
     assertTrue("notification cancellation survives JS/process replacement", UploadRuntime.wasCancelled(context, "synthetic-owner"))
   }
+  @Test fun staleNotificationCancelDoesNotCancelTheNextOwner() {
+    server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(3, TimeUnit.SECONDS))
+    val firstDone = CountDownLatch(1)
+    enqueue { firstDone.countDown() }
+    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+    Thread.sleep(400)
+    val staleCancel = context.getSystemService(NotificationManager::class.java).activeNotifications.first { it.id == 20741 }.notification.actions.first().actionIntent
+    engine.bind("next-owner", server.url("/").toString())
+    assertTrue(firstDone.await(3, TimeUnit.SECONDS))
+    server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2, TimeUnit.SECONDS))
+    val nextDone = CountDownLatch(1)
+    var next: Result<UploadResult>? = null
+    engine.enqueue("next", "next-owner", server.url("/storage/v1/object/upload/sign/fixture/next?token=synthetic").toString(), file.toURI().toString(), "application/octet-stream", {}, { next = it; nextDone.countDown() })
+    context.startForegroundService(Intent(context, UploadService::class.java))
+    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+    staleCancel.send()
+    assertTrue(nextDone.await(10, TimeUnit.SECONDS))
+    assertEquals("the next owner's upload is not cancelled by a Cancel shown for the previous owner", 200, next!!.getOrThrow().status)
+    assertFalse(UploadRuntime.wasCancelled(context, "next-owner"))
+    assertTrue("the tapped Cancel is kept for the owner it was shown for", UploadRuntime.wasCancelled(context, "synthetic-owner"))
+  }
   @Test fun queueBoundAndCancellationReleaseAllPendingWork() {
     var cancelled = 0
     repeat(UploadPolicy.MAX_TASKS) { index ->

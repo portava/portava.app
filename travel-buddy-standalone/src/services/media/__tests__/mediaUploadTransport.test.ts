@@ -378,6 +378,38 @@ describe('MD281/MD284 — the postcard upload is a resumable, persisted sequence
     assert.deepEqual(srv.puts, [1, 2]);
   });
 
+  it('the picker copy is gone but every part already landed: the job finishes without reading a byte', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3));
+    const srv = fakeServer(file.size);
+    for (let i = 0; i < 3; i++) srv.parts.set(i, file.slice(i * CHUNK, (i + 1) * CHUNK));
+    const calls = freshCalls();
+    const interrupted: PostcardUploadJob = {
+      ...newPostcardUploadJob('j2b', 'acct', input(), 1_000),
+      stage: 'slot', postId: 'post-1', mediaId: 'media-1', uploadUrl: 'https://storage.test/whole', fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+    };
+    const job = await runPostcardUpload(interrupted, pipelineDeps(srv, file, calls, { readFile: async () => { throw new Error('ENOENT'); } }));
+    assert.equal(job.stage, 'done', JSON.stringify(job));
+    assert.deepEqual(srv.puts, [], 'nothing is re-sent');
+    assert.deepEqual([...srv.assembled!], [...file.bytes]);
+    assert.deepEqual(calls.discarded, []);
+  });
+
+  it('the picker copy is gone and a part is still missing: refused and the shell discarded, as before', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3));
+    const srv = fakeServer(file.size);
+    srv.parts.set(0, file.slice(0, CHUNK));
+    const calls = freshCalls();
+    const interrupted: PostcardUploadJob = {
+      ...newPostcardUploadJob('j2c', 'acct', input(), 1_000),
+      stage: 'slot', postId: 'post-1', mediaId: 'media-1', uploadUrl: 'https://storage.test/whole', fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+    };
+    const job = await runPostcardUpload(interrupted, pipelineDeps(srv, file, calls, { readFile: async () => { throw new Error('ENOENT'); } }));
+    assert.equal(job.stage, 'failed');
+    assert.equal(job.lastError, 'The original file is no longer on this device.');
+    assert.deepEqual(srv.puts, []);
+    assert.deepEqual(calls.discarded, ['post-1']);
+  });
+
   it('a network outage PAUSES the job at its stage — the post shell is kept for the resume', async () => {
     const file = new FakeFile(bytesOf(CHUNK * 2));
     const srv = fakeServer(file.size);

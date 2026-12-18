@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -52,13 +53,28 @@ class UploadService : Service() {
     } catch (_: Exception) {
       engine.cancelAll(); stopSelf(); return START_NOT_STICKY
     }
-    if (intent?.action == CANCEL) { engine.ownerKey()?.let { UploadRuntime.rememberCancellation(this, it) }; UploadRuntime.onUserCancel?.invoke(); engine.cancelAll(); stopSelf() }
+    if (intent?.action == CANCEL) {
+      val shownFor = intent?.getStringExtra(EXTRA_OWNER)
+      val current = engine.ownerKey()
+      if (shownFor != null && shownFor != current) {
+        // Tapped on a notification built for an earlier owner: the user cancelled THAT upload.
+        // Record it for that owner only; the current owner's transfers are not theirs to stop.
+        UploadRuntime.rememberCancellation(this, shownFor)
+        if (engine.snapshot().first == 0) stopSelf()
+      } else {
+        current?.let { UploadRuntime.rememberCancellation(this, it) }; UploadRuntime.onUserCancel?.invoke(); engine.cancelAll(); stopSelf()
+      }
+    }
     else engine.start()
     return START_NOT_STICKY
   }
   private fun notification(): Notification {
     val (count, progress) = engine.snapshot()
-    val cancel = PendingIntent.getService(this, 1, Intent(this, UploadService::class.java).setAction(CANCEL), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    // The owner is part of the intent's identity (data), so FLAG_UPDATE_CURRENT never rewrites a
+    // Cancel already shown for one owner into a Cancel for the next.
+    val cancelIntent = Intent(this, UploadService::class.java).setAction(CANCEL)
+    engine.ownerKey()?.let { cancelIntent.setData(Uri.fromParts("portava-upload", it, null)).putExtra(EXTRA_OWNER, it) }
+    val cancel = PendingIntent.getService(this, 1, cancelIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
     builder.setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("Uploading media")
       .setContentText(if (count == 1) "1 transfer in progress" else "$count transfers in progress")
@@ -84,5 +100,7 @@ class UploadService : Service() {
     private const val CHANNEL = "portava_media_uploads"
     private const val ID = 20741
     const val CANCEL = "com.portava.media.upload.CANCEL"
+    /** The opaque queue owner key the Cancel action was built for (never an account identifier). */
+    const val EXTRA_OWNER = "com.portava.media.upload.OWNER"
   }
 }
