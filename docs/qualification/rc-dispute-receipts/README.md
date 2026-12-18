@@ -5,7 +5,7 @@ Roadmap 78, the dispute part. Two pull requests:
 | | Branch | From | State |
 |---|---|---|---|
 | First | `claude/rc-dispute-receipts` ([portava/portava.app#844](https://github.com/portava/portava.app/pull/844)) | `e124fac18`, merged up to `94468d113` | Merged into the release as `33b3b78be` |
-| Follow-up | `claude/rc-refund-answers` | `5f6e8fa85` | This change: what a refund or a payout request is recorded as when nobody knows what became of it |
+| Follow-up | `claude/rc-refund-answers` | `5f6e8fa85` | Integrated at `f835828f8` with the Stripe retry cutoff added in `67dac604d` |
 
 Between the two, the release added migration 4386, the [resolve-payout command](../../../artifacts/api-server/src/scripts/resolve-payout.md) and one new rule: **a payout whose answer is unknown is never sent again**, by any worker, at any time. Where the first pull request said something else, this page now says what the release does.
 

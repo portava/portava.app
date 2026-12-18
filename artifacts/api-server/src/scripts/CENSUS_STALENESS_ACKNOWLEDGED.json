@@ -4487,7 +4487,7 @@
         "artifacts/api-server/src/test/db/bookingOwnerReleaseWorld.ts": "1f45ccf9db9f74b6979d410ea9e7ddf6e9c75408",
         "artifacts/api-server/src/test/db/bookingOwnerRoamWorkerProcess.ts": "d2a4af18e355b0feed12666baa77f07e5e81e622",
         "artifacts/api-server/src/test/db/bookingOwnerWorld.ts": "3bfc6c67c566e25f4fcb455072a68863737b291f",
-        "artifacts/api-server/src/test/db/rabLostDisputeReconciliation.db.test.ts": "b0891435d46448a3dc8b795ac44f62662a31618e",
+        "artifacts/api-server/src/test/db/rabLostDisputeReconciliation.db.test.ts": "36cef2e1f737a80e129edcd1fa101349e693a60f",
         "artifacts/api-server/src/test/db/rabPayoutReceipts.db.test.ts": "d21fa1cc5a1b83cc3ab5d775bec80e3704d93461",
         "travel-buddy-standalone/src/features/trips/planning/tripDecisions.ts": "d8171e6f803889fdf2892298a9036dc704a34491",
         "travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts": "58e75e717d82f44a8d8dbd430e2475bdeb13ccad",
@@ -4519,7 +4519,7 @@
         "artifacts/api-server/src/test/db/rabAppointmentBridge.db.test.ts": "390b4d8e75f29e9995b7f13d27d06830dca4633a",
         "artifacts/api-server/src/test/db/rabPaymentDisputeEvidence.db.test.ts": "19e04b4c9cb5c38b9a5221bee5986d9a3f442d6e",
         "artifacts/api-server/src/test/db/rabPaymentDisputeRecovery.db.test.ts": "fc39624f92d9c1bc321ee649899eb13c2acbb0b0",
-        "artifacts/api-server/src/test/db/rabRefundPayoutClaims.db.test.ts": "c486997824d0faa07ce78ec8d8739c082d19a40c",
+        "artifacts/api-server/src/test/db/rabRefundPayoutClaims.db.test.ts": "9078d8092ea92abaaeb85fbb86fd9d6b72a8052d",
         "artifacts/api-server/src/test/db/trailCompetingFunds.db.test.ts": "5d00723260c41965069f9dd752e9a9bf46e8d3fe",
         "artifacts/api-server/src/test/db/trailFareChargebackRecovery.db.test.ts": "ad6c852b10786d01c65f6eff64c90b67283946b1",
         "artifacts/api-server/src/test/db/trailFareDisputeClient.ts": "829441600b38c3f076f3db068a9380eb41faa416",
@@ -4690,7 +4690,8 @@
       "review20261218MixedGrants": "151fe9a52 changes test inputs and assertions only. Mixed replay jobs use the checked-out PR 827 SQL to test later grants, client media descriptions, private sequences and Trail policies. Historical media DDL runs inside rolled-back test transactions. A telemetry test distinguishes an expired write from the next valid serve. No live grants, writer or trip behavior changed.",
       "review20261218TrailAssignments": "59b39c6f3 uses the authenticated administrator and the database assignment for Trail audit and trend diagnostics. The legacy path requires a matching 3486 receipt, absent retention receipts and two missing procedures. The PR 827 SQL under test/db/proposals is a pinned schema reference. The mounted tests exercise two policies on isolated copies. No Trip operation, production grant or retention policy changed.",
       "review20261218RoamRefusals": "3b56d2bbf extends the Trips group review database test to all four admission refusals, new consent, preserved receipts and host approval. No change to Trips production behavior or census grades.",
-      "review20261218TrailHold": "5459702da and 343b89e3f exercise changed splits, interrupted capture and cancellation, and hide unavailable hold and capture actions. The reviewed test changes cover synthetic processor behavior and mounted controls. No deployment or census regrade."
+      "review20261218TrailHold": "5459702da and 343b89e3f exercise changed splits, interrupted capture and cancellation, and hide unavailable hold and capture actions. The reviewed test changes cover synthetic processor behavior and mounted controls. No deployment or census regrade.",
+      "review20261218RefundAnswers": "82c8c40e1 adds lost and conflicting provider replies to the refund and payout worker tests. The owner report ages unresolved requests from creation. The two counted files exercise these behaviors with disposable payment records. No Trips regrade or deployment."
     },
     {
       "census": "census-map.md",
