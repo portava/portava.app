@@ -25,3 +25,11 @@ The local PostgreSQL 16.15 shared CI replay through 4385 applied 118 release fil
 ## Proposal G
 
 proposal-g.csv is the one file here that was written before its replay ran. It states the expected difference between the `shared-ci` order and the same order finished with proposal G: the four privileges that 4383 grants back, and nothing else. The replay workflow compares its own result with it, and also fails if any data row differs or if 4383 is not recorded as `backfill`.
+
+## Seven-order comparison through 4385
+
+At 13a4015f4, two fresh PostgreSQL 16.15 copies ran the shared CI order with and without 4383. They applied 237 and 236 files respectively. Both used the planner's backfill record for 3974. The backup now contains 1,072 receipts, one more than the earlier rehearsal. All matched on restore, along with the same 25,505 catalog facts and 35 populated tables. Two base and twelve pending synthetic row checks all increased their expected counts.
+
+The [four grant differences](proposal-g.csv) were the only changes to the final catalog. All 37 populated tables had identical normalized rows. The order in which the database listed three tables differed, which caused the initial comparison to fail. Comparing by table name and keeping all row occurrences fixed that error. The final ledgers had 1,138 entries each. Only 4383 changed from an applied migration to an explicit backfill. Both verifiers still stopped on the ambiguous synthetic payout.
+
+The comparison used the other five local histories from the earlier 4385 rehearsal. All nine comparison CSVs matched the committed evidence, as did rollback.csv. A separate copy with a duplicate payment party, a missing rank_events table, reordered pending files, the wrong 4383 writer, another changed checksum and a short apply count produced six errors. No shared database or deployment override changed.

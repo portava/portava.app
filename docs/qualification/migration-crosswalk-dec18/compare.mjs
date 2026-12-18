@@ -9,6 +9,7 @@
 // sides changed is an overlap and is always listed.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i < 0 ? d : argv[i + 1]; };
@@ -137,6 +138,7 @@ const G = 'shared-ci-g', gProblems = [];
 if (!existsSync(join(IN, G, 'result.json'))) gProblems.push(`${G} did not run`);
 else {
   const g = json(G, 'result.json'), end = g.stages.at(-1).stage;
+  result[G] = g;
   if (!g.completed) gProblems.push(`${G} stopped: ${JSON.stringify(g.stages.at(-1).stoppedAt ?? g.stages.at(-1).refused)} ${(g.stages.at(-1).commandRefuses ?? []).join(' ')}`);
   else {
     const A = catalog('shared-ci', last['shared-ci']), B = catalog(G, end);
@@ -144,10 +146,28 @@ else {
     const four = ['creator_rule_versions', 'discovery_admin_audit_events', 'discovery_shadow_serves', 'recommendations'].map((t) => `grant-relation\tpublic.${t} TO service_role`);
     writeFileSync(join(OUT, 'proposal-g.csv'), csv([['kind', 'object', 'shared-ci with 4383', 'shared-ci with proposal G'], ...changed.map((k) => [...k.split('\t'), A.get(k) ?? '(none)', B.get(k) ?? '(none)'])]));
     if (JSON.stringify(changed) !== JSON.stringify(four)) gProblems.push(`proposal G changes something other than the four privileges: ${changed.join(', ')}`);
-    const rowsA = JSON.stringify(portless(json('shared-ci', `data-${last['shared-ci']}.json`))), rowsB = JSON.stringify(portless(json(G, `data-${end}.json`)));
-    if (rowsA !== rowsB) gProblems.push('proposal G changes a data row');
-    const receipt = json(G, `ledger-${end}.json`).find((r) => r.filename === '4383_restore_service_grants.sql');
-    if (receipt?.checksum !== 'backfill') gProblems.push('proposal G did not leave 4383 recorded as backfill');
+    // pg_class enumeration order can differ. Compare every populated table by
+    // name and preserve the full sorted array of rows, including duplicates.
+    const rowsA = rowsOf('shared-ci'), rowsB = portless(json(G, `data-${end}.json`));
+    for (const table of new Set([...Object.keys(rowsA), ...Object.keys(rowsB)])) {
+      if (!isDeepStrictEqual(rowsA[table], rowsB[table])) gProblems.push(`proposal G changes a data row in ${table}`);
+    }
+    const omit = '4383_restore_service_grants.sql';
+    const baseline = result['shared-ci'].stages;
+    if (g.stages.length !== baseline.length || g.stages.some((stage, i) =>
+      JSON.stringify(stage.pending) !== JSON.stringify(baseline[i].pending.filter(f => f !== omit)))) {
+      gProblems.push('proposal G must run exactly the shared CI plan except 4383');
+    }
+    const receipts = json(G, `ledger-${end}.json`);
+    const receipt = receipts.find(r => r.filename === omit);
+    if (receipt?.checksum !== 'backfill' || receipt.applied_by !== 'backfill') gProblems.push('proposal G did not leave 4383 recorded as backfill');
+    // The two runs have different wall clocks and run notes. Compare every other
+    // migration's identity, checksum and writer, including pre-existing receipts.
+    const ledgerFacts = rows => rows.filter(r => r.filename !== omit)
+      .map(r => [r.filename, r.checksum, r.applied_by]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    if (JSON.stringify(ledgerFacts(receipts)) !== JSON.stringify(ledgerFacts(json('shared-ci', `ledger-${last['shared-ci']}.json`)))) {
+      gProblems.push('proposal G changed another migration receipt');
+    }
   }
 }
 
@@ -173,7 +193,7 @@ writeFileSync(join(OUT, 'shared-tables.csv'), csv([['table', 'PR 827 changes (ki
 writeFileSync(join(OUT, 'data.json'), JSON.stringify(dataDiffs, null, 1));
 const perFile = (arm) => files[arm].map((f) => [f.filename, f.status, f.changes.filter((c) => c.op === 'add').length, f.changes.filter((c) => c.op === 'change').length, f.changes.filter((c) => c.op === 'remove').length, f.changes.filter((c) => c.op !== 'add' && !/^(column-order|comment)$/.test(c.kind)).map((c) => `${c.op} ${c.kind} ${c.key}`).join('; '), f.dml.map((d) => `${d.table} +${d.ins} ~${d.upd} -${d.del}`).sort().join('; ')]);
 for (const a of ['release', 'pr827']) writeFileSync(join(OUT, `files-${a}.csv`), csv([['file', 'status', 'facts added', 'facts changed', 'facts removed', 'changes to existing objects', 'rows written (inserted ~updated -deleted)'], ...perFile(a)]));
-console.log(JSON.stringify({ summary, completed: Object.fromEntries(ARMS.map((a) => [a, result[a].completed])), overlaps: real.length, columnOrder: cosmetic.length, sharedTables: sharedTables.length, indirectTables: indirect.length, dataTables: dataDiffs.length }, null, 1));
+console.log(JSON.stringify({ summary, completed: Object.fromEntries(Object.keys(result).map((a) => [a, result[a].completed])), overlaps: real.length, columnOrder: cosmetic.length, sharedTables: sharedTables.length, indirectTables: indirect.length, dataTables: dataDiffs.length }, null, 1));
 for (const d of real) console.log(`${d.arm}\t${d.verdict}\t${d.kind}\t${d.key}\trelease=${d.release.map((f) => f.slice(0, 4))}\tpr827=${d.pr827.map((f) => f.slice(0, 4))}`);
 for (const r of [...probeRows, ...checkRows]) console.log(r.join('\t'));
 for (const d of dataDiffs) console.log(`data\t${d.arm}\t${d.table}\tlost=${d.missing.length}\tresurrected=${d.resurrected.length}\textra=${d.extraVsRelease}\tabsent=${d.missingVsRelease}`);
@@ -181,13 +201,13 @@ for (const r of betweenOrders) console.log(`between orders\t${r.join('\t')}`);
 
 // Findings are results. These are not: each means the run proved less than it claims.
 const problems = [...gProblems];
-for (const a of ARMS) {
+for (const a of Object.keys(result)) {
   if (!result[a].completed) problems.push(`${a} stopped before the end: ${JSON.stringify(result[a].stages.at(-1)?.stoppedAt ?? result[a].stages.at(-1)?.refused)}`);
   for (const s of result[a].stages) if (s.applied !== s.pending.length || s.drifted.length || (s.alteredReceipts ?? []).length) problems.push(`${a} stage ${s.stage}: applied ${s.applied} of ${s.pending.length}, ${s.drifted.length} drifted, ${(s.alteredReceipts ?? []).length} receipts altered`);
   if (result[a].fixtureRefused?.length) problems.push(`${a}: ${result[a].fixtureRefused.length} fixture rows were refused`);
   if (!existsSync(join(IN, a, 'scenarios.json'))) problems.push(`${a}: the behaviour checks did not run`);
 }
-for (const a of HYBRIDS) { const p = existsSync(join(IN, a, 'proposals.json')) ? json(a, 'proposals.json') : {}; if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
+for (const a of [...HYBRIDS, G]) { const p = existsSync(join(IN, a, 'proposals.json')) ? json(a, 'proposals.json') : {}; if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
 { const a = Object.entries(existsSync(join(IN, 'release', 'proposals.json')) ? json('release', 'proposals.json') : {}).find(([f]) => f.startsWith('a-'))?.[1];
   if (!a) problems.push('release: proposal A was not tried'); else if (a.applies.startsWith('error') || a.factsChanged.length || Object.keys(a.checksChanged).length) problems.push(`release: proposal A must change nothing there: ${a.applies}, ${a.factsChanged?.length} facts`); }
 // The committed evidence is the record. A rerun that disagrees, or a file nobody recorded, fails.
