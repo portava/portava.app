@@ -1,0 +1,13 @@
+hybrid order,kind,object,result,release files,PR 827 files,files that changed it in the hybrid
+pr827-first,grant-relation,public.creator_rule_versions TO service_role,PR 827 change lost,,4076_creator_booking_rate_publication.sql,4076_creator_booking_rate_publication.sql 4383_restore_service_grants.sql
+pr827-first,grant-relation,public.discovery_admin_audit_events TO service_role,PR 827 change lost,,4053_trail_audit_minimization.sql,4053_trail_audit_minimization.sql 4383_restore_service_grants.sql
+pr827-first,grant-relation,public.discovery_shadow_serves TO service_role,PR 827 change lost,,4075_discovery_shadow_event_retention.sql,4075_discovery_shadow_event_retention.sql 4383_restore_service_grants.sql
+pr827-first,grant-relation,public.recommendations TO service_role,PR 827 change lost,,4059_discovery_request_event_retention.sql,4059_discovery_request_event_retention.sql 4383_restore_service_grants.sql
+shared-ci,grant-relation,public.creator_rule_versions TO service_role,PR 827 change lost,,4076_creator_booking_rate_publication.sql,4076_creator_booking_rate_publication.sql 4383_restore_service_grants.sql
+shared-ci,grant-relation,public.discovery_admin_audit_events TO service_role,PR 827 change lost,,4053_trail_audit_minimization.sql,4053_trail_audit_minimization.sql 4383_restore_service_grants.sql
+shared-ci,grant-relation,public.discovery_shadow_serves TO service_role,PR 827 change lost,,4075_discovery_shadow_event_retention.sql,4075_discovery_shadow_event_retention.sql 4383_restore_service_grants.sql
+shared-ci,grant-relation,public.recommendations TO service_role,PR 827 change lost,,4059_discovery_request_event_retention.sql,4059_discovery_request_event_retention.sql 4383_restore_service_grants.sql
+merged,grant-relation,public.creator_rule_versions TO service_role,PR 827 change lost,,4076_creator_booking_rate_publication.sql,4076_creator_booking_rate_publication.sql 4383_restore_service_grants.sql
+merged,grant-relation,public.discovery_admin_audit_events TO service_role,PR 827 change lost,,4053_trail_audit_minimization.sql,4053_trail_audit_minimization.sql 4383_restore_service_grants.sql
+merged,grant-relation,public.discovery_shadow_serves TO service_role,PR 827 change lost,,4075_discovery_shadow_event_retention.sql,4075_discovery_shadow_event_retention.sql 4383_restore_service_grants.sql
+merged,grant-relation,public.recommendations TO service_role,PR 827 change lost,,4059_discovery_request_event_retention.sql,4059_discovery_request_event_retention.sql 4383_restore_service_grants.sql

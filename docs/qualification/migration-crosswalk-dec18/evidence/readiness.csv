@@ -1,0 +1,9 @@
+probe,release,pr827,pr827-first,shared-ci,release-first,merged
+public.account_deletion_terminal_ready(),t,(absent),t,t,t,t
+public.account_deletion_terminal_ready(1),f,(absent),f,f,f,f
+public.account_deletion_terminal_ready(2),f,(absent),f,f,f,f
+public.account_deletion_terminal_ready(3),f,(absent),f,f,f,f
+public.account_deletion_terminal_ready(4),t,(absent),t,t,t,t
+public.account_deletion_terminal_ready(5),f,(absent),f,f,f,f
+public.account_deletion_terminal_ready(6),f,(absent),f,f,f,f
+account_deletion_terminal_ready(),(absent),t,(absent),(absent),(absent),(absent)
