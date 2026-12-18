@@ -37,7 +37,7 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
-import { searchUnified } from '../../src/services/discovery.ts';
+import { searchUnified, getSearchHistory, clearSearchHistory } from '../../src/services/discovery.ts';
 
 // ── Home-city fixture ──────────────────────────────────────────────────────────
 
@@ -346,5 +346,39 @@ describe('SearchScreen — an open_compass row reaches Compass (G305)', () => {
     expect(mockRouterPush).not.toHaveBeenCalledWith(
       expect.objectContaining({ pathname: '/(tabs)/ai' }),
     );
+  });
+});
+
+describe('SearchScreen — recent search controls', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getSearchHistory as jest.Mock).mockResolvedValueOnce(['Osaka', 'Kyoto'].map(query => ({
+      id: query.toLowerCase(), query, search_type: 'all', searched_at: '2026-12-18T00:00:00Z',
+    })));
+    mockSearchUnified.mockResolvedValue({ ok: true, data: { results: [], nextCursor: null } });
+  });
+
+  it('removes only the named history entry without submitting either search', async () => {
+    const screen = await render(<SearchScreen />);
+    const remove = await screen.findByRole('button', { name: 'Remove Osaka from recent searches' });
+    const repeat = screen.getByRole('button', { name: 'Search again for Osaka' });
+    expect(remove.parent).toBe(repeat.parent);
+    await fireEvent.press(remove);
+    expect(clearSearchHistory).toHaveBeenCalledWith('osaka');
+    expect(screen.queryByText('Osaka')).toBeNull();
+    expect(screen.getByText('Kyoto')).toBeTruthy();
+    expect(mockSearchUnified).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear all recent searches' }));
+    expect(clearSearchHistory).toHaveBeenLastCalledWith();
+    expect(screen.queryByText('Kyoto')).toBeNull();
+  });
+
+  it('repeats a search and clears the query without deleting saved history', async () => {
+    const screen = await render(<SearchScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Search again for Kyoto' }));
+    expect(screen.getByDisplayValue('Kyoto')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear search query' }));
+    expect(screen.getByDisplayValue('')).toBeTruthy();
+    expect(clearSearchHistory).not.toHaveBeenCalled();
   });
 });

@@ -621,6 +621,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           value={query}
           onChangeText={handleQueryChange}
           onSubmitEditing={() => submitSearch(query)}
+          accessibilityLabel="Search travelers, trips, events and places"
           placeholder="Search travelers, trips, events, places…"
           placeholderTextColor={color.faint}
           autoFocus
@@ -629,7 +630,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           autoCorrect={false}
         />
         {query.length > 0 && (
-          <Pressable onPress={clearQuery} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search query" onPress={clearQuery} hitSlop={8}>
             <X size={16} color={color.mute} />
           </Pressable>
         )}
@@ -887,22 +888,30 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
             <View style={styles.historySection}>
               <View style={styles.historyHeader}>
                 <Text style={styles.historyTitle}>Recent</Text>
-                <Pressable onPress={handleClearAllHistory} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear all recent searches" onPress={handleClearAllHistory} hitSlop={8}>
                   <Text style={styles.clearAll}>Clear all</Text>
                 </Pressable>
               </View>
               {recentSearches.map((item) => (
-                <Pressable
-                  key={item.id}
-                  style={styles.historyRow}
-                  onPress={() => handlePickRecent(item)}
-                >
-                  <Clock size={14} color={color.mute} />
-                  <Text style={styles.historyRowText} numberOfLines={1}>{item.query}</Text>
-                  <Pressable hitSlop={8} onPress={() => handleClearOneHistory(item.id)}>
+                <View key={item.id} style={styles.historyRow}>
+                  <Pressable
+                    style={styles.repeatSearch}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Search again for ${item.query}`}
+                    onPress={() => handlePickRecent(item)}
+                  >
+                    <Clock size={14} color={color.mute} />
+                    <Text style={styles.historyRowText} numberOfLines={1}>{item.query}</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.removeSearch}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.query} from recent searches`}
+                    onPress={() => handleClearOneHistory(item.id)}
+                  >
                     <X size={14} color={color.faint} />
                   </Pressable>
-                </Pressable>
+                </View>
               ))}
             </View>
           )}
@@ -1283,10 +1292,21 @@ const styles = StyleSheet.create({
   historyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: color.haze,
+  },
+  repeatSearch: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  removeSearch: {
+    width: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   historyRowText: {
     flex: 1,
