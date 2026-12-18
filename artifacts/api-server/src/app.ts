@@ -94,7 +94,7 @@ app.use(
     // a declared dependency of this package and is imported nowhere; keep it
     // that way until that audit has happened.) The finding that motivated this:
     // docs/security/cors-dev-domain-allowlist-in-production.md.
-    credentials: true, exposedHeaders: ["Server-Timing"].concat("X-Trail-Payment"), // §17.4 / census-telegraph T239: a browser build may read the server's own share of a request (middlewares/telegraphObservability.ts stampServerTiming)
+    credentials: true, exposedHeaders: ["Server-Timing"], // §17.4 / census-telegraph T239: a browser build may read the server's own share of a request (middlewares/telegraphObservability.ts stampServerTiming)
   }),
 );
 

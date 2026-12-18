@@ -753,7 +753,7 @@ describe("trips-expansion routes", () => {
           _setTestClient(client, true);
           const r = await fetch(`http://127.0.0.1:${port}/api/trips/${TRIP_ID}${path}`, { method, headers: { authorization: "Bearer owner-token", origin: "https://rumazi.com" } });
           assert.deepEqual([r.status, r.headers.get("x-trail-payment")], [status, said], `${method} ${path} from ${from}, ${JSON.stringify(answer)}`);
-          assert.match(String(r.headers.get("access-control-expose-headers")), /X-Trail-Payment/, "a browser build may read it");
+          assert.equal(r.headers.get("access-control-expose-headers"), said ? "Server-Timing, X-Trail-Payment" : "Server-Timing", "a browser build may read both");
         }
       }
     });

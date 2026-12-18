@@ -71,7 +71,10 @@ async function pendingPayers(tripId: string, person: string) {
 /** After the owner cancelled, archived or deleted a trip. `repeated`: it had already ended, so nobody is notified again. */
 export async function tellTripEnded(res: Response, db: SupabaseClient, tripId: string, actorId: string, repeated = false): Promise<void> {
   const pending = await pendingPayers(tripId, actorId);
-  if (!pending || pending.payers.has(actorId)) res.setHeader(TRAIL_PAYMENT_HEADER, pending ? "pending" : "unknown");
+  if (!pending || pending.payers.has(actorId)) {
+    res.setHeader(TRAIL_PAYMENT_HEADER, pending ? "pending" : "unknown");
+    res.appendHeader("Access-Control-Expose-Headers", TRAIL_PAYMENT_HEADER); // a browser build may read it
+  }
   if (pending && !repeated) await tell(db, tripId, [...pending.payers], actorId);
 }
 

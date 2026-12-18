@@ -18,7 +18,7 @@ on:
         default: '120'
         type: string
   push:
-    branches: ['claude/rc-capture-withdrawal', 'claude/rc-capture-decisions', 'rumazi/master-v2-upgrade']
+    branches: ['claude/rc-capture-withdrawal', 'claude/rc-capture-decisions', 'claude/rc-capture-decisions-r2', 'rumazi/master-v2-upgrade']
     paths:
       - '.github/workflows/rc-capture-withdrawal.yml'
       - 'artifacts/api-server/src/migrations/4385_*'

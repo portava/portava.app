@@ -24,6 +24,7 @@ import adminTrailPaymentsRouter from "../routes/adminTrailPayments.js";
 import { releaseDueHolds } from "../services/payments/trailFareAuthority.js";
 import { createFakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
 import { makeRulesDb } from "./helpers/fakeTrailRulesDb.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
 
 const uid = (n: number) => `af000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ADMIN = uid(1), ANA = uid(2), BEN = uid(3), TRIP = uid(4), OLD = uid(5), NEW = uid(6), PAYMENT = uid(7), SESSION = uid(8);
@@ -58,13 +59,14 @@ _setTestFetch((async (_url: unknown, init: RequestInit) => {
   return new Response(JSON.stringify({ data: sent.map(() => ({ status: "ok", id: "ticket" })) }), { status: 200 });
 }) as typeof fetch);
 afterEach(() => { pushes.length = notices.length = 0; _resetTripPushBudget(); });
+before(async () => { await awaitLoggerTransportReady(); }); // one test below mocks setTimeout (testTimerLoggerReady)
 after(() => { _setTestFetch(null); _clearTestClient(); });
 const settled = () => new Promise((r) => setTimeout(r, 25));
 
 describe("ending a trip while a Trail payment has no outcome", () => {
   const ended = async (payers: Answer, repeated = false, more: Record<string, () => Answer> = {}) => {
     const { db } = world({ trail_fare_pending_payers: () => payers, ...more }), headers: Record<string, string> = {};
-    await tellTripEnded({ setHeader: (k: string, v: string) => { headers[k] = v; } } as any, db, TRIP, ANA, repeated);
+    await tellTripEnded({ setHeader: (k: string, v: string) => { headers[k] = v; }, appendHeader: () => {} } as any, db, TRIP, ANA, repeated);
     await settled();
     return { told: headers["X-Trail-Payment"] ?? null, stored: notices.splice(0).map((n) => n.user_id), pushed: pushes.splice(0).map((p) => [p.to, p.data.type, p.data.tripId, p.body]) };
   };
@@ -133,7 +135,7 @@ describe("ending a trip while a Trail payment has no outcome", () => {
   it("an edit that cancels or archives the trip says the same, and any other edit says nothing", async () => {
     for (const [before, after, told] of [["planning", "cancelled", "pending"], ["active", "archived", "pending"], ["cancelled", "archived", "pending"], ["cancelled", "cancelled", null], ["planning", "active", null], ["planning", undefined, null]] as const) {
       const { db, asked } = world({ trail_fare_pending_payers: () => ok([ANA]) }), headers: Record<string, string> = {};
-      await tellIfEnded({ setHeader: (k: string, v: string) => { headers[k] = v; } } as any, db, TRIP, ANA, before, after);
+      await tellIfEnded({ setHeader: (k: string, v: string) => { headers[k] = v; }, appendHeader: () => {} } as any, db, TRIP, ANA, before, after);
       assert.deepEqual([headers["X-Trail-Payment"] ?? null, asked().length > 0], [told, told !== null], `${before} to ${after}`);
     }
   });
