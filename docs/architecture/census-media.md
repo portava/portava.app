@@ -7438,9 +7438,9 @@ own formulas, and the test then measured each chosen value independently.
 | Radial menu fills, each darkened in its own hue | `travel-buddy-standalone/src/components/media/WatchRadialMenu.tsx:39#bgColor: '#8558EC',` (and the three other fills) | x0.96, x0.84, x0.76, x0.73 | white 8 px label: 2.54 → 4.52 |
 | More-menu destructive row | `travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:498#color: '#C43B23',` | #C43B23 | 3.14 → 4.99 |
 | Route It button | `travel-buddy-standalone/src/components/media/RouteItPlaceSheet.tsx:235#backgroundColor: '#C43B23',` | #C43B23 | 3.14 → 4.99 |
-| Add-gem form: `signal` text (back, required mark, field and form errors, close) | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1044#color: '#C43B23',` (and five more lines) | #C43B23 | 3.02 → 4.80 on the error tint |
+| Add-gem form: `signal` text (back, required mark, field and form errors, close) | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1050#color: '#C43B23',` (and five more lines) | #C43B23 | 3.02 → 4.80 on the error tint |
 | Add-gem form: `faint` hints, placeholders and badge | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:579#placeholderTextColor={color.mute}` (and five more) | `mute` | 2.73 → 5.27 |
-| Add-gem form: the gem green under white text | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1087#backgroundColor: '#0C875E',`, `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1166#backgroundColor: '#0C875E',` | #10B981 x0.73 | 2.54 → 4.52 |
+| Add-gem form: the gem green under white text | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1093#backgroundColor: '#0C875E',`, `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1172#backgroundColor: '#0C875E',` | #10B981 x0.73 | 2.54 → 4.52 |
 | Tab's gem FAB | `travel-buddy-standalone/app/(tabs)/media.tsx:272#backgroundColor: '#0C875E',` | #0C875E | 2.54 → 4.52 |
 | Tab's World pill | `travel-buddy-standalone/app/(tabs)/media.tsx:284#backgroundColor: 'rgba(17,17,15,0.58)',` | 0.58 | 3.04 → 4.62 |
 
