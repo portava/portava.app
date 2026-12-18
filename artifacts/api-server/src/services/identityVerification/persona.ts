@@ -225,9 +225,9 @@ export function normalizePersonaWebhook(
 function apiKey(env: NodeJS.ProcessEnv = process.env): string {
   const key = env["PERSONA_API_KEY"];
   if (typeof key !== "string" || key.trim().length === 0) {
-    throw new Error(
+    throw Object.assign(new Error(
       "Persona is selected (IDENTITY_PROVIDER=persona) but PERSONA_API_KEY is not set.",
-    );
+    ), { notSent: true });
   }
   assertProviderKeyAllowed("persona", key, env); return key; // production/unknown refused BEFORE any fetch (lib/paymentsMode.ts)
 }
@@ -250,7 +250,7 @@ async function personaCall(
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`Persona API ${res.status} on ${path}`);
+    throw Object.assign(new Error(`Persona API ${res.status} on ${path}`), { httpStatus: res.status });
   }
   return JSON.parse(text);
 }
