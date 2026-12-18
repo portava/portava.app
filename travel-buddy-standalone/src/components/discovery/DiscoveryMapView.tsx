@@ -795,13 +795,13 @@ export function DiscoveryMapView({
       </View>
 
       {hasUser && (
-        <Pressable testID="discovery-map-recenter" style={[s.recenterBtn, { bottom: bottomInset + 14 }]} onPress={recenterOnMe} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Center map on my location" testID="discovery-map-recenter" style={[s.recenterBtn, { bottom: bottomInset + 14 }]} onPress={recenterOnMe} hitSlop={8}>
           <Navigation size={18} color={color.signal} />
         </Pressable>
       )}
 
       {/* ── Legend button ───────────────────────────────────────────────────── */}
-      <Pressable
+      <Pressable accessibilityRole="button" accessibilityLabel="Map legend" accessibilityState={{ expanded: legendOpen }}
         style={[s.legendBtn, { top: 14 + topInset }]}
         onPress={() => setLegendOpen((o) => !o)}
         hitSlop={8}

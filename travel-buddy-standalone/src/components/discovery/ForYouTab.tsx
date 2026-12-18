@@ -630,7 +630,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                 onSubmitEditing={handleCompassCityConfirm}
               />
               {citySwitcherInput.length > 0 && (
-                <Pressable onPress={() => setCitySwitcherInput('')} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear city search" onPress={() => setCitySwitcherInput('')} hitSlop={8}>
                   <X size={14} color={color.mute} />
                 </Pressable>
               )}

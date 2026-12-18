@@ -642,7 +642,8 @@ function PassportDocumentScreenInner() {
         animationType="fade"
         onRequestClose={() => setAvailStatusSheetOpen(false)}
       >
-        <Pressable style={vs.sheetBackdrop} onPress={() => setAvailStatusSheetOpen(false)}>
+        <View style={vs.sheetBackdrop}>
+          <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={() => setAvailStatusSheetOpen(false)} />
           <View style={vs.sheetCard} testID="traveler-state-sheet">
             <View style={vs.sheetDot} />
             <View style={{ flex: 1 }}>
@@ -656,11 +657,11 @@ function PassportDocumentScreenInner() {
                 <Text style={vs.sheetSecondary}>Open to plans</Text>
               ) : null}
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close availability settings" onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close traveler status" onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8}>
               <ArrowLeft size={18} color={PP.inkMuted} style={{ transform: [{ rotate: '180deg' }] }} />
             </Pressable>
           </View>
-        </Pressable>
+        </View>
       </Modal>
     </View>
   );

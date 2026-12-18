@@ -166,7 +166,7 @@ function MediaCardContent({
         )}
 
         {/* Remove button */}
-        <Pressable style={s.removeBtn} onPress={onRemove} hitSlop={8} testID={`remove-media-${item.id}`}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Remove attachment" style={s.removeBtn} onPress={onRemove} hitSlop={8} testID={`remove-media-${item.id}`}>
           <X size={12} color="#fff" />
         </Pressable>
 

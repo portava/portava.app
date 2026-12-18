@@ -341,7 +341,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               ) : null}
             </View>
           </View>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
             style={({ pressed }) => [styles.saveHeaderBtn, saved && styles.saveHeaderBtnActive, pressed && { opacity: 0.7 }]}
             onPress={() => {
               if (!place) return;

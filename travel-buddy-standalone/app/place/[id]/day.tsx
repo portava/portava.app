@@ -52,9 +52,9 @@ export default function PlaceDayScreen() {
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <Stack.Screen options={{ title: day?.placeName ?? 'Place Day', headerShown: true }} />
       <View style={styles.dateBar}>
-        <Pressable testID="place-day-previous" disabled={!navigation.previousDate} onPress={() => navigation.previousDate && setSelectedDate(navigation.previousDate)}><ChevronLeft color={navigation.previousDate ? color.deep : color.haze} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous day" testID="place-day-previous" disabled={!navigation.previousDate} onPress={() => navigation.previousDate && setSelectedDate(navigation.previousDate)}><ChevronLeft color={navigation.previousDate ? color.deep : color.haze} /></Pressable>
         <View style={styles.dateTitle}><CalendarDays size={16} color={color.deep} /><Text style={styles.dateText}>{activeDate}</Text></View>
-        <Pressable testID="place-day-next" disabled={!navigation.nextDate} onPress={() => navigation.nextDate && setSelectedDate(navigation.nextDate)}><ChevronRight color={navigation.nextDate ? color.deep : color.haze} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next day" testID="place-day-next" disabled={!navigation.nextDate} onPress={() => navigation.nextDate && setSelectedDate(navigation.nextDate)}><ChevronRight color={navigation.nextDate ? color.deep : color.haze} /></Pressable>
       </View>
       {day === undefined ? <View style={styles.center}><ActivityIndicator color={color.signal} /></View> : loadError === 'day' ? (
         <View style={styles.center} testID="place-day-error"><Text style={styles.emptyTitle}>Couldn’t load this day</Text><Text style={styles.emptyBody}>Check your connection and try again.</Text><Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}><Text style={styles.retry}>Try again</Text></Pressable></View>

@@ -440,14 +440,14 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
                 <Text style={g.routeText}>Route</Text>
               </Pressable>
             ) : null}
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel={`Share ${gem.name}`}
               style={({ pressed }) => [g.shareBtn, pressed && { opacity: layout.pressedOpacity }]}
               hitSlop={layout.hitSlop}
               onPress={() => setShareVisible(true)}
             >
               <TelegraphSendIcon size={13} color={color.mute} />
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Gem reported' : 'Report gem'}
               style={({ pressed }) => [g.reportBtn, pressed && { opacity: layout.pressedOpacity }]}
               hitSlop={layout.hitSlop}
               disabled={reported}
@@ -566,7 +566,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
           onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag, rankSurface: pick.recommendationId ? 'discovery' : null, rankRecommendationId: pick.recommendationId })}>
           <Text style={tpk.addText}>Add to Plan</Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Pick reported' : 'Report pick'}
           style={({ pressed }) => [tpk.reportBtn, pressed && { opacity: layout.pressedOpacity }]}
           hitSlop={layout.hitSlop}
           disabled={reported}

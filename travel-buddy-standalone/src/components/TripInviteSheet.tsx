@@ -236,7 +236,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
             autoCapitalize="none"
           />
           {search.length > 0 && (
-            <Pressable onPress={() => setSearch('')} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear invitee search" onPress={() => setSearch('')} hitSlop={8}>
               <X size={14} color={color.mute} />
             </Pressable>
           )}

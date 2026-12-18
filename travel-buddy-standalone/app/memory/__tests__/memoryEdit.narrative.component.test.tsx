@@ -1,4 +1,6 @@
 import React from 'react';
+import { expectSeparateAction } from "../../../src/__fixtures__/accessibilityGroup.ts";
+
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import EditMemoryScreen from '../edit.tsx';
 import { _resetMemoryOperationIds } from '../../../src/services/memories.ts';
@@ -203,7 +205,11 @@ describe('Memory owner editor — deterministic draft adoption', () => {
 
   it('preserves existing location clearing and a manual save without requesting a draft', async () => {
     await openEditor();
-    await fireEvent.press(screen.getByTestId('memory-edit-location-clear'), { stopPropagation: jest.fn() });
+    expectSeparateAction(screen.getByTestId('memory-edit-location-row'));
+    const clear = screen.getByRole('button', { name: 'Clear location' });
+    expectSeparateAction(clear);
+    await fireEvent.press(clear);
+    expect(screen.queryByTestId('memory-edit-location-clear')).toBeNull();
     await fireEvent.press(screen.getByTestId('memory-edit-save-btn'));
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(patches()[0].body).toMatchObject({ locationCity: null, locationCountry: null, locationLat: null, locationLng: null, placeId: null });

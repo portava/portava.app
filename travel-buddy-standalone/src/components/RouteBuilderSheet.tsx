@@ -296,7 +296,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                   >
                     <Text style={styles.arrowText}>▼</Text>
                   </Pressable>
-                  <Pressable onPress={() => removeStop(stop.id)} hitSlop={8} style={styles.removeBtn}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove stop ${idx + 1}: ${stop.title}`} onPress={() => removeStop(stop.id)} hitSlop={8} style={styles.removeBtn}>
                     <Trash2 size={14} color={color.signal} />
                   </Pressable>
                 </View>

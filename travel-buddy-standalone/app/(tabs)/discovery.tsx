@@ -839,7 +839,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         <View style={{ flex: 1 }} />
         <DestinationBar destination={destination} onSelectPlace={handleSelectPlaceFromBar} />
         {isAuthed && (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="Submit a place"
             testID="submit-place-btn"
             style={styles.sharePlaceBtn}
             onPress={() => setSubmitPlaceOpen(true)}
@@ -1016,7 +1016,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                     <Text style={styles.activeSortChipText}>
                       {SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy}
                     </Text>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityLabel="Clear sort order"
                       onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
                       hitSlop={8}
                     >

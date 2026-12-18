@@ -182,7 +182,7 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
               </Text>
             ) : null}
           </View>
-          {!savedPreview && <Pressable
+          {!savedPreview && <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
             style={[fb.saveBtn, saved && fb.saveBtnActive]}
             onPress={() => {
               const next = !saved;

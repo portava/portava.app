@@ -642,7 +642,7 @@ export function GlobalPlacePicker({
             />
             {(searching || googleLoading || assistLoading) && <ActivityIndicator size="small" color={color.signal} />}
             {query.length > 0 && !searching && (
-              <Pressable onPress={() => setQuery('')} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear place search" onPress={() => setQuery('')} hitSlop={8}>
                 <X size={14} color={color.mute} />
               </Pressable>
             )}
