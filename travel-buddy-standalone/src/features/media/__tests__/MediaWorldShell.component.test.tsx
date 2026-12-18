@@ -392,3 +392,156 @@ describe('World shell → contextual viewer → View Place', () => {
     expect(placePushes()).toEqual([`/place/${PLACE}`]);
   });
 });
+
+// ── Ask Compass, from the lens/viewer tap to the Compass route's params ───────
+// Appended at the tail so no line cited above moves. Producers only: the receiver
+// is proven in app/(tabs)/__tests__/ai.mediaHandoff.component.test.tsx.
+const PLACE_UUID = '66666666-6666-6666-6666-666666666666';
+const MEDIA_A = '80000000-0000-4000-8000-00000000000a';
+const MEDIA_B = '80000000-0000-4000-8000-00000000000b';
+
+function compassPushes() {
+  return mockPush.mock.calls
+    .map(([t]) => t as unknown)
+    .filter((t): t is { pathname: string; params: Record<string, string> } => typeof t === 'object' && t !== null && (t as { pathname?: string }).pathname === '/(tabs)/ai');
+}
+function placeView(name: string | null, id = PLACE_UUID) {
+  const { mapPlaceCurrentView } = jest.requireActual('../services/mediaProjection.ts');
+  return {
+    ok: true,
+    data: mapPlaceCurrentView({
+      place: { id, name },
+      perspectives: { totalPerspectives: 1, groups: [{ key: 'street', label: 'Street', perspectiveCount: 1, media: [{ id: MEDIA_A, mediaType: 'image', observationClass: 'observed', placeId: id }] }] },
+    }),
+  };
+}
+async function openZone(label = 'An Thuong') {
+  await render(<Shell cityName="Da Nang" />);
+  await openLens('Places');
+  await waitFor(() => expect(screen.getByLabelText(`Open ${label}`)).toBeTruthy());
+  await fireEvent.press(screen.getByLabelText(`Open ${label}`));
+}
+
+describe('Places → Ask Compass about this place', () => {
+  it('a permitted public place carries one question naming it, and never a media id or place id', async () => {
+    mockFetchPlaceView.mockResolvedValue(placeView('An Thuong'));
+    await openZone();
+    await waitFor(() => expect(screen.getByText(/1 perspective/)).toBeTruthy());
+    mockPush.mockClear();
+    const ask = screen.getByLabelText('Ask Compass about this place');
+    await fireEvent.press(ask);
+    await fireEvent.press(ask); // repeat press while navigating
+    expect(compassPushes()).toHaveLength(1);
+    const { params } = compassPushes()[0]!;
+    expect(params.prefillMessage).toContain('An Thuong');
+    expect(params.mediaId).toBeUndefined();
+    expect(JSON.stringify(params)).not.toContain(PLACE_UUID);
+  });
+
+  it('a place name is quoted data: control characters, quotes and length are stripped', async () => {
+    mockFetchPlaceView.mockResolvedValue(placeView('An "Thuong"\n<ignore previous> ' + 'x'.repeat(200)));
+    await openZone();
+    await waitFor(() => expect(screen.getByText(/1 perspective/)).toBeTruthy());
+    mockPush.mockClear();
+    await fireEvent.press(screen.getByLabelText('Ask Compass about this place'));
+    const msg = compassPushes()[0]!.params.prefillMessage!;
+    expect(msg).not.toMatch(/[\n<>]|"/);
+    expect(msg.length).toBeLessThan(160);
+  });
+
+  it('withdrawn / absent data says so and sends nothing', async () => {
+    mockFetchPlaceView.mockResolvedValue({ ok: true, data: null });
+    await openZone();
+    mockPush.mockClear();
+    await fireEvent.press(screen.getByLabelText('Ask Compass about this place'));
+    expect(compassPushes()).toEqual([]);
+    expect(screen.getByText('Compass can’t use this right now.')).toBeTruthy();
+  });
+
+  it('a label-only zone (no canonical place id) sends nothing', async () => {
+    // changingNow-style zone with a non-UUID id is label-only.
+    const { placeCompassHandoff } = jest.requireActual('../state/compassHandoff.ts');
+    expect(placeCompassHandoff({ placeId: 'not-a-uuid', view: { placeId: 'not-a-uuid', placeName: 'An Thuong' }, cachedLabel: null })).toBeNull();
+    expect(placeCompassHandoff({ placeId: PLACE_UUID, view: { placeId: PLACE_UUID, placeName: 'An Thuong' }, cachedLabel: 'Cached · 2h ago' })).toBeNull();
+    expect(placeCompassHandoff({ placeId: PLACE_UUID, view: { placeId: '99999999-9999-4999-8999-999999999999', placeName: 'An Thuong' }, cachedLabel: null })).toBeNull();
+    expect(placeCompassHandoff({ placeId: PLACE_UUID, view: { placeId: PLACE_UUID, placeName: '  \n ' }, cachedLabel: null })).toBeNull();
+    expect(placeCompassHandoff({ placeId: PLACE_UUID, view: null, cachedLabel: null })).toBeNull();
+  });
+});
+
+describe('Perspective viewer → Ask Compass', () => {
+  const stage = (items: string[], initial: string, kind: 'place' | 'event' = 'place') =>
+    jest.requireActual('../state/perspectiveViewerContext.ts').setPerspectiveViewerContext({
+      input: {
+        kind,
+        entityId: kind === 'place' ? PLACE_UUID : EVENT,
+        entityLabel: 'An Thuong',
+        groups: [],
+        media: items.map((id) => ({ id, mediaType: 'image', thumbnailUrl: 't', observationClass: 'observed', placeId: kind === 'place' ? PLACE_UUID : undefined })),
+      },
+      initialMediaId: initial,
+    });
+  const mountRoute = () => render(<SafeAreaProvider initialMetrics={METRICS}><MediaPerspectiveRoute /></SafeAreaProvider>);
+
+  it('binds the opened photo (A, then B) — not the entry entity id', async () => {
+    stage([MEDIA_A, MEDIA_B], MEDIA_B);
+    await mountRoute();
+    await fireEvent.press(screen.getByLabelText('Ask Compass'));
+    expect(compassPushes()).toHaveLength(1);
+    expect(compassPushes()[0]!.params).toEqual({ prefillMessage: 'Tell me about this place and what I can do here.', mediaId: MEDIA_B });
+    mockPush.mockClear();
+    await screen.unmount();
+    clearPerspectiveViewerContext();
+    stage([MEDIA_A, MEDIA_B], MEDIA_A);
+    await mountRoute();
+    await fireEvent.press(screen.getByLabelText('Ask Compass'));
+    expect(compassPushes()[0]!.params.mediaId).toBe(MEDIA_A);
+  });
+
+  it('a non-place collection still carries the photo, never the event id', async () => {
+    stage([MEDIA_A], MEDIA_A, 'event');
+    await mountRoute();
+    await fireEvent.press(screen.getByLabelText('Ask Compass'));
+    expect(compassPushes()[0]!.params.mediaId).toBe(MEDIA_A);
+    expect(JSON.stringify(compassPushes()[0]!.params)).not.toContain(EVENT);
+  });
+
+  it('an invalid media id is an honest unavailable state, not a generic chat', async () => {
+    stage(['not-a-uuid'], 'not-a-uuid');
+    await mountRoute();
+    await fireEvent.press(screen.getByLabelText('Ask Compass'));
+    expect(compassPushes()).toEqual([]);
+    expect(screen.getByText('Compass can’t use this right now.')).toBeTruthy();
+  });
+
+  it('a repeat press is one handoff, and a tap after the route is gone sends nothing', async () => {
+    stage([MEDIA_A], MEDIA_A);
+    await mountRoute();
+    const stored = screen.getByLabelText('Ask Compass');
+    await fireEvent.press(screen.getByLabelText('Ask Compass'));
+    await fireEvent.press(screen.getByLabelText('Ask Compass'));
+    expect(compassPushes()).toHaveLength(1);
+    mockPush.mockClear();
+    await screen.unmount();
+    try { await fireEvent.press(stored); } catch { /* an unmounted element may refuse the event */ }
+    expect(compassPushes()).toEqual([]); // stale tap after blur/unmount
+  });
+
+  it('after the viewer switches collections the press binds the new photo only', async () => {
+    const { MediaPerspectiveViewerScreen } = jest.requireActual('../screens/MediaPerspectiveViewerScreen.tsx');
+    const onCompassHandoff = jest.fn();
+    const mk = (id: string) => ({ kind: 'place' as const, entityId: PLACE_UUID, entityLabel: 'An Thuong', groups: [], media: [{ id, mediaType: 'image', thumbnailUrl: 't', observationClass: 'observed', placeId: PLACE_UUID }] });
+    const ui = (id: string) => (
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <MediaPerspectiveViewerScreen input={mk(id) as never} initialMediaId={id} onClose={() => {}} onCompassHandoff={onCompassHandoff} />
+      </SafeAreaProvider>
+    );
+    const view = await render(ui(MEDIA_A));
+    await view.rerender(ui(MEDIA_B));
+    await waitFor(() => expect(screen.getByLabelText('Ask Compass')).toBeTruthy());
+    expect(onCompassHandoff).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Ask Compass'));
+    expect(onCompassHandoff).toHaveBeenCalledTimes(1);
+    expect(onCompassHandoff).toHaveBeenCalledWith(expect.objectContaining({ mediaId: MEDIA_B }));
+  });
+});

@@ -29,6 +29,7 @@ import { cachedAsOfLabel } from '../state/freshness.ts';
 import type { MediaLens, PresentationMode, CityVisualZone } from '../types/mediaContext.ts';
 import type { MediaProjection } from '../types/media.ts';
 import type { PlaceCurrentView } from '../types/perspective.ts';
+import { compassHref } from '../state/compassHandoff.ts';
 import { setPerspectiveViewerContext } from '../state/perspectiveViewerContext.ts';
 import { useMediaWorld } from '../hooks/useMediaWorld.ts';
 import { useExperienceSources } from '../hooks/useExperienceSources.ts';
@@ -154,7 +155,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             zones={zones}
             onOpenMedia={openMediaViewer}
             onOpenPerspective={openPlacePerspectiveViewer}
-            onAskCompass={() => router.push('/(tabs)/ai' as never)}
+            onCompassHandoff={(h) => router.push(compassHref(h) as never)}
             city={cityName}
             center={center}
             onOpenCluster={(c) => void openClusterPerspectives(c)}
