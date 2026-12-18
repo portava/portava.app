@@ -76,6 +76,15 @@ const engine: BridgeEngine = {
 // A person's bearer token is their own id.
 const signedIn: Record<string, string> = {};
 const bridge = makeBridge(engine, { url: "https://paid-change.invalid", tokens: () => signedIn });
+// A worker from before 4385 claims without saying what for. PAID_CHANGE_OLDER_WORKER runs a real one.
+if (process.env["PAID_CHANGE_CLAIMS_UNNAMED"]) {
+  const send = bridge.client.rpc.bind(bridge.client);
+  bridge.client.rpc = ((fn: string, args: any, ...rest: []) => {
+    if (!/^trail_claim_/.test(fn) || !args?.p) return send(fn, args, ...rest);
+    const { purpose: _, ...p } = args.p;
+    return send(fn, { ...args, p }, ...rest);
+  }) as typeof bridge.client.rpc;
+}
 _setTestServiceClient(bridge.client);
 
 const ledger = paymentLedgerAdapter(bridge.client);

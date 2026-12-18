@@ -575,6 +575,7 @@ describe("v2 migration checks on the service client", () => {
   for (const [prefix, paths] of [
     ["4354_", ["trail_claim_fare_capture", "trail_claim_funded_fare", "trail_service_evidence"]],
     ["4369_", ["trail_enqueue_mixed", "trail_mixed_claim", "trail_mixed_register", "trail_mixed_status"]],
+    ["4385_", ["trail_claim_fare_capture"]],
   ] as const) {
     it("requires the " + prefix.slice(0, 4) + " replacement contract while keeping withdrawal available", async () => {
       for (const mismatch of [false, true]) {
