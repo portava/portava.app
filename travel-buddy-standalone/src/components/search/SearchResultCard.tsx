@@ -218,6 +218,9 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     (result.actionState?.isSaved as boolean | undefined) ?? false,
   );
   const [saveToggling, setSaveToggling] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const saving = useRef(false);
+  const saveUnavailable = result.actionState?.saveUnavailable === true;
 
   const isTraveler = result.type === 'travelers' || result.type === 'buddies';
   const isEvent = result.type === 'events';
@@ -298,22 +301,29 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     }
   }
 
-  // ── Place / post save ────────────────────────────────────────────────────
   async function handleSaveToggle() {
-    if (saveToggling) return;
+    if (saving.current || saveUnavailable) return;
+    saving.current = true;
     const was = isSaved;
     setSaveToggling(true);
+    setSaveFailed(false);
     setIsSaved(!was);
-    const entityType = result.type === 'posts' ? 'post' : 'place';
-    const res = was
-      ? await unsaveItem(entityType, result.id)
-      : await saveItem(entityType, result.id);
-    if (!res) {
-      setIsSaved(was);
-    } else {
-      onActionStateChange?.(result.id, { isSaved: !was });
+    const entityType = result.type === 'posts' ? 'post' : result.type === 'hidden_gems' ? 'gem' : 'place';
+    let acknowledged = false;
+    try {
+      acknowledged = await (was ? unsaveItem(entityType, result.id) : saveItem(entityType, result.id));
+    } catch {
+      // An interrupted request has no confirmed result.
+    } finally {
+      saving.current = false;
+      setSaveToggling(false);
     }
-    setSaveToggling(false);
+    if (!acknowledged) {
+      setIsSaved(was);
+      setSaveFailed(true);
+      return;
+    }
+    onActionStateChange?.(result.id, { isSaved: !was });
   }
 
   // ── Invite-only: content inaccessible to viewer ────────────────────────
@@ -345,8 +355,8 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     );
   }
 
-  return (
-    <Pressable style={styles.row} onPress={navigate}>
+  const details = (
+    <>
       {/* Left — UserAvatarButton for travelers/buddies, image+fallback for places, icon for others */}
       {isTraveler ? (
         <View style={styles.avatarCircle}>
@@ -423,7 +433,47 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           <Text style={styles.reason} numberOfLines={1}>{result.matchedReason}</Text>
         )}
       </View>
+    </>
+  );
 
+  if (isSaveable) {
+    const action = (saveToggling ? !isSaved : isSaved) ? 'Unsave' : 'Save';
+    return (
+      <View style={styles.row}>
+        <Pressable style={styles.resultLink} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate}>
+          {details}
+        </Pressable>
+        <View>
+          <Pressable
+            style={[styles.saveBtn, isSaved && styles.saveBtnActive]}
+            accessibilityRole="button"
+            accessibilityLabel={saveUnavailable ? 'Bookmark status unavailable' : `${action} ${result.title}`}
+            accessibilityState={{ busy: saveToggling, disabled: saveToggling || saveUnavailable }}
+            onPress={handleSaveToggle}
+            disabled={saveToggling || saveUnavailable}
+            hitSlop={8}
+          >
+            {saveToggling ? (
+              <ActivityIndicator size="small" color={isSaved ? color.signal : color.mute} />
+            ) : isSaved ? (
+              <BookmarkCheck size={16} color={color.signal} />
+            ) : (
+              <Bookmark size={16} color={saveUnavailable ? color.faint : color.mute} />
+            )}
+          </Pressable>
+          {(saveFailed || saveUnavailable) && (
+            <Text style={styles.unavailableHint} accessibilityLiveRegion="polite">
+              {saveUnavailable ? 'Unavailable' : 'Try again'}
+            </Text>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <Pressable style={styles.row} onPress={navigate}>
+      {details}
       {/* Right — type-specific action buttons */}
 
       {/* Public traveler: Follow ↔ Following */}
@@ -530,24 +580,6 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           </Text>
         </Pressable>
       )}
-
-      {/* Place / hidden gem / post: Save ↔ Saved bookmark */}
-      {isSaveable && (
-        <Pressable
-          style={[styles.saveBtn, isSaved && styles.saveBtnActive]}
-          onPress={handleSaveToggle}
-          disabled={saveToggling}
-          hitSlop={8}
-        >
-          {saveToggling ? (
-            <ActivityIndicator size="small" color={isSaved ? color.signal : color.mute} />
-          ) : isSaved ? (
-            <BookmarkCheck size={16} color={color.signal} />
-          ) : (
-            <Bookmark size={16} color={color.mute} />
-          )}
-        </Pressable>
-      )}
     </Pressable>
   );
 }
@@ -560,6 +592,7 @@ const thumbStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  resultLink: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

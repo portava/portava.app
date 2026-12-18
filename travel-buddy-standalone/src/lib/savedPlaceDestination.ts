@@ -10,7 +10,7 @@ export function needsSavedPlaceKind(raw: string | null, kind?: PlaceKind): raw i
   return kind === undefined && typeof raw === 'string' && registryId.test(raw);
 }
 
-export function savedPlacePath(raw: string | null, kind?: PlaceKind, summary?: SavedPlaceSummary): string | null {
+export function savedPlacePath(raw: string | null, kind?: PlaceKind, summary?: Pick<SavedPlaceSummary, 'key' | 'placeId'>): string | null {
   if (typeof raw !== 'string' || !raw || raw.length > 512 || summary && summary.placeId !== raw) return null;
   if (kind === 'hidden_gem') return singleId.test(raw) ? '/gems/' + raw : null;
   // The registry key may be different from the original provider ID. The
@@ -21,7 +21,8 @@ export function savedPlacePath(raw: string | null, kind?: PlaceKind, summary?: S
   const path = '/place/' + encodeURIComponent(id);
   // Keep personal labels and coordinates off the navigation stack. Read
   // fallback facts again from the current viewer's library at the destination.
-  return mapId.test(raw) || summary?.pending ? path + '?savedPlaceId=' + encodeURIComponent(raw) : path;
+  // A provider-only bookmark has no registry page, even after it has synced.
+  return mapId.test(raw) || summary ? path + '?savedPlaceId=' + encodeURIComponent(raw) : path;
 }
 
 export function savedPlacePreview(id: string, raw: string, places: SavedPlaceSummary[]): DiscoveryPlace | null {

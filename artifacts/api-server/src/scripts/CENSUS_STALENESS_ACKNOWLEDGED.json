@@ -186,6 +186,7 @@
     },
     {
       "census": "census-discovery.md",
+      "review20261217SearchBookmarks": "A result action now updates only its original type, ID and served recommendation. The mounted search fixture checks a Gem and a place with the same ID. Search still ranks and filters before reading bookmark state. No input-assistance rule changed.",
       "review20261217MergeMain": "Merging origin/main (9cb623a50) into PR #832 brought main's test registrations into package.json: 25 more files in test, the quality and native runner scripts, and memoryImportBatches.pglite moved from pretest to test:memory-import-sql. A three-way check of the pretest and test lists finds no suite lost. No Discovery read, ranking, attribution or exposure decision changes.",
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
@@ -937,10 +938,10 @@
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. DV-40 and section 21.2. The signed recommendation remains the source of the item ID. Rejecting the wrong viewer or kind changes feedback acceptance, leaving issuance and exposure counting untouched. The Search test still asserts partial and empty responses separately and now exercises retirement of stale suggestions.",
       "reviewedBlobs": {
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
-        "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f12802afdd5d424ff5c8ee52467fd18f35bc2547",
+        "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "6ef33655d9e1051382aa908a5b7670a88258f631",
         "artifacts/api-server/package.json": "ee7580e21a15fab040b662aa77cd0e196b928063",
-        "travel-buddy-standalone/app/search.tsx": "3ec0f67a90880de6b193c40c7ceed84910884f11",
+        "travel-buddy-standalone/app/search.tsx": "9775ec17451b6f3368fcfef01673a9a1bac05028",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
         "travel-buddy-standalone/app/(tabs)/discovery.tsx": "468ea633e4e0f38300f80fd0938b15282d84093f",
@@ -4594,6 +4595,7 @@
     },
     {
       "census": "census-input-intelligence.md",
+      "review20261217SearchBookmarks": "A result action now updates only its original type, ID and served recommendation. The mounted search fixture checks a Gem and a place with the same ID. Search still ranks and filters before reading bookmark state. No input-assistance rule changed.",
       "review20261217GemControls": "Removing or replacing a Gem photo now invalidates the pending upload. Back and Remove have accessible names. The name and location fields, approximate area choice and media submission contract remain unchanged.",
       "since": "a97bfdac0",
       "acknowledgedAt": "2026-10-16",
@@ -5018,7 +5020,7 @@
         "travel-buddy-standalone/app/messages/[id].tsx": "8a428e85666cda1357940a1848d3c68bd93a4eee",
         "travel-buddy-standalone/src/platform/input-assistance/paste/itineraryTimes.ts": "fb380f0431edc5f9a79283e69f8982bf685ec329",
         "artifacts/api-server/src/routes/safeReturn.ts": "25bae9a2c1128e9269f2215eb4f843696f7e8e4d",
-        "travel-buddy-standalone/app/search.tsx": "3ec0f67a90880de6b193c40c7ceed84910884f11",
+        "travel-buddy-standalone/app/search.tsx": "9775ec17451b6f3368fcfef01673a9a1bac05028",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
         "travel-buddy-standalone/app/gems/submit.tsx": "4628a43795c48e2339c0ad5a12b96f42415793a0"
       },

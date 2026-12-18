@@ -468,6 +468,31 @@ describe("Collections & Saves", () => {
   });
 
   // ── Hashtag save round-trip ───────────────────────────────────────────────
+  it("resolves the owner's saved provider ID separately from the private collection reference", async () => {
+    const other = "99999999-9999-4999-8999-999999999999";
+    ({ url, close } = await startServer({
+      collections: { rows: [{ id: COL_ID, owner_id: OWNER_ID, name: "Saved" }] },
+      collection_items: { rows: [ENTITY_ID, other].map(id => ({
+        id, collection_id: COL_ID, entity_type: "place", entity_id: id, saved_at: "2026-12-17T00:00:00Z",
+      })) },
+      wishlist_places: { rows: [ENTITY_ID, other].map(id => ({
+        id, user_id: id === other ? other : OWNER_ID, place_id: 'legacy-favourite',
+        list_id: '__portava_collection_place_ref_v1__', place_data: { name: id === other ? 'Other label' : 'My viewpoint' },
+      })) },
+    }));
+    const res = await fetch(url + "/api/users/me/collections/" + COL_ID + "/items", { headers: auth("owner-token") });
+    assert.equal(res.status, 200);
+    const body: unknown = await res.json();
+    assert.ok(body && typeof body === 'object' && 'items' in body && Array.isArray(body.items));
+    assert.equal(body.items.length, 2);
+    for (const row of body.items) {
+      const own = row.entityId === ENTITY_ID;
+      assert.equal(row.title, own ? 'My viewpoint' : null);
+      assert.equal(row.placeId, own ? 'legacy-favourite' : null);
+      assert.equal(row.placeKey, own ? 'legacy-favourite' : null);
+    }
+  });
+
   it("projects the canonical saved hashtag only while the registry still permits it", async () => {
     const ids = [1, 2, 3, 4, 5].map(n => `aaaaaaaa-0000-4000-8000-00000000000${n}`);
     ({ url, close } = await startServer({

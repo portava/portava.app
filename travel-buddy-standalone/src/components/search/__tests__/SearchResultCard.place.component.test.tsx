@@ -10,7 +10,9 @@
  */
 
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { saveItem, unsaveItem } from '../../../services/collections.ts';
+import { router } from 'expo-router';
 import { rsvpEvent } from '../../../services/events.ts';
 import { SearchResultCard } from '../SearchResultCard.tsx';
 import type { UnifiedSearchResult } from '../SearchResultCard.tsx';
@@ -106,6 +108,43 @@ function makePlaceResult(overrides: Partial<UnifiedSearchResult> = {}): UnifiedS
 
 describe('SearchResultCard — place card standard', () => {
   afterEach(() => jest.clearAllMocks());
+
+  it.each([['hidden_gems', 'gem'], ['places', 'place'], ['posts', 'post']] as const)(
+    'files %s under the matching type and rolls a refused removal back without opening the result', async (type, kind) => {
+      const result = makePlaceResult({ type, id: 'shared-id', title: 'Market' });
+      const changed = jest.fn();
+      let finish!: (ok: boolean) => void;
+      const reply = new Promise<boolean>(resolve => { finish = resolve; });
+      jest.mocked(saveItem).mockReturnValueOnce(reply);
+      jest.mocked(unsaveItem).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      const view = await render(<SearchResultCard result={result} onActionStateChange={changed} />);
+      const save = view.getByRole('button', { name: 'Save Market' });
+      await act(async () => { void fireEvent.press(save); void fireEvent.press(save); });
+      expect(saveItem).toHaveBeenCalledTimes(1);
+      expect(saveItem).toHaveBeenCalledWith(kind, result.id);
+      expect(changed).not.toHaveBeenCalled();
+      expect(view.getByRole('button', { name: 'Save Market' })).toBeBusy();
+      await act(async () => { finish(true); });
+      expect(changed).toHaveBeenCalledWith(result.id, { isSaved: true });
+      const remove = () => view.getByRole('button', { name: 'Unsave Market' });
+      await fireEvent.press(remove());
+      expect(unsaveItem).toHaveBeenCalledWith(kind, result.id);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(remove()).toBeEnabled();
+      await fireEvent.press(remove());
+      expect(changed).toHaveBeenLastCalledWith(result.id, { isSaved: false });
+      expect(router.push).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not guess a save action when a Gem bookmark read was unavailable', async () => {
+    const result = makePlaceResult({ type: 'hidden_gems', actionState: { saveUnavailable: true } });
+    const view = await render(<SearchResultCard result={result} />);
+    const button = view.getByRole('button', { name: 'Bookmark status unavailable' });
+    expect(button).toBeDisabled();
+    await fireEvent.press(button);
+    expect(saveItem).not.toHaveBeenCalled();
+  });
 
   it('shows category emoji fallback (not text-only) when imageUrl is null', async () => {
     const result = makePlaceResult({ imageUrl: null });
