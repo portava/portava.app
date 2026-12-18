@@ -2336,7 +2336,7 @@ Getting to that proof took an extra CI round for a reason nothing warns about,
 and it will catch the next surgery migration too.
 
 `certify:migrations` **stage 4 re-runs every `DO` block** of the migrations that
-run applied (`stagePostconditions`, `certifyMigrations.ts:805#stagePostconditions`). Its model is
+run applied (`stagePostconditions`, `certifyMigrations.ts:815#stagePostconditions`). Its model is
 that every `DO` block in a migration is a *postcondition*. A surgery-pattern
 migration breaks that model twice over:
 
@@ -4930,7 +4930,10 @@ below is CI's `postgis/postgis:16-3.4` service container (ci.yml `api-server-loc
      catalog fact. After PR 827's 4053, 4059, 4075 and 4076 it gives back exactly the four privileges they
      took away, and the final checks of 4059 and 4075 then fail.
    - Provenance: portava-ci holds receipts for those four PR 827 files and lists 4383 as pending
-     (run 50255175040). The first real planner run there records 4383 as `backfill` and runs none of it.
+     (run 50255175040). The first real planner run there records 4383 as `backfill` and runs none of it. The
+     row's note gives the owner decision as the reason.
+   - Where 4383 already ran, the entry undoes nothing. The planner says so, and warns when the four files are
+     recorded too. `certify:migrations` fails in stage 3 while one of the four privileges is open.
    - The planner still refuses a batch that would run 4383 beside any of the four files. That guard stays, in
      case this entry is ever removed.
    - Do not remove the entry to get a privilege back. 4383 would not become pending again. Get a new owner

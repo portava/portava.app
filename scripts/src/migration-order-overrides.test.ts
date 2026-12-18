@@ -333,10 +333,15 @@ describe('the declared overrides on the real migration list', () => {
         ` [no ledger row: one is recorded with applied_by='backfill']`,
     );
     assert.match(lines[2], new RegExp(`^${RCPT_2140} AFTER ${CHECK_2178} — now ${CHECK_2178} < ${RCPT_2140} < \\S+ \\[`));
+    assert.match(
+      describeOrderOverrides(order, overrides, new Set(), new Set(), new Set([KERNEL_3974]))[3],
+      new RegExp(`^${KERNEL_3974} SKIPPED by this run, but it WAS APPLIED here earlier.*superseded by ${REISSUE_3979} \\[ledger row proves the apply: left untouched\\]$`),
+      'what the planner prints on portava-ci, which holds 3974 as applied',
+    );
     assert.equal(
       lines[3],
       `${KERNEL_3974} SKIPPED — never applied; superseded by ${REISSUE_3979} [ledger row present: left untouched]`,
-      'portava-ci holds 3974 applied by run 37737811561; its row is left exactly as it is',
+      'a row that proves nothing is left exactly as it is too',
     );
     assert.ok(lines[4].startsWith(`${GRANTS_4383} SKIPPED — never applied; superseded by ${GRANTED_BY.join(', ')}`));
     assert.match(describeOrderOverrides(order, overrides)[1], /\[ledger row present: left untouched\]$/);
@@ -411,6 +416,35 @@ describe('a skipped file\'s ledger row and dry-run line', () => {
     assert.match(statement, /ON CONFLICT \(filename\) DO NOTHING;$/);
     assert.doesNotMatch(statement, /DO UPDATE/);
     assert.equal(isProofOfApply({ filename: STMT_2137, checksum: 'backfill', applied_by: 'backfill' }), false);
+  });
+
+  it('the note gives the reason of the entry, so the row for 4383 names the owner decision', () => {
+    const entry = readOrderOverrides().filter(isSkipOverride).find((o) => o.skip === GRANTS_4383)!;
+    assert.match(
+      buildSkipRecordStatement(entry),
+      /not that it ran\. Reason: Owner decision of 2026-12-18 \(D1\): PR 827''s limits on the service role stand\.'\)/,
+    );
+    assert.match(buildSkipRecordStatement({ ...skip, why: 'No full stop' }), /Reason: No full stop'\)/);
+  });
+
+  it('a skipped file that already ran is never called "never applied"', () => {
+    const files = ['2100_a.sql', '2101_b.sql', '2102_c.sql'];
+    const onDisk = files.map((filename) => ({ filename, sql: '' }));
+    const overrides: OrderOverride[] = [sk('2101_b.sql', ['2102_c.sql'])];
+    const report = (row: LedgerRow) => {
+      const plan = planApply(onDisk, [row], [], overrides);
+      const line = describeOrderOverrides(orderMigrations(files, overrides), overrides, new Set(plan.pending), new Set(plan.supersededUnrecorded), new Set(plan.supersededApplied))[0];
+      return { plan, text: `${line}\n${formatDryRun(plan, () => ({ kind: 'bare', body: '', postconditions: '' }))}` };
+    };
+    const ran = report({ filename: '2101_b.sql', checksum: checksumOf('anything that ran'), applied_by: 'ci' });
+    assert.deepEqual(ran.plan.supersededApplied, ['2101_b.sql']);
+    assert.ok(!ran.plan.pending.includes('2101_b.sql'), 'and it is not run again');
+    assert.match(ran.text, /2101_b\.sql SKIPPED by this run, but it WAS APPLIED here earlier/);
+    assert.match(ran.text, /but APPLIED here earlier: 1 \(2101_b\.sql\)\. Skipping a file does not undo it\./);
+    assert.doesNotMatch(ran.text, /never applied/);
+    const recorded = report({ filename: '2101_b.sql', checksum: 'backfill', applied_by: 'backfill' });
+    assert.deepEqual(recorded.plan.supersededApplied, []);
+    assert.match(recorded.text, /SKIPPED — never applied/);
   });
 
   it('quotes the note safely', () => {

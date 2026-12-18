@@ -408,15 +408,23 @@ export function orderMigrations(
  * One line per declared override. A move names the neighbours it landed between
  * in `order` and whether the moved file and its anchor are pending; a skip names
  * what supersedes it and whether a backfill row will be recorded for it (it is in
- * `unrecorded`: no ledger row yet). Pure.
+ * `unrecorded`: no ledger row yet). A skip in `applied` ran here before it was
+ * declared, and its line says so. Pure.
  */
 export function describeOrderOverrides(
   order: readonly string[],
   overrides: readonly OrderOverride[],
   pending: ReadonlySet<string> = new Set(),
   unrecorded: ReadonlySet<string> = new Set(),
+  applied: ReadonlySet<string> = new Set(),
 ): string[] {
   return overrides.map((o) => {
+    if (isSkipOverride(o) && applied.has(o.skip)) {
+      return (
+        `${o.skip} SKIPPED by this run, but it WAS APPLIED here earlier, and what it changed is still in place; ` +
+        `superseded by ${o.superseded_by.join(", ")} [ledger row proves the apply: left untouched]`
+      );
+    }
     if (isSkipOverride(o)) {
       return (
         `${o.skip} SKIPPED — never applied; superseded by ${o.superseded_by.join(", ")}` +
@@ -440,13 +448,14 @@ export function describeOrderOverrides(
  * `applied_by='backfill'`, `checksum='backfill'` — so the row asserts that the
  * filename exists and NEVER that it was applied (isProofOfApply() is false for
  * it). ON CONFLICT DO NOTHING: an existing row, whatever it says, is left exactly
- * as it is. Pure.
+ * as it is. The note ends with the first sentence of the entry's reason, so the
+ * row itself says why the file was left out. Pure.
  */
 export function buildSkipRecordStatement(o: SkipOverride): string {
   const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
   const notes =
     `${ORDER_OVERRIDES_FILE} skip: never applied; superseded by ${o.superseded_by.join(", ")}. ` +
-    "A backfill row asserts the filename exists, not that it ran.";
+    `A backfill row asserts the filename exists, not that it ran. Reason: ${/^.*?\.(?=\s|$)/s.exec(o.why)?.[0] ?? o.why}`;
   return [
     `INSERT INTO ${LEDGER_TABLE} (filename, checksum, applied_by, notes)`,
     `VALUES (${q(o.skip)}, 'backfill', 'backfill', ${q(notes)})`,
@@ -1170,6 +1179,8 @@ export interface ApplyPlan {
   superseded: string[];
   /** The subset of `superseded` with no ledger row: a real apply records each with buildSkipRecordStatement(). */
   supersededUnrecorded: string[];
+  /** The subset of `superseded` whose ledger row proves an apply: the file ran here before its skip was declared. */
+  supersededApplied: string[];
 }
 
 /**
@@ -1234,7 +1245,9 @@ export function planApply(
   const superseded = [...diskNames].filter((f) => skipNames.has(f)).sort(compareMigrationFilenames);
   const supersededUnrecorded = superseded.filter((f) => !byName.has(f));
 
-  return { pending, skipped, unproven, drifted, orphaned, superseded, supersededUnrecorded };
+  const supersededApplied = superseded.filter((f) => { const row = byName.get(f); return row !== undefined && isProofOfApply(row); });
+
+  return { pending, skipped, unproven, drifted, orphaned, superseded, supersededUnrecorded, supersededApplied };
 }
 
 /**
@@ -1395,10 +1408,17 @@ export function formatDryRun(plan: ApplyPlan, classify: (f: string) => Classific
       `Ledger rows with no file on disk: ${plan.orphaned.length} (${plan.orphaned.join(", ")})`,
     );
   }
-  if (plan.superseded.length > 0) {
+  const neverApplied = plan.superseded.filter((f) => !plan.supersededApplied.includes(f));
+  if (plan.supersededApplied.length > 0) {
     lines.push(
-      `SKIPPED by ${ORDER_OVERRIDES_FILE} (never applied): ${plan.superseded.length} ` +
-        `(${plan.superseded.join(", ")}). Without a ledger row, so a real run records one with ` +
+      `SKIPPED by ${ORDER_OVERRIDES_FILE}, but APPLIED here earlier: ${plan.supersededApplied.length} ` +
+        `(${plan.supersededApplied.join(", ")}). Skipping a file does not undo it.`,
+    );
+  }
+  if (neverApplied.length > 0) {
+    lines.push(
+      `SKIPPED by ${ORDER_OVERRIDES_FILE} (never applied): ${neverApplied.length} ` +
+        `(${neverApplied.join(", ")}). Without a ledger row, so a real run records one with ` +
         `applied_by='backfill': ${plan.supersededUnrecorded.length > 0 ? plan.supersededUnrecorded.join(", ") : "none"}.`,
     );
   }
@@ -1702,8 +1722,19 @@ async function main(): Promise<never> {
     overrides,
     new Set(plan.pending),
     new Set(plan.supersededUnrecorded),
+    new Set(plan.supersededApplied),
   )) {
     console.log(`  ↪ ${line}`);
+  }
+
+  // Leaving 4383 out takes nothing back where it has already run.
+  const reopened = serviceGrantConflicts(plan.supersededApplied, ledger);
+  if (reopened.length) {
+    console.log(
+      `::warning::apply-migrations: 4383 ran on this database, which also records ${reopened.join(", ")}. It may have ` +
+        "given back the server privileges those files remove. See \"Where 4383 has already run\" in " +
+        "docs/qualification/migration-crosswalk-dec18/README.md.",
+    );
   }
 
   if (dryRun) {

@@ -43,6 +43,7 @@ import {
 } from "../scripts/lib/migrationSqlBlocks.js";
 import { POSTCONDITION_AMENDMENTS } from "../scripts/lib/postconditionAmendments.js";
 import { findSessionStateFindings } from "../scripts/lib/migrationSessionState.js";
+import { OPEN_LIMITS_SQL, SERVER_PRIVILEGE_LIMITS, limitsVerdict } from "../scripts/lib/serverPrivilegeLimits.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIG = resolve(HERE, "..", "migrations");
@@ -636,4 +637,22 @@ it("pins all four last-call functions and their grants only after reviewed 4390"
   for (const name of [file, later]) {
     assert.deepEqual(plan([file, later], f => sqlOf(f) + (f === name ? "\n-- changed" : "")).blocks, original.blocks);
   }
+});
+
+// Run against real catalogs by docs/qualification/migration-crosswalk-dec18/check-service-boundary.mjs.
+it("asks for the four server limits of owner decision D1 after every apply, and fails on an open one", () => {
+  assert.deepEqual(limitsVerdict([]).ok, true);
+  const open = SERVER_PRIVILEGE_LIMITS.map(([filename, privilege, tbl]) => ({ filename, privilege, tbl }));
+  assert.equal(open.length, 4);
+  for (const o of open) {
+    const verdict = limitsVerdict([o]);
+    assert.equal(verdict.ok, false);
+    assert.ok(verdict.detail.includes(`service_role has ${o.privilege} on public.${o.tbl}, which ${o.filename} takes away`));
+    assert.ok(OPEN_LIMITS_SQL.includes(`('${o.filename}', '${o.privilege}', '${o.tbl}')`));
+  }
+  assert.ok(!/\b(insert into|update|delete|grant|revoke|create|alter|drop)\b/i.test(OPEN_LIMITS_SQL), "read-only");
+  const certify = readFileSync(resolve(HERE, "..", "scripts", "certifyMigrations.ts"), "utf8");
+  const asked = certify.indexOf("query<OpenLimit>(OPEN_LIMITS_SQL).then(limitsVerdict"), stage4 = certify.indexOf("// ── STAGE 4");
+  assert.ok(asked > certify.indexOf("// ── STAGE 3") && asked < stage4, "asked in stage 3");
+  assert.match(certify.slice(asked, stage4), /if \(!record\(STAGES\[2\] \+ " \(server limits\)", limits\)\) \{\s+return finish\(results, failedStage\);/);
 });

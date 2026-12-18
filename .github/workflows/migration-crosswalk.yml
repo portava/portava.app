@@ -19,6 +19,7 @@ on:
       - 'artifacts/api-server/scripts/local-db/**'
       - 'artifacts/api-server/src/scripts/lib/migrationSqlBlocks.ts'
       - 'artifacts/api-server/src/scripts/lib/postconditionAmendments.ts'
+      - 'artifacts/api-server/src/scripts/lib/serverPrivilegeLimits.ts'
       - 'artifacts/api-server/src/migrations/**'
       - 'db/rollback/**'
       - 'docs/qualification/migration-crosswalk-dec18/**'

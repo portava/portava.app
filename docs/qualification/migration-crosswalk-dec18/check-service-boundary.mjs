@@ -12,7 +12,9 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localDatabase } from './local-database.mjs';
-import { WITHDRAWALS } from './trees.mjs';
+import { OPEN_LIMITS_SQL } from '../../../artifacts/api-server/src/scripts/lib/serverPrivilegeLimits.ts';
+import { startersOf } from './evidence-rows.mjs';
+import { REPAIR, WITHDRAWALS } from './trees.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const opt = (name, otherwise) => { const i = process.argv.indexOf(`--${name}`); if (i < 0 && otherwise === undefined) throw new Error(`--${name} is required`); return i < 0 ? otherwise : process.argv[i + 1]; };
@@ -23,6 +25,10 @@ const psql = (input) => spawnSync('psql', ['-X', '-q', '-At', '-F', '\t', '-v', 
 const scan = psql(`BEGIN READ ONLY;\n${readFileSync(join(HERE, 'service-boundary.sql'), 'utf8')}\nROLLBACK;`);
 if (scan.status !== 0) throw new Error(scan.stderr.slice(0, 600));
 const limited = psql(`SELECT count(*) FROM public.schema_migration_ledger WHERE filename IN (${WITHDRAWALS.map((f) => `'${f}'`).join(', ')});`).stdout.trim() === String(WITHDRAWALS.length);
+// The same question certify:migrations asks in stage 3. Only where 4383 ran beside the four files may it find them open.
+const open = psql(`${OPEN_LIMITS_SQL};`), ran4383 = psql(`SELECT count(*) FROM public.schema_migration_ledger WHERE filename = '${REPAIR}' AND applied_by <> 'backfill';`).stdout.trim() === '1';
+const found = open.stdout.split('\n').filter(Boolean).map((l) => l.split('\t')[0]);
+if (open.status !== 0 || found.join() !== (limited && ran4383 ? WITHDRAWALS : []).join()) throw new Error(`the certification check of the four limits answered "${found.join()}" ${open.stderr.slice(0, 300)}`);
 // Naming a table is not needing it. Each of these was read, and says what it does with the table.
 // One that is not here has not been reviewed, and ends this script with an error.
 const INSERTS = 'only inserts an audit row. The insert privilege stays';
@@ -83,16 +89,18 @@ const src = join(release, 'artifacts/api-server/src');
 const uses = new Set();
 // Planned account deletion counts a person's rows in every table it knows, by name, as the server
 // role. That includes discovery_shadow_serves. Only its own tests start it today.
-const PLANNED = /from\s+["'][^"']*\/Deletion(?:DryRun|Executor)\.js["']/;
-const starts = [];
+const PLANNED = ['DeletionDryRun', 'DeletionExecutor', 'verification'].map((f) => `services/accountDeletion/${f}.ts`);
+const sources = {};
 for (const e of readdirSync(src, { withFileTypes: true, recursive: true })) {
   if (!e.isFile() || !e.name.endsWith('.ts') || /\.test\.ts$/.test(e.name)) continue;
   const file = join(e.parentPath, e.name);
   if (/^(test|migrations)\//.test(relative(src, file))) continue;
   const text = readFileSync(file, 'utf8');
-  if (PLANNED.test(text) && !relative(src, file).startsWith('services/accountDeletion/')) starts.push(relative(src, file));
+  sources[relative(src, file)] = text;
   for (const m of text.matchAll(/\.from\(\s*["'`](\w+)["'`]\s*\)\s*\.(\w+)\(/g)) if (TABLES.includes(m[1])) uses.add(`${m[1]}\t${m[2]}\t${relative(src, file)}`);
 }
+for (const f of PLANNED) if (!sources[f]) throw new Error(`${f} is gone: look again at who counts a person's rows`);
+const starts = startersOf(sources, PLANNED);
 uses.add(`discovery_shadow_serves\tcount, by a computed name\tservices/accountDeletion/DeletionDryRun.ts (${starts.length ? `started from ${starts.join(', ')}` : 'only tests start it'})`);
 const code = [...uses].sort().map((l) => l.split('\t'));
 if (!code.length) throw new Error('no direct use was found in the server source, not even the known ones');
