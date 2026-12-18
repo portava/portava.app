@@ -540,6 +540,7 @@ describe("the premise: no client path reads or writes the four tables as a clien
     const create = new RegExp(String.raw`^create\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\s+(${identifier})[\s\S]*?\bon\s+(${identifier})[\s\S]*?\bexecute\s+(?:function|procedure)\s+(${identifier})\s*\(`, "i");
     const drop = new RegExp(String.raw`^drop\s+trigger\s+(?:if\s+exists\s+)?(${identifier})\s+on\s+(${identifier})(?=\s|;|$)`, "i");
     const definition = new RegExp(String.raw`^create\s+(?:or\s+replace\s+)?function\s+(${identifier})\s*\(`, "i");
+    const rename = new RegExp(String.raw`^alter\s+trigger\s+(${identifier})\s+on\s+(${identifier})\s+rename\s+to\s+(${identifier})\s*;?$`, "i");
     const qualified = (name: string) => {
       const parts = name.split(".").map(fold);
       return parts.length === 1 ? "public." + parts[0] : parts.join(".");
@@ -556,6 +557,17 @@ describe("the premise: no client path reads or writes the four tables as a clien
         if (added) {
           const table = qualified(added[2]!);
           bindings.set(table + "." + fold(added[1]!), { table, fn: qualified(added[3]!) });
+        }
+        // A literal rename keeps the table and the function. Follow it, so a later
+        // DROP of the old name cannot hide the attachment. Renaming a trigger this
+        // replay never saw created stays unparsed, and is refused below.
+        const renamed = rename.exec(text);
+        const from = renamed ? qualified(renamed[2]!) + "." + fold(renamed[1]!) : "";
+        if (renamed && bindings.has(from)) {
+          const binding = bindings.get(from)!;
+          bindings.delete(from);
+          bindings.set(binding.table + "." + fold(renamed[3]!), binding);
+          continue;
         }
         // Once the function exists, an unparsed/dynamic attachment could give a
         // client-writable table a path to it. Require a reviewable literal edge.
@@ -604,6 +616,13 @@ describe("the premise: no client path reads or writes the four tables as a clien
     assert.equal(invokerTriggerIsServerOnly(chain([], [{
       name: "9999_dynamic_reattach.sql", sql: "DO $$ BEGIN EXECUTE 'CREATE TRIGGER restored AFTER INSERT ON public.highlights FOR EACH ROW EXECUTE FUNCTION public.' || 'post_reference_' || 'destination_guard()'; END $$;",
     }]), name), false, "a dynamic attachment cannot escape the closed-table proof");
+    const attach = "CREATE TRIGGER restored AFTER INSERT ON public.highlights FOR EACH ROW EXECUTE FUNCTION public.post_reference_destination_guard();";
+    assert.equal(invokerTriggerIsServerOnly(chain([], [{
+      name: "9999_rename_then_drop.sql", sql: `${attach} ALTER TRIGGER restored ON public.highlights RENAME TO kept; DROP TRIGGER IF EXISTS restored ON public.highlights;`,
+    }]), name), false, "a renamed attachment is still an attachment");
+    assert.equal(invokerTriggerIsServerOnly(chain([], [{
+      name: "9999_unseen_rename.sql", sql: "ALTER TRIGGER never_created ON public.highlights RENAME TO something;",
+    }]), name), false, "a rename of a trigger the replay never saw is not trusted");
   });
 
   it("P-4: no client source calls an RPC that touches the four, and no chain policy on another table reads them", () => {

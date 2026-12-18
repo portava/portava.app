@@ -163,5 +163,9 @@ MISSING=$(psql -X -tA "$URL" -c "SELECT string_agg(t, ', ') FROM unnest(ARRAY['t
 psql -X -tA "$URL" -c "SELECT 1 FROM pg_proc WHERE proname = 'trip_kernel_execute'" | grep -q 1 || die "trip_kernel_execute missing after replay"
 fi
 
+if [ -n "${PORTAVA_FIXTURE_CONTAINER:-}" ]; then
+  bash "$HERE/prepare-ci-template.sh"
+fi
+
 printf 'LOCAL_DB_URL=%s\nLOCAL_DB_MODE=%s\n' "$URL" "$MODE" > "$ENV_OUT"
 log "ready ($MODE): $URL — baseline $TABLES tables; chain from $FROM${TO:+ to before $TO}: $applied applied in order, $skipped known-unreplayable of $n, $retried of those applied on retry"

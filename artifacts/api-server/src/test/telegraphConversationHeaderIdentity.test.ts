@@ -188,24 +188,29 @@ describe("T372 / T305 — the Shared Context Rail is mounted on both conversatio
   //     condition is the thread id and nothing else — no flag, no state;
   //   - that line sits at the same JSX depth as the screen's message list, i.e.
   //     it is a sibling of the conversation itself, not nested in a branch.
+  // The group screen mounts the rail through GroupSharedContext (f41ab7719), which
+  // adds the open/expand handlers. Its own mount is pinned the same way, and the
+  // last test here pins that the wrapper renders the rail with no condition.
   // DOES NOT COVER: a wrapper opened on an EARLIER line at a different depth that
   // re-indents nothing, or a condition computed elsewhere and hidden in `id`.
   const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-  const SCREENS: Array<[string, RegExp]> = [
+  const RAIL_IMPORT = /^import \{[^}]*\bSharedContextRail\b[^}]*\} from '[^']*features\/telegraph\/index\.ts';/;
+  const GROUP_IMPORT = /^import \{[^}]*\bGroupSharedContext\b[^}]*\} from '[^']*features\/telegraph\/sharedContext\/ConversationContext\.tsx';/;
+  const SCREENS: Array<[string, RegExp, string, RegExp]> = [
     // The rail may share its line with ONE earlier sibling ternary that closes
     // with `: null}` (lane T1 keeps SafetyModeBar on the same cited line so no
     // census line moves); anything else before the rail — a wrapper, a second
     // condition — still fails, because the prefix must be exactly that shape.
-    ["travel-buddy-standalone/app/messages/[id].tsx", /^(\s*)(?:\{id \? <[A-Za-z]+ [^\n]*? : null\})?\{id \? <SharedContextRail threadId=\{id\}[ />]/],
-    ["travel-buddy-standalone/src/components/GroupChatScreen.tsx", /^(\s*)(?:\{thread\?\.id \? <[A-Za-z]+ [^\n]*? : null\})?\{thread\?\.id \? <SharedContextRail threadId=\{thread\.id\}[ />]/],
+    ["travel-buddy-standalone/app/messages/[id].tsx", /^(\s*)(?:\{id \? <[A-Za-z]+ [^\n]*? : null\})?\{id \? <SharedContextRail threadId=\{id\}[ />]/, "SharedContextRail", RAIL_IMPORT],
+    ["travel-buddy-standalone/src/components/GroupChatScreen.tsx", /^(\s*)(?:\{thread\?\.id \? <[A-Za-z]+ [^\n]*? : null\})?\{thread\?\.id \? <GroupSharedContext threadId=\{thread\.id\}[ />]/, "GroupSharedContext", GROUP_IMPORT],
   ];
-  for (const [rel, mount] of SCREENS) {
-    it(`${rel} mounts <SharedContextRail> beside the message list, conditional only on the thread id`, () => {
+  for (const [rel, mount, component, imported] of SCREENS) {
+    it(`${rel} mounts <${component}> beside the message list, conditional only on the thread id`, () => {
       const lines = readFileSync(resolve(REPO, rel), "utf8").split("\n");
       const live = lines.map((l, i) => [i + 1, l] as const).filter(([, l]) => !/^\s*(\/\/|\*|\{\/\*)/.test(l));
-      assert.ok(live.some(([, l]) => /^import \{[^}]*\bSharedContextRail\b[^}]*\} from '[^']*features\/telegraph\/index\.ts';/.test(l)),
+      assert.ok(live.some(([, l]) => imported.test(l)),
         "the rail is not imported from the Telegraph feature");
-      const mounts = live.filter(([, l]) => l.includes("<SharedContextRail"));
+      const mounts = live.filter(([, l]) => l.includes(`<${component}`));
       assert.equal(mounts.length, 1, `expected exactly one mount: ${JSON.stringify(mounts)}`);
       const [lineNo, text] = mounts[0]!;
       const m = mount.exec(text);
@@ -215,4 +220,13 @@ describe("T372 / T305 — the Shared Context Rail is mounted on both conversatio
       assert.equal(/^(\s*)/.exec(list[1])![1], m[1], `line ${lineNo}: the rail is not at the message list's depth (line ${list[0]})`);
     });
   }
+
+  it("GroupSharedContext renders the rail for its thread with no condition of its own", () => {
+    const src = readFileSync(resolve(REPO, "travel-buddy-standalone/src/features/telegraph/sharedContext/ConversationContext.tsx"), "utf8");
+    assert.match(src, /^import \{ SharedContextRail \} from '\.\/SharedContextRail\.tsx';$/m);
+    // Both bodies are matched whole up to the rail: an early return, a flag or a
+    // wrapper in front of it changes the text and fails here.
+    assert.match(src, /\nexport function GroupSharedContext\(\{ threadId \}: \{ threadId: string \}\) \{\n  const \{ userId, sessionRevision \} = useSession\(\);\n  return <GroupContextContent key=\{[^\n]*\} threadId=\{threadId\} \/>;\n\}/);
+    assert.match(src, /\nfunction GroupContextContent\(\{ threadId \}: \{ threadId: string \}\) \{\n  const \[expanded, setExpanded\] = useState\(false\);\n  const open = useOpenSharedObject\(threadId\);\n  return <>\n    <SharedContextRail threadId=\{threadId\} /);
+  });
 });

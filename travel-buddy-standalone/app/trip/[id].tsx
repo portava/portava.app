@@ -92,7 +92,7 @@ function TripDetailScreen() {
   const live = configured && isAuthed;
   // §17.2's mode as the Today card last read it; §17.3's entry mounts under it when not NORMAL.
   const [attentionMode, setAttentionMode] = useState<string | null>(null); const [canonicalTripPlace, setCanonicalTripPlace] = useState<CanonicalPlace | null>(null);
-  const { data: realTrip, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
+  const { data: realTrip, accessRevision, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
   // An invite can replace the only route. Keep prior history when it exists.
   const returnFromTrip = useCallback(() => {
     if (router.canGoBack()) router.back(); else router.replace('/(tabs)/trips' as any);
@@ -176,7 +176,11 @@ function TripDetailScreen() {
   const readiness: ReadinessSummary | null =
     readinessRead?.state === 'ok' ? readinessRead.summary : null;
   const readinessUnavailable = readinessRead?.state === 'unavailable';
-  const [memberRole, setMemberRole] = useState<string | null>(null);
+  const [roleRead, setRoleRead] = useState<{
+    tripId: string; viewer: typeof userId; revision: typeof accessRevision; role: string | null;
+  } | null>(null);
+  const memberRole = roleRead && roleRead.tripId === id && roleRead.viewer === userId &&
+    roleRead.revision === accessRevision ? roleRead.role : null;
   /** Set when the trip is private and the API returns a minimal preview sentinel. */
   const [privateTrip, setPrivateTrip] = useState<PrivateTripPreview | null>(null);
 
@@ -230,13 +234,13 @@ function TripDetailScreen() {
 
   const visibleTripId = live && realTrip?.id === id ? id : undefined;
   useEffect(() => {
-    if (!visibleTripId) { setMemberRole(null); return; }
+    if (!visibleTripId) { setRoleRead(null); return; }
     let current = true;
     getTripMemberRole(visibleTripId).then(role => {
-      if (current) setMemberRole(role);
-    }).catch(() => { if (current) setMemberRole(null); });
+      if (current) setRoleRead({ tripId: visibleTripId, viewer: userId, revision: accessRevision, role });
+    }).catch(() => { if (current) setRoleRead(null); });
     return () => { current = false; };
-  }, [visibleTripId]);
+  }, [visibleTripId, userId, accessRevision]);
 
   // When the trip fails to load (access denied / private), check whether the
   // server returns a private-trip sentinel so we can render PrivateTripCard

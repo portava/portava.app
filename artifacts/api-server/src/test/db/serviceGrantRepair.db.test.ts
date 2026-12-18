@@ -11,22 +11,37 @@ it("4383 repairs the CI grant gaps and leaves the existing ACLs intact on replay
     WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN
       ('discovery_shadow_serves','creator_rule_versions','recommendations','discovery_admin_audit_events')`;
   const snapshot = `SELECT jsonb_agg(to_jsonb(g) ORDER BY to_jsonb(g)) FROM (${grants}) g;`;
-  const [before, missing, repaired, repeated] = exec(`
-    BEGIN;
-    ${snapshot}
-    REVOKE SELECT ON public.discovery_shadow_serves FROM service_role;
-    REVOKE INSERT ON public.creator_rule_versions FROM service_role;
-    REVOKE SELECT ON public.recommendations FROM service_role;
-    REVOKE SELECT ON public.discovery_admin_audit_events FROM service_role;
-    ${snapshot}
-    ${repair}
-    ${snapshot}
-    ${repair}
-    ${snapshot}
-    ROLLBACK;
-  `);
-  assert.ok(before && missing && repaired && repeated);
-  assert.equal(JSON.parse(before).length - JSON.parse(missing).length, 4);
-  assert.equal(repaired, before);
-  assert.equal(repeated, before);
+  const expected = [
+    "SELECT ON public.discovery_shadow_serves",
+    "INSERT ON public.creator_rule_versions",
+    "SELECT ON public.recommendations",
+    "SELECT ON public.discovery_admin_audit_events",
+  ];
+  // Some targets already have part of the repair. Exercise every subset and
+  // compare both rollback points, including unrelated ACLs and RLS state.
+  for (let mask = 0; mask < 1 << expected.length; mask++) {
+    const gaps = expected.filter((_, i) => mask & (1 << i));
+    const [before, missing, repaired, repeated, reverted, restored] = exec(`
+      BEGIN;
+      ${snapshot}
+      ${gaps.map(grant => `REVOKE ${grant} FROM service_role;`).join("\n")}
+      ${snapshot}
+      SAVEPOINT before_repair;
+      ${repair}
+      ${snapshot}
+      ${repair}
+      ${snapshot}
+      ROLLBACK TO SAVEPOINT before_repair;
+      ${snapshot}
+      ROLLBACK;
+      ${snapshot}
+    `);
+    const scenario = `missing grants mask ${mask}`;
+    assert.ok(before && missing && repaired && repeated && reverted && restored, scenario);
+    assert.equal(JSON.parse(before).length - JSON.parse(missing).length, gaps.length, scenario);
+    assert.equal(repaired, before, scenario);
+    assert.equal(repeated, before, scenario);
+    assert.equal(reverted, missing, scenario);
+    assert.equal(restored, before, scenario);
+  }
 });

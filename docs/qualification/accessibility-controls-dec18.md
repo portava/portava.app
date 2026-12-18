@@ -25,3 +25,9 @@ The strict scanner with `--require-reviewed` exited unsuccessfully. Four groups 
 ## Remaining verification
 
 Repeat on VoiceOver and TalkBack. Record device, OS, build and observed order for each group. Check that secondary actions fire once without opening the parent, state changes are announced, disabled actions stay inactive and focus returns after dismissal. Include cold links, busy and failed saves, and first and last reorder positions. Keep the roadmap item open pending native evidence and a fresh strict review.
+
+### Place submission and dismissal
+
+The place type and category now expose separate checked options, the location toggle reports expansion, and the submit button retains a name while busy. Success and error feedback have alert roles. Escape dismisses the sheet. Dismissal invalidates pending upload and submission callbacks and clears the delayed close. A completed submission discards the published draft even when Discovery immediately hides the sheet.
+
+All 11 SubmitPlaceSheet checks in six suites passed, including dismissal before and after success and reopening from Discovery. Jest reported a worker shutdown warning in the four unchanged payload and city suites. The six rating and lifecycle tests exited cleanly in isolation and the full 11 passed with open-handle detection without a handle report. Mobile test type checking stayed at the existing 132 diagnostics in 50 files. Physical announcements and focus return remain open.

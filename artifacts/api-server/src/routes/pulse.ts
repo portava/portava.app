@@ -2051,7 +2051,7 @@ router.get("/pulse/live", async (req, res) => {
   // Prepare one ordered batch. A serve is a candidate for a later viewport
   // observation. Never send a private account override or identify excluded cards.
   const receipts = new Map<LivePulseItem, string>();
-  const rows = buildLivePulseServeRows(items, user.id, sessionId, new Date().toISOString(), receipts);
+  const rows = buildLivePulseServeRows(items, user.id, sessionId, now, receipts);
   const responseItems = items.map(item => {
     const { _urgency, _rankItemId, ...card } = item;
     const recommendationId = receipts.get(item);

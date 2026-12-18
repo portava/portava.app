@@ -170,3 +170,23 @@ it('does not accept a response decoded after the signed-in session ended', async
   jest.mocked(fetch).mockResolvedValueOnce(response(status, { text: async () => { emitObservedAuthEvent('SIGNED_OUT', null); return JSON.stringify(status); } }));
   await expect(getCaptionTranslationStatus(source)).rejects.toThrow(/session changed/);
 });
+
+/** React Native installs the `abort-controller` package, whose signal never carries a reason. */
+async function onReactNative(run: () => Promise<void>) {
+  const Native = globalThis.AbortController;
+  globalThis.AbortController = class extends Native {
+    constructor() { super(); Object.defineProperty(this.signal, 'reason', { value: undefined }); }
+  };
+  try { await run(); } finally { globalThis.AbortController = Native; }
+}
+it('keeps the timeout and cancellation errors on React Native', () => onReactNative(async () => {
+  jest.useFakeTimers();
+  jest.mocked(fetch).mockImplementation(() => new Promise(() => {}));
+  const late = expect(getCaptionTranslationStatus(source)).rejects.toThrow(/timed out/);
+  await jest.advanceTimersByTimeAsync(10001); await late;
+  const before = new AbortController(); before.abort();
+  await expect(getCaptionTranslationStatus(source, before.signal)).rejects.toThrow(/cancelled/);
+  const running = new AbortController();
+  const stopped = expect(getCaptionTranslationStatus(source, running.signal)).rejects.toThrow(/cancelled/);
+  running.abort(); await stopped;
+}));
