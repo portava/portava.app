@@ -2,7 +2,6 @@
   "compass/CompassFeedbackEngine.ts": 1,
   "compass/CompassGraphEngine.ts": 1,
   "compass/CompassLiveEngine.ts": 1,
-  "compass/CompassMemoryService.ts": 1,
   "compass/CompassSenseEngine.ts": 1,
   "routes/adminCompass.ts": 1,
   "routes/circle.ts": 1,

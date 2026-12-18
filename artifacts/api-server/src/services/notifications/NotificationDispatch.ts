@@ -49,16 +49,20 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
       const args = {
         p_notification_id: notice.id, p_recipient_id: notice.userId, p_claim_id: claim, p_blocked: !allowed || safe.blocked,
       };
-      for (let attempt = 0; attempt < 2; attempt++) {
+      // Only an unknown result permits one retry using the identical claim.
+      // A negative acknowledgement is final, even on the first attempt.
+      const claimOnce = async (): Promise<boolean | null> => {
         try {
           const { data, error } = await db.rpc("notification_dispatch_start", args);
-          if (error || typeof data !== "boolean") continue;
-          if (!data || !allowed || safe.blocked) return false;
-          started = true;
-          break;
-        } catch { /* Resolve a lost response with the same nonce only. */ }
-      }
-      if (!started) throw new Error("Unconfirmed dispatch claim");
+          return !error && typeof data === "boolean" ? data : null;
+        } catch {
+          return null;
+        }
+      };
+      const claimed = (await claimOnce()) ?? (await claimOnce());
+      if (claimed === null) throw new Error("Unconfirmed dispatch claim");
+      if (!claimed || !allowed || safe.blocked) return false;
+      started = true;
       notice.title = safe.title;
       notice.body = safe.body;
       try { new RealtimeActivityService(db).emitCreated(notice); }
