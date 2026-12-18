@@ -485,10 +485,12 @@ describe("Collections & Saves", () => {
     }));
     const res = await fetch(`${url}/api/users/me/collections/${COL_ID}/items`, { headers: auth("owner-token") });
     assert.equal(res.status, 200);
-    const { items } = await res.json();
-    assert.equal(items.length, ids.length, "keep the owner's filing even if the preview is withheld");
+    const body: unknown = await res.json();
+    assert.ok(body && typeof body === "object" && "items" in body && Array.isArray(body.items));
+    assert.equal(body.items.length, ids.length, "keep the owner's filing even if the preview is withheld");
     for (const [i, id] of ids.entries()) {
-      const row = items.find((item: Row) => item.entityId === id);
+      const row = body.items.find((item: Row) => item.entityId === id);
+      assert.ok(row, "missing saved reference");
       assert.equal(row.title, i === 0 ? "#travel" : null);
       assert.equal(row.hashtagSlug, i === 0 ? "travel" : null);
     }
