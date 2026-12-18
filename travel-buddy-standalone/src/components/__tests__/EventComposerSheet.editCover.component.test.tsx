@@ -49,8 +49,8 @@ jest.mock('../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: () =
 jest.mock('../ui/VideoThumbnail.tsx', () => ({ VideoThumbnail: () => null }));
 // NOTE: intentionally exhaustive — KeyboardAvoidingView's native keyboard metrics crash jest-expo.
 jest.mock('../ui/KeyboardSafeView.tsx', () => ({
-  KeyboardSafeScrollView: ({ children }: any) => {
-    const { View } = require('react-native');
+  KeyboardSafeScrollView: ({ children }: React.PropsWithChildren) => {
+    const { View } = jest.requireActual<typeof import('react-native')>('react-native');
     return <View>{children}</View>;
   },
 }));

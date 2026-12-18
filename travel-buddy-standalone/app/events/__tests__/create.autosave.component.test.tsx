@@ -14,7 +14,7 @@
  * native media picker and the upload transport are faked.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, type AlertButton } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
@@ -52,8 +52,8 @@ jest.mock('../../../src/lib/supabase', () => ({
 
 // NOTE: intentionally exhaustive — KeyboardAvoidingView hits native modules.
 jest.mock('../../../src/components/ui/KeyboardSafeView', () => ({
-  KeyboardSafeScrollView: ({ children }: any) => {
-    const { View } = require('react-native');
+  KeyboardSafeScrollView: ({ children }: React.PropsWithChildren) => {
+    const { View } = jest.requireActual<typeof import('react-native')>('react-native');
     return <View>{children}</View>;
   },
 }));
@@ -251,7 +251,7 @@ describe('saves never overlap', () => {
   it('Publish drops a save that is still waiting', async () => {
     await resume();
     await pressButton('Leave event creation');
-    await act(async () => { alertSpy.mock.calls[0][2].find((a: any) => a.style === 'cancel').onPress?.(); });
+    await act(async () => { alertSpy.mock.calls[0][2].find((a: AlertButton) => a.style === 'cancel').onPress?.(); });
     const slow = deferred();
     answers = [() => slow.promise];
     await act(async () => { void press('Publish event'); });
@@ -263,7 +263,7 @@ describe('saves never overlap', () => {
 
 describe('leaving', () => {
   const choose = async (label: string) => act(async () => {
-    await alertSpy.mock.calls[0][2].find((a: any) => a.text === label).onPress?.();
+    await alertSpy.mock.calls[0][2].find((a: AlertButton) => a.text === label).onPress?.();
   });
 
   it('creates no draft while the dialog is open or after Discard', async () => {
@@ -332,8 +332,10 @@ describe('a resumed draft', () => {
     for (let i = 0; i < 8; i++) await press('Back');
     await type(DESCRIPTION, 'Bring two jackets');
     await wait(2600);
-    expect(calls()).toEqual(['PATCH /api/events/drafts/d1']);
-    const { id: _id, updatedAt: _updatedAt, ...fields } = FULL_DRAFT;
+    expect(calls()).toHaveLength(1);
+    const { id, updatedAt, ...fields } = FULL_DRAFT;
+    expect(writes()[0].call).toBe(`PATCH /api/events/drafts/${id}`);
+    expect(JSON.stringify(writes()[0].body)).not.toContain(updatedAt);
     expect(writes()[0].body).toEqual({ ...fields, description: 'Bring two jackets', showHeaderPublicly: true });
   });
 
