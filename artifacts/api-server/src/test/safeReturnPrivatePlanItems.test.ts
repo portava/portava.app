@@ -212,6 +212,30 @@ describe("notifyTrustedCircle — the alert to people who are not on the trip", 
     trip_plan_items: item,
   });
 
+  for (const status of ["safe", "cancelled", "missed", "missing", "error", "threw"]) {
+    it(`rechecks ${status} before sending and keeps private plan details out of the alert`, async () => {
+      const c = clientFor(planItem());
+      const original = c.from;
+      let reads = 0;
+      c.from = table => {
+        const builder = original(table);
+        if (table === "safe_return_sessions") builder.maybeSingle = async () => {
+          reads++;
+          if (status === "threw") throw new Error(SECRET);
+          if (status === "error") return { data: null, error: { message: SECRET } };
+          return { data: status === "missing" ? null : { status }, error: null };
+        };
+        return builder;
+      };
+      const result = await notifyTrustedCircle(c as never, session(), contacts);
+      const expected = status === "safe" || status === "cancelled" ? 0 : 1;
+      assert.equal(reads, 1);
+      assert.equal(result.delivered, expected);
+      assert.equal((c.inserted.notifications ?? []).length, expected);
+      assert.ok(!alertBody(c).includes(SECRET));
+    });
+  }
+
   it("a crewmate's private place is NOT named to the traveller's contacts", async () => {
     const c = clientFor(planItem());
     const out = await notifyTrustedCircle(c as never, session(), contacts);

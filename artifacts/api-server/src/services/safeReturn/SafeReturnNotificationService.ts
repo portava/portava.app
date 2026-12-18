@@ -472,8 +472,15 @@ export const CHECKED_IN: AlertOutcome = { attempted: 0, delivered: 0, failed: 0,
 async function checkedInSince(db: SupabaseClient, session: SafeReturnSession): Promise<boolean> {
   try {
     const { data, error } = await db.from("safe_return_sessions").select("status").eq("id", session.id).maybeSingle();
-    return !error && ["safe", "cancelled"].includes(String((data as any)?.status));
-  } catch { return false; }
+    if (error || !data?.status) {
+      logger.warn({ reason: statusReadFailure(error) }, "checkedInSince: session status unreadable, continuing alert");
+      return false;
+    }
+    return ["safe", "cancelled"].includes(String(data.status));
+  } catch {
+    logger.warn({ reason: "read_threw" }, "checkedInSince: session status unavailable, continuing alert");
+    return false;
+  }
 }
 
 /**
@@ -488,4 +495,15 @@ async function placeReader(db: SupabaseClient, session: SafeReturnSession, viaTr
     viaTrip ? readAcceptedTripMembership(db, session.tripId!, session.userId).then((m) => m.member) : true,
   ]);
   return (recipientId, place) => blocked && onTrip && !blocked.has(recipientId) ? place : "an unknown area";
+}
+
+// Keep diagnostics actionable without recording session IDs or provider text.
+function statusReadFailure(error: { code?: string } | null): string {
+  if (!error) return "missing_status";
+  switch (error.code) {
+    case "42501": return "read_denied";
+    case "57014": return "read_cancelled";
+    case "PGRST116": return "unexpected_row_count";
+    default: return "read_error";
+  }
 }

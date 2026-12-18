@@ -312,7 +312,7 @@ export const KNOWN: Record<string, Known> = {
   },
   hidden_gems_enabled: {
     classification: "guarded",
-    objects: [
+    objects: [ "rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
     ],
@@ -403,7 +403,7 @@ export const KNOWN: Record<string, Known> = {
   rent_buddy_enabled: {
     classification: "guarded",
     objects: [
-      "rab_accept_team_role()",
+      "rab_accept_team_role()", "rab_answer_open_request()",
       "rab_appointment_notices",
       "rab_appointment_notices.id",
       "rab_appointment_notices.lease",
@@ -470,7 +470,7 @@ export const KNOWN: Record<string, Known> = {
       "rab_slot_watches.notified_at",
       "rab_slot_watches.starts_at",
       "rab_slot_watches.viewer_id",
-      "rab_studio_edit()",
+      "rab_studio_edit()", "rab_suggest_booking_changes()",
       "rab_watch_slot()",
       "rent_buddy_bookings.rab_agenda_revision",
       "rent_buddy_bookings.rab_assignment_ended_at",
@@ -486,7 +486,7 @@ export const KNOWN: Record<string, Known> = {
   trip_operational_projections_enabled: {
     classification: "guarded",
     objects: [
-      "event_menu_kernel_add()",
+      "event_menu_kernel_add()", "trip_cancel_reviewed_reservation()",
       "trip_invitation_response_once()",
     ],
     note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
@@ -693,18 +693,18 @@ export const KNOWN: Record<string, Known> = {
 
 
 
-
-
-
-
-
-
-
   /* layover_plans_enabled: struck off 2026-10-24: no longer in this state against the 20261024 production capture */
   /* safe_return_enabled: struck off 2026-10-24: no longer in this state against the 20261024 production capture */
-
-
-
+  // ── Added 2026-12-18: 4202, 4297, 4361, 4367, 4375 and 4377 are in the tree, not in production ──
+  COMPASS_ENABLED: { classification: "guarded", objects: ["compass_commit_memory()", "post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4367 and 4375 are in the tree, not in the production capture. The service client checks each migration receipt first: a Compass memory commit throws instead of reporting a save, and a post with links is refused before it is written." },
+  DISCOVERY_DIVERSITY_ENABLED: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  PORTAVA_PUBLISHER_BOOST_ENABLED: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  media_neighborhood_only_mode_enabled: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  media_perspective_vantage_enabled: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  discovery_trend_rediscovery_retest_enabled: { classification: "guarded", objects: ["rank_events.first_visible_at"], note: "4297 is in the tree, not in the production capture. The service client checks its migration receipt before the learning read; a refusal reports read_failed and moves no ranking." },
+  find_your_circle_enabled: { classification: "guarded", objects: ["rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at"], note: "4202 is in the tree, not in the production capture. The service client checks its migration receipt before Pulse reads the quote columns; a refusal drops only the booking cards." },
+  memory_public_feed_projection_enabled: { classification: "guarded", objects: ["memory_public_feed_scoped()"], note: "4377 is in the tree, not in the production capture. The service client checks its migration receipt before the place-scoped feed call; a refusal answers unavailable and never falls back to the unscoped feed." },
+  safe_return_enabled: { classification: "guarded", objects: ["rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at", "start_reviewed_safe_return()"], note: "4202 and 4361 are in the tree, not in the production capture. The service client checks each migration receipt first: Pulse drops only the booking cards, and a reviewed Safe Return start answers unavailable, never a retry as a legacy start." },
 };
 
 // ── Declared-by-a-migration ──────────────────────────────────────────────────

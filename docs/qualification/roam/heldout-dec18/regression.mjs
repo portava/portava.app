@@ -1,0 +1,138 @@
+// Regression only. Preserve the frozen runner's raw status and the five known
+// oracle mismatches. Each hosted runner creates its own database and checkout.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const batches = [
+  { suffix: '', count: 50, steps: 547, misses: ['H21','T01','T02','T05'],
+    hash: '152147c5d988e44b77e3ea9ecb1ccd3d51a3b0190d16fb18fb65526f06e5b77f' },
+  { suffix: '-b', count: 20, steps: 169, misses: ['B05'],
+    hash: '348a94a0e00bc174257d17d4f4bb94bb5406aea98e4e3a0705fda6376915189e' },
+];
+function reference(batch) {
+  const bytes = readFileSync(join(here, 'first-run' + batch.suffix + '.json'));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), batch.hash);
+  return JSON.parse(bytes);
+}
+// The first UUID in H21's submission reply is allocated by PostgreSQL.
+// Keep the action, stop, booker, status and every state difference intact.
+function normalized(row) {
+  const misses = structuredClone(row.misses);
+  if (row.id === 'H21') {
+    for (const miss of misses) if (miss.step === 11) {
+      miss.why = miss.why.map(reason => reason.replace(
+        /^(reply 200 \{"id":")[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(")/, '$1<generated>$2'));
+    }
+  }
+  return misses;
+}
+function verify(batch, actual) {
+  const prior = reference(batch);
+  const cases = JSON.parse(readFileSync(join(here, 'expected' + batch.suffix + '.json'), 'utf8'));
+  const alternatives = new Map(cases.map(c => [c.id, c.branches.length]));
+  assert.equal(alternatives.size, batch.count);
+  assert.deepEqual(actual.frozen, prior.frozen);
+  assert.equal(actual.results.length, batch.count);
+  const rows = new Map(actual.results.map(row => [row.id, row]));
+  assert.equal(rows.size, batch.count, 'duplicate journey');
+  assert.equal(actual.results.reduce((sum, row) => sum + row.steps, 0), batch.steps);
+  const mismatches = [];
+  for (const baseline of prior.results) {
+    const row = rows.get(baseline.id);
+    assert.ok(row && !('harness' in row), baseline.id + ' missing or failed to execute');
+    assert.equal(row.steps, baseline.steps, row.id);
+    assert.equal(row.clock, baseline.clock, row.id);
+    assert.equal(row.title, baseline.title, row.id);
+    assert.match(row.trace, /^[a-f0-9]{16}$/);
+    assert.equal(row.match, baseline.match, row.id);
+    assert.deepEqual(normalized(row), normalized(baseline), row.id);
+    assert.ok(alternatives.has(row.id));
+    assert.equal(row.overlap.length, baseline.overlap.length, row.id + ' concurrency steps');
+    baseline.overlap.forEach((count, i) => {
+      assert.ok(Number.isInteger(row.overlap[i]) && row.overlap[i] >= count, row.id + ' lost lock overlap');
+    });
+    if (!row.match) mismatches.push(row.id);
+    if (!row.match || alternatives.get(row.id) === 1) {
+      assert.equal(row.trace, baseline.trace, row.id + ' changed state history');
+    }
+  }
+  assert.deepEqual(mismatches.sort(), batch.misses);
+  return { count: rows.size, steps: batch.steps, mismatches };
+}
+if (process.argv[2] === '--self-test') {
+  for (const batch of batches) {
+    verify(batch, reference(batch));
+    for (const mutate of [
+      data => data.results.pop(),
+      data => data.results[0] = data.results[1],
+      data => data.results[0].harness = 'failed',
+      data => data.results[0].match = false,
+      data => data.results.find(r => !r.match).misses[0].why.push('unexpected'),
+      data => data.results.find(r => !r.match).trace = '0000000000000000',
+      data => data.frozen['oracle.py'] = 'different',
+      data => data.results.find(r => r.overlap[0] > 0).overlap[0] = 0,
+      data => data.results.find(r => !r.overlap.length && r.match).trace = 'ffffffffffffffff',
+    ]) {
+      const data = reference(batch);
+      mutate(data);
+      assert.throws(() => verify(batch, data));
+    }
+  }
+  console.log('Both recorded batches validated and 18 mutated results rejected');
+} else if (process.argv[2] === '--compare') {
+  const [left, right] = process.argv.slice(3);
+  assert.notEqual(resolve(left), resolve(right));
+  const read = (dir, name) => readFileSync(join(dir, name), 'utf8').trim();
+  for (const dir of [left, right]) {
+    assert.match(read(dir, 'revision.txt'), /^[a-f0-9]{40}$/);
+    assert.equal(read(dir, 'revision.txt'), process.env.GITHUB_SHA);
+    assert.match(read(dir, 'cluster.txt'), /^[0-9]+$/);
+  }
+  assert.notEqual(read(left, 'cluster.txt'), read(right, 'cluster.txt'), 'same PostgreSQL cluster');
+  for (const batch of batches) {
+    const name = 'run' + batch.suffix + '.json';
+    const [a, b] = [left, right].map(dir => {
+      const data = JSON.parse(read(dir, name));
+      assert.equal(data.platform, 'linux');
+      assert.match(data.postgres, /^16\./);
+      assert.match(data.node, /^v24\./);
+      verify(batch, data);
+      return data;
+    });
+    const traces = new Map(a.results.map(row => [row.id, row.trace]));
+    const changed = b.results.filter(row => traces.get(row.id) !== row.trace).map(row => row.id);
+    console.log(name, 'verified', batch.count, 'cases. Different permitted serial histories:', changed);
+    console.log('Known mismatches in both runs:', batch.misses);
+  }
+} else {
+  assert.equal(process.platform, 'linux');
+  assert.equal(process.env.HELDOUT_PG, 'postgresql://postgres@127.0.0.1:54329');
+  for (const key of ['HELDOUT_SETUP','HELDOUT_TEMPLATE','HELDOUT_DIR']) assert.ok(!process.env[key], key);
+  const dir = resolve(process.argv[2]);
+  const failures = [];
+  for (const batch of batches) {
+    const file = join(dir, 'run' + batch.suffix + '.json');
+    assert.ok(!existsSync(file), 'Refusing stale results');
+    const child = spawnSync(process.execPath, ['--import','tsx/esm',join(here,'run.mjs')], {
+      stdio: 'inherit', env: { ...process.env, HELDOUT_OUT: file, HELDOUT_BATCH: batch.suffix ? 'b' : 'a' },
+    });
+    try {
+      assert.ifError(child.error);
+      const data = JSON.parse(readFileSync(file, 'utf8'));
+      assert.equal(data.platform, 'linux');
+      assert.match(data.postgres, /^16\./);
+      assert.match(data.node, /^v24\./);
+      const summary = verify(batch, data);
+      // The original scorer exits 1 for any mismatch, even a documented oracle error.
+      assert.equal(child.status, summary.mismatches.length ? 1 : 0);
+      writeFileSync(file + '.summary', JSON.stringify({ ...summary, rawExit: child.status }) + '\n');
+      console.log('Regression matched prior results. Unresolved oracle cases', summary.mismatches);
+    } catch (error) { failures.push(error); }
+  }
+  if (failures.length) throw new AggregateError(failures, 'Roam regression changed or failed');
+}
