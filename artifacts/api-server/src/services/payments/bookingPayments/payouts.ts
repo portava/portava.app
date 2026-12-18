@@ -301,14 +301,25 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     if (eligibilityRefusal) { results.push({ payoutId: id, result: eligibilityRefusal, ...unknown }); continue; }
     const changed = await payoutChangedSincePlan(deps, payout);
     if (changed) { results.push({ payoutId: id, result: changed, ...unknown }); continue; }
-    if (asked && !(deps.now().getTime() - Date.parse(payout.updatedAt) < KEY_KEPT_MS)) { results.push({ payoutId: id, result: "outcome_unknown", ...unknown }); continue; }
+    const firstAttempt = asked ? payout.updatedAt : deps.now().toISOString();
+    const withinWindow = () => {
+      const age = deps.now().getTime() - Date.parse(firstAttempt);
+      return age >= 0 && age < KEY_KEPT_MS;
+    };
+    if (asked && !withinWindow()) { results.push({ payoutId: id, result: "outcome_unknown", ...unknown }); continue; }
     // Say it is leaving, then look again. A refund does the same the other way round, so one of the two always sees the other.
     // The marker is compared with the one read: a hold that landed first wins, and so does another worker's first claim.
     // Asking again keeps the time of the first asking, which is when the provider's key began to age.
-    const leaving = await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, ...(asked ? {} : { updatedAt: deps.now().toISOString() }) }, { failureCode: payout.failureCode });
+    const leaving = await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, ...(asked ? {} : { updatedAt: firstAttempt }) }, { failureCode: payout.failureCode });
     if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed", ...unknown }); continue; }
     const since = await payoutChangedSincePlan(deps, payout);
     if (since) { results.push({ payoutId: id, result: since, ...unknown }); continue; }
+    // A worker can pause during either database operation. Another worker can
+    // already have sent the same intent since the marker became visible.
+    if (!withinWindow()) {
+      results.push({ payoutId: id, result: "outcome_unknown", unresolved: "payout_outcome_unknown" });
+      continue;
+    }
     const res = await deps.provider.requestPayout({
       idempotencyKey: payout.idempotencyKey,
       kind: "payout",

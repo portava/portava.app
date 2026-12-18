@@ -1248,6 +1248,32 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.deepEqual([kinds(sent), w.fake.control.balances().paidOut], [["refund"], {}]);
   });
 
+  for (const delay of [23 * 3_600_000, -1]) {
+    it(`refuses dispatch when the clock moves ${delay}ms while the payout marker is being written`, async () => {
+      const payoutId = await plannedPayout();
+      const { store, provider } = w.deps;
+      let clock = w.deps.now().getTime();
+      let calls = 0;
+      const result = await executePlannedPayouts({
+        ...w.deps,
+        now: () => new Date(clock),
+        store: { ...store, transitionPayout: async (id, from, patch, expect) => {
+          const write = await store.transitionPayout(id, from, patch, expect);
+          if (patch.failureCode === "no_answer_recorded") clock += delay;
+          return write;
+        } },
+        provider: { ...provider, requestPayout: async request => {
+          calls++;
+          return provider.requestPayout(request);
+        } },
+      }, [payoutId]);
+      assert.equal(calls, 0);
+      assert.deepEqual(result.body["results"], [{ payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" }]);
+      const stored = w.store.payouts.get(payoutId)!;
+      assert.deepEqual([stored.state, stored.failureCode], ["planned", "no_answer_recorded"]);
+    });
+  }
+
   it("Follow-up B: an uncertain payout is reconciled by running it again; the provider's own receipt is kept and the month is paid once", async () => {
     const payoutId = await plannedPayout();
     const provider = w.deps.provider, answered = w.deps;
