@@ -76,12 +76,13 @@ async function read(fn: string, args: Record<string, unknown>) {
   if (error) throw new Error('Trips storage unavailable');
   return data;
 }
+// 4385: the claimed capture may still land, so this withdrawal cannot be confirmed yet.
+const captureStarted = (res: Response) => sendError(res, 'conflict', 'This payment is already being taken. Refresh it to see the outcome.');
 async function reply(res: Response, pending: ReturnType<typeof read>) {
   res.set('Cache-Control', 'private, no-store');
   const result = await pending;
   if (!result || result.error === 'forbidden') return sendError(res, 'forbidden', 'This itinerary is unavailable');
-  // 4385: the claimed capture may still land, so this withdrawal cannot be confirmed yet.
-  if (result.error === 'capture_started') return sendError(res, 'conflict', 'This payment is already being taken. Refresh it to see the outcome.');
+  if (result.error === 'capture_started') return captureStarted(res);
   if (result.error) return sendError(res, 'conflict', 'The reviewed itinerary changed');
   res.json(result);
 }
@@ -185,6 +186,7 @@ function fareRoute(write:boolean) {
       if(!command.success) return sendError(res,'invalid_payload');
       const decision=await decideFare(scope,command.data,owners);
       if(!decision) return sendError(res,'conflict','Refresh the fare review.');
+      if('error' in decision) return captureStarted(res);
       return res.json(decision);
     }
     const view=await readFareReview(scope,owners);

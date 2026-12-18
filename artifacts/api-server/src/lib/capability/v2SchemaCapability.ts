@@ -71,6 +71,16 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
           files.delete("4349_trail_title_history.sql");
       } catch { /* Unknown commands require the current review contract. */ }
     }
+    // Opening a payment claims it first. Refuse that before the processor is asked: a payment opened
+    // without 4385 could not be held, and would then stand in the way of installing it. Reserving the
+    // party's limits names no payment and needs nothing from 4385.
+    if (path === "rpc/trail_claim_funded_fare" && typeof body === "string") {
+      try {
+        const p = JSON.parse(body)?.p;
+        if (p && typeof p === "object" && !Array.isArray(p) && !Object.hasOwn(p, "instruction"))
+          files.delete("4385_trail_capture_withdrawal_fence.sql");
+      } catch { /* Unknown commands require the current contract. */ }
+    }
     // 4351 reads a filed party's live state. Keep existing grant and
     // consent controls available when only this read upgrade is missing.
     if (path === "rpc/roam_recovery_action" && typeof body === "string") {
@@ -221,6 +231,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     const inspectBody = fields.has(path) || menuPublishers.has(path) || path === "rpc/roam_admission_command"
       || path === "rpc/roam_recovery_action" || path === "rpc/event_manage_rsvp"
       || path === "rpc/rab_quote_action" || path === "rpc/rab_owner_action"
+      || path === "rpc/trail_claim_funded_fare"
       || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);

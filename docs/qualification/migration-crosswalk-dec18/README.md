@@ -356,6 +356,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `compare.mjs`, `plan-merged-tree.mjs` | Three-way comparison, and the planner's answer for a merged tree |
 | `run-suites.sh`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
 | `make-verifier.mjs`, `verify-target.sql` | Generate the target check. CI fails if the committed copy is stale |
+| `payout-pause.sql`, `payout-pause-check.sql` | Rehearse a temporary dispatch pause during D3. On four local mixed orders through 4386, both workers' first claims and attempts against an existing clock were blocked, a receipt could settle, and removing the pause restored the first claim. This runs only inside a rolled-back transaction. It cannot stop requests already in flight or replace draining workers and choosing one sender. |
 | `payout-clock-check.sql` | Test proposal F |
 | `rehearse-rollback.mjs`, `data-snapshot.mjs` | Run the repository's rollback files on a disposable replay, then restore a backup and compare it |
 

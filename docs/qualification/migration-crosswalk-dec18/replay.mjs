@@ -255,6 +255,11 @@ if (withFixture) {
     const clock = attempt(readFileSync(join(HERE, 'payout-unreserved.sql'), 'utf8'));
     if (clock !== 'first / t|t / marked, so it is sent again')
       die(`${arm}: review the cross-version dispatch result without a prior balance: ${clock}`);
+    const pause = readFileSync(join(HERE, 'payout-pause.sql'), 'utf8');
+    const pauseCheck = readFileSync(join(HERE, 'payout-pause-check.sql'), 'utf8');
+    const paused = attempt([pause, pause, pauseCheck].join('\n'));
+    if (paused !== 'payout pause checks passed') die(`${arm}: ${paused}`);
+    console.log(`${arm}: ${paused}`);
   }
   writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(plain, null, 1));
   // Each proposal is applied inside the same rolled-back transaction as the check.

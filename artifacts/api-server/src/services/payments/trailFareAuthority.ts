@@ -184,8 +184,10 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     const refund = local && 'captured' in status && status.captured && !contested(row) ? await fareCredit(row,owners) : null;
     const previous=refund && await rpc('trail_fare_credit',{actor:row.binding.payer,target:row.binding.trip_id,request_id:row.request,
       p:{...refund,instruction:row.id,command_key:creditKey(row.id,refund.credit),mode:'read'}});
+    // Reading the status may itself have put the outcome on record after this row was read.
+    const open=row.capture_pending && status.state!=='canceled' && !('captured' in status && (status.captured??0)>0);
     // Asking for a release also ends the permission. It is not shown as withdrawn while the payment can still be taken.
-    return {...summary,...status,withdrawn:row.withdrawn && !row.capture_pending,can_void:canVoid,
+    return {...summary,...status,...(row.capture_pending===undefined?{}:{capture_pending:open}),withdrawn:row.withdrawn && !open,can_void:canVoid,
       can_place_hold:local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
         !row.withdrawn && !row.native_canceled && row.until>Math.floor(Date.now()/1000),can_capture:local && 'fullHold' in status && status.fullHold && !row.withdrawn &&
       !row.native_canceled && row.until>Math.floor(Date.now()/1000),
@@ -855,6 +857,7 @@ export async function decideFare(scope:FareScope,command:z.infer<typeof fareDeci
   if(command.action==='request_void') return requestFareVoid(scope,command.instruction,owners);
   if(command.action==='withdraw') {
     const r=await rpc('trail_fare_instruction',{...scope,op:'withdraw',p:{instruction:command.instruction}});
+    if(r?.error==='capture_started') return {error:r.error} as const;
     return r && !r.error ? {withdrawn:true} : null;
   }
   const r=await decide(scope,command.line,command.token,'authorize',owners);
