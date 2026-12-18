@@ -48,7 +48,11 @@ interface Config {
 type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
 
 const cfg = JSON.parse(process.argv[2] ?? "null") as Config;
-if (!process.send || !cfg?.gateway?.startsWith("http://127.0.0.1:") || !cfg.sink?.startsWith("http://127.0.0.1:")) {
+function localOrigin(value: string): boolean {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(value)) return false;
+  return new URL(value).origin === value;
+}
+if (!process.send || !localOrigin(cfg?.gateway) || !localOrigin(cfg.sink)) {
   throw new Error("notificationCutoverWorker runs only under its local suite");
 }
 const say = (message: object) => new Promise<void>((done) => process.send!(message, () => done()));
@@ -98,6 +102,7 @@ function pointOf(method: string, path: string, body: string): string | null {
 
 const gatewayFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input).replace("/rest/v1/", "/"));
+  if (url.origin !== cfg.gateway) throw new Error("Unexpected notification test destination");
   const method = (init?.method ?? "GET").toUpperCase();
   if (cfg.writer === "unguarded" && url.pathname === "/rpc/notification_insert_unless_duplicate") {
     return new Response(JSON.stringify({
@@ -105,7 +110,7 @@ const gatewayFetch: typeof fetch = async (input, init) => {
       message: "Could not find the function public.notification_insert_unless_duplicate in the schema cache",
     }), { status: 404, headers: { "content-type": "application/json" } });
   }
-  return steered(pointOf(method, url.pathname, typeof init?.body === "string" ? init.body : ""), () => fetch(url, init));
+  return steered(pointOf(method, url.pathname, typeof init?.body === "string" ? init.body : ""), () => fetch(url, { ...init, redirect: "error" }));
 };
 
 const client = createClient(cfg.gateway, cfg.serviceKey, {
@@ -123,7 +128,7 @@ _setTestClient(client, true);
 
 // Expo's endpoint is replaced by the suite's sink, which keeps what it accepted.
 _setTestFetch(((_expo: unknown, init?: RequestInit) => steered("push", () => fetch(`${cfg.sink}/push`, {
-  method: "POST",
+  method: "POST", redirect: "error",
   headers: { "content-type": "application/json", "x-worker": cfg.label },
   body: init?.body as string,
 }))) as typeof fetch);

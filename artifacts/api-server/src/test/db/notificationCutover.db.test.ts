@@ -116,7 +116,8 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const writer = opts.writer ?? "guarded";
     const cfg = { label, gateway: gatewayUrl, serviceKey, sink: sinkUrl, sessions: sessionsFile, writer, inbox: opts.inbox ?? "cursor" };
     const child = spawn(process.execPath, ["--import", "tsx/esm", WORKER, JSON.stringify(cfg)], {
-      env: { ...process.env, LOG_LEVEL: "silent", INTERNAL_API_SECRET: SECRET, NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: "", ...opts.env },
+      env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: "test", LOG_LEVEL: "silent",
+        INTERNAL_API_SECRET: SECRET, NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: "", ...opts.env },
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     });
     children.push(child);

@@ -1086,6 +1086,13 @@ const EXEMPT = [
       'this file must import the guard.',
   },
   {
+    file: 'src/test/db/notificationCutoverWorker.ts',
+    reason: 'IPC child of notificationCutover.db.test.ts, which passes a synthetic service key and no inherited ' +
+      'project credentials. The worker accepts only literal HTTP 127.0.0.1 origins with ports, checks the fetch ' +
+      'origin against its local PostgREST gateway and refuses redirects on both the gateway and push sink. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE: void if those constraints or the injected fetch change.',
+  },
+  {
     file: 'src/test/db/discoveryAudience.postgrest.local.ts',
     reason:
       'Standalone Discovery replay outside the package test scripts and workflows. It requires the local ' +
