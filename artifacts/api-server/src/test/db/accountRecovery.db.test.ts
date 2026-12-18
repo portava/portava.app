@@ -171,6 +171,8 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     const r = (await db.query<{ recovery_generation: string }>(`SELECT recovery_generation FROM user_deletion_requests WHERE user_id='${user}'`))[0];
     assert.equal((await restore({ user, generation: r.recovery_generation }, admin)).error, 'legacy_recovery_unverified');
     for (const fn of [
+      'erase_account_post(uuid,uuid,uuid,uuid,uuid,uuid,text,text)',
+      'erase_account_post_comments(uuid,boolean,uuid,uuid,uuid,uuid,text,text)',
       'lock_account_media_claim(uuid,uuid,uuid,uuid,uuid,text,text)',
       'erase_media_events_for_actor(uuid,integer,uuid,uuid,uuid,uuid,text,text)',
       'remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)',
@@ -403,6 +405,260 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
       } finally { _setTestClient(db.client, true); }
     });
   }
+it('persists each post disposition before the worker can send its final receipt', async () => {
+    const s = await source(), original = executionClient(s.user);
+    const solo = randomUUID(), shared = randomUUID(), reported = randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status) VALUES
+      ('${solo}','${s.user}','First private post','private','active'),
+      ('${shared}','${s.user}','Private thread','private','active'),
+      ('${reported}','${s.user}','Reported private post','private','active');
+      INSERT INTO posts_comments(post_id,user_id,body) VALUES('${shared}','${admin}','Retained reply');
+      INSERT INTO moderation_reports(reporter_id,subject_type,subject_id,category)
+      VALUES('${admin}','post','${reported}','other')`);
+    let dispatches = 0, finish = 0;
+    const client = new Proxy(original, { get(target, property) {
+      if (property === 'auth') return {admin: {deleteUser: async () => {dispatches++; throw new Error('Unexpected dispatch');}}};
+      if (property === 'rpc') return async (name: string, args: Record<string,unknown>) => {
+        if (name === 'erase_memory_for_user') throw new Error('Interrupted before the final receipt');
+        if (name === 'finish_account_deletion_attempt') { finish++; throw new Error('Final receipt never sent'); }
+        return db.client.rpc(name,args);
+      };
+      return Reflect.get(target,property);
+    }});
+    const opts = {actorId:admin,generation:s.generation,reason:'Synthetic interrupted worker'};
+    const attempt = await executeAccountDeletion(client,s.user,opts);
+    assert.equal(attempt.ok,false);
+    assert.equal(dispatches,0);
+    assert.equal(finish,1);
+    assert.deepEqual(attempt.steps.filter(x=>!x.ok).map(x=>x.step),['erase_derived_memory','finalize_execution_claim']);
+    assert.deepEqual(await db.query(`SELECT id FROM posts WHERE id='${solo}'`),[]);
+    assert.deepEqual(await db.query(`SELECT content,author_id,tombstoned_at IS NOT NULL AS done FROM posts
+      WHERE id IN ('${shared}','${reported}')`), Array(2).fill({content:'Post removed.',author_id:null,done:true}));
+    assert.deepEqual(await db.query(`SELECT body FROM posts_comments WHERE post_id='${shared}'`),[{body:'Retained reply'}]);
+    assert.deepEqual(await db.query(`SELECT category FROM moderation_reports WHERE subject_id='${reported}'`),[{category:'other'}]);
+    assert.deepEqual(await db.query(`SELECT status,deleted_counts,tombstoned_counts FROM user_deletion_requests
+      WHERE recovery_generation='${s.generation}'`),[{status:'executing',deleted_counts:{media_events:0,posts:1},tombstoned_counts:{posts:2}}]);
+    assert.equal((await claim(s)).ok,false);
+    assert.equal((await restore(s)).ok,false);
+  });
+
+  it('withholds Auth on a failed post write, continues the other posts and retries only surviving rows', async () => {
+    const s = await source(), original = executionClient(s.user);
+    const blocked = randomUUID(), solo = randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status) VALUES
+      ('${blocked}','${s.user}','Held','private','active'),('${solo}','${s.user}','Independent','private','active');
+      CREATE FUNCTION public.test_hold_single_post() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'Synthetic held write'; END; $$;
+      CREATE TRIGGER test_hold_single_post BEFORE DELETE ON posts FOR EACH ROW
+      WHEN (OLD.id='${blocked}') EXECUTE FUNCTION public.test_hold_single_post()`);
+    let dispatches = 0;
+    const client = new Proxy(original, { get(target, property) {
+      if (property === 'auth') return {admin:{deleteUser:async () => {dispatches++; throw new Error('Unexpected Auth dispatch');}}};
+      return Reflect.get(target,property);
+    }});
+    const opts = {actorId:admin,generation:s.generation,reason:'Synthetic post failure'};
+    const receipt = () => db.query(`SELECT status,deleted_counts,tombstoned_counts FROM user_deletion_requests
+      WHERE recovery_generation='${s.generation}'`);
+    try {
+      const result = await executeAccountDeletion(client,s.user,opts);
+      assert.equal(result.ok,false);
+      assert.equal(result.steps.find(x=>x.step==='tombstone_or_delete_posts')?.ok,false);
+      assert.equal(dispatches,0);
+      assert.deepEqual(await db.query(`SELECT id FROM posts WHERE author_id='${s.user}'`),[{id:blocked}]);
+      assert.deepEqual(await receipt(),[{status:'failed',deleted_counts:{media_events:0,posts:1},tombstoned_counts:{posts:0}}]);
+    } finally { await db.exec('DROP TRIGGER test_hold_single_post ON posts; DROP FUNCTION public.test_hold_single_post()'); }
+    const retry = await executeAccountDeletion(original,s.user,opts);
+    assert.equal(retry.ok,true,JSON.stringify(retry.steps.filter(x=>!x.ok)));
+    assert.equal(retry.deletedCounts.posts,1);
+    assert.deepEqual(await receipt(),[{status:'completed',deleted_counts:{media_events:0,posts:2},tombstoned_counts:{posts:0}}]);
+  });
+it('clears the departing author’s comments while preserving another person’s reply and its parent', async () => {
+    const s = await source(), other = (await db.seedUser('comment-thread-owner')).id;
+    const post = randomUUID(), parent = randomUUID(), leaf = randomUUID(), child = randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status) VALUES
+      ('${post}','${other}','Independent thread','private','active');
+      INSERT INTO posts_comments(id,post_id,user_id,body,original_language) VALUES
+      ('${parent}','${post}','${s.user}','Old text','en'),('${leaf}','${post}','${s.user}','No replies','en');
+      INSERT INTO posts_comments(id,post_id,user_id,body,parent_comment_id)
+      VALUES('${child}','${post}','${other}','Keep this reply','${parent}')`);
+    const attempt = await executeAccountDeletion(executionClient(s.user),s.user,{
+      actorId:admin,generation:s.generation,reason:'Synthetic comment preservation',
+    });
+    assert.equal(attempt.ok,true,JSON.stringify(attempt.steps.filter(x=>!x.ok)));
+    assert.deepEqual(await db.query(`SELECT id,user_id,parent_comment_id,body,original_language FROM posts_comments
+      WHERE post_id='${post}' AND deleted_at IS NULL ORDER BY parent_comment_id NULLS FIRST`),[
+      {id:parent,user_id:null,parent_comment_id:null,body:'Comment removed.',original_language:null},
+      {id:child,user_id:other,parent_comment_id:parent,body:'Keep this reply',original_language:null},
+    ]);
+    assert.deepEqual(await db.query(`SELECT id FROM posts_comments WHERE id='${leaf}'`),[]);
+  });
+for (const reply of ['lost','wrong post','unknown disposition']) {
+    it(`does not count a ${reply} post response locally or count its commit twice`, async () => {
+      const s = await source(), original = executionClient(s.user), post = randomUUID();
+      await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status)
+        VALUES('${post}','${s.user}','Interrupted acknowledgement','private','active')`);
+      const opts = {actorId:admin,generation:s.generation,reason:'Synthetic acknowledgement interruption'};
+      let writes = 0;
+      const client = new Proxy(original, {get(target,key) {
+        if (key === 'rpc') return async (name:string, args:Record<string,unknown>) => {
+          const result = await db.client.rpc(name,args);
+          if (name !== 'erase_account_post' || result.error) return result;
+          writes++;
+          if (reply === 'lost') throw new Error('Synthetic missing reply');
+          return {error:null,data:reply === 'wrong post' ? {postId:randomUUID(),disposition:'deleted'} : {postId:post,disposition:'queued'}};
+        };
+        return Reflect.get(target,key);
+      }});
+      const counts = () => db.query(`SELECT status,deleted_counts,tombstoned_counts FROM user_deletion_requests
+        WHERE recovery_generation='${s.generation}'`);
+      const result = await executeAccountDeletion(client,s.user,opts);
+      assert.equal(writes,1);
+      assert.equal(result.ok,false);
+      assert.equal(result.deletedCounts.posts,0);
+      assert.equal(result.steps.some(x=>x.step==='prepare_auth_deletion'),false);
+      assert.deepEqual(await counts(),[{status:'failed',deleted_counts:{media_events:0,posts:1},tombstoned_counts:{posts:0}}]);
+      const retry = await executeAccountDeletion(original,s.user,opts);
+      assert.equal(retry.ok,true);
+      assert.equal(retry.deletionRequestId,result.deletionRequestId);
+      assert.equal(retry.deletedCounts.posts,0);
+      assert.deepEqual(await counts(),[{status:'completed',deleted_counts:{media_events:0,posts:1},tombstoned_counts:{posts:0}}]);
+    });
+  }
+
+  it('locks post ownership, rolls the write back with its receipt and rejects stale or post-dispatch work', async () => {
+    const s = await source(), c = await claim(s), post = randomUUID(), foreign = randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status) VALUES
+      ('${post}','${s.user}','Bound post','private','active'),('${foreign}','${admin}','Keep','private','active')`);
+    const common = {p_request:c.requestId,p_token:c.token,p_generation:s.generation,p_policy:'fixture',p_worker:'fixture'};
+    const postArgs = {...common,p_admin:admin,p_actor:s.user,p_post_id:post};
+    const remove = (extra={}) => db.client.rpc('erase_account_post',{...postArgs,...extra});
+    const comments = (extra={}) => db.client.rpc('erase_account_post_comments',{
+      ...common,p_admin:admin,p_actor:s.user,p_content_only:false,...extra,
+    });
+    const prepare = () => rpc('prepare_account_auth_deletion',{...common,p_actor:admin,p_deleted:{},p_tombstoned:{}});
+    const read = () => db.query(`SELECT author_id,content FROM posts WHERE id='${post}'`);
+    for (const patch of [{p_actor:admin},{p_admin:s.user},{p_generation:randomUUID()},{p_request:randomUUID()},
+      {p_token:randomUUID()},{p_worker:''},{p_policy:' '}]) {
+      assert.ok((await remove(patch)).error);
+      assert.ok((await comments(patch)).error);
+    }
+    assert.ok((await comments({p_content_only:true})).error);
+    assert.ok((await remove({p_post_id:foreign})).error);
+    assert.equal(await prepare(),false);
+    const seed = (count:number) => db.exec(`UPDATE user_deletion_requests SET deleted_counts=jsonb_build_object('posts',${count})
+      WHERE deletion_request_id='${c.requestId}'`);
+    await seed(Number.MAX_SAFE_INTEGER);
+    assert.match((await remove()).error?.message ?? '', /overflow/);
+    assert.deepEqual(await read(),[{author_id:s.user,content:'Bound post'}]);
+    await seed(0);
+    const removed = await remove();
+    assert.equal(removed.error,null);
+    assert.deepEqual(removed.data,{postId:post,disposition:'deleted'});
+    assert.ok((await remove()).error);
+    await db.exec(`INSERT INTO posts_comments(post_id,user_id,body) VALUES('${foreign}','${s.user}','Late comment')`);
+    assert.equal(await prepare(),false);
+    assert.equal((await comments()).data,true);
+    assert.equal(await prepare(),true);
+    assert.ok((await comments()).error);
+    assert.ok((await remove()).error);
+    assert.deepEqual(await db.query(`SELECT content FROM posts WHERE id='${foreign}'`),[{content:'Keep'}]);
+  });
+
+  it('two workers racing a new reply keep the thread and record one tombstone', {timeout:25000}, async () => {
+    const s = await source(), c = await claim(s), post = randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status)
+      VALUES('${post}','${s.user}','Before the reply','private','active')`);
+    const clients = [0,1,2].map(()=>new Client({connectionString:db.databaseUrl!}));
+    sessions.push(...clients);
+    await Promise.all(clients.map(dbClient=>dbClient.connect()));
+    const reply=clients[0]!, a=clients[1]!, b=clients[2]!;
+    await reply.query('BEGIN');
+    const remove = (worker:Client) => worker.query(
+      "SELECT public.erase_account_post($1,$2,$3,$4,$5,$6,'policy','worker') AS result",
+      [s.user,post,admin,c.requestId,c.token,s.generation]);
+    const pids = await Promise.all([a,b].map(async w=>(await w.query('SELECT pg_backend_pid() pid')).rows[0].pid));
+    let outcomes;
+    try {
+      await reply.query("INSERT INTO posts_comments(post_id,user_id,body) VALUES($1,$2,'Racing reply')",[post,admin]);
+      outcomes = Promise.allSettled([remove(a),remove(b)]);
+      const deadline=Date.now()+5000;
+      let waiting=0;
+      while (Date.now()<deadline && waiting!==2) {
+        waiting=(await reply.query('SELECT count(*)::int AS n FROM unnest($1::int[]) p WHERE cardinality(pg_blocking_pids(p))>0',[pids])).rows[0].n;
+        if (waiting!==2) await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      assert.equal(waiting,2);
+      await reply.query('COMMIT');
+    } finally { await reply.query('ROLLBACK'); }
+    const results=await outcomes;
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    const failure=results.find(r=>r.status==='rejected');
+    assert.match(String(failure?.reason),/no longer belongs/);
+    assert.deepEqual(await db.query(`SELECT author_id,content,body FROM posts p JOIN posts_comments c ON p.id=c.post_id
+      WHERE p.id='${post}'`),[{author_id:null,content:'Post removed.',body:'Racing reply'}]);
+    assert.deepEqual(await db.query(`SELECT deleted_counts,tombstoned_counts FROM user_deletion_requests WHERE deletion_request_id='${c.requestId}'`),
+      [{deleted_counts:{posts:0},tombstoned_counts:{posts:1}}]);
+  });
+
+  it('refuses a partial post migration before claiming or dispatching work', async () => {
+    const s = await source(), before = await state(s.user);
+    for (const signature of ['erase_account_post(uuid,uuid,uuid,uuid,uuid,uuid,text,text)',
+      'erase_account_post_comments(uuid,boolean,uuid,uuid,uuid,uuid,text,text)','tombstone_post(uuid)']) {
+      const [name,types]=signature.split('(');
+      await db.exec(`ALTER FUNCTION public.${signature} RENAME TO test_missing_post_owner`);
+      try {
+        const result = await executeAccountDeletion(executionClient(s.user),s.user,{
+          actorId:admin,generation:s.generation,reason:'Synthetic partial post rollout',
+        });
+        assert.deepEqual(result.steps.map(x=>[x.step,x.ok]),[['authorize_permanent_deletion',false]]);
+        assert.deepEqual(await state(s.user),before);
+      } finally { await db.exec(`ALTER FUNCTION public.test_missing_post_owner(${types} RENAME TO ${name}`); }
+    }
+  });
+
+it('preserves content-only cleanup without claiming a permanent deletion or losing reply chains', async () => {
+    const user = (await db.seedUser('content-only-comment-owner')).id;
+    const post = randomUUID(), parent = randomUUID(), middle = randomUUID(), child = randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status)
+      VALUES('${post}','${admin}','Unchanged thread','private','active');
+      INSERT INTO posts_comments(id,post_id,user_id,body,parent_comment_id) VALUES
+        ('${parent}','${post}','${user}','Old parent',NULL),
+        ('${middle}','${post}','${user}','Old reply','${parent}'),
+        ('${child}','${post}','${admin}','Keep the descendant','${middle}')`);
+    const clean = () => rpc('erase_account_post_comments',{
+      p_actor:user,p_content_only:true,p_admin:null,p_request:null,p_token:null,p_generation:null,p_policy:null,p_worker:null,
+    });
+    assert.equal(await clean(),true);
+    assert.equal(await clean(),true);
+    assert.deepEqual(await db.query(`SELECT body,user_id,parent_comment_id FROM posts_comments
+      WHERE post_id='${post}' ORDER BY CASE id WHEN '${parent}' THEN 1 WHEN '${middle}' THEN 2 ELSE 3 END`),[
+      {body:'Comment removed.',user_id:null,parent_comment_id:null},
+      {body:'Comment removed.',user_id:null,parent_comment_id:parent},
+      {body:'Keep the descendant',user_id:admin,parent_comment_id:middle},
+    ]);
+    assert.deepEqual(await state(user),[]);
+    assert.deepEqual(await db.query(`SELECT id FROM auth.users WHERE id='${user}'`),[{id:user}]);
+  });
+
+  it('requires a true comment receipt before finalization and never sends Auth on ambiguous cleanup', async () => {
+    const s = await source(), original = executionClient(s.user);
+    const opts = {actorId:admin,generation:s.generation,reason:'Synthetic comment acknowledgement loss'};
+    const client = new Proxy(original, {get(target,key) {
+      if (key === 'rpc') return async (name:string,args:Record<string,unknown>) => {
+        const result=await db.client.rpc(name,args);
+        return name==='erase_account_post_comments' && !result.error ? {data:null,error:null} : result;
+      };
+      return Reflect.get(target,key);
+    }});
+    const result=await executeAccountDeletion(client,s.user,opts);
+    assert.equal(result.ok,false);
+    assert.equal(result.steps.find(x=>x.step==='delete_posts_comments')?.ok,false);
+    assert.equal(result.steps.some(x=>x.step==='prepare_auth_deletion'),false);
+    assert.deepEqual(await db.query(`SELECT id FROM auth.users WHERE id='${s.user}'`),[{id:s.user}]);
+    const retry = await executeAccountDeletion(original,s.user,opts);
+    assert.equal(retry.deletionRequestId,result.deletionRequestId);
+    assert.equal(retry.ok,true);
+  });
   it('preserves prior post counts through an explicit retry after a confirmed pre-Auth failure', async () => {
     const s = await source(), original = executionClient(s.user);
     const opts = { actorId: admin, generation: s.generation, reason: 'Synthetic reviewed retry' };
@@ -570,7 +826,8 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
   });
 
   it('commits a bounded media event batch only under the current claim and rolls back on a receipt error', async () => {
-    assert.equal(await rpc('account_deletion_terminal_ready', { p_protocol: 3 }), true);
+    assert.equal(await rpc('account_deletion_terminal_ready', { p_protocol: 4 }), true);
+    assert.equal(await rpc('account_deletion_terminal_ready', { p_protocol: 3 }), false);
     assert.equal(await rpc('account_deletion_terminal_ready', { p_protocol: 2 }), false);
     const user = (await db.seedUser('receipt-fence-owner')).id;
     await db.exec(`INSERT INTO media_events(event_type,payload) VALUES ('impression',jsonb_build_object('viewer_id','${user}'::text))`);

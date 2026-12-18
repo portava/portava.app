@@ -156,4 +156,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4375_post_entity_mentions.sql", "80f08608f71f9243a451c8c6ad6d9c20685aa8d32d79623801a779e8c97fe554", ["post_entity_mentions"]],
   ["4376_account_media_progress.sql", "1704323872d5c24034a758c961b644d3d4d225a598214dbc5ff2ae7d0a72e5c0", ["account_deletion_terminal_ready()", "remove_account_media_asset()"]],
   ["4377_memory_public_feed_scoped.sql", "d07ba936f14f899fb25d8f76d4afc3c62821d28cc83331e0e473f17f2298a282", ["memory_public_feed_scoped()"]],
+  ["4378_account_post_progress.sql", "0399dfb93977fbd53558b9ff4da36b2107e6d22f216e5335d3dbe69a005e93fb", ["account_deletion_terminal_ready()", "erase_account_post()", "erase_account_post_comments()", "prepare_account_auth_deletion()"]],
 ];

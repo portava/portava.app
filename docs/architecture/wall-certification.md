@@ -260,9 +260,9 @@ account deletion keeps an anonymised tombstone profile rather than deleting the
 of what the user typed (`2271_wall_session_intents.sql:40-42`,
 `WallSessionIntentService.ts:345`) — survived deletion as orphaned personal data.
 Fix: an explicit, audited, user-scoped delete step `delete_wall_session_intent`
-(`services/accountDeletion/AccountDeletionService.ts:1206#delete_wall_session_intent`), classified in
+(`services/accountDeletion/AccountDeletionService.ts:1235#delete_wall_session_intent`), classified in
 `lib/deletionDispositions.ts:151,660`. Test:
-`artifacts/api-server/src/test/accountDeletionCascade.test.ts:485#["wall_session_intents", "delete_wall_session_intent"],`. (The same PR fixed two Passport tables
+`artifacts/api-server/src/test/accountDeletionCascade.test.ts:486#["wall_session_intents", "delete_wall_session_intent"],`. (The same PR fixed two Passport tables
 the same way; out of scope here.)
 
 ### 5.4 `#343` (D12) — `useWallFeed` in-flight guard released by a stale request — FIXED (client)

@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-18.1";
+export const DELETION_WORKER_VERSION = "2026-12-18.2";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -436,7 +436,7 @@ async function pagedRowStep(
         `so the deletion is INCOMPLETE`,
     );
   }
-  return ok;
+  return ok && !reader.stoppedShort();
 }
 
 /**
@@ -475,7 +475,7 @@ export { LAYOVER_AUDIT_RETENTION_DAYS } from "../../lib/layoverEventPseudonymisa
  * Fatal steps (profile anonymisation, auth-user deletion, marking the request
  * completed) fail the call. Before Auth dispatch, a confirmed failed attempt may
  * be explicitly retried; after dispatch its claim stays held for reconciliation.
- * Canonical Media uncertainty also blocks finalization, preserving source and
+ * Unconfirmed Media, post or comment cleanup blocks finalization, preserving source and
  * request identity for retry. Other content/storage steps retain their existing
  * independent best-effort outcomes.
  */
@@ -486,7 +486,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   // command against the exact deletion generation reviewed in the UI.
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
   try {
-    const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 3 });
+    const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
     if (readiness.error || readiness.data !== true) return refused('Permanent deletion reconciliation schema is unavailable');
   } catch { return refused('Permanent deletion reconciliation schema is unavailable'); }
   const token = randomUUID();
@@ -506,7 +506,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
       p_request: claim.requestId, p_token: token, p_success: outcome.ok,
       ...(!outcome.ok && {
         p_actor: opts.actorId, p_generation: opts.generation,
-        p_deleted: remainingDeletionCounts(outcome.deletedCounts), p_tombstoned: outcome.tombstonedCounts,
+        p_deleted: remainingDeletionCounts(outcome.deletedCounts), p_tombstoned: remainingDeletionCounts(outcome.tombstonedCounts),
         p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
       }),
     });
@@ -534,11 +534,14 @@ export async function reconcileAccountDeletion(sc: any, requestId: string,
 }
 
 // The attempt response reports locally verified removals. Its receipt already
-// contains the committed media counts, including any lost acknowledgements.
+// contains committed media and post counts, including lost acknowledgements.
 function remainingDeletionCounts(counts: Record<string, number>) {
   const remaining = { ...counts };
   delete remaining.media_assets;
   delete remaining.media_events;
+  // Preserve explicit zeroes for an empty enumeration without counting any
+  // committed post again at partial finish or Auth dispatch.
+  if (counts.posts !== undefined) remaining.posts = 0;
   return remaining;
 }
 
@@ -937,6 +940,8 @@ async function executeAccountDeletionSteps(
   // guessing "false" is not; and a deletion the user asked for that quietly
   // failed is visible in the receipt, whereas a comment thread destroyed by a
   // read blip is not visible anywhere.
+  // The legacy content-only path has no permanent receipt. For permanent
+  // removal the same decision runs under the 4378 post and request locks.
   async function hasThirdPartyInterest(postId: string): Promise<boolean> {
     const { data: otherComments, error: commentsErr } = await sc
       .from("posts_comments")
@@ -1007,7 +1012,14 @@ async function executeAccountDeletionSteps(
     const postFailures: string[] = [];
     for (const postId of postIds) {
       try {
-        if (await hasThirdPartyInterest(postId)) {
+        if (receipt) {
+          const { data, error } = await sc.rpc('erase_account_post', { p_actor: userId, p_post_id: postId, ...receipt });
+          if (error || data?.postId !== postId || !['deleted', 'tombstoned'].includes(data?.disposition)) {
+            throw new Error(error?.message ?? 'Post removal was not confirmed for this request');
+          }
+          if (data.disposition === 'tombstoned') tombstoned += 1;
+          else deleted += 1;
+        } else if (await hasThirdPartyInterest(postId)) {
           // One auditable blanking path — see migration 2141. Assembling the
           // UPDATE here would miss a column the day someone adds one; posts has 70.
           const { error: rpcErr } = await sc.rpc("tombstone_post", { p_post_id: postId });
@@ -1029,6 +1041,24 @@ async function executeAccountDeletionSteps(
       );
     }
   });
+
+  // A partial read or a lost write response must never reach Auth. The next
+  // explicitly authorized attempt enumerates only still-authored posts.
+  if (!postsOk) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+
+  // Directly deleting parent comments cascades other people's replies. 4378
+  // detaches retained parents and clears standalone rows in one transaction.
+  const commentsOk = await step(steps, 'delete_posts_comments', async () => {
+    const { data, error } = await sc.rpc('erase_account_post_comments', {
+      p_actor: userId, p_content_only: !!opts.contentOnly,
+      ...(receipt ?? { p_admin: null, p_request: null, p_token: null, p_generation: null, p_policy: null, p_worker: null }),
+    });
+    if (error || data !== true) throw new Error('Post comment cleanup unconfirmed');
+  });
+  if (!commentsOk) {
+    warnings.push('Post comments may remain');
+    return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+  }
 
   // messages CASCADEs to message_translations (decrypted/translated copies)
   // and saved_messages. This is the "message ciphertext" the policy promises
@@ -1154,7 +1184,6 @@ async function executeAccountDeletionSteps(
     // The user's own interactions on other users' posts (deleting the user's
     // posts above only cascades children OF those posts, not these rows).
     { name: "delete_post_reactions",  run: () => sc.from("post_reactions").delete().eq("user_id", userId) },
-    { name: "delete_posts_comments",  run: () => sc.from("posts_comments").delete().eq("user_id", userId) },
     { name: "delete_post_shares",     run: () => sc.from("post_shares").delete().eq("user_id", userId) },
     { name: "delete_post_saves",      run: () => sc.from("post_saves").delete().eq("user_id", userId) },
     { name: "delete_posts_likes",     run: () => sc.from("posts_likes").delete().eq("user_id", userId) },
@@ -1607,7 +1636,7 @@ async function executeAccountDeletionSteps(
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
     const result = must(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
-      p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: tombstonedCounts,
+      p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: remainingDeletionCounts(tombstonedCounts),
       p_policy: DELETION_POLICY_VERSION, p_worker: DELETION_WORKER_VERSION,
     }), 'prepare auth deletion');
     if (result.data !== true) throw new Error('Auth dispatch was not newly authorized; reconcile the existing receipt');

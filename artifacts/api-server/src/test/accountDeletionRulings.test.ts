@@ -12,7 +12,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 import {
   executeAccountDeletion,
   DELETION_POLICY_VERSION,
@@ -98,7 +98,9 @@ function fakeClient(fx: Fixture) {
         upsert: async () => ({ data: null, error: null }),
       };
     },
-    rpc: async (fn: string, args: any) => { rpcCalls.push({ fn, args }); const receipt = authorize(fn, args); if (receipt) return receipt; return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }; },
+    async rpc(fn: string, args: any) {
+      if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
+      rpcCalls.push({ fn, args }); const receipt = authorize(fn, args); if (receipt) return receipt; return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }; },
     storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
     auth: { admin: { deleteUser: async () => ({ data: null, error: null }) } },
   };
@@ -170,7 +172,8 @@ describe("ruling 3 — a completed receipt stops naming a person", () => {
     assert.equal(prepared.args.p_request, 'cccccccc-0000-4000-8000-000000000001');
     assert.equal(prepared.args.p_policy, DELETION_POLICY_VERSION);
     assert.equal(prepared.args.p_worker, DELETION_WORKER_VERSION);
-    assert.deepEqual(prepared.args.p_tombstoned, { posts: 1 });
+    assert.deepEqual(prepared.args.p_tombstoned, { posts: 0 }, 'do not count the committed tombstone twice');
+    assert.deepEqual(sc._rows.user_deletion_requests![0]!.tombstoned_counts, { posts: 1 });
     assert.deepEqual(prepared.args.p_deleted, { posts: 0 }, 'do not submit a second event delta');
     assert.deepEqual(sc._rows.user_deletion_requests![0]!.deleted_counts, { media_events: 0, posts: 0 });
     assert.equal(settled.args.p_request, prepared.args.p_request);

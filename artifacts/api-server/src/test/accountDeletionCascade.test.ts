@@ -23,7 +23,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import profileRouter from "../routes/profile.js";
 import { removeClaimedAssetFixture, accountMediaFixture, accountId, otherId, source, translation } from "./helpers/accountMediaDeletionFixture.js";
 
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -136,7 +136,8 @@ function makeClient(opts: {
      * behind after a deletion request is a privacy failure), which surfaced the
      * gap. Recorded in `ops` so tests can assert these steps were reached.
      */
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
       ops.push({ table: `rpc:${fn}`, op: "rpc", args } as never);
       const failing = opts.rpcError && opts.rpcError === fn;
       if (!failing && fn === 'postcard_canonical_lifecycle_ready') return {data:true,error:null};
@@ -622,7 +623,12 @@ describe("executeAccountDeletion — merged legacy cascade steps", () => {
     assert.deepEqual(opFor(c, "stories", "delete")!.filters,         [["eq", "owner_id", USER_ID]]);
 
     // The user's own interactions on other users' posts.
-    for (const t of ["post_reactions", "posts_comments", "post_shares", "post_saves", "posts_likes", "comment_likes"]) {
+    const comments = (c._ops as any[]).find(op => op.table === "rpc:erase_account_post_comments");
+    assert.equal(comments.args.p_actor, USER_ID);
+    assert.equal(comments.args.p_content_only, false);
+    assert.equal(comments.args.p_token, (c._ops as any[])[1].args.p_token);
+    assert.equal(opFor(c, "posts_comments", "delete"), undefined, "no direct cascading parent delete");
+    for (const t of ["post_reactions", "post_shares", "post_saves", "posts_likes", "comment_likes"]) {
       assert.deepEqual(opFor(c, t, "delete")!.filters, [["eq", "user_id", USER_ID]], `${t} scoped to user`);
     }
 

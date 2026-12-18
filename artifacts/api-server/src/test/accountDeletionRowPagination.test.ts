@@ -59,7 +59,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 import {
   executeAccountDeletion,
   COLLECTION_PAGE_SIZE,
@@ -215,7 +215,8 @@ function makeClient(opts: {
     _rpcCalls: rpcCalls,
     _authDeleted: authDeleted,
     from: (t: string) => builder(t),
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;
       ops.push({ table: `rpc:${fn}`, op: "rpc" });
@@ -406,6 +407,8 @@ describe("account deletion — a short post read is never reported as a clean on
     const out = await executeAccountDeletion(c, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
 
     assert.equal(stepOf(out, "tombstone_or_delete_posts").ok, true);
+    assert.equal(out.ok, false);
+    assert.deepEqual(c._authDeleted, []);
     const warning = out.warnings.find((w: string) => w.startsWith("posts may remain —"));
     assert.ok(warning, JSON.stringify(out.warnings));
     assert.match(warning!, /INCOMPLETE/);
@@ -428,6 +431,8 @@ describe("account deletion — a short post read is never reported as a clean on
 
     assert.equal(stepOf(out, "tombstone_or_delete_posts").ok, true);
     assert.equal(c._reads["posts.select"], COLLECTION_MAX_PAGES);
+    assert.equal(out.ok, false);
+    assert.deepEqual(c._authDeleted, []);
     const warning = out.warnings.find((w: string) => w.startsWith("posts may remain —"));
     assert.ok(warning, JSON.stringify(out.warnings));
     assert.match(warning!, /INCOMPLETE/);

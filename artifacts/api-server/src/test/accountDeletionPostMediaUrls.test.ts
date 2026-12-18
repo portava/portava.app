@@ -28,7 +28,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 import {
   executeAccountDeletion,
   uploadSiblings,
@@ -110,7 +110,8 @@ function makeClient(opts: {
     _storageRemoved: storageRemoved,
     _authDeleted: authDeleted,
     from: (t: string) => builder(t),
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;
       ops.push({ table: `rpc:${fn}`, op: "rpc", values: args });
@@ -265,7 +266,7 @@ describe("account deletion — posts.media_urls uploads (no post_media row: main
     ].sort());
   });
 
-  it("an unreadable posts read FAILS the step and warns; the rest of the deletion still runs", async () => {
+  it("an unreadable posts list warns and withholds Auth while posts may remain", async () => {
     const c = makeClient({
       rows: { posts: [{ id: "p1", media_urls: [`${POST_MEDIA_BUCKET}/${IMG}`] }] },
       fail: { "posts.select": "connection reset" },
@@ -276,7 +277,9 @@ describe("account deletion — posts.media_urls uploads (no post_media row: main
     assert.equal(s.ok, false);
     assert.ok(out.warnings.some((w: string) => w.startsWith("post upload objects may remain in storage")),
       JSON.stringify(out.warnings));
-    assert.deepEqual(c._authDeleted, [USER_ID]);
+    assert.equal(stepOf(out, 'tombstone_or_delete_posts').ok, false);
+    assert.equal(out.ok, false);
+    assert.deepEqual(c._authDeleted, []);
   });
 });
 
