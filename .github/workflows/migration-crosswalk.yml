@@ -124,12 +124,12 @@ jobs:
           wc -l "$OUT"/pg-schema-diff/*; head -c 1500 "$OUT"/pg-schema-diff/*.err
           for f in "$OUT"/pg-schema-diff/*.sql; do [ -s "$f" ] || { echo "::error::no plan in $f"; rc=1; }; done
           exit $rc
-      - name: Rehearse the existing rollback files on the disposable shared-CI replay
+      - name: Rehearse the existing rollback files, then the restore, on the disposable shared-CI replay
         if: ${{ !cancelled() }}
         shell: bash
         env:
           LOCAL_DB_URL: postgresql://postgres@127.0.0.1:54334/crosswalk
-        run: node "$CROSSWALK/rehearse-rollback.mjs" --out "$OUT"
+        run: node "$CROSSWALK/rehearse-rollback.mjs" --out "$OUT" --recorded "$CROSSWALK/evidence"
       # The small results, so a reader need not download every full catalog.
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}

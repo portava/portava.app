@@ -168,6 +168,8 @@ for (const a of ARMS) {
   if (!existsSync(join(IN, a, 'scenarios.json'))) problems.push(`${a}: the behaviour checks did not run`);
 }
 for (const a of HYBRIDS) { const p = existsSync(join(IN, a, 'proposals.json')) ? json(a, 'proposals.json') : {}; if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
+{ const a = Object.entries(existsSync(join(IN, 'release', 'proposals.json')) ? json('release', 'proposals.json') : {}).find(([f]) => f.startsWith('a-'))?.[1];
+  if (!a) problems.push('release: proposal A was not tried'); else if (a.applies.startsWith('error') || a.factsChanged.length || Object.keys(a.checksChanged).length) problems.push(`release: proposal A must change nothing there: ${a.applies}, ${a.factsChanged?.length} facts`); }
 // The committed evidence is the record. A rerun that disagrees, or a file nobody recorded, fails.
 const recorded = opt('recorded', null);
 if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'files-release.csv', 'files-pr827.csv']) {
