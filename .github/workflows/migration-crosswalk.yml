@@ -26,8 +26,11 @@ on:
 permissions:
   contents: read
 
+# Keep active evidence runs. Only automatic release pushes share a pending
+# slot. Manual replays and other branches remain independent.
 concurrency:
-  group: migration-crosswalk-${{ github.sha }}
+  group: migration-crosswalk-${{ github.event_name == 'push' && github.ref == 'refs/heads/rumazi/master-v2-upgrade' && github.ref || github.run_id }}
+  cancel-in-progress: false
 
 env:
   PR827_SHA: 6417cb3cceb2af4a8c5bdc19c330153d2cf5c524

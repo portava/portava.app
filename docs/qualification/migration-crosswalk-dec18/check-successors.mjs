@@ -70,3 +70,34 @@ for (const [prefix, change, message] of [
 }
 verify();
 console.log('Mixed history: 18 drift controls rejected and all restored assertions passed.');
+
+// 4390 changes two of 4350's three delivery functions and introduces one.
+// Test the final bodies and the execute boundary independently of other checks.
+const delivery = planPostconditionAmendments({
+  files: ['4350_roam_inbox_receipts.sql'], applied, amendments: POSTCONDITION_AMENDMENTS, sqlOf: trees.read,
+});
+assert.deepEqual(delivery.refused, []);
+assert.equal(delivery.reasserted.length, 1);
+const guard = delivery.blocks[0].text;
+const signatures = [
+  'public.roam_inbox_delivery(text,uuid,uuid)',
+  'public.roam_unscoped_delivery_step(text,uuid,uuid,text)',
+  'public.roam_delivery_step(text,uuid,uuid,text)',
+  'public.roam_issue_last_call(uuid)',
+];
+assert.equal(run(guard).status, 0);
+for (const signature of signatures) {
+  const service = signature.includes('unscoped') ? 'GRANT EXECUTE ON FUNCTION ' + signature + ' TO service_role;'
+    : 'REVOKE EXECUTE ON FUNCTION ' + signature + ' FROM service_role;';
+  for (const change of [
+    'ALTER FUNCTION ' + signature + ' SET statement_timeout TO 2000;',
+    'GRANT EXECUTE ON FUNCTION ' + signature + ' TO authenticated;',
+    service,
+  ]) {
+    const failure = run(change + '\n' + guard);
+    assert.equal(failure.status, 3, change);
+    assert.ok(failure.stderr.includes('Unexpected Roam delivery definition or grant for ' + signature), failure.stderr);
+    assert.equal(run(guard).status, 0, signature);
+  }
+}
+console.log('Roam: 12 definition and grant changes rejected and all restored assertions passed.');

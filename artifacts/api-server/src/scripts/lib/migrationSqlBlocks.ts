@@ -799,6 +799,10 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
 // the checked code or replace a temporary apply-time measurement. Pin both
 // sources and keep the original assertion until that successor is recorded.
 const historicalChecks: Record<string, { lines: number[]; hash: string; successor: string; successorHash: string }> = {
+  "4350_roam_inbox_receipts.sql": {
+    lines: [4], hash: "f6f471b98f72242b3404fb701223fa7e9d8361babcd8915250908d8f674938be",
+    successor: "4390_roam_last_call.sql", successorHash: "51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f",
+  },
   "2085_converge_absent_seeded_flags.sql": {
     lines: [73, 97], hash: "a9a56b3a3d6348ac86c6511fd50a3024054fbdb578e75fc72b8f096b4255886a",
     successor: "3932_retire_rent_buddy_kyc_override.sql", successorHash: "1773886c9a7e022b014906e5d15c22c20269f66012db1fb507e9c3d4d83ee3a3",
@@ -926,6 +930,15 @@ function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlo
       AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
       AND has_function_privilege('service_role',p.oid,'EXECUTE'))`;
   switch (entry.successor.slice(0, 4)) {
+    case "4390":
+      // 4350's original check also accepts the pre-installation bodies.
+      // After 4390 require exactly the final definitions, including the
+      // unchanged public dispatcher. Keep all grants and column checks.
+      return block.text
+        .replace("96f272a79788393af9536151c250adaf", "4f6e9db625ae15ddc291a68f3a6bd5c5")
+        .replace("eeb33f8c22309e24e3f6cc6d56bab4f2", "9f9daa891387dd532e2c123002a89fe9")
+        .replace("true)\n ) AS expected", "true),\n   ('public.roam_issue_last_call(uuid)',NULL,'dde2e19e3d8353d067b8c71a514e6147',true)\n ) AS expected")
+        .replace("NOT IN (item.original,item.updated)", "IS DISTINCT FROM item.updated");
     case "2994":
       // A trigger cannot be invoked as an RPC. Require the specific invoker
       // trigger and its enabled binding, keeping every other 2190 grant check.
