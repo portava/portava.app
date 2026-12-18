@@ -1050,6 +1050,7 @@ jobs:
         shell: bash
         env:
           LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_local
+          PORTAVA_FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
           LOCAL_DB_SHARD: ${{ matrix.shard }}/4
         run: | # The mounted Trips HTTP contract requires a real PostgREST gateway.
           set -euo pipefail
