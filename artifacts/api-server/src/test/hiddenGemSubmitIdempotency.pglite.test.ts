@@ -256,7 +256,11 @@ describe("POST /hidden-gems — what a key does not do", () => {
     assert.ok(!JSON.stringify(again.body).includes(mine.body.gem.id));
   });
 
-  for (const [what, change] of [["name", { name: "Other steps" }], ["city", { city: "Hue" }], ["pin", { latitude: 16 }]] as const) {
+  for (const [what, change] of [
+    ["name", { name: "Other steps" }], ["city", { city: "Hue" }], ["pin", { latitude: 16 }],
+    ["visibility", { visibility: "private" }], ["crowd level", { crowdLevel: "busy" }],
+    ["accessibility", { accessibility: "No stairs" }], ["attestation", { sourceConfirmation: false }],
+  ] as const) {
     it(`the same key with a different ${what} is refused, not answered with the old gem`, async () => {
       await answered(send(GEM, { key: KEY }));
       const r = await answered(send({ ...GEM, ...change }, { key: KEY }));
@@ -266,6 +270,18 @@ describe("POST /hidden-gems — what a key does not do", () => {
       assert.equal((await gems()).length, 1);
     });
   }
+
+  it("checks the dedicated creation fields privately without changing the normal response", async () => {
+    const body = { ...GEM, visibility: "circle_only", accessibility: "Ramp", crowdLevel: "quiet" };
+    const first = await answered(send(body, { key: KEY }));
+    const again = await answered(send(body, { key: KEY }));
+    assert.equal(first.status, 201);
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.body.gem, first.body.gem);
+    for (const name of ["visibility", "crowd_level", "accessibility", "source_confirmation"]) {
+      assert.equal(name in again.body.gem, false);
+    }
+  });
 
   it("a different key is a different gem, even with the same contents", async () => {
     await answered(send(GEM, { key: KEY }));

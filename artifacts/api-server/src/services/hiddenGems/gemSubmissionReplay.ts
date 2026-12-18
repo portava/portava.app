@@ -52,13 +52,15 @@ export async function replayGemSubmission(
   res: Response, db: SupabaseClient, userId: string, id: string, input: Submission,
 ): Promise<boolean> {
   try {
-    const gem = (await getGem(db, id)) as any;
+    const gem = (await getGem(db, id, "submission")) as any;
     if (!gem || gem.submitted_by !== userId) return false;
     if (!sameContents(gem, input)) {
       sendError(res, "conflict", "This Idempotency-Key was already used for a different gem");
       return true;
     }
-    const safe = await applyGemPrivacy(gem, db, userId);
+    // Compare creation-only fields server-side. Keep the normal response projection.
+    const { visibility, crowd_level, accessibility, source_confirmation, ...standard } = gem;
+    const safe = await applyGemPrivacy(standard, db, userId);
     if (!safe) sendError(res, "not_found", "Gem not found");
     else res.status(200).json({ ok: true, gem: safe, replayed: true });
   } catch (err: any) {
@@ -80,9 +82,13 @@ function sameContents(gem: any, input: Submission): boolean {
     [gem.latitude, input.latitude], [gem.longitude, input.longitude],
     [gem.approx_latitude, input.approxLatitude], [gem.approx_longitude, input.approxLongitude],
     [gem.image_url, input.imageUrl],
+    // The creation API takes a boolean, migration 2057 stores it as text.
+    [gem.source_confirmation, input.sourceConfirmation == null ? null : String(input.sourceConfirmation)],
   ];
   const editable: Array<[unknown, unknown]> = gem.updated_at !== gem.created_at ? [] : [
-    [gem.name, input.name], [gem.description, input.description],
+    [gem.name, input.name],
+    [gem.visibility, input.visibility ?? "public"], [gem.crowd_level, input.crowdLevel],
+    [gem.accessibility, input.accessibility], [gem.description, input.description],
     [JSON.stringify(gem.vibe_tags ?? []), JSON.stringify(input.vibeTags ?? [])],
     [gem.price_range, input.priceRange], [gem.safety_notes, input.safetyNotes],
     [gem.best_time_to_go, input.bestTimeToGo],

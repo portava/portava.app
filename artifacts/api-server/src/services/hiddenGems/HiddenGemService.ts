@@ -202,10 +202,10 @@ export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
 }
 
 /** Get a single gem by ID. */
-export async function getGem(db: SupabaseClient, gemId: string) {
+export async function getGem(db: SupabaseClient, gemId: string, projection: "standard" | "submission" = "standard") {
   const { data, error } = await db
     .from("hidden_gems")
-    .select(GEM_SELECT_COLS)
+    .select(projection === "submission" ? GEM_SELECT_COLS + ",visibility,crowd_level,accessibility,source_confirmation" : GEM_SELECT_COLS)
     .eq("id", gemId)
     .maybeSingle();
   if (error) throw error;
