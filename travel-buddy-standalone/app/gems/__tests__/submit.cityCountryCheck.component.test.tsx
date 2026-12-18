@@ -162,6 +162,28 @@ async function locationThenName(country: string) {
 }
 
 describe('G149 — the Gem form sends its city and country to the city-country check', () => {
+  it('opens the suggested existing Gem in the installed detail screen and keeps the draft', async () => {
+    const push = jest.fn();
+    jest.spyOn(jest.requireMock('expo-router'), 'useRouter').mockReturnValue({ back: jest.fn(), push, replace: jest.fn() });
+    mockRequest.mockResolvedValue({
+      ok: true, requestId: 'existing', policyVersion: 'input-2026-08',
+      suggestions: [{
+        id: 'hidden_gem_name:dup:hidden_gem:g1', type: 'disambiguation', context: 'hidden_gem_name',
+        label: 'Did you mean Lantern Steps?', entityType: 'hidden_gem', entityId: 'g1',
+        action: { type: 'open_entity', entityType: 'hidden_gem', entityId: 'g1' },
+        structuredValue: { kind: 'resolve_existing', entityType: 'hidden_gem', entityId: 'g1' },
+        destination: { route: '/hidden-gem/g1', entityType: 'hidden_gem', entityId: 'g1' },
+        confidence: 0.75, source: 'canonical', policyVersion: 'input-2026-08',
+      }],
+    });
+    await render(<SubmitGemScreen />);
+    await locationThenName('France');
+    await fireEvent.press(await screen.findByTestId('creation-duplicate-g1'));
+    expect(push.mock.calls).toEqual([['/gems/g1']]);
+    expect(screen.getByDisplayValue('Lantern Steps')).toBeTruthy();
+    expect(submitGem).not.toHaveBeenCalled();
+  });
+
   it('the name field sends exactly the pair, and the correction renders in the form', async () => {
     await act(async () => { render(<SubmitGemScreen />); });
     await locationThenName('Japan');

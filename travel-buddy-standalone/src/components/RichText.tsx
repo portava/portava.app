@@ -23,7 +23,7 @@
  *   user   → /u/:matchToken  (by handle)
  *   trip   → /trip/:id
  *   place  → /gems/:id
- *   event  → /meetup/:id  (events are modelled as meetups in this app)
+ *   event  → /event/:id  (the picker reads events, not meetups)
  *   circle → long-press preview only (circles are per-user singletons, no /circle/:id route)
  *
  * TagPreviewSheet contract:
@@ -32,13 +32,14 @@
  */
 import React, { useState } from 'react';
 import { Text, StyleSheet, Alert, type TextStyle, type StyleProp } from 'react-native';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color } from '../theme/tokens.ts';
 import { navigateToProfile } from '../lib/navigateToProfile.ts';
 import { TagPreviewSheet, type PreviewEntityType } from './TagPreviewSheet.tsx';
 import { removeSelfTag } from '../services/tagging.ts';
 import {
-  buildSegments,
+  buildSegments, mentionNavigationRoute,
   type RichTextEntityType,
   type RichTextTag,
   type RichTextHashtag,
@@ -74,38 +75,17 @@ export interface RichTextProps {
 
 /** Short-press navigation — routes that actually exist in the app. */
 function navigateTag(tag: RichTextTag, currentUserId?: string) {
-  switch (tag.type) {
-    case 'user':
-      // Navigate by handle (matchToken), not UUID. Self-taps → own Passport tab.
-      navigateToProfile(tag.matchToken, tag.id, currentUserId);
-      break;
-    case 'trip':
-      router.push(`/trip/${tag.id}` as any);
-      break;
-    case 'place':
-      // Hidden-gems / discovery place detail screen
-      router.push(`/gems/${tag.id}` as any);
-      break;
-    case 'event':
-      // Events are modelled as meetups in this app — app/meetup/[id].tsx
-      router.push(`/meetup/${tag.id}` as any);
-      break;
-    // 'circle' — app/circle.tsx is the viewer's own circle; there is no parameterised
-    //            /circle/:id route (circles are per-user singletons).  Long-press
-    //            preview sheet is available instead.
-    default:
-      break;
+  if (tag.type === 'user') {
+    // The profile owner handles the current viewer's own Passport.
+    navigateToProfile(tag.matchToken, tag.id, currentUserId);
+    return;
   }
+  const route = mentionNavigationRoute(tag);
+  if (route) router.push(route as Href);
 }
 
-/** Returns true only for entity types that have a real detail route. */
 function canNavigateShortPress(tag: RichTextTag): boolean {
-  return (
-    tag.type === 'user' ||
-    tag.type === 'trip' ||
-    tag.type === 'place' ||
-    tag.type === 'event'
-  );
+  return mentionNavigationRoute(tag) !== null;
 }
 
 function navigateHashtag(slug: string) {
@@ -131,11 +111,20 @@ export function RichText({
   hashtagColor,
   currentUserId,
 }: RichTextProps) {
-  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [selectedPreview, setPreview] = useState<PreviewState | null>(null);
   const [removedTagRowIds, setRemovedTagRowIds] = useState<Set<string>>(new Set());
 
   const hasTags     = (tags?.length ?? 0) > 0;
   const hasHashtags = (hashtagUsages?.length ?? 0) > 0;
+
+  const segments = hasTags || hasHashtags ? buildSegments(content, tags ?? [], hashtagUsages ?? []) : [];
+  // A refreshed post can withdraw access while the sheet is still open.
+  const event = selectedPreview?.kind === 'tag' && selectedPreview.tag.type === 'event' ? selectedPreview.tag : null;
+  const withdrawn = event && !segments.some(seg =>
+    seg.kind === 'mention' && seg.interactive && seg.tag.type === 'event' &&
+    seg.tag.id === event.id && seg.tag.matchToken === event.matchToken);
+  const preview = withdrawn ? null : selectedPreview;
+  if (withdrawn) setPreview(null);
 
   // ── Plain-text fast-path — no saved metadata → no interactivity ──────────
   if (!hasTags && !hasHashtags) {
@@ -143,7 +132,6 @@ export function RichText({
   }
 
   // ── Position-based rendering ──────────────────────────────────────────────
-  const segments = buildSegments(content, tags ?? [], hashtagUsages ?? []);
 
   function renderSegment(seg: Segment, i: number): React.ReactNode {
     if (seg.kind === 'plain') {
@@ -226,6 +214,12 @@ export function RichText({
 
   function handleSheetNavigate() {
     const p = preview;
+    if (p?.kind === 'tag' && p.tag.type === 'event') {
+      const route = mentionNavigationRoute(p.tag);
+      if (route) closeThenNavigate(() => setPreview(null), route);
+      else setPreview(null);
+      return;
+    }
     setPreview(null);
     if (!p) return;
     if (p.kind === 'tag') {

@@ -6,7 +6,7 @@
  *   hashtag — fetches /api/hashtags/:slug; shows usage count, Follow/Unfollow, View feed CTA
  *   trip    — minimal card (no fetch); shows Plane icon + label + View trip CTA
  *   circle  — minimal card (no fetch); shows Users icon + label + View circle CTA
- *   event   — minimal card (no fetch); shows Calendar icon + label (no route yet)
+ *   event   — minimal card (no fetch); shows Calendar icon + label + View event CTA
  *   place   — minimal card (no fetch); shows MapPin icon + label + Discover CTA
  */
 import React, { useEffect, useState } from 'react';
@@ -69,7 +69,7 @@ function MinimalCard({
       {subtitle && <Text style={s.entitySub}>{subtitle}</Text>}
       <View style={s.ctaRow}>
         {ctaLabel && onNavigate ? (
-          <Pressable style={s.viewBtnFull} onPress={onNavigate}>
+          <Pressable style={s.viewBtnFull} onPress={onNavigate} accessibilityRole="button" accessibilityLabel={ctaLabel}>
             <Text style={s.viewBtnFullText}>{ctaLabel}</Text>
           </Pressable>
         ) : (
@@ -324,6 +324,8 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             iconColor="#8B5CF6"
             title={stripPrefix(label) || 'Event'}
             subtitle="Event"
+            ctaLabel="View event"
+            onNavigate={onNavigate}
             onClose={onClose}
           />
         );

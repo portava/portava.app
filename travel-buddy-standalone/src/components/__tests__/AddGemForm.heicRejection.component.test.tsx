@@ -14,6 +14,9 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
 import { render, act, waitFor, fireEvent, screen } from '@testing-library/react-native';
+import * as api from '../../platform/input-assistance/services/inputAssistance.ts';
+import { _seedPolicyForTests } from '../../platform/input-assistance/services/policyStore.ts';
+import { INPUT_CONTEXTS } from '../../platform/input-assistance/types/inputContext.ts';
 import { AddGemForm } from '../media/AddGemForm.tsx';
 import AddGemScreen from '../../../app/media/add-gem.tsx';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
@@ -195,6 +198,35 @@ describe('AddGemForm — HEIC processed=false rejection (integration)', () => {
     mockUploadMedia.mockReset();
     mockSubmitGem.mockReset();
     mockPickMedia.mockReset();
+  });
+
+  it('opens a real duplicate Gem from the media composer without uploading or publishing', async () => {
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    _seedPolicyForTests(INPUT_CONTEXTS, { hidden_gem_name: { debounceMs: 0 } });
+    const request = jest.spyOn(api, 'requestSuggestions').mockResolvedValue({
+      ok: true, requestId: 'dup', policyVersion: 'input-2026-08',
+      suggestions: [{
+        id: 'hidden_gem_name:dup:hidden_gem:g1', type: 'disambiguation', context: 'hidden_gem_name',
+        label: 'Did you mean Lantern Steps?', entityType: 'hidden_gem', entityId: 'g1',
+        action: { type: 'open_entity', entityType: 'hidden_gem', entityId: 'g1' },
+        destination: { route: '/hidden-gem/g1', entityType: 'hidden_gem', entityId: 'g1' },
+        confidence: 0.75, source: 'canonical', policyVersion: 'input-2026-08',
+      }],
+    });
+    try {
+      mockPickMedia.mockResolvedValue([makeHeicAsset()]);
+      const view = await render(<AddGemForm onClose={jest.fn()} onSuccess={jest.fn()} />);
+      await fireEvent.press(view.getByText('Take Photo · Choose from Library'));
+      await fireEvent.press(await view.findByText('Next — Add place details'));
+      await fireEvent.changeText(view.getByPlaceholderText('e.g. Warung Nasi Campur Bu Oka'), 'Lantern Steps');
+      await fireEvent.press(await view.findByTestId('creation-duplicate-g1'));
+      expect(push.mock.calls).toEqual([['/gems/g1']]);
+      expect(mockSubmitGem).not.toHaveBeenCalled();
+      expect(mockUploadMedia).not.toHaveBeenCalled();
+    } finally {
+      request.mockRestore();
+      push.mockRestore();
+    }
   });
 
   it('surfaces the re-upload prompt when uploadMedia returns processed=false for an image', async () => {

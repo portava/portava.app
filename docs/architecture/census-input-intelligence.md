@@ -817,7 +817,7 @@ declared and read by nothing (G30). What follows is what actually exists.
 | --- | --- | --- | --- |
 | G238 | Available fallback actions are context-dependent | C | `creation.ts:317-332` builds only the fallbacks the context's policy permits, and `gateway.ts:587-592` reaches it only when nothing canonical resolved and no duplicate was found. |
 | G239 | A city picker should not offer "create city" | C | `policyRegistry.ts:111-117` gives `city_picker` only `['entity','recent']`, and the fallback builder is reachable only from `isCreationContext` (`creation.ts:51-63`), which excludes it. |
-| G240 | A Hidden Gem / location flow may offer map-point or new-entity creation under policy | C | The missing element of §37's own empty-state mock (`[Search instead][Drop a pin][Add a new Place][Ask Compass][Search nearby]`) is produced. `artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:353#const create = allow.createEntity;` emits an "Add a new …" row whose label names the record the context would mint (`artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:360#label:`), gated at `artifacts/api-server/src/lib/inputAssistance/creation.ts:411#const creatable = CREATABLE_ENTITY_BY_CONTEXT[context];` by TWO policy conditions — the context must be one that creates that kind of record (`artifacts/api-server/src/lib/inputAssistance/creation.ts:99#const CREATABLE_ENTITY_BY_CONTEXT`) and the context's policy must declare the entity type — which is what makes it "under policy" rather than a hard-coded table. It carries **no new §43 action type**: it is a `set_structured_value` with a `create_entity` kind, the same shape `checkHashtag` already uses, so §43's union is unchanged and the row is resolvable under `isResolvable`. Proven at `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:524#§37 new-entity creation under policy (G240)` — five cases including `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:539#hidden_gem_location offers 'Add a new Gem'` and `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:550#a city picker still offers NO creation row`. Mutation-proven twice (force `createEntity: null`; drop the `entityTypes` half of the gate). **One mutation did NOT go red and is recorded in the test file rather than hidden**: adding `city_picker` to the context map leaves the city-picker refusal green, because that policy declares no `action` type and refuses first — §12.5's "one gate masked another". |
+| G240 | A Hidden Gem / location flow may offer map-point or new-entity creation under policy | C | The missing element of §37's own empty-state mock (`[Search instead][Drop a pin][Add a new Place][Ask Compass][Search nearby]`) is produced. `artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:353#const create = allow.createEntity;` emits an "Add a new …" row whose label names the record the context would mint (`artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:360#label:`), gated at `artifacts/api-server/src/lib/inputAssistance/creation.ts:411#const creatable = CREATABLE_ENTITY_BY_CONTEXT[context];` by TWO policy conditions — the context must be one that creates that kind of record (`artifacts/api-server/src/lib/inputAssistance/creation.ts:99#const CREATABLE_ENTITY_BY_CONTEXT`) and the context's policy must declare the entity type — which is what makes it "under policy" rather than a hard-coded table. It carries **no new §43 action type**: it is a `set_structured_value` with a `create_entity` kind, the same shape `checkHashtag` already uses, so §43's union is unchanged and the row is resolvable under `isResolvable`. Proven at `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:525#§37 new-entity creation under policy (G240)` — five cases including `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:540#hidden_gem_location offers 'Add a new Gem'` and `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:551#a city picker still offers NO creation row`. Mutation-proven twice (force `createEntity: null`; drop the `entityTypes` half of the gate). **One mutation did NOT go red and is recorded in the test file rather than hidden**: adding `city_picker` to the context map leaves the city-picker refusal green, because that policy declares no `action` type and refuses first — §12.5's "one gate masked another". |
 
 ### §38 Failure Fallback Ladder
 
@@ -6735,7 +6735,7 @@ re-read it as two of four. One of its two missing halves landed later under G240
 
 - **Add a new Gem.** On the no-match path, `hidden_gem_location` offers it
   (`artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:360#Add a new ${create.noun}`).
-  Proven by `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:539#hidden_gem_location offers 'Add a new Gem'`.
+  Proven by `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:540#hidden_gem_location offers 'Add a new Gem'`.
 - **Use approximate area.** This was the remaining gap, and is now built
   (`artifacts/api-server/src/lib/inputAssistance/creation.ts:622#export function buildApproximateAreaRows(`).
   - It is one action row per unambiguous canonical city the field served, at most two.
@@ -6745,8 +6745,8 @@ re-read it as two of four. One of its two missing halves landed later under G240
   - It is never offered over a disambiguation; that choice is the person's first (§19), per
     `artifacts/api-server/src/lib/inputAssistance/creation.ts:634#if (s.type !== 'entity' || s.entityType !== 'city' || !isCityBinding(s.structuredValue)) continue;`.
   - The gateway pushes it in the creation merge, on an existing line, away from lane R's hunks.
-  - Proven by `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1010#hidden_gem_location offers 'Use approximate area' over the city it resolved`
-    and `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1081#an ambiguous city is the person's choice first`.
+  - Proven by `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1011#hidden_gem_location offers 'Use approximate area' over the city it resolved`
+    and `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1082#an ambiguous city is the person's choice first`.
   - Five mutants are killed, including the context gate. That gate is masked through the gateway by place_picker's
     policy, so it is also asked directly.
 - **Drop pin** (`artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:334#action: { type: 'drop_pin' },`)
@@ -6754,7 +6754,7 @@ re-read it as two of four. One of its two missing halves landed later under G240
 
 | ID | from | **to** | evidence |
 | --- | --- | --- | --- |
-| G136 | W | **C** | All four Gem actions have producers on the Gem location field: approximate area (`artifacts/api-server/src/lib/inputAssistance/creation.ts:622#export function buildApproximateAreaRows(`), add new Gem (`artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:360#Add a new ${create.noun}`), drop pin and confirm existing (unchanged). Proven through the real gateway (`artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1010#hidden_gem_location offers 'Use approximate area' over the city it resolved`). |
+| G136 | W | **C** | All four Gem actions have producers on the Gem location field: approximate area (`artifacts/api-server/src/lib/inputAssistance/creation.ts:622#export function buildApproximateAreaRows(`), add new Gem (`artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:360#Add a new ${create.noun}`), drop pin and confirm existing (unchanged). Proven through the real gateway (`artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1011#hidden_gem_location offers 'Use approximate area' over the city it resolved`). |
 
 Graded on the same footing as the two halves §33.2 counted: production of the action on the field. Whether a Gem
 creation screen mounts `hidden_gem_location` is G18's question.
@@ -6879,7 +6879,7 @@ end on a mounted surface. §42.15 already applied this to G224/G212; it now appl
   disambiguation or an id-less binding, and at most two rows.
 - §42.16's "Five mutants are killed" was wrong: it was four. With the two D2 cases added for this pass (an id-less
   city binding gets no row, and three cities give two rows:
-  `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1054#verifier D2: a city row whose binding has NO canonical id`),
+  `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1055#verifier D2: a city row whose binding has NO canonical id`),
   the count is six.
 - Remaining blocker: a mounted Gem location field and a consumer of the approximate area.
 
@@ -7107,11 +7107,11 @@ were chosen by four context lists inside `creation.ts`. Now:
 
 The declarations are the deleted lists, verbatim, so no field checks more or less than before. The existing §23
 suite passes unchanged. Proof, in `artifacts/api-server/src/test/inputAssistanceCreation.test.ts`:
-- the table is pinned: `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1130#the registry declares exactly the checks`;
+- the table is pinned: `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1131#the registry declares exactly the checks`;
 - a field that does not declare a check does not run it:
-  `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1166#a field that does not declare the check does not run it`;
+  `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1167#a field that does not declare the check does not run it`;
 - a field that declares a check it never ran now runs it:
-  `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1174#a check declared on a field that never ran it`;
+  `artifacts/api-server/src/test/inputAssistanceCreation.test.ts:1175#a check declared on a field that never ran it`;
 - unknown kinds are ignored and may not be declared, and every duplicate-Gem declaration has a name source.
 
 Four mutants are killed.
@@ -7375,7 +7375,7 @@ trimmed and bounded, with no AI opt-in
   (`travel-buddy-standalone/app/gems/submit.tsx:295#draft: { city: form.city, country: form.country },`).
 - Proof, through the Gem wizard: the pair (and nothing else) is sent, the server's correction renders in the form's
   banner, and the form asks again after the Country is corrected
-  (`travel-buddy-standalone/app/gems/__tests__/submit.cityCountryCheck.component.test.tsx:165#the name field sends exactly the pair`).
+  (`travel-buddy-standalone/app/gems/__tests__/submit.cityCountryCheck.component.test.tsx:187#the name field sends exactly the pair`).
   On a public field, a verdict about one pair is never served for another
   (`travel-buddy-standalone/src/platform/input-assistance/hooks/__tests__/useInputAssistance.checkDraft.component.test.tsx:75#a new pair re-asks for the same text`).
   5 mutants killed.
