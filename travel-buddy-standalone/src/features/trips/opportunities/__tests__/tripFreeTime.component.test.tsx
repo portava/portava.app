@@ -11,7 +11,7 @@ import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripFreeTimeCard } from '../TripFreeTimeCard.tsx';
 import { TripReplanCard } from '../TripReplanCard.tsx';
-import { changeOf } from '../tripFreeTime.ts';
+import { changeOf, tripClock, tripZoneNote } from '../tripFreeTime.ts';
 import { _setLiveTestToken } from '../../../live/liveApi.ts';
 
 process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
@@ -101,6 +101,26 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
   });
 });
 
+describe('the clock of the trip, not of the phone', () => {
+  const ZONES = [['Pacific/Kiritimati', '03:30–06:30', '03:00–07:00 · 240 min (estimate)'], ['Pacific/Pago_Pago', '02:30–05:30', '02:00–06:00 · 240 min (estimate)']];
+  const textOf = (n: any): string => (typeof n === 'string' ? n : (n?.children ?? []).map(textOf).join(''));
+  it.each(ZONES)('in %s a window and a venue visit read in local hours, and the zone is named', async (timezone, visit, windowLine) => {
+    serve(base({ 'GET /freedom-windows': { status: 200, body: { ...FREEDOM.body, tripBounds: { start: null, end: null, timezone } } } }));
+    const { findByTestId, toJSON } = await render(<TripFreeTimeCard tripId={TRIP} />);
+    await findByTestId(`trip-window-option-${EXP.id}`);
+    const all = textOf({ children: [toJSON()].flat() });
+    expect(all).toContain(windowLine);
+    expect(all).toContain(`${visit} · 150 min there`);
+    if (timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone) expect(all).toContain(`Times are in ${timezone.replace(/_/g, ' ')}.`);
+  });
+  it('an unknown or missing zone falls back to the device clock without naming one', () => {
+    const iso = '2026-09-29T13:30:00Z';
+    const d = new Date(iso);
+    const device = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    expect([tripClock(iso, null), tripClock(iso, 'Not/AZone'), tripClock(null, 'Asia/Tokyo'), tripZoneNote(null)]).toEqual([device, device, '?', null]);
+  });
+});
+
 describe('TRIP-F21 TripReplanCard', () => {
   const PULSE = { status: 200, body: { ...ENVELOPE(), tripId: TRIP, decisionId: 'd', attention: { mode: 'NORMAL' }, signals: [{}, {}], dropped: [{}], sources: [{ name: 'weather', status: 'ok' }, { name: 'transit', status: 'unread' }], transportReliability: [], context: {}, derivedFrom: {}, reading: 'two signals kept' } };
   const ENTRY = { op: 'move', planId: 'p1', title: 'Museum', from: { startsAt: '2026-09-29T14:00:00Z', endsAt: null }, to: { startsAt: '2026-09-29T15:30:00Z', endsAt: '2026-09-29T16:30:00Z' }, reason: 'PLAN_IN_CONFLICT', detail: 'clashes with lunch', sharedMutation: true, impact: null, experienceId: null };
@@ -111,6 +131,14 @@ describe('TRIP-F21 TripReplanCard', () => {
     const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
     expect((await findByTestId('trip-pulse-counts')).props.children.join('')).toMatch(/^2 signals that matter to this trip; 1 filtered out\./);
     expect(getByTestId('trip-pulse-unread').props.children.join('')).toMatch(/transit/);
+  });
+
+  it.each([['Pacific/Kiritimati', '05:30'], ['Pacific/Pago_Pago', '04:30']])('a replan for a trip in %s shows the slot there', async (timezone, shown) => {
+    serve((m, p) => (m === 'GET' && p.endsWith('/pulse') ? PULSE : m === 'POST' && p.endsWith('/replan') ? { ...REPLAN(), body: { ...REPLAN().body, timezone } } : undefined));
+    const { findByTestId, getByText } = await render(<TripReplanCard tripId={TRIP} />);
+    fireEvent.press(await findByTestId('trip-replan'));
+    await findByTestId('trip-replan-diff');
+    expect(getByText(`Move Museum → ${shown}`)).toBeTruthy();
   });
 
   it('replan shows a diff and changes nothing; simulate and impact read one change; proposals are sent only when asked', async () => {

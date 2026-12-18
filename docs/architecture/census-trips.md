@@ -4693,12 +4693,12 @@ production baseline through the chain: 39 database tests, 0 skipped.
   ones that name a canonical place; goals, accepted members, the viewer's
   position as origin when the window has none. A current canonical place review can supply dated
   opening intervals. A venue-bound candidate remains UNCERTAIN without coverage
-  (`domain/trips/projections/TripOpportunityProjection.ts:379#trip_opportunity_place_reviews`). Compiled per
+  (`domain/trips/projections/TripOpportunityProjection.ts:374#trip_opportunity_place_reviews`). Compiled per
   open window, current-or-next first; the first window's portfolio is
   ledgered as `opportunity_portfolio` and diffed against the last one
   (`domain/trips/projections/TripOpportunityProjection.ts:203#async function readPreviousPortfolio`). Under
   AT_RISK / SAFETY_EVENT the executable list is served empty with the
-  suppression named (`domain/trips/projections/TripOpportunityProjection.ts:435#suppressed`).
+  suppression named (`domain/trips/projections/TripOpportunityProjection.ts:424#suppressed`).
   Served at `GET /trips/:id/opportunities`
   (`server/trips/readRoutes/tripProjections.ts:405#/trips/:tripId/opportunities"`), to Compass as
   `get_opportunities` — §11.3's "Where next?"
@@ -9628,8 +9628,8 @@ diff; **Simulate** / **Impact** check one change; **Send as proposals** is the o
   `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:151#export async function previewChange(`.
   Projections (freedom windows, opportunities, pulse) go through §19.1's `acceptProjection`: another
   schema or a stale projection is a failure, never a free day.
-- `travel-buddy-standalone/src/features/trips/opportunities/TripFreeTimeCard.tsx:36#export function TripFreeTimeCard(` and
-  `travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:35#export function TripReplanCard(`, mounted after
+- `travel-buddy-standalone/src/features/trips/opportunities/TripFreeTimeCard.tsx:31#export function TripFreeTimeCard(` and
+  `travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:31#export function TripReplanCard(`, mounted after
   the rescue entry (`travel-buddy-standalone/app/trip/[id].tsx:651#<TripFreeTimeCard tripId=`).
 - Options are withheld under a non-NORMAL §17.2 switch, in the server's reading. **Add to plan** is
   ADD_PLAN through the kernel and says "Not added" by name with the kernel off. Replan's first request
@@ -11774,7 +11774,7 @@ Fable pass 2 ACCEPTED TR13, TR15, TR65, TR83, TR88, TR124, TR125, TR127, TR149 a
 **What changed.**
 - Neither projection issues anything from a build. The facts (windows, conflicts, at-risk commitments, the portfolio change) are still computed and served, and each report says by name that nothing was recorded:
   - `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:298#derivedEventsNotIssuedFromARead()`
-  - `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:478#recorded.skipped = READ_PATH_NOT_ISSUED;`
+  - `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:467#recorded.skipped = READ_PATH_NOT_ISSUED;`
   - `artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:100#export const READ_PATH_NOT_ISSUED`
 - The issuers are kept and unit-tested (`recordDerivedEvents`; `recordOpportunityChange`, moved out of the build). Nothing in the tree calls either today.
 - Proved on the replayed chain under production's flags:

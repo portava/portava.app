@@ -206,7 +206,7 @@ router.post("/trips/:tripId/commands", asyncHandler(async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   if (body.correlation_id !== undefined && body.correlation_id !== null && asTripCorrelationId(body.correlation_id) === null) { sendError(res, "invalid_payload", "correlation_id must be a uuid"); return; } const membership = await requireTripMember(sc, tripId, user.id); // census-trips hotfix 2026-10-24: a non-uuid correlation_id is refused at the door
-  if (!membership) { sendError(res, "forbidden", "Not a trip member"); return; } if (type === "CREATE_PROPOSAL" ? await refuseTripActionIfRestricted(res, sc, tripId, user.id, "create_proposal") : !SAFETY_COMMANDS.has(type) && await refuseIfRetainedRecordOnly(res, sc, tripId, user.id)) return; // census-trips §84 / TRV2-08; §85 (R5): a retained-record-only member changes nothing but a safety path
+  if (!membership) { sendError(res, "forbidden", "Not a trip member"); return; } if (type === "CREATE_PROPOSAL" ? await refuseTripActionIfRestricted(res, sc, tripId, user.id, "create_proposal") : !SAFETY_COMMANDS.has(type) && await refuseIfRetainedRecordOnly(res, sc, tripId, user.id)) return; if (type === "ACCEPT_PROPOSAL" && await refuseStaleVenue(res, sc, tripId, payload)) return; // census-trips §84 / TRV2-08; §85 (R5): a retained-record-only member changes nothing but a safety path
 
   const result = await executeTripCommand(sc, {
     commandId: randomUUID(),
@@ -377,3 +377,17 @@ export default router;
 /** census-trips §85 (R5): never refused for a retained-record-only member, nor on an unreadable membership read. */
 const SAFETY_COMMANDS: ReadonlySet<string> = new Set(["DECLARE_DISRUPTION", "RESOLVE_DISRUPTION", "CREATE_MEETING_CHECKPOINT", "CLOSE_MEETING_CHECKPOINT", "SET_MEETING_ARRIVAL"]);
 import { asTripCorrelationId } from "../../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+
+import type { Response } from "express";
+import { checkProposedVenue } from "../../domain/trips/services/ReviewedVenueHours.js";
+
+/** Accepting a replan writes its venue into the plan, so the venue's reviewed hours are read again first (the same rule the opportunity accept route follows). */
+async function refuseStaleVenue(res: Response, sc: any, tripId: string, payload: unknown): Promise<boolean> {
+  const id = (payload as Record<string, unknown> | undefined)?.proposal_id;
+  if (typeof id !== "string" || !UUID_RE.test(id)) return false; // the kernel names a malformed command
+  const check = await checkProposedVenue(sc, tripId, id, Date.now());
+  if (check.ok) return false;
+  if (check.unread) res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "TRIP_PROPOSAL_VENUE_UNREAD", detail: check.detail });
+  else res.status(409).json({ ok: false, error: "conflict", reason: "TRIP_PROPOSAL_VENUE_CHANGED", detail: check.detail });
+  return true;
+}

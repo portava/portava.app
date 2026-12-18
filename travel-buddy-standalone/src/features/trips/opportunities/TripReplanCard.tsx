@@ -22,14 +22,10 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import { failureLine } from '../../live/liveApi.ts';
 import {
   replanToday, simulateChange, previewChange, fetchTripPulse, changeOf, writeLine,
+  tripClock, tripZoneNote,
   type TripRead, type TripWrite, type ReplanView, type ReplanEntry, type TripPulseView,
 } from './tripFreeTime.ts';
 
-function hhmm(iso: string | null | undefined): string {
-  if (!iso) return '?';
-  const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '?';
-}
 const OP_WORDS: Record<string, string> = { move: 'Move', cancel: 'Cancel', add: 'Add', keep: 'Keep' };
 
 export function TripReplanCard({ tripId }: { tripId: string }) {
@@ -118,6 +114,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
       {plan?.ok ? (
         <View testID="trip-replan-diff">
           <Text style={s.detail}>{plan.value.summary}</Text>
+          {tripZoneNote(plan.value.timezone) ? <Text style={s.meta} testID="trip-replan-zone">{tripZoneNote(plan.value.timezone)}</Text> : null}
           <TextInput accessibilityLabel="Alternative service date" placeholder="Compare another date (YYYY-MM-DD)" value={alternateDay} editable={!busy}
             onChangeText={setAlternateDay}/>
           {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>Compare {e.title} on {alternateDay}</Text></Pressable>)}
@@ -125,7 +122,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
           {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">Worked out without: {plan.value.unread.join(', ')} (couldn't be read).</Text> : null}
           {plan.value.entries.map((e, i) => (e.op === 'keep' ? null : (
             <View key={`${e.op}-${e.planId ?? e.experienceId ?? i}`} style={s.entry} testID={`trip-replan-entry-${i}`}>
-              <Text style={s.optTitle}>{OP_WORDS[e.op] ?? e.op} {e.title ?? 'a plan'}{e.to?.startsAt ? ` → ${hhmm(e.to.startsAt)}` : ''}</Text>
+              <Text style={s.optTitle}>{OP_WORDS[e.op] ?? e.op} {e.title ?? 'a plan'}{e.to?.startsAt ? ` → ${tripClock(e.to.startsAt, plan.value.timezone)}` : ''}</Text>
               <Text style={s.meta}>{e.detail}{e.sharedMutation ? ' · the crew decides' : ''}</Text>
               <View style={s.chips}>
                 <Pressable style={s.chip} onPress={() => void check(i, e, 'simulate')} testID={`trip-replan-entry-${i}-simulate`}><Text style={s.chipText}>Simulate</Text></Pressable>

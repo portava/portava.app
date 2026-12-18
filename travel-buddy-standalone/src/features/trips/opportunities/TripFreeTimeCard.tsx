@@ -24,14 +24,9 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import { failureLine } from '../../live/liveApi.ts';
 import {
   fetchFreedomWindows, fetchTripOpportunities, fetchBored, acceptOpportunity, writeLine,
+  tripClock, tripZoneNote,
   type TripRead, type FreedomView, type OpportunitiesView, type BoredView, type TripExperience,
 } from './tripFreeTime.ts';
-
-function hhmm(iso: string | null | undefined): string {
-  if (!iso) return '?';
-  const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '?';
-}
 
 export function TripFreeTimeCard({ tripId }: { tripId: string }) {
   const [pilot,setPilot]=useState<Record<string,string>>({});
@@ -75,6 +70,9 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
 
   if (free?.state === 'off' && opps?.state !== 'ok') return null;
 
+  const zone = (free?.state === 'ok' ? free.value.timezone : null) ?? (bored?.state === 'ok' ? bored.value.timezone : null);
+  const hhmm = (iso: string | null | undefined) => tripClock(iso, zone);
+  const zoneNote = tripZoneNote(zone);
   const byWindow = new Map((opps?.state === 'ok' ? opps.value.windows : []).map((w) => [w.windowId, w]));
 
   const option = (where: string) => (e: TripExperience) => (
@@ -105,6 +103,7 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
           <>
             {free.value.windows.length === 0 ? <Text style={s.detail} testID="trip-free-none">{free.value.reading || 'No free windows on this timeline.'}</Text> : null}
             {free.value.conflicts.length > 0 ? <Text style={s.error} testID="trip-free-conflicts">{free.value.conflicts.length} timing conflict{free.value.conflicts.length === 1 ? '' : 's'} on this trip — free time around them may be wrong.</Text> : null}
+            {zoneNote && free.value.windows.length > 0 ? <Text style={s.meta} testID="trip-free-zone">{zoneNote}</Text> : null}
             {free.value.windows.slice(0, 4).map((w) => {
               const p = byWindow.get(w.id);
               return (
