@@ -97,4 +97,24 @@ LOCAL_DB_URL=$HELDOUT_PG/DISPOSABLE_COPY node --import tsx/esm --test src/test/d
 
 ### Hosted regression verification
 
-The Roam Linux regression workflow runs the 70 previously consumed scenarios twice on separate Ubuntu runners with disposable PostgreSQL clusters. It compares the results against the recorded 65 matches and five known oracle discrepancies and retains the raw failures. The local self-test accepted both recorded batches and rejected 18 mutations. Hosted results are pending. These runs measure repeatability only and cannot count as a fresh independent evaluation.
+The Roam Linux regression workflow runs the 70 previously consumed scenarios twice on separate Ubuntu runners with disposable PostgreSQL clusters. It compares the results against the recorded 65 matches and five known oracle discrepancies and retains the raw failures. The local self-test accepted both recorded batches and rejected 18 mutations. Hosted results for 6b60c992b are below. These runs measure repeatability only and cannot count as a fresh independent evaluation.
+
+### First two Linux replays at 6b60c992b
+
+[Runner one](https://github.com/portava/portava.app/actions/runs/50261949743/job/155022559881) and [runner two](https://github.com/portava/portava.app/actions/runs/50261949743/job/155022559466) used different PostgreSQL cluster identifiers. Each completed 70 journeys and 716 steps. Both recorded the same five known discrepancies (H21, T01, T02, T05, B05). Both failed the stricter raw history check on H39. T05 also differed between Linux runs. The raw fingerprints differed between runners for H35, T05, B09 and B18.
+
+The observer enumerates parties without SQL ordering. Its state fingerprint includes JSON object insertion order. The first hosted artifacts lack step states, so key ordering is a possible explanation only. The next run records state values separately from HTTP replies and compares ordered JSON with structural equality even on a failed replay. A baseline failure still fails the job. Do not revise the frozen expectations from these observations.
+
+### Linux histories at 5f2993f74
+
+The [two Linux replays and comparison](https://github.com/portava/portava.app/actions/runs/50269532185) failed. Both replays recorded 70 consumed journeys and 716 steps on separate PostgreSQL clusters. Each recorded the five known discrepancies H21, T01, T02, T05 and B05. The comparison stopped at H39 before reporting the T06 fingerprint change.
+
+The [original synthetic states](roam/heldout-dec18/baseline-states.json) were extracted from the original run1 traces without any transport replies. Their serialized fingerprints match the frozen first-run.json exactly, H39 at `4d72d2232c7637a6` and T06 at `17e2667d90cdf26e`. Both Linux artifacts differ only in object key order on H39 steps 6–8 and T06 steps 5–12. Running H39 locally with different PostgreSQL scan plans also changed the order of party names without changing the values.
+
+The comparison now checks each artifact against its own fingerprint and the original states against the frozen fingerprints before allowing structural equality for these two cases. It still compares array order and every value. With GITHUB_SHA set to the full run revision, `node regression.mjs --compare roam-linux-one roam-linux-two` passed on the downloaded artifacts. Changing the last remaining seat count and regenerating the artifact fingerprint failed for each case separately. Run `node regression.mjs --self-test` for the fixture checks. This changes the comparison only. It leaves the frozen runner, results and expectations intact.
+
+Both Linux public-card probes independently reproduced [the pre-start refusal](roam/independent-388/README.md#installed-function-probe-at-094e99012). A started outing accepted the request as pending. The future outing reported canRequest but supplied no matching reviewed card and refused the request. The 88 independent inputs remain unscored.
+
+### Follow-up on T04 and T05
+
+[Linux replay one at ca50e8dc2](https://github.com/portava/portava.app/actions/runs/50275821613/job/155069342243) flagged T04 steps 3–6 and T05 steps 3–15. Both artifacts from run 50269532185 independently reproduce the frozen T04 and T05 fingerprints `29c9a877fa928364` and `6cb1933f80749e95`. The new replay has identical values and array order at every step. Only object key order differs. The comparison now uses the synthetic states from the earlier first Linux artifact for these two cases too. The self-test rejects changed seat counts for all four histories. T05 still has its recorded discrepancy. The public-card probe again refused the pre-start request.

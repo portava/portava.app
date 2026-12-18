@@ -363,7 +363,7 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     assert.equal(full.httpStatus, 202, JSON.stringify(full.body));
     await w.deliver(next);
     const fullAgain = await rest();
-    assert.deepEqual([fullAgain.httpStatus, fullAgain.body.refundId, refundsSent().length], [202, full.body.refundId, 2]);
+    assert.deepEqual([fullAgain.httpStatus, fullAgain.body.refundId, fullAgain.body.state, fullAgain.body.replayed, refundsSent().length], [200, full.body.refundId, "succeeded", true, 2]); // settled in full: a final receipt
 
     const noa = await w.buddyBooking(worker, "noa", "ana", { service: 2000 });
     assert.equal((await noa.checkout(worker, 2200)).httpStatus, 201);

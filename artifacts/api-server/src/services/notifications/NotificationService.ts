@@ -272,6 +272,8 @@ export class NotificationService {
       if (opts.since) query = query.gt('created_at', opts.since);
       return query;
     };
+    const graceMs = legacyOffsetGraceMs();
+    if (!before && offset > 0 && graceMs > 0) return this.listOffsetPageWithRetiredRows(opts, limit, offset, graceMs);
     const rows = filtered().order('created_at', { ascending: false }).order('id', { ascending: false });
     if (!before) {
       // Existing offset callers and the first page keep their single read.
@@ -294,6 +296,55 @@ export class NotificationService {
     if (full.error || full.count == null) throw new Error('Notification count unavailable');
     const data = tail.data ?? [];
     return { notifications: data.slice(0, limit).map(rowToDto), total: full.count, hasMore: data.length > limit };
+  }
+
+  /**
+   * A later OFFSET page for a client that cannot send a cursor (mobile builds
+   * before the cursor walk count `offset += limit` and stop at `offset >= total`).
+   * A row that left the inbox after such a walk began moves every older row up
+   * one place, so the next offset steps over a notice the person never saw.
+   *
+   * Only when NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS is set: rows dismissed,
+   * expired or (for an unread list) read inside that many seconds keep their
+   * PLACE in the ordering this page is cut from, and are left out of the answer.
+   * The places before the offset are then the ones the client already counted.
+   * `total` on these pages counts those retired places too, because the client
+   * stops at `offset >= total`; a page can be shorter than `limit`, or empty.
+   * A row that is gone from the table (the expiry sweep) holds no place, and a
+   * walk slower than the window is not protected. First pages and cursor pages
+   * never come here.
+   *
+   * The server cannot tell when an offset walk began, so a row retired inside
+   * the window BEFORE the walk's first page holds a place too. Later pages then
+   * start that many rows early and repeat rows the client already has (it
+   * merges by id). If such a row ages out of the window between two pages of
+   * one walk, the places move up and that walk skips one row: rarer than the
+   * skip this closes, but not zero. A minimum client version is the full fix.
+   */
+  private async listOffsetPageWithRetiredRows(
+    opts: ListNotificationsOptions, limit: number, offset: number, graceMs: number,
+  ): Promise<{ notifications: NotificationRow[]; total: number; hasMore: boolean }> {
+    const nowMs = Date.now();
+    const cutoff = new Date(nowMs - graceMs).toISOString();
+    let query = this.db.from('notifications')
+      .select('*', { count: 'exact' })
+      .eq('user_id', opts.userId)
+      .or(`dismissed_at.is.null,dismissed_at.gt.${cutoff}`)
+      .or(`expires_at.is.null,expires_at.gt.${cutoff}`);
+    if (opts.category) query = query.eq('category', opts.category);
+    if (opts.priority) query = query.eq('priority', opts.priority);
+    if (opts.unreadOnly) query = query.or(`read_at.is.null,read_at.gt.${cutoff}`);
+    if (opts.since) query = query.gt('created_at', opts.since);
+    const { data, error, count } = await query
+      .order('created_at', { ascending: false }).order('id', { ascending: false })
+      .range(offset, offset + limit - 1);
+    if (error) throw new Error(error.message);
+    if (count == null) throw new Error('Notification count unavailable');
+    const placed = data ?? [];
+    const notifications = placed.filter((r: any) => r.dismissed_at == null
+      && (r.expires_at == null || Date.parse(r.expires_at) > nowMs)
+      && (!opts.unreadOnly || r.read_at == null)).map(rowToDto);
+    return { notifications, total: count, hasMore: notifications.length > 0 && offset + placed.length < count };
   }
 
   async getUnreadCount(userId: string): Promise<number> {
@@ -429,4 +480,14 @@ async function insertUnlessDuplicate(db: SupabaseClient, row: Record<string, unk
     return { kind: 'written', data: out.row ?? null, error: null, queued: !!dispatch };
   }
   return { kind: 'written', data: null, error: new Error('guarded insert: unrecognised answer') };
+}
+
+/**
+ * NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: how long a retired row keeps its
+ * place for offset walkers (listOffsetPageWithRetiredRows). Unset, zero or
+ * unreadable means OFF, which is today's behaviour. Capped at one hour.
+ */
+export function legacyOffsetGraceMs(env: Record<string, string | undefined> = process.env): number {
+  const seconds = Number(env['NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS']);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) * 1000 : 0;
 }

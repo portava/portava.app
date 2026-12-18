@@ -166,6 +166,10 @@ export function createMemoryStore(): MemoryStore {
     }),
     listUnpaidSucceededPayments: (partyId) => r("listUnpaidSucceededPayments", () =>
       clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed")))),
+    releasePayoutPayments: (payoutId, updatedAt) => w("releasePayoutPayments", () => {
+      for (const [id, p] of payments) if (p.payoutId === payoutId) payments.set(id, { ...p, payoutId: null, updatedAt });
+      return ok;
+    }),
     listPaymentsForPayout: (payoutId) => r("listPaymentsForPayout", () => clone([...payments.values()].filter((p) => p.payoutId === payoutId))),
 
     insertRefund: (rec) => w("insertRefund", () => {
@@ -196,6 +200,7 @@ export function createMemoryStore(): MemoryStore {
       if (!x) return { ok: false, conflict: false, detail: "no payout" };
       if (!from.includes(x.state)) return { ok: false, conflict: true, detail: `state is ${x.state}` };
       if (expect && x.failureCode !== expect.failureCode) return { ok: false, conflict: true, detail: `marker is ${x.failureCode}` };
+      if (expect?.updatedAt !== undefined && x.updatedAt !== expect.updatedAt) return { ok: false, conflict: true, detail: `updated at ${x.updatedAt}` };
       payouts.set(id, { ...x, ...clone(patch) });
       return ok;
     }),
@@ -239,6 +244,7 @@ export function createMemoryLedger(): MemoryLedger {
       }
       return n;
     },
+    booked: async (key) => available ? { ok: true, value: postings.has(key) } : { ok: false },
     async post(p): Promise<LedgerPostResult> {
       if (!available) return { ok: false, reason: "ledger_unavailable", detail: "ledger off (test)" };
       if (p.entries.length < 2 || p.entries.some((e) => e.amountMinor === 0 || !Number.isSafeInteger(e.amountMinor))) return { ok: false, reason: "rejected", detail: "a posting needs ≥2 non-zero integer entries" };

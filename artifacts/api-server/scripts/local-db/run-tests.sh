@@ -22,7 +22,7 @@ FIRST="src/test/db/postconditionAmendments.db.test.ts"
 FILES=$(ls src/test/db/*.db.test.ts | grep -vxF "$FIRST" | tr '\n' ' ')
 # These contracts run only on a migrated database. Refuse a green run if
 # discovery loses a suite, even when all other files in the directory pass.
-REQUIRED_DB_SUITES="src/test/db/rabAppointmentBridge.db.test.ts src/test/db/discoveryVisibleServe.db.test.ts src/test/db/tripContinuity.db.test.ts src/test/db/tripContinuity.http.db.test.ts src/test/db/tripInviteResponse.db.test.ts src/test/db/tripReusableOuting.db.test.ts src/test/db/layoverStoredCohortRoundTrip.db.test.ts src/test/db/rabReviewReleaseEffects.db.test.ts src/test/db/stampNonRepeatableOnce.db.test.ts src/test/db/rabPassportServiceReviewsParity.db.test.ts src/test/db/buddyReviewedRefund.db.test.ts src/test/db/moneyPathBoundaries.db.test.ts src/test/db/paidDayRecovery.db.test.ts src/test/db/paidDayViews.db.test.ts src/test/db/rabRefundPayoutClaims.db.test.ts src/test/db/trailCompetingFunds.db.test.ts src/test/db/trailFareRollbackReceipt.db.test.ts src/test/db/trailFreshFundingEvidence.db.test.ts src/test/db/trailPaidChangeTerms.db.test.ts src/test/db/trailPaidInterruptions.db.test.ts src/test/db/trailPaidReconciliation.db.test.ts src/test/db/trailPaidReplacement.db.test.ts src/test/db/trailPartyFundingMix.db.test.ts src/test/db/trailWithdrawalFence.db.test.ts"
+REQUIRED_DB_SUITES="src/test/db/rabAppointmentBridge.db.test.ts src/test/db/discoveryVisibleServe.db.test.ts src/test/db/tripContinuity.db.test.ts src/test/db/tripContinuity.http.db.test.ts src/test/db/tripInviteResponse.db.test.ts src/test/db/tripReusableOuting.db.test.ts src/test/db/layoverStoredCohortRoundTrip.db.test.ts src/test/db/rabReviewReleaseEffects.db.test.ts src/test/db/stampNonRepeatableOnce.db.test.ts src/test/db/rabPassportServiceReviewsParity.db.test.ts src/test/db/buddyReviewedRefund.db.test.ts src/test/db/moneyPathBoundaries.db.test.ts src/test/db/paidDayRecovery.db.test.ts src/test/db/paidDayViews.db.test.ts src/test/db/rabRefundPayoutClaims.db.test.ts src/test/db/trailCompetingFunds.db.test.ts src/test/db/trailFareRollbackReceipt.db.test.ts src/test/db/trailFreshFundingEvidence.db.test.ts src/test/db/trailPaidChangeTerms.db.test.ts src/test/db/trailPaidInterruptions.db.test.ts src/test/db/trailPaidReconciliation.db.test.ts src/test/db/trailPaidReplacement.db.test.ts src/test/db/trailPartyFundingMix.db.test.ts src/test/db/trailWithdrawalFence.db.test.ts src/test/db/trailMixedNative.db.test.ts src/test/db/trailMixedNativeConfirmedGeneration.db.test.ts src/test/db/trailRetiredReplacement.db.test.ts src/test/db/accountDeletionInterruption.db.test.ts src/test/db/accountDeletionTargetCheck.db.test.ts src/test/db/bookingOwnerBuddy.db.test.ts src/test/db/bookingOwnerLegacyGrants.db.test.ts src/test/db/bookingOwnerRelease.db.test.ts src/test/db/bookingOwnerRoam.db.test.ts src/test/db/notificationCutover.db.test.ts src/test/db/rabLostDisputeReconciliation.db.test.ts src/test/db/rabPayoutReceipts.db.test.ts"
 for suite in $REQUIRED_DB_SUITES; do
   case " $FILES " in
     *" $suite "*) ;;
@@ -96,3 +96,11 @@ echo "local-db tests: pass=${pass:-?} fail=${fail:-?} skipped=${skip:-?} (exit f
 [ "$rc" = "0" ] || exit "$rc"
 [ "${skip:-1}" = "0" ] || { echo "::error::local-db: ${skip:-?} test(s) skipped — a skipped database test verified nothing" >&2; exit 1; }
 [ "${pass:-0}" -gt 0 ] || { echo "::error::local-db: no test passed" >&2; exit 1; }
+
+# Node counts skipped tests but a skipped describe() can report zero skips.
+# Inspect TAP result lines in both runs, including nested suites.
+awk '/^[[:space:]]*(not )?ok [0-9]+ .* # SKIP([[:space:]]|$)/ { skipped=1 }
+     END { exit skipped ? 1 : 0 }' "$OUT_FIRST" "$OUT" || {
+  echo "::error::local-db: skipped TAP result in database tests" >&2
+  exit 1
+}

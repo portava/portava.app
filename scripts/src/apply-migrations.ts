@@ -1092,6 +1092,20 @@ export interface LedgerRow {
   applied_by: string;
 }
 
+// Both hybrid histories on PostgreSQL 16 and 17 showed that 4383 would
+// undo these four explicit service-role revocations. An unproven receipt also
+// needs review. Numeric prefixes alone are ambiguous between the two branches.
+export function serviceGrantConflicts(pending: readonly string[], ledger: readonly Pick<LedgerRow, "filename">[]): string[] {
+  if (!pending.includes("4383_restore_service_grants.sql")) return [];
+  const history = new Set([...pending, ...ledger.map(row => row.filename)]);
+  return [
+    "4053_trail_audit_minimization.sql",
+    "4059_discovery_request_event_retention.sql",
+    "4075_discovery_shadow_event_retention.sql",
+    "4076_creator_booking_rate_publication.sql",
+  ].filter(filename => history.has(filename));
+}
+
 /** A real sha256, as opposed to 2254's `'backfill'` sentinel. */
 export const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
@@ -1696,6 +1710,20 @@ async function main(): Promise<never> {
     console.log("");
     console.log(formatDryRun(plan, classify));
     console.log("");
+  }
+
+  // Keep the full dry-run inventory available, but stop before any pending
+  // migration or skip receipt can be written in a conflicting history.
+  const conflicts = serviceGrantConflicts(plan.pending, ledger);
+  if (conflicts.length) {
+    console.error(
+      "::error::apply-migrations: 4383 would restore direct privileges withdrawn by " +
+      conflicts.join(", ") + ". Reconcile the access policy and migration history before applying this batch. See docs/qualification/ci-ledger-dec18.md.",
+    );
+    process.exit(1);
+  }
+
+  if (dryRun) {
     const refusals = plan.pending.filter((f) => classify(f).kind === "refuse");
     if (refusals.length > 0) {
       console.error(

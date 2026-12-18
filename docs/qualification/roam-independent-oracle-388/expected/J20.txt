@@ -1,0 +1,20 @@
+J20  Request and decision deadlines are exclusive
+scoring: scored   tags: expiry-boundary, receipt   requirements: R-02, R-01, R-18
+
+   1. t=88  C request @O1 party=1 checkpoint=1 [intent c1]
+      -> ok | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [C] waitlist [] | C:1:pending
+   2. t=89  A request @O1 party=1 checkpoint=1 [intent a1]
+      -> ok | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [C, A] waitlist [] | C:1:pending A:1:pending
+   3. t=90  B request @O1 party=1 checkpoint=1 [intent b1]
+      -> rejected:closed | none | next none
+      O1 upcoming/closed rev 1 seats 0/4 free 4 | pending [C, A] waitlist [] | C:1:pending A:1:pending
+   4. t=94  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 1
+      O1 upcoming/closed rev 1 seats 1/4 free 3 | pending [C] waitlist [] | C:1:pending A:1:approved(1 seats)
+      calendar A@O1:confirmed
+   5. t=95  host approve @O1 target="C" [intent h2]
+      -> rejected:closed | pending for 1
+      O1 upcoming/closed rev 1 seats 1/4 free 3 | pending [C] waitlist [] | C:1:pending A:1:approved(1 seats)
+      calendar A@O1:confirmed

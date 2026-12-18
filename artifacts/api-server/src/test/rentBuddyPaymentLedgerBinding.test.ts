@@ -85,6 +85,15 @@ describe("LB — the planner's postings as 3822 payloads", () => {
     assert.equal(post["external_ref"], "fake_pi_000001");
   });
 
+  it("LB1 an account lookup that timed out or met a lock is not the ledger's refusal: nobody asked it to post", async () => {
+    const [p] = planPaymentPostings(payment(), zero, { ...zero, capturedMinor: 5400, feeCollectedMinor: 800 }, "2026-08-10T12:00:00.000Z");
+    for (const code of ["57014", "40P01"]) {
+      const { sc, calls } = recorder({ ensureError: { code, message: "scripted" } });
+      const r = await paymentLedgerAdapterWith(sc, lookups("acct:payable")).post(p!);
+      assert.deepEqual([r.ok, !r.ok && r.reason, calls.some((c) => c.fn === "payment_post_transaction")], [false, "ledger_unavailable", false], code);
+    }
+  });
+
   it("LB2 no person in any text the ledger stores: no profile id, no party id in scope / key / cause / subject", async () => {
     const { sc, calls } = recorder();
     const port = paymentLedgerAdapterWith(sc, lookups(null)); // first posting for this buddy: the account is ensured by profile

@@ -70,3 +70,93 @@ Claude ac16bfdc2 and the parallel Android repair were reconciled at 141f23d6f. T
 The [e124fac18 API run](https://github.com/portava/portava.app/actions/runs/50255163481/job/155000161804) named 14 failing files. All 272 checks in those files passed locally at fa23ec130 after classifying unreadable Safe Return status without provider text. The separate Safe Return and error-binding run passed 72 checks. These are focused reruns.
 
 The [push database job](https://github.com/portava/portava.app/actions/runs/50255163481/job/155000161584) passed 44 initial checks. The first four Buddy refund cases failed during setup before reaching refund assertions. An open session blocked CREATE DATABASE TEMPLATE for over eight minutes per case. The [PR job](https://github.com/portava/portava.app/actions/runs/50255174999/job/155000502312) reported the same four cases before timeout. The CI fixture now moves the disabled scheduler to postgres after replay, checks cluster identity and probes a clone before starting the suite. The original migration registration, zero-skip requirement and four-way file selection remain. The SQL job pin changed only for the disposable container ID. All 121 registration tests passed. Mocked container and native-cluster paths passed and eight invalid cases were refused. Verify actual clone behavior on GitHub.
+
+### Candidate through c95e9da85
+
+Notification commits 469558dd8 and 43e87f3db add mixed-version fixtures and refuse rollback of 4362 with pending, unconfirmed or active sends. The optional legacy offset grace period defaults to zero. The focused local run passed 278 checks including registration and census checks. The new database suite still needs a hosted run. Real mixed-client delivery and rollback under traffic remain open.
+
+Crosswalk through 9c2835c2d matched all 236 migration checksums against Git (53 from PR 827 and 183 from the candidate). The [PostgreSQL 16 and 17 replay](https://github.com/portava/portava.app/actions/runs/50261446962) exposed four privilege withdrawals reversed by 4383. The CLI guard at 66190ef4e passed 53 focused checks. Keep 4383 on hold for affected histories. The [shared audit](https://github.com/portava/portava.app/actions/runs/50261960904) still reports 65 pending migrations, 53 extra ledger entries and 188 missing claims across 56 files. No shared database changes were made.
+
+### Mixed API continuation and hosted checks
+
+At c98066ebf an offset walk started on an older API can continue after an entirely retired middle page on the newer API. The fixture reproduced a premature null cursor before the fix. It now verifies omission of the cursor on the empty middle page, an accessible last row and a terminal null cursor. All 45 notification and census canonical-form tests passed and the committed tree passed census freshness. This is a simulated PostgREST response. The grace period remains off by default.
+
+The [credentialed checks on 6b60c992b](https://github.com/portava/portava.app/actions/runs/50261960904/job/155026800237) failed write-path columns, missing live columns (15 across 10 tables) and the authorization contract. The live authenticated post_media role has no INSERT columns and can update only alt_text and caption. Resolve the intended contract before changing grants.
+
+### Independent Roam package (roadmap 388)
+
+Integrated e2b7985b1 unchanged at 8d040e8eb. Manifest SHA-256 d7248d08cf571f6c59743e7fb135c50b272a01a1a6cd47ed360444c3472044d0. Independent shasum verification matched 160 files. The package verifier regenerated 138 identical files. The self-test passed with the locked offline dependencies and detected a planted model defect. This verifies only the evaluation tools. No product results have been collected. Commit the adapter and mapping before first execution and preserve this package as frozen input.
+
+### Booking owners and payout recovery through db69441b7
+
+Integrated [booking recovery](booking-recovery/README.md) at 377d9f67b and [payout receipts](rc-dispute-receipts/README.md) at 7f78cb6aa. The booking branch reports 35 local database cases across three suites. Hosted verification of those suites and both new payout suites on the combined tree remains open. Registration currently accounts for 2,541 files, with 2,508 registered and 33 existing allowlisted omissions. All 13 census freshness checks, eight acknowledgement tests and the documentation citation check passed locally.
+
+Two additional payout cases failed before d31ff218a. A simulated worker paused during the dispatch marker write and made a provider call at the 23-hour cutoff or after a clock reversal. The worker now checks the original marker age immediately before dispatch and leaves an uncertain payout reserved for reconciliation. Both cases then made zero calls. All 218 focused payment checks passed using fake dependencies. No live provider, deployment or grant change was involved. The funding decision for an unbooked payout after dispute loss remains open.
+
+### PostgreSQL 16 local replay at 094e99012
+
+The first isolated runtime included vector. Migration 3982 then applied and the stale exception check stopped the run. A second clean database using the CI extension set restored 388 baseline tables and applied 799 of 802 migrations. The existing exceptions were 2490 (MAINTAIN), 2970 (missing stamp definitions) and 3982 (vector). None applied on retry. No exception file was changed.
+
+The three bookingOwner suites, notificationCutover, rabLostDisputeReconciliation and rabPayoutReceipts passed 83/83 with no skips. The local gateway was PostgREST 16.6. Hosted CI uses 16.8. The first run required terminating the test gateway after the final notification assertion. After bounding shutdown, all 23 notification tests completed unattended in 8.1 seconds.
+
+The tests reproduce unresolved behavior. A sign-out that never reached the server left both addresses eligible. Two successful Expo registrations left one address. Losing a provider reply after acceptance resulted in two deliveries. An old writer arriving last or a request reaching an unguarded writer after rollback can still duplicate a notice. A passing reproduction does not clear rollout.
+
+### Interrupted deletion and reusable database recovery
+
+Claude df58b37ca was integrated at 7b0f09d58. The package conflict was resolved by retaining the complete candidate test command and adding accountDeletionReconciliation.test.ts. All 246 focused Node tests passed. A first local database run passed the 44 interruption assertions but failed teardown. The scheduler had moved to postgres, so pg_restore could not recreate pg_cron in portava_local. Four subsequent target checks failed on missing tables.
+
+The original checksum-verified snapshot was restored with the scheduler temporarily pointed at the isolated template and job execution disabled. The fix at 599240bd retains the disabled extension during fixture reset and clears its dumped data before restoration. With the launcher back on postgres, all 52 tests across accountDeletionInterruption, accountDeletionTargetCheck and layoverHarnessIsolation passed without skips. The hourly monitor registration survived. No shared target was checked or changed. Release of an abandoned worker claim in these tests is synthetic. Production release authority remains undecided.
+
+At c892726c3 the notification test child accepts only local gateway and sink origins, refuses redirects and receives no inherited project credentials. All 23 notification tests passed again. The guard checker accounted for 194 files including this explicitly isolated test helper. Crosswalk integration at dfeeecb55 retained both the per-process exit records and the file inventory. All nine comparison tests passed.
+
+## Combined checks after the six published assignments
+
+At ff9cfd89e the erasure worker stops before another vendor send when journal rows conflict. The focused Node run passed 247 checks. On the disposable PostgreSQL 16 replay, all 83 checks in five suites passed with zero skips (48 deletion and 35 booking). The [booking evidence](booking-recovery/README.md) separates the two executable coordinators from confirmation readers. The legacy grant exercise demonstrates both the risk of leaving an ambiguous grant in place and the effect of fencing it. It does not establish which grants on the target were continuously authorized. Contract reactivation, stranded Buddy holds and queued Roam expiry remain unresolved.
+
+At 67df2c788 the migration comparison covers eight orders including both new proposals. All nine comparison checks passed. These checks validate the comparison and preserve the reported migration failures. At 278cd716d the booking fixture worker accepts just the principal it uses. The test compiler returned to its existing 859 diagnostics with no increase to the baseline. Production typechecking passed again at c1e4c23da.
+
+Both GitHub API runs on 6b60c992b (155023145567 and 155024088788) reported 44,801 passes, one citation failure and 11 skips each. The candidate repairs the citation references. The 11 checks in trailMixedNative, trailMixedNativeConfirmedGeneration and trailRetiredReplacement all passed against disposable PostgreSQL. At c1e4c23da their files are mandatory in the zero-skip SQL job and removed from the database-free command. Registration still covers 2,511 of 2,544 files (2,451 in the package command and 60 separately required, with 33 existing exclusions). All 188 registration, citation and census acknowledgment checks passed with zero skips. All 13 census freshness checks passed. Hosted confirmation on the combined candidate remains outstanding.
+
+## Candidate before the next hosted run
+
+At f71661405 the SQL runner checks TAP result lines as well as the summary. A skipped Node suite can report zero skipped tests. The regression covers top-level and nested skips. Eight recovery files are required by name. Moving notificationCutover to the PostgreSQL job leaves 2,450 package files and 61 separately required files. All 189 focused tests passed. The 859 existing test diagnostics remained within the per-file baseline.
+
+The crosswalk follow-up 0d7dd44cb passed nine comparison tests. The generated read-only verifier returned STOP and exit 3 against a disposable clone with 382 historical receipts and no receipts for either newer history. It found 124 unexpected triggers and 12 function discrepancies. This clone exercises the refusal path and cannot establish the state of the shared database. Notification readiness follow-up 9099147d0 required removing a duplicate worker guard declaration and refreshing two census acknowledgments at 356139b4b. Guard coverage, census freshness, citation tests and test typechecking passed after integration. The erasure follow-up 5f5776165 matched ff9cfd89e by patch ID and its merge left the tree unchanged.
+
+Hosted SQL job 155023145751 on 6b60c992b failed in the airport curation fixture when pg_restore attempted to recreate pg_cron outside its configured database. Subsequent checks saw an incomplete schema. The job ended cancelled. Its replacement must verify the retained extension fix at 599240bde. Android job 155035487317 passed six instrumentation tests and the app entry launch, then failed the bridge-to-Storage step on that older commit. Neither result qualifies the combined candidate.
+
+### Android cancellation observation
+
+The device artifact for job 155035487317 records five of six Storage passes. The notification cancellation reached JavaScript. After Home another 3,915,776 bytes arrived before HTTP 200 and all 4,194,304 bytes matched on retrieval. The JavaScript cancellation case observed a rejected upload and a persisted cancellation but could not confirm an interrupted incoming request within five seconds. Its old error message incorrectly asserted completion. The driver now waits for a partial request before cancellation, distinguishes complete bodies from client disconnects and allows buffered bytes to drain. A local socket exercise distinguished an interrupted 65,442-byte transfer from a complete 131,072-byte control. Mobile typechecking and import checks passed. Require the emulator result before enabling uploads.
+
+## All seven assignment branches
+
+The capture fence at 8dda17b4c and the drain and rollback procedure at 2fdb84388 are integrated. Booking follow-up 7e8a2b4ad adds a third executable owner, the assisted-offer ticket release, to the original Roam and Buddy inventory. The new suite is mandatory. The registered inventory is now 2,512 of 2,545 files, with 33 existing exclusions. All 130 registration and census tests passed. A separate run of the capability registry, document citations and event reads passed 340 tests with no skips.
+
+On fresh PostgreSQL 16, 800 migrations applied with the three previously recorded replay exceptions. Both I7 cases passed. Withdrawing before a capture claim prevented collection. A worker stalled after claiming could still collect the synthetic USD 12.00, but the payer was never told the payment had been withdrawn. I8 preserved the successful booking and its receipt when the other owner failed. On mobile, 7cf49db14 distinguishes a successful privacy withdrawal from a pending charge. All 41 review component tests and mobile typechecking passed.
+
+Before d2a0049f1, removing the required payment owner made preflight print STOP and then ready with exit 0. The repaired check exits 3. The installation rehearsal refused the missing owner and missing service execution grant, accepted the repaired state, refused a second installation and a second rollback, and allowed reinstallation. Only the retained timestamp column and comment survived the schema round trip. No target deployment, live settlement, or dispatcher drain was performed.
+
+### Booking recovery and charge retries
+
+At 0235c362f, all 55 booking owner cases passed without skips against the PostgreSQL 16 release replay through 4385. They cover 20 Roam cases, 18 Buddy cases, 12 assisted releases and five legacy grant cases. See [booking recovery](booking-recovery/README.md#decisions-not-taken-here) for behaviors these tests deliberately preserve.
+
+Three synthetic cases exposed new attempts after contradictory payment records or confirmation while another capture was visible. At 17bb5c3d4, all 198 cases passed with `node --import tsx/esm --test src/test/rentBuddyPaymentSlice.test.ts` in the API package. Production typechecking passed and test diagnostics stayed at the baseline of 859 across 112 files. Direct database writes and a capture arriving after the read still require separate treatment.
+
+All 14 refund and payout races passed on the same schema at a1327fca5 with `node --import tsx/esm --test src/test/db/rabRefundPayoutClaims.db.test.ts`. Repeating a settled full refund returned the original successful receipt with a replay marker and made no further request to the synthetic processor. The 68 interruption and withdrawal cases also passed with no skips, including the negative controls without 4385.
+
+### Recovery after interruption and migration checks
+
+The PostgreSQL 16 shard 4 run started at 057a79e07 on the chain before 4385. Its 44 initial and 626 remaining tests passed with no skips. A shell script changed during execution, causing a command error and a repeat of the 626 tests. Only one run of those cases is counted here. This result does not qualify the final migration chain.
+
+At 28d5ca9c7 an interrupted airport test left its disposable database under a snapshot recovery marker. The next run refused to overwrite it. The existing lease restored the original dump after checking its checksum and cluster identity. With that state restored, running `node --import tsx/esm --test --test-concurrency=1 src/test/db/{airportCurationWorkflow,notificationCutover}.db.test.ts` from the API package passed all 44 tests without skips. The notification rollback case still reproduces duplicate delivery when new requests can arrive after the drain check.
+
+The verifier regenerated from local release, PR 827 and shared CI snapshots matched the committed SQL byte for byte. The earlier verifier reported 4385 as unknown even though the replay completed. The replay now rejects that mismatch. All 11 tests in `node --test docs/qualification/migration-crosswalk-dec18/*.test.mjs` passed. The planner checked five ledger states. On the shared CI fixture, omitting 4383 left 65 of 66 pending files and removed the four conflicting grants from the plan. This was a simulation. No override was installed.
+
+### Dispute receipts and recovery through 4385
+
+The merge at 33b3b78be included Claude's payout settlement and dispute changes through a94001f9f. The focused API and documentation run passed 446 tests. The API type check passed. The test type check matched the existing 859 diagnostics in 112 files, including after the paid-day fixture correction.
+
+All 106 database cases passed on a clean PostgreSQL 16 release replay through 4385. On a populated PostgreSQL 16 replay, 105 of 106 database tests passed on the first attempt. E4 read an unrelated payout from an earlier plan. At 1f0ff93d5 it follows the payout it created and checks that all unrelated payouts stay unchanged. All 11 paid-day cases then passed on the populated replay. The shared CI rehearsal with the revised 4344 and 4347 rollback scripts reproduced the committed rollback CSV exactly. All 58 available scripts ran. Eight were absent and 268 catalog differences remained. Only the backup restore matched all 25,505 facts, 35 populated tables and 1,072 receipts.
+
+Keep the receipt proposal out of deployed migrations. Actual provider reconciliation, dispatcher drain, target recovery and the choice of payout clock across release lines remain open.

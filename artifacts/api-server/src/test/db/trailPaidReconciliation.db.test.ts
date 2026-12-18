@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
+import { pause } from "../helpers/disputeFixture.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
 const NOTHING_OWED = { found: 0, posted: 0, replayed: 0, refused: {}, held: [] };
@@ -68,6 +69,30 @@ describe("reconciling a replaced booking", { skip: !HAVE_DB }, () => {
       w.evidence(`D1-${outcome}`, await w.books());
     });
   }
+
+  it("D4 a confirmed booking nobody replaced, lost to a dispute: its charge comes back once and its confirmation stays as it was", async () => {
+    const worker = await w.worker();
+    const museum = await w.day("Museum", { currency: "USD", hour: 1, budget: 5000, crew: ["ana", "ben"] });
+    const offer = await museum.offer({ shares: { ana: 1000 } });
+    await offer.share(); await offer.agree(); offer.confirm("original");
+    const fare = await w.buy(worker, offer, "ana");
+    const { journal: _, ...confirmed } = await w.receipts(fare), seat = structuredClone([...w.desk.bookings.values()]);
+    w.processor.control.resolveDispute(await dispute(fare), "lost");
+    const events = pending().map((e) => e.providerEventId), [opened, lost] = w.processor.control.webhooks.deliver();
+    // Two workers hear the loss at once, held until both are at the fare, and the opening comes last.
+    const other = await w.worker();
+    const lock = await pause(w.db, "trail_fare_instructions", fare);
+    const both = Promise.all([worker.call("webhook", lost), other.call("webhook", lost)]);
+    try { await lock.waiting(2); } finally { await lock.resume(); }
+    const replies = await both;
+    assert.ok(replies.every((r) => r.httpStatus === 200 || r.httpStatus === 503), JSON.stringify(replies));
+    assert.equal((await worker.call("webhook", opened)).httpStatus, 200);
+    await again(other, events);
+    assert.deepEqual([await kinds(fare), await w.balances()], [["capture", "chargeback"], { "ana USD": 0 }]);
+    const { journal: __, ...after } = await w.receipts(fare);
+    assert.deepEqual([after, [...w.desk.bookings.values()]], [confirmed, seat], "the instruction, the booking and the carrier's record, row for row");
+    w.evidence("D4-confirmed-then-lost", await w.books());
+  });
 
   it("D2 the loss is recorded and the worker dies before saying so: the next worker books it once", async () => {
     const { first, ...start } = await replaced();

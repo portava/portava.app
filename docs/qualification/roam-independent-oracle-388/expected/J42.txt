@@ -1,0 +1,48 @@
+J42  A meeting moved after the offer was sent makes it stale
+scoring: scored   tags: last-call, meeting-move, changed-consent   requirements: R-13, R-66, R-69
+
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=2 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=170  host lastcall_release @L
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   5. t=170  system lastcall_issue @L
+      -> ok | issued [A] suppressed {}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:valid<176 job queued provider 0
+   6. t=171  host move_meeting @L meet_until=190 [intent m1]
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 2 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:moved<176 job queued provider 0
+   7. t=172  A offer_open @L owner="A"
+      -> ok | offer_state moved
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 2 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:moved<176 job queued provider 0
+   8. t=172  A offer_request @L owner="A" [intent a2]
+      -> rejected:offer_invalid | none | next request | offer_state moved
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 2 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:moved<176 job queued provider 0
+      note: The stale offer cannot file against the moved meeting.
+   9. t=173  A request @L party=2 checkpoint=2 [intent a3]
+      -> ok | pending for 2 | next wait_host
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 2 seats 0/6 free 6 | pending [A] waitlist [] | A:2:pending
+      offers A->L:2:moved<176 job queued provider 0
+      note: Ordinary discovery stays available on the current revision.
