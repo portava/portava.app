@@ -1,0 +1,75 @@
+// Synthetic capability probe, separate from frozen journey execution.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { bookingOwnerWorld } from '../../../../artifacts/api-server/src/test/db/bookingOwnerWorld.ts';
+import { scalar } from '../../../../artifacts/api-server/src/test/db/localDb.ts';
+
+assert.equal(process.env.LOCAL_DB_URL, 'postgresql://postgres@127.0.0.1:54329/portava_local');
+assert.match(process.env.PORTAVA_TEST_CLUSTER_ID ?? '', /^\d+$/);
+assert.equal(scalar('SELECT system_identifier FROM pg_control_system()'), process.env.PORTAVA_TEST_CLUSTER_ID);
+const world = await bookingOwnerWorld('cardprobe');
+const evidence = { revision:process.env.GITHUB_SHA, cases:[] };
+try {
+  const service = await world.session();
+  const { rpc } = service;
+  const { all } = world.root;
+  await all(`INSERT INTO public.feature_flags(flag,enabled) VALUES
+    ('roam_activity_enabled',true),('roam_public_live_plans_enabled',true),
+    ('shared_moments_enabled',true),('external_places_enabled',true),
+    ('live_places_enabled',true),('place_days_enabled',true)
+    ON CONFLICT(flag) DO UPDATE SET enabled=true`);
+  async function person() {
+    const id = randomUUID();
+    const handle = 'probe_' + id.slice(0,8);
+    await all('INSERT INTO auth.users(id,email) VALUES ($1,$2)',[id,id+'@example.invalid']);
+    await all(`INSERT INTO public.profiles(id,handle,name,is_private) VALUES ($1,$2,'Probe',false)
+      ON CONFLICT(id) DO UPDATE SET handle=excluded.handle,is_private=false`,[id,handle]);
+    return {id,handle};
+  }
+  const host = await person(), cohost = await person(), guest = await person();
+  const at = minutes => new Date(Date.now()+minutes*60_000).toISOString();
+  for (const started of [true,false]) {
+    const place = randomUUID(), post = randomUUID(), outing = randomUUID();
+    await all("INSERT INTO public.places(id,name,normalized_name,city,status) VALUES ($1,'Park',$2,'Probe City','active')",[place,'park '+place]);
+    await all('INSERT INTO public.posts(id,author_id,canonical_place_id) VALUES ($1,$2,$3)',[post,host.id,place]);
+    const terms = {meeting:'Gate',activity:'Walk',zone:'UTC',capacity:4,cohosts:[],holdSeconds:360,
+      reconfirmSeconds:600,waitlistEnabled:true,allowLate:true,startsAt:at(started ? -10 : 60),
+      endsAt:at(120),requestUntil:at(40),decisionUntil:at(50),meetUntil:at(80)};
+    const published = await rpc('roam_publish_plan',{actor:host.id,outing,post_key:post,place_key:place,terms});
+    assert.equal(published.outcome,'published');
+    const invite = {id:randomUUID(),checkpoint:1};
+    const invited = await rpc('roam_host_invites',{actor:host.id,outing_id:outing,
+      terms:{...invite,action:'invite',handle:cohost.handle}});
+    assert.equal(invited.state,'pending');
+    assert.equal((await rpc('roam_host_invites',{actor:cohost.id,outing_id:outing,
+      terms:{...invite,action:'accept'}})).state,'accepted');
+    const act = (actor,action,extra={}) => rpc('roam_admission_command',{
+      p_outing:outing,p_actor:actor,p_key:randomUUID(),p_command:{action,checkpoint:1,...extra}});
+    if (started) assert.equal((await act(host.id,'start')).outcome,'started');
+    const view = await rpc('roam_read_admission',{p_outing:outing,p_actor:guest.id});
+    assert.equal(view.started,started);
+    assert.equal(view.canRequest,true);
+    assert.equal(view.remaining,4);
+    const panel = await rpc('roam_ranked_city_panel',{actor:guest.id,city_key:'Probe City',
+      qty:2,place_key:place,prefer_available:false});
+    assert.ok(Array.isArray(panel.cards));
+    const selected = panel.cards.find(c=>c.id===outing && c.party===2 && c.checkpoint===1);
+    const result = await act(guest.id,'request',{party:2,...(selected ? {card:selected.card} : {})});
+    evidence.cases.push({started,canRequest:view.canRequest,matchingCard:Boolean(selected?.card),
+      outcome:result.outcome ?? null,error:result.error ?? null});
+    if (started) {
+      assert.ok(selected?.card,'started control must issue a reviewed card');
+      assert.equal(result.outcome,'pending');
+    }
+  }
+  const future = evidence.cases[1];
+  assert.ok(future.matchingCard && future.outcome === 'pending',
+    'Public pre-start request could not be made through the reviewed city panel');
+} finally {
+  try { await world.close(); }
+  finally {
+    console.log(JSON.stringify(evidence));
+    writeFileSync(process.argv[2],JSON.stringify(evidence,null,2)+'\n');
+  }
+}

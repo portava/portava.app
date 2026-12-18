@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/roam-linux-regression.yml'
       - 'docs/qualification/roam/heldout-dec18/**'
+      - 'docs/qualification/roam/independent-388/**'
+      - 'docs/qualification/roam-independent-oracle-388/**'
 
 permissions:
   contents: read
@@ -39,6 +41,7 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile
       - name: Build a disposable PostgreSQL 16 template
+        id: template
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -72,6 +75,19 @@ jobs:
           set -euo pipefail
           cd artifacts/api-server
           node "$GITHUB_WORKSPACE/$CASES/regression.mjs" "$GITHUB_WORKSPACE/evidence"
+      - name: Verify independent inputs and public card availability on a fresh clone
+        if: ${{ !cancelled() && steps.template.outcome == 'success' }}
+        env:
+          LOCAL_DB_URL: postgresql://postgres@127.0.0.1:54329/portava_local
+        run: |
+          set -euo pipefail
+          probe="$GITHUB_WORKSPACE/docs/qualification/roam/independent-388"
+          node docs/qualification/roam-independent-oracle-388/tools/verify.mjs
+          node --test "$probe"/*.test.mjs
+          node "$probe/preflight.mjs" | tee evidence/independent-inputs.jsonl
+          export PORTAVA_TEST_CLUSTER_ID="$(cat evidence/cluster.txt)"
+          cd artifacts/api-server
+          node --import tsx/esm "$probe/card-probe.mjs" "$GITHUB_WORKSPACE/evidence/public-card-probe.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
