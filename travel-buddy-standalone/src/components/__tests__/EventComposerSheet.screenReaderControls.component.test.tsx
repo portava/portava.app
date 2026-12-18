@@ -159,6 +159,49 @@ describe('Cover removal', () => {
     expectNothingSaved();
   });
 
+  async function reviewAndSave() {
+    for (let i = 0; i < 3; i++) await fireEvent.press(screen.getByText('Next'));
+    await fireEvent.press(screen.getByText('Save changes'));
+  }
+
+  it('sends only the cleared cover fields and retries after a failed save', async () => {
+    const cleared = { ...EVENT, coverUrl: null, coverMediaType: null };
+    mockUpdate.mockResolvedValueOnce({ ok: false, message: 'No connection' })
+      .mockResolvedValueOnce({ ok: true, data: cleared });
+    await mountEdit();
+    await fireEvent.press(button('Remove cover image'));
+    await reviewAndSave();
+    const patch = { coverUrl: null, coverMediaType: null, coverImageWidth: null, coverImageHeight: null };
+    expect(mockUpdate.mock.calls).toEqual([[EVENT.id, patch]]);
+    expect(onUpdated).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Save changes'));
+    expect(mockUpdate.mock.calls).toEqual([[EVENT.id, patch], [EVENT.id, patch]]);
+    expect(onUpdated).toHaveBeenCalledWith(cleared);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the saved image if an attempted replacement fails, including an unsupported photo', async () => {
+    mockUpload.mockResolvedValueOnce({ ok: false, message: 'Storage is full' })
+      .mockResolvedValueOnce({ ok: true, processed: false, url: 'https://cdn.test/unreadable' });
+    await mountEdit();
+    for (const type of ['video', 'image'] as const) {
+      await act(async () => { mockOnResult!(asset(type)); });
+      expect(button('Remove cover image')).toBeTruthy();
+    }
+    await fireEvent.changeText(titleInput(), 'New title');
+    await reviewAndSave();
+    expect(mockUpdate.mock.calls).toEqual([[EVENT.id, { title: 'New title' }]]);
+  });
+
+  it('keeps an unconfirmed removal open when the response still contains the old cover', async () => {
+    await mountEdit();
+    await fireEvent.press(button('Remove cover image'));
+    await reviewAndSave();
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(onUpdated).not.toHaveBeenCalled();
+    expect(screen.getByText(/could not confirm.*cover/i)).toBeTruthy();
+  });
+
   it('offers no removal after a failed upload, and keeps the reason on screen', async () => {
     mockUpload.mockResolvedValueOnce({ ok: false, message: 'Storage is full' });
     await mountCreate();
