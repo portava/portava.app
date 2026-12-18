@@ -290,13 +290,13 @@ export const CAPABILITIES: Readonly<Record<string, CapabilityDefinition>> = Obje
   // return-window column). TELEGRAPH_MEDIA_RETENTION is passed in as that
   // flag's base so the one entry requires both its withdrawal/recovery
   // objects and the v2 column; a separate key would silently replace one.
-  // RENT_BUDDY_LEDGER_ESTIMATE and TRIP_OPERATIONAL_PROJECTIONS are merged the same way.
-  ...v2Capabilities(RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS, TELEGRAPH_MEDIA_RETENTION),
+  // RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS and COMPASS_CONVERSATION_PHASE1 are merged the same way.
+  ...v2Capabilities(RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS, TELEGRAPH_MEDIA_RETENTION, COMPASS_CONVERSATION_PHASE1),
   // Registered because services/ledger/RewardReversal.ts names the flag at its
   // own read site, so scanFlagReads resolves it. The consumer is that same
   // module: it is the only path that reads or writes the reversal column.
   [INTEL_REWARD_REVERSAL.flag]: INTEL_REWARD_REVERSAL,
-  [MEDIA_CANONICAL.flag]: MEDIA_CANONICAL,
+  [MEDIA_CANONICAL.flag]: { ...MEDIA_CANONICAL, requires: { ...MEDIA_CANONICAL.requires, tables: { ...MEDIA_CANONICAL.requires.tables, post_media: { columns: ["deleted_at"] } } } }, // plus 4039's column, which routes/postcards.ts reads and refuses on before any write. The const stays narrow: every canonical writer probes it, and none uses that column.
   // Registered because it has read sites the ratchet can SEE: scanFlagReads
   // resolves four (the isFlagEnabled call in the consumer, plus
   // discoveryTripProjectionGate followed into routes/discoverySearch.ts at both
@@ -318,7 +318,7 @@ export const CAPABILITIES: Readonly<Record<string, CapabilityDefinition>> = Obje
   // Registered because compass/flags.ts and routes/pulse.ts read COMPASS_ENABLED
   // by name, so scanFlagReads resolves it. The consumer is the conversation
   // service, the only module that names 2996's two columns.
-  [COMPASS_CONVERSATION_PHASE1.flag]: COMPASS_CONVERSATION_PHASE1,
+  // Included above with its closure's v2 objects; the service probes only its own entry.
   // NOT registered here, deliberately: MAP_TRIP_PROJECTION_CAPABILITY
   // (lib/mapProjectionTripContract.ts). resolveCapability takes the definition
   // directly, so the Map reader is fully guarded either way.

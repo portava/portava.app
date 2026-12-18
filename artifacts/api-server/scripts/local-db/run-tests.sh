@@ -29,6 +29,13 @@ for suite in $REQUIRED_DB_SUITES; do
     *) echo "::error::local-db: missing required suite $suite" >&2; exit 2 ;;
   esac
 done
+# CI runs this file in several jobs at once, each with its OWN database, because
+# the whole list no longer fits one job's time limit. Within a job the files stay
+# serial (see below). LOCAL_DB_SHARD=k/n picks every n-th file; unset runs them all.
+# shard.sh refuses a malformed or out-of-range value, and an empty share.
+FILES=$(printf '%s\n' $FILES | bash "$HERE/shard.sh" "${LOCAL_DB_SHARD:-1/1}" | tr '\n' ' ')
+[ -n "${FILES// /}" ] || { echo "::error::local-db: no suite selected for shard ${LOCAL_DB_SHARD:-1/1}" >&2; exit 2; }
+echo "local-db shard ${LOCAL_DB_SHARD:-1/1}: $(echo $FILES | wc -w | tr -d ' ') suite files"
 OUT_FIRST="${LOCAL_DB_WORK:-/tmp/portava-local-db-work}/tests-first.tap"
 OUT="${LOCAL_DB_WORK:-/tmp/portava-local-db-work}/tests.tap"
 mkdir -p "$(dirname "$OUT")"

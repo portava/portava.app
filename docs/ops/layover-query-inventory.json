@@ -10238,7 +10238,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "table",
       "method": "from",
       "table": "layover_certified_computations",
@@ -10247,7 +10247,16 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "snapshot_id"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 201,
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10256,16 +10265,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "snapshot_id"
-    },
-    {
-      "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10274,7 +10274,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10283,7 +10283,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10292,7 +10292,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10301,7 +10301,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10310,7 +10310,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10319,7 +10319,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10328,7 +10328,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10337,7 +10337,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10346,7 +10346,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10355,7 +10355,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10364,7 +10364,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10373,7 +10373,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10382,7 +10382,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10391,7 +10391,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10400,7 +10400,7 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "kind": "select",
       "method": "select",
       "table": "layover_certified_computations",
@@ -10408,25 +10408,7 @@
     },
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:281",
-      "kind": "table",
-      "method": "from",
-      "table": "layover_certified_computations",
-      "name": "layover_certified_computations"
-    },
-    {
-      "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:281",
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "snapshot_id"
-    },
-    {
-      "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 304,
+      "line": 305,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -10435,7 +10417,7 @@
     },
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 304,
+      "line": 305,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -10444,7 +10426,7 @@
     },
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 304,
+      "line": 305,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -19662,15 +19644,6 @@
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
       "via": null,
-      "kind": "table",
-      "method": "lt",
-      "table": "layover_certified_computations",
-      "name": "layover_certified_computations"
-    },
-    {
-      "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 201,
-      "via": null,
       "kind": "filter",
       "method": "lt",
       "table": "layover_certified_computations",
@@ -19696,7 +19669,7 @@
     },
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 304,
+      "line": 305,
       "via": null,
       "kind": "filter",
       "method": "in",
@@ -21652,24 +21625,16 @@
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
       "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:228",
+      "via": null,
       "table": "layover_certified_computations",
       "variants": [
+        "snapshot_id",
         "session_id,snapshot_id,engine_version,feasibility_version,input_hash,computed_at,verdict,confidence,buffer_percentile,cutoff_at,hard_return_time,total_buffer_min,usable_minutes,breakdown,reason_codes,rules_applied,inputs,user_id"
       ]
     },
     {
       "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 201,
-      "via": "base() called at src/services/layover/replay/layoverStoredCohort.ts:281",
-      "table": "layover_certified_computations",
-      "variants": [
-        "snapshot_id"
-      ]
-    },
-    {
-      "file": "src/services/layover/replay/layoverStoredCohort.ts",
-      "line": 304,
+      "line": 305,
       "via": null,
       "table": "layover_sessions",
       "variants": [

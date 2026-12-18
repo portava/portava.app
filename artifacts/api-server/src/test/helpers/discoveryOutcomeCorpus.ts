@@ -6,6 +6,7 @@
  *   exposures        lib/discoveryServeLog.logDiscoveryServe (the legacy arm) and
  *                    lib/rankLog.logImpression (the PDE arm), each with its
  *                    per-request row through 3376's door;
+ *   visibility       POST /rank-events/visible (the first-visible stamp a credit needs);
  *   outcomes         POST /rank-events/outcome (funnel update + analytics row);
  *   attention        POST /rank-events/dwell (lib/discoveryDwell.ts).
  *
@@ -39,6 +40,8 @@ export interface CorpusHarness {
   serveLegacy(userId: string, servePoint: number, items: string[]): Promise<string[]>;
   /** PDE-arm serve through rankLog: `scored` ⊆ `served` get exposure rows; the request row counts `served`. */
   servePde(userId: string, servePoint: number, served: string[], scored: string[]): Promise<string[]>;
+  /** The card reached the viewport: POST /rank-events/visible. A save or trip add earns nothing without it. */
+  seen(token: string, itemId: string, rid: string): Promise<number>;
   outcome(token: string, itemId: string, outcome: string, rid?: string): Promise<number>;
   dwell(token: string, itemId: string, rid: string, clientEventId: string, dwell: Array<{ kind: string; ms: number }>): Promise<number>;
 }
@@ -50,7 +53,16 @@ export async function startCorpus(opts: { dwellFlag?: boolean } = {}): Promise<C
       discovery_serve_log_enabled: { enabled: true },
       [DISCOVERY_DWELL_FLAG]: { enabled: opts.dwellFlag !== false },
     },
-    rpc: { increment_distribution_stats: () => ({ data: null, error: null }) },
+    rpc: {
+      increment_distribution_stats: () => ({ data: null, error: null }),
+      // 4297: stamps the first visible time of the caller's own exposure, once, and only for its own load.
+      discovery_note_visible: (a: any) => {
+        const row = db.rankEvents().find((r) => r.recommendation_id === a.token && r.user_id === a.actor && r.item_id === a.item
+          && r.surface === a.surface_name && r.event_type === undefined && (r.session_id ?? null) === a.load_session);
+        if (row) row.first_visible_at ??= new Date().toISOString();
+        return { data: !!row, error: null };
+      },
+    },
   });
   _setTestClient(db.client as any, true);
   _setTestServiceClient(db.client as any);
@@ -96,6 +108,14 @@ export async function startCorpus(opts: { dwellFlag?: boolean } = {}): Promise<C
         engineMode: "pde", modeReason: "cohort",
       }, { servedAt: e.servedAt, servedIds: served });
       return served.map((id, i) => servedRecommendationId(e, i, id));
+    },
+    async seen(token, itemId, rid) {
+      const load = db.rankEvents().find((r) => r.recommendation_id === rid)?.session_id ?? null;
+      const r = await fetch(`${base}/api/rank-events/visible`, {
+        method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ surface: "discovery", item_id: itemId, recommendation_id: rid, session_id: load }),
+      });
+      return r.status;
     },
     async outcome(token, itemId, outcome, rid) {
       const r = await post("/rank-events/outcome", token, { item_id: itemId, surface: "discovery", outcome, ...(rid ? { recommendation_id: rid } : {}) });

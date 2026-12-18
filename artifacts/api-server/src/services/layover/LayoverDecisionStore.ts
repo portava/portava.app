@@ -702,7 +702,7 @@ export async function decisionsInWindow(
   db: SupabaseClient,
   fromIso: string,
   toIso: string,
-): Promise<DecisionRead<{ records: DecisionRecord[]; truncated: boolean }>> {
+): Promise<DecisionRead<{ records: DecisionRecord[]; truncated: boolean }> | { ok: false; reason: "other_version" }> {
   const response = await db
     .from("layover_certified_computations")
     .select(DECISION_COLUMNS, { count: "exact" })
@@ -716,7 +716,7 @@ export async function decisionsInWindow(
     return FAILED;
   }
   const records = window.rows.map((row) => toDecisionRecord(row));
-  if (records.some((r) => r === null)) {
+  if (records.some((r) => r === null)) { if (certifiedElsewhere(window.rows, records)) return { ok: false, reason: "other_version" };
     logger.warn({ fromIso, toIso }, "decision window contains a row that will not replay — refusing the whole window");
     return FAILED;
   }
@@ -907,3 +907,17 @@ function casRefusalOf(err: { code?: string; message?: string }, sessionId: strin
 }
 import { RETURN_SOON_LEAD_MIN } from "../airport/LayoverSafetyEngine.js"; // census-layover §83 L24 (returnPlanRowFor); at the foot so no cited line moves
 import { snapshotEnvelopeRefColumn } from "./LayoverSnapshotEnvelopeRef.js"; // census-layover §83 L25 (persistDecision); at the foot so no cited line moves
+
+/**
+ * Was every row that would not replay certified by another engine or record
+ * version? The window is refused whole either way; this only keeps "the running
+ * engine is newer than these rows" apart from a read that did not work. One row
+ * refused for any other cause makes it a failed read.
+ */
+function certifiedElsewhere(rows: Record<string, unknown>[], records: (DecisionRecord | null)[]): boolean {
+  return rows.every((row, i) => {
+    if (records[i] !== null) return true;
+    const why = storedReplayRefusal(row as unknown as StoredComputationRow);
+    return why === "ENGINE_VERSION_CHANGED" || why === "RECORD_SHAPE_CHANGED";
+  });
+}
