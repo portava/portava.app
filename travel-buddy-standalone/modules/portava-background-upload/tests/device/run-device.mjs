@@ -31,6 +31,7 @@ const storage = async (path, init = {}) => {
   return response;
 };
 const incomplete = new Set();
+const complete = new Set();
 /** Object name → whether the app was on screen ('front') or not ('away') when Storage accepted it. */
 const accepted = new Map();
 const received = new Map();
@@ -80,9 +81,17 @@ const harness = {
     log(`stored ${name}: ${bytes.length} bytes sha256 ${sha(bytes)}`);
     return { size: bytes.length, matches: bytes.length === length && sha(bytes) === sha(want) };
   },
+  async started({ name }) {
+    for (let i = 0; i < 100 && !received.has(name); i++) await sleep(100);
+    return { bytes: received.get(name) ?? 0 };
+  },
   async aborted({ name }) {
-    for (let i = 0; i < 50 && !incomplete.has(name); i++) await sleep(100);
-    return { aborted: incomplete.has(name) };
+    // A throttled 4 MiB body can take 25 s to drain before Node observes EOF.
+    // A timeout is inconclusive. Only an interrupted incoming request counts.
+    for (let i = 0; i < 350 && !incomplete.has(name) && !complete.has(name); i++) await sleep(100);
+    const state = { aborted: incomplete.has(name), complete: complete.has(name), bytes: received.get(name) ?? 0 };
+    log(`cancel observation ${name}: ${JSON.stringify(state)}`);
+    return state;
   },
   async 'tap-cancel'() { await tapCancel(); return {}; },
   async home({ name }) {
@@ -130,7 +139,10 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
     res.writeHead(answer.statusCode, answer.headers); answer.pipe(res);
   });
   upstream.on('error', () => res.destroy());
-  res.on('close', () => { if (!req.complete) { incomplete.add(name); upstream.destroy(); } });
+  req.on('close', () => {
+    if (req.complete) complete.add(name);
+    else if (req.aborted) { incomplete.add(name); upstream.destroy(); }
+  });
   let wake = () => {};
   upstream.on('drain', () => wake());
   upstream.on('close', () => wake());
@@ -142,7 +154,7 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
       if (name.startsWith('slow-')) await sleep(Math.ceil((chunk.length / (4 * 1024 * 1024)) * 25_000));
     }
     upstream.end();
-  } catch { incomplete.add(name); upstream.destroy(); }
+  } catch { upstream.destroy(); }
 });
 let summary;
 try {
