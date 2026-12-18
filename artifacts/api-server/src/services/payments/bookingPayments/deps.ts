@@ -25,6 +25,12 @@ export interface PaymentSliceDeps {
   readonly now: () => Date;
 }
 
+/**
+ * The time to write on a row that was read with `held`: now, and always later than what it held, whatever the clocks say.
+ * A compare-and-set on `updatedAt` then never takes a row that somebody has written since for the one it read.
+ */
+export const stampAfter = (held: string, now: Date): string => new Date(Math.max(now.getTime(), Date.parse(held) + 1)).toISOString();
+
 /** What an operation answers. `httpStatus` is the route's; `body` is safe to return as-is. */
 export interface SliceOutcome<B = Record<string, unknown>> {
   readonly httpStatus: number;

@@ -15,6 +15,9 @@
  *      next worker sends the refund once.
  *   A4 a payout worker dies once its payout is claimed: refunds and holds wait, and the next worker keeps the funds reserved.
  *   A5 the processor rejects the payout: its charge is released and the refund goes.
+ *   A8 a refund was made and its answer lost, and the retry is refused for the API key: it stays open and the payout waits.
+ *   A9 the same for two workers at once: the first is refused while the second's request is taken and its answer lost.
+ *   A10 the second worker's success is recorded before the first is refused: it stands.
  *   B1 the processor took the payout and the answer was lost: a hold is refused and the row unchanged; the next worker
  *      records the processor's own payout, and the month is paid once.
  *   B2 a payout never sent is held, skipped, released and paid.
@@ -255,6 +258,67 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     assert.deepEqual([w.operations.filter((o) => o.method === "refundPayment").map((o) => o.outcome), after.payments[0].refunded, after.processor.balances.paidOut],
       [["unavailable:provider_unreachable", "ok:succeeded"], 1100, {}]);
     w.evidence("A7-refund-unanswered", { unanswered, kept, retry: again, after });
+  });
+
+  const keyRefused = { status: "failed", provider: "fake", reason: "provider_error", retriable: false, detail: "the key was refused" };
+
+  it("A8 a refund that was made and whose answer was lost, asked again and refused for the API key: the payout waits until it is known", async () => {
+    const id = await planned();
+    const doomed = await w.worker();
+    w.loseReply("refundPayment", "after");
+    await assert.rejects(back(doomed, 1100), WorkerGone);
+    w.distort((method, real) => method === "refundPayment" ? keyRefused : real);
+    let refused: Json;
+    try { refused = await back(worker, 1100); } finally { w.distort(null); }
+    assert.deepEqual([refused.httpStatus, refused.body.error, refused.body.unresolved], [503, "refund_failed", "refund_outcome_unknown"]);
+    const open = await records();
+    assert.deepEqual([open.refunds.map((r: Json) => [r.state, r.with_processor]), await send(worker, id)], [[["pending", false]], "refund_pending"]);
+    const again = await back(await w.worker(), 1100);
+    assert.equal(again.httpStatus, 202, JSON.stringify(again.body));
+    await w.deliver(worker);
+    const after = await records();
+    assert.deepEqual([after.payments[0].refunded, after.refunds.map((r: Json) => [r.state, r.with_processor]), after.processor.balances.paidOut], [1100, [["succeeded", true]], {}]);
+    w.evidence("A8-refund-lost-then-refused", { refused, open, retry: again, after });
+  });
+
+  it("A9 a refund refused for one worker while another worker's request for it is taken: it stays open, and the payout waits", async () => {
+    const id = await planned();
+    const first = await w.worker(), second = await w.worker();
+    const held = w.stall("refundPayment");
+    const refusing = back(first, 1100);
+    await held.arrived;
+    w.loseReply("refundPayment", "after");
+    await assert.rejects(back(second, 1100), WorkerGone);
+    w.distort((method, real) => method === "refundPayment" ? keyRefused : real);
+    held.release();
+    let refused: Json;
+    try { refused = await refusing; } finally { w.distort(null); }
+    assert.deepEqual([refused.httpStatus, refused.body.unresolved], [503, "refund_outcome_unknown"]);
+    const open = await records();
+    assert.deepEqual([open.refunds.map((r: Json) => [r.state, r.with_processor]), await send(worker, id)], [[["pending", false]], "refund_pending"]);
+    await w.deliver(worker);
+    const after = await records();
+    assert.deepEqual([after.payments[0].refunded, after.refunds.map((r: Json) => [r.state, r.with_processor])], [1100, [["succeeded", true]]], "the provider's event says it was made");
+    w.evidence("A9-refund-refused-beside-taken", { refused, open, after });
+  });
+
+  it("A10 a refund refused for one worker after another worker's success was recorded: the success stands", async () => {
+    await planned();
+    const first = await w.worker(), second = await w.worker();
+    const held = w.stall("refundPayment");
+    const refusing = back(first, 1100);
+    await held.arrived;
+    const taken = await back(second, 1100);
+    const recorded = await records();
+    assert.deepEqual([taken.httpStatus, recorded.refunds.map((r: Json) => [r.state, r.with_processor])], [202, [["succeeded", true]]]);
+    w.distort((method, real) => method === "refundPayment" ? keyRefused : real);
+    held.release();
+    let refused: Json;
+    try { refused = await refusing; } finally { w.distort(null); }
+    assert.deepEqual([refused.httpStatus, refused.body.state, refused.body.replayed], [202, "succeeded", true], "answered from the row as it is");
+    const after = await records();
+    assert.deepEqual(after.refunds, recorded.refunds);
+    w.evidence("A10-refund-refused-after-recorded", { taken, refused, after });
   });
 
   it("B1 the processor took the payout and its answer was lost: a hold is refused, then the next worker records the processor's own payout", async () => {
