@@ -420,7 +420,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <View key={st} style={[s.stepDot, i <= stepIndex && s.stepDotActive]} />
               ))}
             </View>
-            <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+            <Pressable onPress={onDismiss} hitSlop={8} accessibilityRole="button" accessibilityLabel={isEditMode ? 'Close event editor' : 'Close new event'}><X size={20} color={color.ink} /></Pressable>
           </View>
 
           <Text style={s.stepLabel}>{STEP_LABELS[step]}</Text>
@@ -485,7 +485,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     )}
                     {/* Remove button */}
                     {!uploadingCover && (
-                      <Pressable style={s.coverRemoveBtn} onPress={handleRemoveCover} hitSlop={8}>
+                      <Pressable style={s.coverRemoveBtn} onPress={handleRemoveCover} hitSlop={8} accessibilityRole="button" accessibilityLabel={coverMediaType === 'video' ? 'Remove cover video' : 'Remove cover image'}>
                         <X size={14} color="#fff" />
                       </Pressable>
                     )}
@@ -543,6 +543,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Pressable
                       onPress={() => setHeaderUpdateDismissed(true)}
                       hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Dismiss header update suggestion"
                     >
                       <X size={14} color={color.mute} />
                     </Pressable>

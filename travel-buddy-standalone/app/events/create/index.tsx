@@ -124,6 +124,7 @@ export default function CreateEventScreen() {
   const [step, setStep] = useState<Step>('basics');
   const [saving, setSaving] = useState(false);
   const [drafting, setDrafting] = useState(false);
+  const draftingRef = useRef(false); // a second press can land before `drafting` disables the button, and would create a second draft
   const [error, setError] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(draftIdParam ?? null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
@@ -534,7 +535,8 @@ export default function CreateEventScreen() {
 
   // ── Save as draft ───────────────────────────────────────────────────────────
   async function handleSaveDraft() {
-    setDrafting(true);
+    if (draftingRef.current) return;
+    draftingRef.current = true; setDrafting(true);
     setError(null);
     const payload = buildPayload();
     let ok = false;
@@ -548,7 +550,7 @@ export default function CreateEventScreen() {
       if (ok && res.data) setDraftId(res.data.id);
       else if (!ok) setError(res.message ?? 'Failed to save draft');
     }
-    setDrafting(false);
+    draftingRef.current = false; setDrafting(false);
     if (ok) {
       const inviteNote = invitees.length > 0
         ? ' The people you picked to invite are not kept with the draft, so pick them again before you publish.'
@@ -669,7 +671,7 @@ export default function CreateEventScreen() {
       <View style={[styles.container, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn}>
+          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <View style={styles.headerMid}>
@@ -680,6 +682,9 @@ export default function CreateEventScreen() {
             style={styles.headerBtn}
             onPress={handleSaveDraft}
             disabled={drafting || !title.trim()}
+            accessibilityRole="button"
+            accessibilityLabel="Save draft"
+            accessibilityState={{ disabled: drafting || !title.trim(), busy: drafting }}
           >
             {drafting
               ? <ActivityIndicator size="small" color={color.mute} />
@@ -707,36 +712,42 @@ export default function CreateEventScreen() {
           {/* ── Step 1: Basics ── */}
           {step === 'basics' && (
             <>
-              {/* Cover photo picker */}
+              {/* Cover photo picker — Remove sits beside the picker, not inside it: a press
+                  target is one accessibility element, so a nested button is unreachable. */}
               <Text style={styles.label}>Cover photo</Text>
-              <Pressable
-                style={[styles.coverPicker, coverUri && styles.coverPickerFilled]}
-                onPress={coverUploading ? undefined : handlePickCoverPhoto}
-                disabled={coverUploading}
-              >
-                {coverUri ? (
-                  <>
-                    <Image source={{ uri: coverUri }} style={styles.coverPickerImage} resizeMode="cover" />
-                    {coverUploading && (
-                      <View style={styles.coverPickerOverlay}>
-                        <ActivityIndicator color="#fff" />
-                        <Text style={styles.coverUploadingText}>Uploading…</Text>
-                      </View>
-                    )}
-                    {!coverUploading && (
-                      <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={10}>
-                        <X size={14} color="#fff" />
-                      </Pressable>
-                    )}
-                  </>
-                ) : (
-                  <View style={styles.coverPickerEmpty}>
-                    <Camera size={28} color={color.mute} />
-                    <Text style={styles.coverPickerHint}>Tap to add a cover photo</Text>
-                    <Text style={styles.coverPickerSub}>16:9 ratio looks best</Text>
-                  </View>
+              <View style={[styles.coverPicker, coverUri && styles.coverPickerFilled]}>
+                <Pressable
+                  style={styles.coverPickerAction}
+                  onPress={coverUploading ? undefined : handlePickCoverPhoto}
+                  disabled={coverUploading}
+                  accessibilityRole="button"
+                  accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add cover photo'}
+                  accessibilityState={{ disabled: coverUploading, busy: coverUploading }}
+                >
+                  {coverUri ? (
+                    <>
+                      <Image source={{ uri: coverUri }} style={styles.coverPickerImage} resizeMode="cover" />
+                      {coverUploading && (
+                        <View style={styles.coverPickerOverlay}>
+                          <ActivityIndicator color="#fff" />
+                          <Text style={styles.coverUploadingText}>Uploading…</Text>
+                        </View>
+                      )}
+                    </>
+                  ) : (
+                    <View style={styles.coverPickerEmpty}>
+                      <Camera size={28} color={color.mute} />
+                      <Text style={styles.coverPickerHint}>Tap to add a cover photo</Text>
+                      <Text style={styles.coverPickerSub}>16:9 ratio looks best</Text>
+                    </View>
+                  )}
+                </Pressable>
+                {coverUri && !coverUploading && (
+                  <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove cover photo">
+                    <X size={14} color="#fff" />
+                  </Pressable>
                 )}
-              </Pressable>
+              </View>
               {coverUrl && !coverUploading && (
                 <View style={styles.coverUploadedRow}>
                   <Text style={styles.coverUploadedText}>✓ Cover photo uploaded</Text>
@@ -793,6 +804,8 @@ export default function CreateEventScreen() {
                           </Pressable>
                           <Pressable
                             hitSlop={6}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Dismiss ${s.category} suggestion`}
                             onPress={() => {
                               setDismissedSuggestions((prev) => {
                                 const next = new Set(prev);
@@ -1625,6 +1638,7 @@ const styles = StyleSheet.create({
   inviteBtnText:     { ...t.small, color: color.onInk, fontWeight: '700' },
   coverPicker:          { width: '100%', aspectRatio: aspect.wide, borderRadius: radius.md, borderWidth: 1.5, borderColor: color.haze, borderStyle: 'dashed', overflow: 'hidden', backgroundColor: color.paperRaised },
   coverPickerFilled:    { borderStyle: 'solid', borderColor: color.haze },
+  coverPickerAction:    { ...StyleSheet.absoluteFillObject },
   coverPickerImage:     { width: '100%', height: '100%' },
   coverPickerOverlay:   { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', gap: 8 },
   coverUploadingText:   { ...t.small, color: '#fff', fontWeight: '600' },
