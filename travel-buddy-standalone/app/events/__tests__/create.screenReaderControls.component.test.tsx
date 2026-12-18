@@ -119,7 +119,7 @@ beforeEach(() => {
     if (pathname === '/api/events/drafts/d1' && (!init?.method || init.method === 'GET')) return reply(200, DRAFT);
     if (pathname.startsWith('/api/events/drafts') && init?.method) {
       const next = draftAnswers.shift();
-      return next ? next() : reply(200, { id: 'new-draft', ok: true });
+      return next ? next() : reply(200, { id: init.method === 'PATCH' ? pathname.split('/').pop() : 'new-draft', ok: true });
     }
     return reply(404, { error: 'not_found' });
   });
@@ -177,6 +177,126 @@ describe('Leave event creation (header arrow)', () => {
     await act(async () => { await actions.find((a: any) => a.text === 'Discard').onPress(); });
     expect(router.back).toHaveBeenCalledTimes(1);
     expect(draftWrites()).toEqual([]);
+  });
+});
+
+describe('Delayed draft writes', () => {
+  const tick = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+
+  it('sends the latest title only after the full idle interval and reuses the receipt on Next', async () => {
+    await mount();
+    await typeTitle('Early');
+    await tick(1800);
+    await typeTitle('Latest');
+    await tick(2499);
+    expect(draftWrites()).toEqual([]);
+    await tick(1);
+    expect(draftWrites()).toEqual([expect.objectContaining({
+      method: 'POST', path: '/api/events/drafts', body: expect.objectContaining({ title: 'Latest' }),
+    })]);
+    expect(savedAlerts()).toHaveLength(0);
+    expect(screen.getByText(/^Draft saved /)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Next'));
+    await tick(3000);
+    expect(draftWrites()).toHaveLength(1);
+  });
+
+  it('serializes a manual save behind creation and patches only the returned draft', async () => {
+    const held = deferred();
+    draftAnswers = [() => held.promise];
+    await mount();
+    await typeTitle('Original');
+    await tick(2500);
+    expect(draftWrites()).toHaveLength(1);
+    await typeTitle('Corrected');
+    await act(async () => { void fireEvent.press(button('Save draft')); });
+    expect(savedAlerts()).toHaveLength(0);
+    expect(draftWrites()).toHaveLength(1);
+    await act(async () => { held.resolve(reply(201, { id: 'new-draft' })); });
+    await waitFor(() => expect(savedAlerts()).toHaveLength(1));
+    await tick(2600);
+    expect(draftWrites().map(w => [w.method, w.path, w.body.title])).toEqual([
+      ['POST', '/api/events/drafts', 'Original'],
+      ['PATCH', '/api/events/drafts/new-draft', 'Corrected'],
+    ]);
+  });
+
+  it('does not repeat an in-flight POST or acknowledge an invalid creation receipt', async () => {
+    const held = deferred();
+    draftAnswers = [() => held.promise];
+    await mount();
+    await typeTitle('Ready');
+    await tick(2500);
+    await act(async () => { void fireEvent.press(button('Save draft')); });
+    await act(async () => { held.resolve(reply(201, {})); });
+    expect(draftWrites()).toHaveLength(1);
+    expect(savedAlerts()).toHaveLength(0);
+    expect(screen.queryByText(/^Draft saved /)).toBeNull();
+    await fireEvent.press(button('Save draft'));
+    expect(draftWrites()).toHaveLength(2);
+    expect(savedAlerts()).toHaveLength(1);
+  });
+
+  it('does not automatically post again after losing the creation receipt', async () => {
+    draftAnswers = [async () => { throw new Error('offline'); }];
+    await mount();
+    await typeTitle('First edit');
+    await tick(2500);
+    await typeTitle('More typing');
+    await tick(3000);
+    expect(draftWrites()).toHaveLength(1);
+    expect(screen.queryByText(/^Draft saved /)).toBeNull();
+    await fireEvent.press(button('Save draft'));
+    expect(draftWrites()).toHaveLength(2);
+    expect(savedAlerts()).toHaveLength(1);
+  });
+
+  it('refuses a receipt for another draft and allows a same-ID retry', async () => {
+    mockParams = { draftId: 'd1' };
+    draftAnswers = [async () => reply(200, { id: 'not-d1', ok: true })];
+    await mount();
+    await screen.findByText('Step 2 of 9');
+    await fireEvent.press(button('Save draft'));
+    expect(savedAlerts()).toHaveLength(0);
+    await fireEvent.press(button('Save draft'));
+    expect(savedAlerts()).toHaveLength(1);
+    expect(draftWrites().map(w => w.path)).toEqual(['/api/events/drafts/d1', '/api/events/drafts/d1']);
+  });
+
+  it('lets Next consume the timer and never recreates the draft on the next edit', async () => {
+    await mount();
+    await typeTitle('Only once');
+    await fireEvent.press(screen.getByText('Next'));
+    await tick(3000);
+    expect(draftWrites().map(w => w.method)).toEqual(['POST']);
+  });
+
+  it('retires pending timers after unmount or a change of draft', async () => {
+    const first = await render(<CreateEventScreen />);
+    await typeTitle('Abandoned');
+    await first.unmount();
+    await tick(3000);
+    expect(draftWrites()).toHaveLength(0);
+    const second = await render(<CreateEventScreen />);
+    await typeTitle('Different form');
+    mockParams = { draftId: 'd1' };
+    await second.rerender(<CreateEventScreen />);
+    await tick(3000);
+    expect(draftWrites()).toHaveLength(0);
+    await fireEvent.press(button('Save draft'));
+    expect(draftWrites().map(w => [w.path, w.body.title])).toEqual([['/api/events/drafts/d1', DRAFT.title]]);
+  });
+
+  it('cancels the queued write when leaving, even with a delayed native confirmation', async () => {
+    await mount();
+    await typeTitle('Discard me');
+    await fireEvent.press(button('Leave event creation'));
+    await tick(3000);
+    expect(draftWrites()).toHaveLength(0);
+    await act(async () => { alertSpy.mock.calls[0][2].find((a: { text: string }) => a.text === 'Discard').onPress(); });
+    await tick(3000);
+    expect(draftWrites()).toHaveLength(0);
+    expect(router.back).toHaveBeenCalledTimes(1);
   });
 });
 
