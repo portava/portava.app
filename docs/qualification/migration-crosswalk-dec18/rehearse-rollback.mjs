@@ -22,10 +22,14 @@ const before = facts(readFileSync(join(OUT, 'catalog-2-pr827.tsv'), 'utf8'));
 const dir = resolve(HERE, '../../../db/rollback');
 const scripts = readdirSync(dir).filter((f) => f.endsWith('-rollback.sql'));
 const steps = [];
+// Several files refuse until their writers are paused. Pause them as an operator would:
+// the Roam flag off, and the Discovery confirmation set for the session.
+psql(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('shared_moments_enabled', false) ON CONFLICT (flag) DO UPDATE SET enabled = false;`);
+const PAUSED = "SET rumazi.discovery_writers_paused = 'on';\n";
 for (const file of [...pending].reverse()) {
   const rollback = scripts.find((s) => s.includes(`-${file.slice(0, 4)}-`)) ?? null;
   let outcome = null;
-  if (rollback) { try { psql(readFileSync(join(dir, rollback), 'utf8')); outcome = 'ran'; } catch (e) { outcome = e.message; } }
+  if (rollback) { try { psql(PAUSED + readFileSync(join(dir, rollback), 'utf8')); outcome = 'ran'; } catch (e) { outcome = e.message; } }
   steps.push({ file, rollback, outcome });
 }
 const after = catalog();

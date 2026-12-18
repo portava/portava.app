@@ -115,14 +115,24 @@ jobs:
         run: |
           mkdir -p "$OUT/pg-schema-diff"; pids=()
           dsn() { echo "postgresql://postgres@127.0.0.1:$1/crosswalk?sslmode=disable"; }
+          # The differ cannot plan a table whose CHECK calls one of our functions. Those
+          # constraints come off every disposable copy for the comparison and go back on
+          # after it. compare.mjs already compares them.
+          for port in 54331 54333 54334 54335; do
+            for verb in drop add; do
+              psql -X -At -v ON_ERROR_STOP=1 "$(dsn $port)" -v verb=$verb -f "$CROSSWALK/function-checks.sql" > "$OUT/pg-schema-diff/$port-$verb.sql"
+            done
+            psql -X -q -v ON_ERROR_STOP=1 -1 "$(dsn $port)" -f "$OUT/pg-schema-diff/$port-drop.sql"
+          done
           for arm in pr827-first:54333 shared-ci:54334 release-first:54335; do
             pg-schema-diff plan --from-dsn "$(dsn "${arm#*:}")" --to-dsn "$(dsn 54331)" --disable-plan-validation \
               --exclude-schema crosswalk --exclude-schema cron --output-format sql \
               > "$OUT/pg-schema-diff/${arm%%:*}-to-release.sql" 2> "$OUT/pg-schema-diff/${arm%%:*}-to-release.err" & pids+=($!)
           done
           rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
+          for port in 54331 54333 54334 54335; do psql -X -q -v ON_ERROR_STOP=1 -1 "$(dsn $port)" -f "$OUT/pg-schema-diff/$port-add.sql" || rc=1; done
           wc -l "$OUT"/pg-schema-diff/*; head -c 1500 "$OUT"/pg-schema-diff/*.err
-          for f in "$OUT"/pg-schema-diff/*.sql; do [ -s "$f" ] || { echo "::error::no plan in $f"; rc=1; }; done
+          for f in "$OUT"/pg-schema-diff/*-to-release.sql; do [ -s "$f" ] || { echo "::error::no plan in $f"; rc=1; }; done
           exit $rc
       - name: Rehearse the existing rollback files, then the restore, on the disposable shared-CI replay
         if: ${{ !cancelled() }}
