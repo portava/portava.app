@@ -1,5 +1,5 @@
 {
-  "_what": "PROPOSAL G, not in force: one entry for artifacts/api-server/src/migrations/ORDER_OVERRIDES.json, for decision D1 = \"PR 827's boundaries stand\". plan-merged-tree.mjs tests it. Without it the planner refuses every pending file while 4383 and a PR 827 withdrawal are both known. Remove the entry to undo it, before 4383 has been recorded anywhere.",
+  "_what": "PROPOSAL G, not in force: one entry for artifacts/api-server/src/migrations/ORDER_OVERRIDES.json, for decision D1 = \"PR 827's boundaries stand\". plan-merged-tree.mjs tests it. Without it the planner refuses every pending file while 4383 and a PR 827 withdrawal are both known. To undo it, remove the entry before the first real planner run. That run records 4383 as 'backfill' without applying it, and removing the entry afterwards does not make it pending again: give the four grants back with a new forward migration instead.",
   "overrides": [
     {
       "skip": "4383_restore_service_grants.sql",

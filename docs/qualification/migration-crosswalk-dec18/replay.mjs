@@ -15,11 +15,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  MIGRATIONS_DIR, assertUnambiguousOrder, checksumOf, classifyMigration, formatDryRun,
-  listMigrationFiles, planApply, readOrderOverrides, runPlan,
+  assertUnambiguousOrder, buildSkipRecordStatement, checksumOf, classifyMigration, formatDryRun,
+  planApply, runPlan, serviceGrantConflicts,
 } from '../../../scripts/src/apply-migrations.ts';
 import { controlProblems, unexpectedStops } from './verifier-evidence.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
+import { overrides, overridesFor, overridesWithG, readTrees } from './trees.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -47,6 +48,9 @@ const ARMS = {
     { tree: 'pr827', keep: () => true }, release(),
   ],
   'shared-ci': [release(throughDec15), { tree: 'pr827', keep: () => true }, release()],
+  // The same history, then what the report proposes for it: one tree that holds both
+  // sets of files, with 4383 left out (proposal G). The planner must accept this plan.
+  'shared-ci-g': [release(throughDec15), { tree: 'pr827', keep: () => true }, { tree: 'merged', keep: () => true, leaveOut4383: true }],
 };
 if (!ARMS[arm]) die(`unknown arm "${arm}"; expected ${Object.keys(ARMS).join(', ')}`);
 
@@ -56,7 +60,8 @@ try { target = new URL(URL_); } catch { die('LOCAL_DB_URL is not a connection UR
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) die(`refusing host "${target.hostname}"; disposable local databases only`);
 for (const k of ['SUPABASE_URL', 'SUPABASE_PROJECT_TOKEN', 'SUPABASE_SERVICE_ROLE_KEY']) if (process.env[k]) die(`${k} is set; this must never run beside shared credentials`);
 
-const dirs = { release: MIGRATIONS_DIR, pr827: resolve(opt('pr827') ?? die('--pr827 <dir> is required')) };
+const trees = readTrees(resolve(opt('pr827') ?? die('--pr827 <dir> is required')));
+const treeFiles = { release: trees.release, pr827: trees.all827, merged: trees.merged };
 const OUT = join(resolve(opt('out') ?? 'crosswalk-out'), arm);
 mkdirSync(OUT, { recursive: true });
 
@@ -127,6 +132,25 @@ function verify() {
   if (!/^RESULT \| /m.test(r.stdout) || r.status !== (stop ? 3 : 0)) throw new Error(`verify-target.sql exited ${r.status}: ${r.stderr.slice(0, 600)}`);
   return r.stdout;
 }
+// The rows later files refuse or rewrite. Each check must count a planted row, or a
+// misspelled column would read as "nothing to worry about".
+function checkRowCounts(stage) {
+  const count = () => new Map(verify().split('\n').filter((l) => /^\w+ \| rows: /.test(l)).map((l) => { const [, label, n] = l.split(' | '); return [label, n]; }));
+  const start = count(), seen = {};
+  for (const [title, sql] of blocks('verifier-rows.sql', 'row')) {
+    if (title.startsWith('@base ') !== (stage === 'base')) continue;
+    const name = title.replace('@base ', '');
+    const [plant, undo] = sql.split(/^-- undo$/m);
+    psql(`BEGIN;\nSET LOCAL session_replication_role = replica;\n${plant}\nCOMMIT;`);
+    const label = `rows: ${name}`;
+    seen[name] = { before: start.get(label), planted: count().get(label) };
+    psql(`BEGIN;\nSET LOCAL session_replication_role = replica;\n${undo}\nCOMMIT;`);
+    if (!(Number(seen[name].planted) > Number(seen[name].before))) { console.error(`::error::verify-target.sql did not count "${name}": ${JSON.stringify(seen[name])}`); process.exitCode = 1; }
+  }
+  if (JSON.stringify([...count()]) !== JSON.stringify([...start])) die('the planted rows were not all removed');
+  if (!Object.keys(seen).length) die(`no rows were planted for ${stage}`);
+  writeFileSync(join(OUT, `verifier-rows-${stage}.json`), JSON.stringify(seen, null, 1));
+}
 function snapshot(label) {
   if (VERIFY) {
     const report = verify();
@@ -148,14 +172,11 @@ const save = () => { writeFileSync(join(OUT, 'result.json'), JSON.stringify(resu
 // ── receipts for the shared history ──────────────────────────────────────────
 // up.sh runs files without recording them. Give each one the receipt a real apply
 // would have left, and leave the rows 2254 seeded as 'backfill' exactly as they are.
-const overrides = readOrderOverrides(dirs.release);
 const skips = new Set(overrides.filter((o) => 'skip' in o).map((o) => o.skip));
-const common = listMigrationFiles(dirs.release).filter((f) => existsSync(join(dirs.pr827, f)));
-for (const f of common) if (readFileSync(join(dirs.pr827, f), 'utf8') !== readFileSync(join(dirs.release, f), 'utf8')) die(`${f} differs between the two trees`);
-if (common.some((f) => f >= '4044')) die('a shared file sorts at or after 4044; the base is not a common prefix');
+const { common } = trees;
 const quote = (s) => `'${s.replace(/'/g, "''")}'`;
 psql(`INSERT INTO public.schema_migration_ledger(filename, checksum, applied_by, notes) VALUES
-${common.filter((f) => !skips.has(f)).map((f) => `(${quote(f)}, ${quote(checksumOf(readFileSync(join(dirs.release, f), 'utf8')))}, 'manual', 'disposable replay: shared history')`).join(',\n')}
+${common.filter((f) => !skips.has(f)).map((f) => `(${quote(f)}, ${quote(checksumOf(trees.read(f)))}, 'manual', 'disposable replay: shared history')`).join(',\n')}
 ON CONFLICT (filename) DO NOTHING;`);
 const blocks = (file, marker) => readFileSync(join(HERE, file), 'utf8').split(new RegExp(`^-- ${marker}: `, 'm')).slice(1).map((b) => { const i = b.indexOf('\n'); return [b.slice(0, i), b.slice(i + 1)]; });
 const withFixture = process.env.CROSSWALK_FIXTURE !== 'off';
@@ -169,29 +190,35 @@ psql(OBSERVE);
 const whole = psql(`SELECT md5(pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure) || E'\nowner=' || 'postgres');`).trim();
 if (catalogMap(catalogText(false)).get('function\tpublic.trip_kernel_execute(p_command jsonb)') !== whole) die('the catalog fingerprint does not match the real definition of trip_kernel_execute');
 snapshot('base');
+if (VERIFY && withFixture && arm === 'shared-ci') checkRowCounts('base');
 result.sharedFiles = common.length;
 
 // ── the stages ───────────────────────────────────────────────────────────────
 let failed = false;
 let prior = catalogMap(catalogText(false));
 for (const [i, stage] of ARMS[arm].entries()) {
-  const dir = dirs[stage.tree];
-  const onDisk = listMigrationFiles(dir).filter(stage.keep).map((filename) => ({ filename, sql: readFileSync(join(dir, filename), 'utf8') }));
+  const onDisk = treeFiles[stage.tree].filter(stage.keep).map((filename) => ({ filename, sql: trees.read(filename) }));
   const receipts = ledgerRows();
-  const plan = planApply(onDisk, receipts, [], overrides);
+  const inForce = overridesFor(onDisk.map((m) => m.filename), stage.leaveOut4383 ? overridesWithG : overrides);
+  const plan = planApply(onDisk, receipts, [], inForce);
   const byName = new Map(onDisk.map((m) => [m.filename, m.sql]));
   const label = `${i + 1}-${stage.tree}`;
   writeFileSync(join(OUT, `plan-${label}.txt`), formatDryRun(plan, (f) => classifyMigration(byName.get(f), f)) + '\n');
   // The backup the rollback plan depends on, taken just before shared CI's pending files.
   if (arm === 'shared-ci' && i === 2) {
+    if (VERIFY && withFixture) checkRowCounts('pending');
     const backup = join(process.env.RUNNER_TEMP ?? tmpdir(), 'crosswalk-backup');
     const r = spawnSync('pg_basebackup', ['-h', '127.0.0.1', '-p', target.port, '-U', 'postgres', '-D', backup, '-X', 'stream', '-c', 'fast'], { encoding: 'utf8' });
     if (r.status !== 0) die(`pg_basebackup failed: ${r.stderr}`);
   }
-  const rec = { stage: label, pending: plan.pending, proven: plan.skipped.length, unproven: plan.unproven.length, orphaned: plan.orphaned, drifted: plan.drifted, ambiguous: assertUnambiguousOrder(plan.pending), applied: 0 };
+  const rec = { stage: label, pending: plan.pending, proven: plan.skipped.length, unproven: plan.unproven.length, orphaned: plan.orphaned, drifted: plan.drifted, ambiguous: assertUnambiguousOrder(plan.pending), commandRefuses: serviceGrantConflicts(plan.pending, receipts), applied: 0 };
   result.stages.push(rec);
   console.log(`${arm} stage ${label}: ${plan.pending.length} pending, ${plan.skipped.length} proven, ${plan.unproven.length} unproven, ${plan.orphaned.length} orphaned, ${plan.drifted.length} drifted`);
-  if (rec.ambiguous.length || plan.drifted.length) { failed = true; rec.refused = 'planner refused the plan'; break; }
+  // The command also refuses 4383 beside PR 827's withdrawals. The orders that show what
+  // 4383 does have to run it anyway; the proposed path must not be refused.
+  if (rec.ambiguous.length || plan.drifted.length || (stage.leaveOut4383 && rec.commandRefuses.length)) { failed = true; rec.refused = 'planner refused the plan'; break; }
+  // As the planner does before it applies anything: a left-out file gets a 'backfill' receipt.
+  for (const o of inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
   for (const filename of plan.pending) {
     const t0 = Date.now();
     const counters = dmlCounters();
@@ -212,6 +239,14 @@ for (const [i, stage] of ARMS[arm].entries()) {
 }
 result.completed = !failed;
 save();
+// A correct apply must not leave a STOP that was not there before it. The rollback plan relies on that.
+if (VERIFY && !failed && arm.startsWith('shared-ci')) {
+  const stopsAt = (label) => readFileSync(join(OUT, `verify-${label}.txt`), 'utf8').split('\n').filter((l) => l.startsWith('STOP'));
+  const [before, after] = result.stages.slice(-2).map((s) => stopsAt(s.stage));
+  for (const l of after.filter((l) => !before.includes(l))) { console.error(`::error::verify-target.sql reports a new STOP after a correct apply: ${l}`); process.exitCode = 1; }
+  const d1 = after.filter((l) => l.includes('4383'));
+  if (d1.length) { console.error(`::error::verify-target.sql still stops on 4383 after the apply: ${d1.join(' // ')}`); process.exitCode = 1; }
+}
 const attempt = (sql) => { try { return psql(`BEGIN;\n${sql}\nROLLBACK;`, ['-v', 'VERBOSITY=verbose']).trim().split('\n').join(' / '); } catch (e) { return `error ${/ERROR:\s+(.*?)(?= \| |$)/.exec(e.message)?.[1] ?? e.message}`; } };
 const checksWith = (before) => Object.fromEntries(blocks('scenarios.sql', 'check').map(([name, sql]) => [name, attempt(`${before}\n${sql}`)]));
 if (withFixture) {
@@ -241,7 +276,7 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
   const tamper = { untouched: verdict() };
   const body = psql(`SELECT pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure);`);
   for (const [name, change, undo] of [
-    ['a receipt whose checksum differs', `UPDATE ${ledger} SET checksum = repeat('0', 64) WHERE filename LIKE '4046!_%' ESCAPE '!'`, () => `UPDATE ${ledger} SET checksum = ${quote(checksumOf(readFileSync(join(dirs.pr827, common.length && listMigrationFiles(dirs.pr827).find((f) => f.startsWith('4046_'))), 'utf8')))} WHERE filename LIKE '4046!_%' ESCAPE '!'`],
+    ['a receipt whose checksum differs', `UPDATE ${ledger} SET checksum = repeat('0', 64) WHERE filename LIKE '4046!_%' ESCAPE '!'`, () => `UPDATE ${ledger} SET checksum = ${quote(checksumOf(trees.read(trees.own827.find((f) => f.startsWith('4046_')))))} WHERE filename LIKE '4046!_%' ESCAPE '!'`],
     ['a receipt from an unknown branch', `INSERT INTO ${ledger}(filename, checksum, applied_by) VALUES ('4365_unknown.sql', repeat('1', 64), 'manual')`, () => `DELETE FROM ${ledger} WHERE filename = '4365_unknown.sql'`],
     ['a disabled trigger', 'ALTER TABLE public.notifications DISABLE TRIGGER mention_notice_consent', () => 'ALTER TABLE public.notifications ENABLE TRIGGER mention_notice_consent'],
     ['a function body changed outside the ledger', body.replace(/\bBEGIN\b/, 'BEGIN /* changed */'), () => body],

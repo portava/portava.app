@@ -6,27 +6,19 @@
 // come from the disposable replays. What it should answer is worked out from the two
 // directories alone, without the planner. Exits 1 if the planner disagrees.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { MIGRATIONS_DIR, assertUnambiguousOrder, listMigrationFiles, parseOrderOverrides, planApply, readOrderOverrides, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
+import { join, resolve } from 'node:path';
+import { assertUnambiguousOrder, planApply, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
+import { overrides, overridesWithG as leaveOut, readTrees } from './trees.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n) => { const i = argv.indexOf(`--${n}`); return i < 0 ? null : resolve(argv[i + 1]); };
 const replays = opt('replays');
-const load = (dir) => listMigrationFiles(dir).map((filename) => ({ filename, sql: readFileSync(join(dir, filename), 'utf8') }));
-const release = load(MIGRATIONS_DIR);
-const have = new Set(release.map((f) => f.filename));
-const pr827 = load(opt('pr827'));
-const merged = [...release, ...pr827.filter((f) => !have.has(f.filename))].sort((a, b) => (a.filename < b.filename ? -1 : 1));
-const overrides = readOrderOverrides(MIGRATIONS_DIR);
-// Proposal G leaves 4383 out. It must clear the planner's refusal and change nothing else.
-const leaveOut = [...overrides, ...parseOrderOverrides(JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'proposals/g-leave-out-4383.json'), 'utf8')))];
+// own827 and ownRelease are each side's files after 4043.
+const { merged: names, own827, ownRelease, read } = readTrees(opt('pr827'));
+const merged = names.map((filename) => ({ filename, sql: read(filename) }));
 const REPAIR = '4383_restore_service_grants.sql', WITHDRAWALS = ['4053', '4059', '4075', '4076'];
 const ledger = (arm, label) => JSON.parse(readFileSync(join(replays, arm, `ledger-${label}.json`), 'utf8'));
 
-const in827 = new Set(pr827.map((f) => f.filename));
-const own827 = pr827.map((f) => f.filename).filter((f) => !have.has(f));
-const ownRelease = release.map((f) => f.filename).filter((f) => !in827.has(f));
 const onSharedCi = (f) => f < '4318' && !/^407[56]_/.test(f); // as in replay.mjs
 const twice = (names) => { const n = new Map(); for (const f of names) { const p = f.slice(0, 4); n.set(p, (n.get(p) ?? 0) + 1); } return [...n].filter(([, c]) => c > 1).map(([p]) => p).sort(); };
 const cases = [

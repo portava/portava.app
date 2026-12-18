@@ -131,6 +131,26 @@ const betweenOrders = [];
 for (const arm of HYBRIDS.slice(1)) { const A = catalog(HYBRIDS[0], last[HYBRIDS[0]]), B = catalog(arm, last[arm]); for (const k of new Set([...A.keys(), ...B.keys()])) if (A.get(k) !== B.get(k)) betweenOrders.push([HYBRIDS[0], arm, ...k.split('\t'), k.startsWith('grant') ? A.get(k) ?? '(none)' : '', k.startsWith('grant') ? B.get(k) ?? '(none)' : '']); }
 writeFileSync(join(OUT, 'between-orders.csv'), csv([['order A', 'order B', 'kind', 'object', 'grants in A', 'grants in B'], ...betweenOrders]));
 
+// Proposal G: the same shared-CI history finished from one merged tree without 4383.
+// It must end exactly where shared-ci ends, except for the four privileges 4383 grants back.
+const G = 'shared-ci-g', gProblems = [];
+if (!existsSync(join(IN, G, 'result.json'))) gProblems.push(`${G} did not run`);
+else {
+  const g = json(G, 'result.json'), end = g.stages.at(-1).stage;
+  if (!g.completed) gProblems.push(`${G} stopped: ${JSON.stringify(g.stages.at(-1).stoppedAt ?? g.stages.at(-1).refused)} ${(g.stages.at(-1).commandRefuses ?? []).join(' ')}`);
+  else {
+    const A = catalog('shared-ci', last['shared-ci']), B = catalog(G, end);
+    const changed = [...new Set([...A.keys(), ...B.keys()])].filter((k) => A.get(k) !== B.get(k)).sort();
+    const four = ['creator_rule_versions', 'discovery_admin_audit_events', 'discovery_shadow_serves', 'recommendations'].map((t) => `grant-relation\tpublic.${t} TO service_role`);
+    writeFileSync(join(OUT, 'proposal-g.csv'), csv([['kind', 'object', 'shared-ci with 4383', 'shared-ci with proposal G'], ...changed.map((k) => [...k.split('\t'), A.get(k) ?? '(none)', B.get(k) ?? '(none)'])]));
+    if (JSON.stringify(changed) !== JSON.stringify(four)) gProblems.push(`proposal G changes something other than the four privileges: ${changed.join(', ')}`);
+    const rowsA = JSON.stringify(portless(json('shared-ci', `data-${last['shared-ci']}.json`))), rowsB = JSON.stringify(portless(json(G, `data-${end}.json`)));
+    if (rowsA !== rowsB) gProblems.push('proposal G changes a data row');
+    const receipt = json(G, `ledger-${end}.json`).find((r) => r.filename === '4383_restore_service_grants.sql');
+    if (receipt?.checksum !== 'backfill') gProblems.push('proposal G did not leave 4383 recorded as backfill');
+  }
+}
+
 const ledger = {};
 for (const a of ARMS) {
   const rows = json(a, `ledger-${last[a]}.json`);
@@ -160,7 +180,7 @@ for (const d of dataDiffs) console.log(`data\t${d.arm}\t${d.table}\tlost=${d.mis
 for (const r of betweenOrders) console.log(`between orders\t${r.join('\t')}`);
 
 // Findings are results. These are not: each means the run proved less than it claims.
-const problems = [];
+const problems = [...gProblems];
 for (const a of ARMS) {
   if (!result[a].completed) problems.push(`${a} stopped before the end: ${JSON.stringify(result[a].stages.at(-1)?.stoppedAt ?? result[a].stages.at(-1)?.refused)}`);
   for (const s of result[a].stages) if (s.applied !== s.pending.length || s.drifted.length || (s.alteredReceipts ?? []).length) problems.push(`${a} stage ${s.stage}: applied ${s.applied} of ${s.pending.length}, ${s.drifted.length} drifted, ${(s.alteredReceipts ?? []).length} receipts altered`);
@@ -172,9 +192,9 @@ for (const a of HYBRIDS) { const p = existsSync(join(IN, a, 'proposals.json')) ?
   if (!a) problems.push('release: proposal A was not tried'); else if (a.applies.startsWith('error') || a.factsChanged.length || Object.keys(a.checksChanged).length) problems.push(`release: proposal A must change nothing there: ${a.applies}, ${a.factsChanged?.length} facts`); }
 // The committed evidence is the record. A rerun that disagrees, or a file nobody recorded, fails.
 const recorded = opt('recorded', null);
-if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'files-release.csv', 'files-pr827.csv']) {
+if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'files-release.csv', 'files-pr827.csv', 'proposal-g.csv']) {
   const was = existsSync(join(recorded, f)) ? readFileSync(join(recorded, f), 'utf8').split('\n') : null;
-  const now = readFileSync(join(OUT, f), 'utf8').split('\n');
+  const now = existsSync(join(OUT, f)) ? readFileSync(join(OUT, f), 'utf8').split('\n') : [];
   if (!was) { problems.push(`evidence/${f} is not recorded`); continue; }
   for (const l of now.filter((l) => !was.includes(l))) problems.push(`evidence/${f}, new: ${l.slice(0, 400)}`);
   for (const l of was.filter((l) => !now.includes(l))) problems.push(`evidence/${f}, gone: ${l.slice(0, 400)}`);

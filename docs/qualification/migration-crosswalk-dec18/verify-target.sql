@@ -9,12 +9,16 @@
 --   STOP    do not apply anything until it is explained
 --   REVIEW  a person must decide or confirm; see README.md
 --   OK/INFO no action
--- psql exits 3 when the result is STOP or the check could not finish, and 0 otherwise.
+-- psql exits 0 for OK or REVIEW, and 3 for STOP or an SQL error. Any other exit code
+-- means the check did not run. The last line must start with RESULT.
+-- "left out" means the planner recorded a file without running it, because
+-- ORDER_OVERRIDES.json skips it (proposal G does that for 4383).
 \set QUIET on
 \set ON_ERROR_STOP on
 \pset pager off
 \pset format unaligned
 \pset fieldsep ' | '
+\pset tuples_only on
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '2s';
@@ -514,6 +518,8 @@ WITH expected(part, filename, sha256) AS (VALUES
   ('public.trip_members_end_thread_membership()','2','release 4075, 4076, 4318-4385','43e447f1bbbabd1c0dae21191255fb80'),
   ('public.trip_proposal_tally(uuid)','0','','20e5906a2b5ba342dd3f082cfaa41488'),
   ('public.trip_proposal_tally(uuid)','1','release 4200-4317','eaf2ae8d7ec89bdfe92d6148d7fd416d')
+), may_leave_out(filename) AS (VALUES
+  ('4383_restore_service_grants.sql')
 ), boundary(filename, tbl, priv) AS (VALUES
   ('4053_trail_audit_minimization.sql','public.discovery_admin_audit_events','SELECT'),
   ('4059_discovery_request_event_retention.sql','public.recommendations','SELECT'),
@@ -530,6 +536,12 @@ WITH expected(part, filename, sha256) AS (VALUES
   ('public reviews that 4213 hides','public.rent_buddy_reviews','is_public blind_until moderation_status','is_public AND (blind_until > now() OR moderation_status NOT IN (''approved'',''auto_approved''))','4213_rab_review_receipts.sql','REVIEW'),
   ('active bookings of one host that overlap, or last no time; 4200 refuses to apply while there are any','public.rent_buddy_bookings','status duration_h booking_date start_time buddy_id','status IN (''scheduled'',''confirmed'',''in_progress'') AND (duration_h <= 0 OR EXISTS (SELECT FROM public.rent_buddy_bookings o WHERE o.buddy_id = rent_buddy_bookings.buddy_id AND o.id <> rent_buddy_bookings.id AND o.status IN (''scheduled'',''confirmed'',''in_progress'') AND o.booking_date + coalesce(o.start_time, time ''00:00'') < rent_buddy_bookings.booking_date + coalesce(rent_buddy_bookings.start_time, time ''00:00'') + (CASE WHEN rent_buddy_bookings.start_time IS NULL THEN greatest(rent_buddy_bookings.duration_h, 24) ELSE rent_buddy_bookings.duration_h END) * interval ''1 hour'' AND rent_buddy_bookings.booking_date + coalesce(rent_buddy_bookings.start_time, time ''00:00'') < o.booking_date + coalesce(o.start_time, time ''00:00'') + (CASE WHEN o.start_time IS NULL THEN greatest(o.duration_h, 24) ELSE o.duration_h END) * interval ''1 hour''))','4200_rab_booking_terms_and_occupancy.sql','REVIEW'),
   ('repeated reviewer credits; 4380 refuses to apply while there are any','public.trust_events','event_type source_type source_id user_id','event_type = ''rent_buddy_positive_review'' AND source_type = ''review'' AND source_id IS NOT NULL AND EXISTS (SELECT FROM public.trust_events o WHERE o.id <> trust_events.id AND (o.user_id, o.event_type, o.source_type, o.source_id) = (trust_events.user_id, trust_events.event_type, trust_events.source_type, trust_events.source_id))','4380_rab_review_release_effects.sql','REVIEW'),
+  ('copies of a stamp that a person may hold only once; 4381 refuses to apply while there are any','public.user_stamps','user_id stamp_definition_id is_revoked','NOT is_revoked AND EXISTS (SELECT FROM public.stamp_definitions d WHERE d.id = user_stamps.stamp_definition_id AND NOT coalesce(d.is_repeatable, false)) AND EXISTS (SELECT FROM public.user_stamps o WHERE o.id <> user_stamps.id AND NOT o.is_revoked AND (o.user_id, o.stamp_definition_id) = (user_stamps.user_id, user_stamps.stamp_definition_id))','4381_stamp_non_repeatable_once.sql','REVIEW'),
+  ('refused Roam requests that also have an admission; 4384 refuses to apply while there are any','public.roam_trip_links','id outing_id booker receipt','receipt->>''outcome'' IN (''joining_closed'',''party_unavailable'',''full'',''waitlist'') AND EXISTS (SELECT FROM public.roam_parties p WHERE (p.outing_id, p.booker_id, p.request_id) = (roam_trip_links.outing_id, roam_trip_links.booker, roam_trip_links.id))','4384_roam_refused_review_retry.sql','REVIEW'),
+  ('open Roam requests; 4330, 4343 and 4363 may withdraw their consent or delegation','public.roam_trip_links','receipt','receipt IS NULL','4363_roam_dispatch_withdrawal.sql','REVIEW'),
+  ('Trail payments claimed for capture with no outcome on record; 4385 refuses to apply while there are any','public.trail_fare_instructions','id claimed_at','claimed_at IS NOT NULL AND EXISTS (SELECT FROM public.trail_fare_intent_links l WHERE l.instruction = trail_fare_instructions.id) AND NOT EXISTS (SELECT FROM public.trail_fare_observations o WHERE o.instruction = trail_fare_instructions.id AND (o.captured > 0 OR o.state = ''canceled''))','4385_trail_capture_withdrawal_fence.sql','REVIEW'),
+  ('booked chargebacks; 4344 compares each with its payment and may change that payment''s state','public.payment_transactions','scope kind','scope = ''rab_payments'' AND kind = ''chargeback''','4344_rab_payment_dispute_evidence.sql','REVIEW'),
+  ('refunds marked requested with no provider reference; check each with the provider before a server starts','public.rent_buddy_payment_refunds','state refund_ref','state = ''requested'' AND refund_ref IS NULL','','REVIEW'),
   ('disputed payments without evidence','public.rent_buddy_booking_payments','state disputes','state IN (''disputed'',''reversed'') AND disputes::text IN (''{}'',''[]'')','','STOP'),
   ('bookings carrying PR 827 rate, allocation or held-commission terms; a release-only server cannot charge or settle them','public.rent_buddy_bookings','ledger_allocation_version booking_rate_terms hold_booking_commission','ledger_allocation_version = 2 OR booking_rate_terms IS NOT NULL OR hold_booking_commission','','STOP'),
   ('pending host-trip requests; a release-only server approves them without the share checks','public.trip_join_requests','rent_buddy_host_id status','rent_buddy_host_id IS NOT NULL AND status = ''pending''','','STOP'),
@@ -543,10 +555,11 @@ WITH expected(part, filename, sha256) AS (VALUES
 ledger AS (SELECT filename, checksum, applied_by, applied_at FROM public.schema_migration_ledger),
 receipt AS (
   SELECT e.part, e.filename, l.applied_by, l.applied_at,
-    CASE WHEN l.filename IS NULL THEN 'pending' WHEN l.checksum = e.sha256 THEN 'proven' WHEN l.checksum = 'backfill' THEN 'unproven' ELSE 'drifted' END AS state
+    CASE WHEN l.filename IS NULL THEN 'pending' WHEN l.checksum = e.sha256 THEN 'proven'
+      WHEN l.checksum = 'backfill' AND l.applied_by = 'backfill' AND EXISTS (SELECT FROM may_leave_out m WHERE m.filename = e.filename) THEN 'left out' WHEN l.checksum = 'backfill' THEN 'unproven' ELSE 'drifted' END AS state
   FROM expected e LEFT JOIN ledger l USING (filename)
 ), part AS (
-  SELECT part, count(*) AS files, count(*) FILTER (WHERE state = 'proven') AS proven, count(*) FILTER (WHERE state = 'pending') AS pending,
+  SELECT part, count(*) FILTER (WHERE state <> 'left out') AS files, count(*) FILTER (WHERE state = 'left out') AS left_out, count(*) FILTER (WHERE state = 'proven') AS proven, count(*) FILTER (WHERE state = 'pending') AS pending,
     min(applied_at) FILTER (WHERE state = 'proven') AS first_at, max(applied_at) FILTER (WHERE state = 'proven') AS last_at
   FROM receipt GROUP BY part
 ), function_state AS (
@@ -575,7 +588,7 @@ granted AS (
   SELECT 1, 'INFO', 'target', format('%s, PostgreSQL %s, as %s', current_database(), current_setting('server_version'), current_user)
   UNION ALL SELECT 2, CASE WHEN current_setting('transaction_read_only') = 'on' THEN 'OK' ELSE 'STOP' END, 'transaction is read only', current_setting('transaction_read_only')
   UNION ALL SELECT 3, CASE WHEN row_security_active('public.schema_migration_ledger'::regclass) THEN 'STOP' ELSE 'OK' END, 'ledger is fully visible to this role', (SELECT count(*) FROM ledger)::text || ' receipts'
-  UNION ALL SELECT 4, CASE WHEN proven + pending < files THEN 'STOP' WHEN proven > 0 AND pending > 0 THEN 'STOP' ELSE 'INFO' END, 'receipts: ' || part, format('%s of %s proven, %s pending%s', proven, files, pending, CASE WHEN proven > 0 THEN format(', applied %s to %s', first_at, last_at) ELSE '' END) FROM part
+  UNION ALL SELECT 4, CASE WHEN proven + pending < files THEN 'STOP' WHEN proven > 0 AND pending > 0 THEN 'STOP' ELSE 'INFO' END, 'receipts: ' || part, format('%s of %s proven, %s pending%s%s', proven, files, pending, CASE WHEN left_out > 0 THEN format(', %s left out', left_out) ELSE '' END, CASE WHEN proven > 0 THEN format(', applied %s to %s', first_at, last_at) ELSE '' END) FROM part
   UNION ALL SELECT 5, CASE WHEN s LIKE '%part%' OR s NOT IN ('all,none,none','all,none,all','all,all,all','none,none,none','none,none,all','none,all,all') THEN 'STOP' ELSE 'INFO' END, 'history',
     CASE s WHEN 'none,none,none' THEN 'neither history applied' WHEN 'none,all,all' THEN 'release only, complete' WHEN 'all,none,none' THEN 'PR 827 only'
       WHEN 'all,none,all' THEN 'release 4200-4317 and PR 827 applied, the rest pending (shared CI on 2026-12-18)' WHEN 'none,none,all' THEN 'release 4200-4317 only' WHEN 'all,all,all' THEN 'both complete' ELSE 'not a recognised state: ' || s END FROM shape
@@ -584,7 +597,7 @@ granted AS (
   UNION ALL SELECT 8, CASE WHEN has IS NULL THEN 'STOP'
       WHEN tbl = 'public.ranking_debug_samples' THEN CASE WHEN has = (revoke_state = 'pending') THEN CASE WHEN has THEN 'OK' ELSE 'REVIEW' END ELSE 'STOP' END
       WHEN has IS DISTINCT FROM (revoke_state = 'pending' OR (grant_state = 'proven' AND granted_at >= revoked_at)) THEN 'STOP'
-      WHEN revoke_state = 'proven' AND grant_state = 'pending' THEN 'STOP' WHEN revoke_state = 'proven' OR (grant_state = 'proven' AND revoke_state = 'pending') AND EXISTS (SELECT FROM part WHERE part = 'PR 827' AND proven > 0) THEN 'REVIEW' ELSE 'OK' END,
+      WHEN revoke_state = 'proven' AND grant_state = 'pending' THEN 'STOP' WHEN grant_state = 'left out' THEN 'OK' WHEN revoke_state = 'proven' OR (grant_state = 'proven' AND revoke_state = 'pending') AND EXISTS (SELECT FROM part WHERE part = 'PR 827' AND proven > 0) THEN 'REVIEW' ELSE 'OK' END,
     format('service_role %s on %s', priv, tbl),
     format('%s; %s is %s, 4383 is %s%s', CASE WHEN has IS NULL THEN 'unknown' WHEN has THEN 'granted' ELSE 'not granted' END, split_part(filename, '_', 1), revoke_state, grant_state,
       CASE WHEN revoke_state = 'proven' AND grant_state = 'pending' AND tbl <> 'public.ranking_debug_samples' THEN '. Applying 4383 reverses PR 827''s revoke: decision D1 first' ELSE '' END) FROM granted

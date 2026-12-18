@@ -1,0 +1,5 @@
+kind,object,shared-ci with 4383,shared-ci with proposal G
+grant-relation,public.creator_rule_versions TO service_role,"INSERT,SELECT",SELECT
+grant-relation,public.discovery_admin_audit_events TO service_role,"INSERT,SELECT",INSERT
+grant-relation,public.discovery_shadow_serves TO service_role,"INSERT,SELECT",INSERT
+grant-relation,public.recommendations TO service_role,"INSERT,SELECT",INSERT
