@@ -40,6 +40,8 @@ import { _setTestClient } from "../../lib/http.ts";
 import { _setTestFetch } from "../../lib/push.ts";
 import { PushRetryQueue, _setTestNow } from "../../lib/pushRetryQueue.ts";
 import notifications from "../../routes/notifications.ts";
+import { _markPostgrestBackedForTest } from "../../lib/supabase.ts";
+import { insertInAppNotice } from "../../services/notifications/insertInAppNotice.ts";
 import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.ts";
 import { legacyInboxRouter } from "./fixtures/legacyNotificationInbox.ts";
 import { PushRetryQueue as MainPushRetryQueue, _setTestNow as _setMainTestNow } from "./fixtures/legacyPushRetryQueue.ts";
@@ -137,6 +139,7 @@ client.auth.getUser = (async (token?: string) => {
   return { data: { user: id ? { id, app_metadata: {}, user_metadata: {} } : null }, error: null };
 }) as typeof client.auth.getUser;
 _setTestClient(client, true);
+if (cfg.writer === "guarded") _markPostgrestBackedForTest(client);
 
 // Expo's endpoint is replaced by the suite's sink, which keeps what it accepted.
 _setTestFetch(((_expo: unknown, init?: RequestInit) => steered("push", () => fetch(`${cfg.sink}/push`, {
@@ -148,6 +151,10 @@ _setTestFetch(((_expo: unknown, init?: RequestInit) => steered("push", () => fet
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); next(); });
+app.post("/__control/in-app", async (req, res) => {
+  const { error } = await insertInAppNotice(client, req.body);
+  res.status(error ? 503 : 200).json({ ok: !error });
+});
 app.post("/__control/recover", async (_req, res) => {
   try { await recoverNotificationDispatches(client); res.json({ ok: true }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }

@@ -64,6 +64,7 @@ export interface PushTicket {
 
 export interface PushResult {
   sent: number;
+  ticketIds?: string[];
   errors: Array<{ token: string; error: string; message?: string }>;
   /**
    * True when the failure was caused by a transient condition (network error,
@@ -141,7 +142,7 @@ export async function sendPushNotification(
       // 429 is a refusal of THIS request, not of the message: nothing was accepted,
       // so sending it again cannot duplicate a push. Other 4xx replies say the
       // request itself is wrong, and repeating it would only be refused again.
-      return { sent: 0, errors: [], retryable: res.status >= 500 || res.status === 429, refusedStatus: res.status };
+      return refusedPush(res);
     }
 
     let tickets: PushTicket[] = [];
@@ -150,15 +151,17 @@ export async function sendPushNotification(
       tickets = json.data ?? [];
     } catch {
       logger.warn("expo push: failed to parse response body");
-      return { sent: valid.length, errors: [] };
+      return { sent: valid.length, errors: [], unconfirmed: true };
     }
 
     let sent = 0;
     const errors: PushResult["errors"] = [];
 
+    const ticketIds: string[] = [];
     tickets.forEach((ticket, i) => {
       if (ticket.status === "ok") {
         sent++;
+        if (typeof ticket.id === "string" && ticket.id.length > 0 && ticket.id.length <= 128) ticketIds.push(ticket.id);
       } else {
         const token  = valid[i] ?? "unknown";
         const errCode = ticket.details?.error ?? "unknown";
@@ -183,7 +186,7 @@ export async function sendPushNotification(
       );
     }
 
-    return { sent, errors };
+    return { sent, errors, ...(ticketIds.length ? { ticketIds } : {}) };
   } catch (err) {
     logger.warn({ err }, "expo push: network error");
     return { sent: 0, errors: [], retryable: true };
@@ -198,4 +201,40 @@ export interface PushResult {
    * none of the messages. A caller must not record such a send as delivered.
    */
   refusedStatus?: number;
+  /** Minimum wait after a transient refusal. Applies to this batch only. */
+  retryAfterMs?: number;
+  /** Compatibility fallback for an unreadable 2xx body. No ticket was observed. */
+  unconfirmed?: boolean;
+}
+
+function refusedPush(response: Response): PushResult {
+  const status = response.status;
+  const retryable = status === 429 || status >= 500;
+  const result: PushResult = { sent: 0, errors: [], retryable, refusedStatus: status };
+  const value = retryable ? response.headers?.get("retry-after")?.trim() : null;
+  if (!value) return result;
+
+  // Date.parse also accepts fractions, signed numbers and local calendar dates.
+  // Only parse the HTTP wire format, and reject dates that normalize on parsing.
+  const now = Date.now();
+  let delay: number;
+  if (/^\d+$/.test(value)) {
+    delay = Number(value) * 1000;
+  } else {
+    const target = Date.parse(value);
+    if (!Number.isFinite(target) || new Date(target).toUTCString() !== value) return result;
+    const serverTime = Date.parse(response.headers.get("date") ?? "");
+    delay = target - (Number.isFinite(serverTime) ? serverTime : now);
+  }
+  if (Number.isSafeInteger(delay) && delay > 0 && now + delay < Date.UTC(10000, 0)) {
+    result.retryAfterMs = delay;
+  }
+  return result;
+}
+
+/** A positive Expo ticket is evidence of provider acceptance only. */
+export function pushEvidence(result: PushResult): { pushTicketAccepted?: true; pushTicketIds?: string[] } {
+  return result.sent > 0 && !result.unconfirmed && !result.refusedStatus ? {
+    pushTicketAccepted: true, ...(result.ticketIds?.length ? { pushTicketIds: result.ticketIds } : {}),
+  } : {};
 }

@@ -63,6 +63,23 @@ it('keeps the payment warning after withdrawing shared constraints and refreshin
   expect(screen.queryByText('Share approval withdrawn')).toBeNull();
   expect(write()).toHaveLength(1);
 });
+it.each([['Withdraw share approval', true], ['Decline proposed share', false]])('%s: says that the payment was already started, and that nothing was confirmed', async (label, payment_approved) => {
+  const shown = {...head, payment_approved};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(shown))
+    .mockResolvedValueOnce({ok:false, status:409, json:async () => ({error:'conflict', message:'This payment is already being taken.', reason:'capture_started'})} as never)
+    .mockResolvedValueOnce(ok(shown));
+  await open(); await tap(label);
+  expect(await screen.findByText(/This was not confirmed. Your payment was already started and may go through/)).toBeTruthy();
+  expect(screen.queryByText(/Review the latest terms before deciding again/)).toBeNull();
+  expect(screen.queryByText('Share approval withdrawn')).toBeNull();
+  expect(write()).toHaveLength(1);
+});
+it('keeps its own wording for a refusal that has another reason', async () => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:true}))
+    .mockResolvedValueOnce({ok:false, status:409, json:async () => ({error:'conflict', message:'conflict'})} as never).mockResolvedValueOnce(ok(head));
+  await open(); await tap('Withdraw share approval');
+  expect(await screen.findByText(/The change was refused. Review the latest terms before deciding again/)).toBeTruthy();
+});
 it('does not confirm a contradictory withdrawal receipt when the follow-up read fails', async () => {
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head))
     .mockResolvedValueOnce(ok({withdrawn:true, payment:'capture_started'}))

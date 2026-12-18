@@ -585,6 +585,13 @@ export function planPostconditionAmendments(args: {
       const entries = byBlock.get(`${file}:${b.firstLine}`) ?? [];
       const asWritten: PlannedBlock = { file, line: b.firstLine, text: b.text, dropped: [] };
       if (entries.length === 0) {
+        const committed = committedOwnerCheck(file, sql, b, args.applied);
+        if (committed !== undefined && isAssertionOnlyDoBlock(committed)) {
+          blocks.push({ ...asWritten, text: committed });
+          reasserted.push({ file: file + ":" + b.firstLine + " committed owner", for: file + ":" + b.firstLine });
+          continue;
+        }
+        if (committed !== undefined) refused.push(file + ":" + b.firstLine + ": invalid committed owner check");
         blocks.push(asWritten);
         continue;
       }
@@ -664,4 +671,125 @@ export function planPostconditionAmendments(args: {
   blocks.push(...inlineBlocks);
   blocks.sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : x.line - y.line));
   return { blocks, reasserted, refused };
+}
+
+// These checksum-locked migrations use untagged input guards. They still run
+// during apply. At certification check the resulting owners, including each
+// subsequent Roam and account-deletion revision that is actually installed.
+// Hashes are pg_get_functiondef on PG16 after each file in the 4386 replay.
+// Never infer an exemption from an error message, a tag or a numeric prefix.
+type CommittedOwner = readonly [signature: string, digest: string];
+const committedChecks: Record<string, { sha256: string; line: number; owners: CommittedOwner[] }> = {
+  "4323_roam_coordinator_expiry.sql": {
+    sha256: "bdb213c72161dff4d7bf141a2a566748833bb67d1ae06cb08b52e17f683d3863", line: 4,
+    owners: [
+      ["public.roam_coordinate(uuid,uuid,text,jsonb)", "4d02ec840f7371466e311e428d7f8add6a52c6e01c3d6a374eb8eddb395aca9e"],
+    ],
+  },
+  "4336_event_menu_audience.sql": {
+    sha256: "aa47af182f24a66cf462ebea00254c8b445e3e2c6f8f7660e9e3e4c9790b3886", line: 32,
+    owners: [
+      ["public.event_menu_legacy_list(uuid,uuid,text,uuid,text,uuid[])", "d81db9783fcf900c67b7116ef839995beb3d2b4fb9c52049e620b3d5ff6d1a27"],
+      ["public.event_menu_legacy_action(uuid,uuid,uuid,uuid,text,uuid,uuid,timestamp with time zone)", "e6ec95ee81a8dd293186a9bf2443617d3c085328a8fd09efbee19a86186dea61"],
+      ["public.check_event_menu_binding(uuid,uuid,uuid,uuid,uuid)", "6968767a11ed1ddbe281dcfe55065a42e0f551f27e1c76f27ea1a5e9e62576d4"],
+      ["public.event_menu_current_sources(uuid,uuid[])", "eca7fc5c63abf94aa7eaf98ea030910ea4780f188772dec6ff24e27a7e583a4c"],
+    ],
+  },
+  "4341_event_menu_qualified_signals.sql": {
+    sha256: "bd238b9d0fabd321e40b6fa0bafb38ffa335eefa6ac09feb341f9483c9b67e33", line: 4,
+    owners: [
+      ["public.event_menu_current_sources(uuid,uuid[])", "eca7fc5c63abf94aa7eaf98ea030910ea4780f188772dec6ff24e27a7e583a4c"],
+      ["public.event_menu_legacy_action(uuid,uuid,uuid,uuid,text,uuid,uuid,timestamp with time zone)", "e6ec95ee81a8dd293186a9bf2443617d3c085328a8fd09efbee19a86186dea61"],
+      ["public.publish_event_menu(text,uuid,uuid,uuid,jsonb)", "e52543893b2359f9401159641b0e380bb160b05ad167907325253848f61b4717"],
+      ["public.read_event_menu_owner_4085(uuid,uuid,text,uuid,text,uuid[],jsonb,bigint)", "1ebf9ebff8b305fd0d6aa2bbe0502934c9e2b64f427e47d2b0ecdff3baca7241"],
+      ["public.read_discovery_menu_catalog(uuid,uuid,text,uuid,text,bigint,integer,integer)", "d986f56ca2ea7067653235191aded2260fbad007e1b369f2c461eb813b403ded"],
+    ],
+  },
+  "4364_event_offer_withdrawal_notices.sql": {
+    sha256: "27d543ff2b208014a10be92704173518ffc6af39c88079159d6652f29838103e", line: 5,
+    owners: [
+      ["public.event_withdraw_excess_offers()", "127104e8f2e5e64cbaf977ad60a1790601191dcbd2ecee647aec560783166d9d"],
+    ],
+  },
+  "4373_rab_quote_write_deadline.sql": {
+    sha256: "051710ad2686fb41157d129ede33f610a74bcd9106bfe32cc6634b3b3c6e2b65", line: 18,
+    owners: [
+      ["public.rab_quote_action(uuid,uuid,uuid,integer,integer,text,text,bigint,bigint,bigint,jsonb)", "adc88e45cb980dcef35ec770e7db73fd740bb63a279d4c22994e70bbba419bdf"],
+    ],
+  },
+  "4374_rab_outer_write_deadline.sql": {
+    sha256: "a963a42e32d5ffb8dfa358e05b3b1a1d5fa0a762d214a862a6909ad7679299b9", line: 24,
+    owners: [
+      ["public.rab_plan_accept(uuid,uuid,text,jsonb)", "1258349094cd788bbd463bd68e302be5958cfd324a635e99853dee1508c2605b"],
+      ["public.rab_plan_confirm_selection(uuid,uuid,text,uuid[],bigint,jsonb,boolean)", "04a05e08327b5524b1a5589935d767ad937175598c58b11babc55f98a3ea78d7"],
+      ["public.rab_accept_team_role(uuid,uuid,uuid,text)", "c00b896df70707dd2a7e1aa1e0afb7689fa82e0fd4e31c7000599a5a72432e86"],
+      ["public.rab_owner_action(uuid,uuid,uuid,text,jsonb)", "1006f31bc66624438cc8b812fc421ec429a060bbe2e46a4a1ee0c95332501e85"],
+      ["public.rab_answer_open_request(uuid,uuid,uuid,uuid,text,text)", "880afc148587df7fb1e2bf49997a93cf7e20b7db8755c5a5b847736aee394660"],
+    ],
+  },
+  "4376_account_media_progress.sql": {
+    sha256: "1704323872d5c24034a758c961b644d3d4d225a598214dbc5ff2ae7d0a72e5c0", line: 5,
+    owners: [
+      ["public.account_deletion_terminal_ready(integer)", "91bd325eb7aba6c42b6533daf32e4503eb1352b804185329d55df77124a36faf"],
+    ],
+  },
+  "4384_roam_refused_review_retry.sql": {
+    sha256: "342bc643dc6784fd81de7f86cc94202a8a1b4ce0137ae059862489ff0403fec6", line: 6,
+    owners: [
+    ],
+  },
+};
+const laterOwners: Record<string, readonly (readonly [string, string])[]> = {
+  "4323_roam_coordinator_expiry.sql": [
+    ["4363_roam_dispatch_withdrawal.sql", "a9efc98fbbd64326ca7ae561a3e15f3a3b0b24bc6eab75c0fc62bbfea3f67cf5"],
+    ["4343_roam_trip_access.sql", "e51ac01aa75cc25607ed68c4550b3fc065561afb0e99c4b1754f33a0af168530"],
+    ["4334_trail_dispatch_owner.sql", "6acdc28db5cbff4fd779cacb4e1d17e31587321cc8c323525d0d31efaee6bdfa"],
+    ["4330_roam_trip_replacement_consent.sql", "31223641ac11ee7205926c937f3f98b0a136f107427db322a570d1a97748387f"],
+  ],
+  "4376_account_media_progress.sql": [
+    ["4378_account_post_progress.sql", "62162c9ec4f6a33beda28c3716dbaca96287d62609f5ca18acad0c7ac51683d6"],
+  ],
+};
+
+// Select only a reviewed block from an exact file. Every replacement raises
+// on drift and must pass the same read-only gate as a regular postcondition.
+export function needsOwnerHistory(file: string): boolean {
+  return Object.hasOwn(laterOwners, file);
+}
+
+function committedOwnerCheck(file: string, sql: string, block: PostconditionBlock, applied: ReadonlySet<string>): string | undefined {
+  const spec = committedChecks[file];
+  if (!spec || (block.firstLine !== spec.line && !(file === "4323_roam_coordinator_expiry.sql" && block.firstLine === 77))) return;
+  if (createHash("sha256").update(sql).digest("hex") !== spec.sha256) return;
+  const successor = laterOwners[file]?.find(([name]) => applied.has(name));
+  const assertions = spec.owners.map(([signature, hash]) => {
+    const expected = successor?.[1] ?? hash;
+    return `IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('${signature}')
+      AND encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') = '${expected}'
+      AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+      AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND has_function_privilege('service_role',p.oid,'EXECUTE'))
+      THEN RAISE EXCEPTION 'Unexpected committed definition or grants: ${signature}'; END IF;`;
+  });
+  if (file === "4374_rab_outer_write_deadline.sql") {
+    assertions.push(`IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.rent_buddy_bookings'::regclass
+      AND tgname='rab_use_cash_response' AND tgfoid='public.rab_apply_cash_response()'::regprocedure
+      AND tgenabled IN ('O','A')) THEN RAISE EXCEPTION 'Unexpected cash response trigger'; END IF;`);
+  }
+  if (file === "4376_account_media_progress.sql") {
+    assertions.push(`IF public.account_deletion_terminal_ready(${successor ? 4 : 3})
+      IS DISTINCT FROM true THEN RAISE EXCEPTION 'Incomplete account deletion protocol'; END IF;`);
+  }
+  if (file === "4384_roam_refused_review_retry.sql") {
+    assertions.push(`IF NOT EXISTS (SELECT FROM pg_index i WHERE i.indexrelid='public.roam_current_trip_review'::regclass
+      AND i.indrelid='public.roam_trip_links'::regclass AND i.indisunique AND i.indisvalid
+      AND pg_get_indexdef(i.indexrelid) LIKE '% USING btree (stop_id, stop_version, outing_id, booker, checkpoint) WHERE %'
+      AND pg_get_expr(i.indpred,i.indrelid)=$predicate$((retired_by_request IS NULL) AND (COALESCE((receipt ->> 'outcome'::text), ''::text) <> ALL (ARRAY['joining_closed'::text, 'party_unavailable'::text, 'full'::text, 'waitlist'::text])))$predicate$)
+      THEN RAISE EXCEPTION 'Unexpected committed Roam review index'; END IF;
+      IF EXISTS (SELECT FROM public.roam_trip_links l JOIN public.roam_parties p
+        ON p.outing_id=l.outing_id AND p.booker_id=l.booker AND p.request_id=l.id
+        WHERE l.receipt->>'outcome' IN ('joining_closed','party_unavailable','full','waitlist'))
+      THEN RAISE EXCEPTION '4384 found an admission with a refusal receipt'; END IF;`);
+  }
+  return `DO $committed$ BEGIN\n${assertions.join("\n")}\nEND $committed$;`;
 }
