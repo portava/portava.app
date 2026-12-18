@@ -11,12 +11,14 @@
 // Supabase Management API. It refuses any host other than this machine.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   MIGRATIONS_DIR, assertUnambiguousOrder, checksumOf, classifyMigration, formatDryRun,
   listMigrationFiles, planApply, readOrderOverrides, runPlan,
 } from '../../../scripts/src/apply-migrations.ts';
+import { dataSnapshot } from './data-snapshot.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -104,22 +106,6 @@ GRANT USAGE ON SCHEMA crosswalk TO PUBLIC;`;
 const ledgerRows = () => json(`SELECT filename, checksum, applied_by, notes, applied_at::text AS applied_at FROM public.schema_migration_ledger ORDER BY filename COLLATE "C"`);
 const dmlCounters = () => new Map(rows(`SELECT schemaname||'.'||relname||E'\\t'||n_tup_ins||E'\\t'||n_tup_upd||E'\\t'||n_tup_del FROM pg_stat_user_tables WHERE schemaname <> 'crosswalk' AND relname <> 'schema_migration_ledger';`).map(([t, ...n]) => [t, n.map(Number)]));
 
-// Every row of every populated table, with clock and random values reduced to
-// whether they are set: two replays never agree on those.
-function dataSnapshot() {
-  const counts = rows(`SELECT format('%I.%I', n.nspname, c.relname)||E'\\t'||(xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind IN ('r','p') AND n.nspname IN ('public','authz','auth','storage','cron') AND c.relname NOT IN ('schema_migration_ledger','spatial_ref_sys');`).filter(([, n]) => Number(n) > 0);
-  const out = {};
-  for (const [table] of counts) {
-    const volatile = new Set(json(`SELECT a.attname FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-      WHERE a.attrelid = '${table}'::regclass AND a.attnum > 0 AND NOT a.attisdropped
-        AND (a.atttypid IN ('timestamptz'::regtype,'timestamp'::regtype) OR pg_get_expr(d.adbin, d.adrelid) ~ '(random|nextval|now\\(|timestamp)' OR a.attidentity <> '')`).map((r) => r.attname));
-    out[table] = json(`SELECT to_jsonb(t) AS r FROM ${table} t`).map(({ r }) => JSON.stringify(Object.fromEntries(Object.keys(r).sort().map((k) => [k, r[k] === null ? null : volatile.has(k) ? '<set>' : r[k]])))).sort();
-  }
-  return out;
-}
-
 // The server refuses features when its *_ready() probes say no, and several probes
 // pin the md5 of a function body, so a mixed history can fail them silently.
 function probes() {
@@ -133,13 +119,24 @@ function probes() {
 }
 
 const VERIFY = existsSync(join(HERE, 'verify-target.sql')) ? readFileSync(join(HERE, 'verify-target.sql'), 'utf8') : null;
-const verify = () => psql(VERIFY);
+// Exit 3 is the verifier's own STOP. It must arrive with a full report, and only then.
+function verify() {
+  const r = spawnSync('psql', ['-X', '-At', URL_, '-f', '-'], { input: VERIFY, encoding: 'utf8', maxBuffer: 1 << 30 });
+  const stop = /^RESULT \| STOP \|/m.test(r.stdout);
+  if (!/^RESULT \| /m.test(r.stdout) || r.status !== (stop ? 3 : 0)) throw new Error(`verify-target.sql exited ${r.status}: ${r.stderr.slice(0, 600)}`);
+  return r.stdout;
+}
 function snapshot(label) {
-  if (VERIFY) writeFileSync(join(OUT, `verify-${label}.txt`), verify());
+  if (VERIFY) {
+    const report = verify();
+    writeFileSync(join(OUT, `verify-${label}.txt`), report);
+    // Every state reached here is a genuine one, so a complaint about an object is a false alarm.
+    for (const l of report.split('\n').filter((l) => /^STOP \| (function|trigger) /.test(l))) { console.error(`::error::verify-target.sql is wrong about ${arm} after ${label}: ${l}`); process.exitCode = 1; }
+  }
   writeFileSync(join(OUT, `probes-${label}.json`), JSON.stringify(probes(), null, 1));
   const text = catalogText(true);
   writeFileSync(join(OUT, `catalog-${label}.tsv`), text);
-  writeFileSync(join(OUT, `data-${label}.json`), JSON.stringify(dataSnapshot(), null, 1));
+  writeFileSync(join(OUT, `data-${label}.json`), JSON.stringify(dataSnapshot({ rows, json }), null, 1));
   writeFileSync(join(OUT, `ledger-${label}.json`), JSON.stringify(ledgerRows(), null, 1));
 }
 
@@ -184,6 +181,12 @@ for (const [i, stage] of ARMS[arm].entries()) {
   const byName = new Map(onDisk.map((m) => [m.filename, m.sql]));
   const label = `${i + 1}-${stage.tree}`;
   writeFileSync(join(OUT, `plan-${label}.txt`), formatDryRun(plan, (f) => classifyMigration(byName.get(f), f)) + '\n');
+  // The backup the rollback plan depends on, taken just before shared CI's pending files.
+  if (arm === 'shared-ci' && i === 2) {
+    const backup = join(process.env.RUNNER_TEMP ?? tmpdir(), 'crosswalk-backup');
+    const r = spawnSync('pg_basebackup', ['-h', '127.0.0.1', '-p', target.port, '-U', 'postgres', '-D', backup, '-X', 'stream', '-c', 'fast'], { encoding: 'utf8' });
+    if (r.status !== 0) die(`pg_basebackup failed: ${r.stderr}`);
+  }
   const rec = { stage: label, pending: plan.pending, proven: plan.skipped.length, unproven: plan.unproven.length, orphaned: plan.orphaned, drifted: plan.drifted, ambiguous: assertUnambiguousOrder(plan.pending), applied: 0 };
   result.stages.push(rec);
   console.log(`${arm} stage ${label}: ${plan.pending.length} pending, ${plan.skipped.length} proven, ${plan.unproven.length} unproven, ${plan.orphaned.length} orphaned, ${plan.drifted.length} drifted`);
@@ -216,7 +219,8 @@ if (withFixture) {
   // Each proposal is applied inside the same rolled-back transaction as the check.
   const proposals = {};
   const dir = join(HERE, 'proposals');
-  if (arm !== 'release' && arm !== 'pr827' && existsSync(dir)) for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
+  // Proposal A says it changes nothing on a release-only database, so it is tried there too.
+  if (arm !== 'pr827') for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql') && (arm !== 'release' || f.startsWith('a-'))).sort()) {
     const sql = readFileSync(join(dir, f), 'utf8');
     const applies = attempt(`${sql}\n${sql}\nSELECT 'applies, and applies again';`);
     const after = checksWith(sql);
@@ -234,10 +238,12 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
   const verdict = () => { const t = verify().trim().split('\n'); return { result: t.at(-1), stops: t.filter((l) => l.startsWith('STOP')) }; };
   const ledger = 'public.schema_migration_ledger';
   const tamper = { untouched: verdict() };
+  const body = psql(`SELECT pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure);`);
   for (const [name, change, undo] of [
     ['a receipt whose checksum differs', `UPDATE ${ledger} SET checksum = repeat('0', 64) WHERE filename LIKE '4046!_%' ESCAPE '!'`, () => `UPDATE ${ledger} SET checksum = ${quote(checksumOf(readFileSync(join(dirs.pr827, common.length && listMigrationFiles(dirs.pr827).find((f) => f.startsWith('4046_'))), 'utf8')))} WHERE filename LIKE '4046!_%' ESCAPE '!'`],
     ['a receipt from an unknown branch', `INSERT INTO ${ledger}(filename, checksum, applied_by) VALUES ('4365_unknown.sql', repeat('1', 64), 'manual')`, () => `DELETE FROM ${ledger} WHERE filename = '4365_unknown.sql'`],
     ['a disabled trigger', 'ALTER TABLE public.notifications DISABLE TRIGGER mention_notice_consent', () => 'ALTER TABLE public.notifications ENABLE TRIGGER mention_notice_consent'],
+    ['a function body changed outside the ledger', body.replace(/\bBEGIN\b/, 'BEGIN /* changed */'), () => body],
     ['a grant changed outside the ledger', 'REVOKE SELECT ON public.recommendations FROM service_role', () => 'GRANT SELECT ON public.recommendations TO service_role'],
     ['a PR 827 feature switched on', `UPDATE public.feature_flags SET enabled = true WHERE flag = 'rab_verified_booking_commission'`, () => `UPDATE public.feature_flags SET enabled = false WHERE flag = 'rab_verified_booking_commission'`],
   ]) { psql(`${change};`); const v = verdict(); tamper[name] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo()};`); }

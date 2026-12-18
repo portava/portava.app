@@ -10,6 +10,11 @@
 -- What it costs: 4082 gave every payout that was planned or held when it ran a clock
 -- starting at its creation. Release could still send those today. With this it cannot,
 -- once they are 23 hours old, and a person has to look them up at the provider.
+-- A row whose clock is later than its creation was claimed by PR 827's server, so it also
+-- gets release's mark: otherwise a hold or refund there treats it as never sent. A clock
+-- equal to the creation time may only be 4082's own backfill, so it is left for a person.
+-- A merged sender must use 4082's claim alone. The claim now writes release's mark too,
+-- so a second write that compares the mark read before it matches no row and sends nothing.
 -- Rollback: drop the trigger and the function. Keep the marks.
 DO $guard$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.rent_buddy_monthly_payouts'::regclass AND attname='first_dispatch_attempted_at' AND NOT attisdropped) THEN
@@ -19,6 +24,9 @@ END $guard$;
 -- Already marked by release alone. When it was first asked is not recorded, so use the earliest possible time.
 UPDATE public.rent_buddy_monthly_payouts SET first_dispatch_attempted_at=created_at
  WHERE state='planned' AND payout_ref IS NULL AND failure_code='no_answer_recorded' AND first_dispatch_attempted_at IS NULL;
+-- Already claimed by PR 827 alone.
+UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded'
+ WHERE state='planned' AND payout_ref IS NULL AND failure_code IS NULL AND first_dispatch_attempted_at>created_at;
 CREATE OR REPLACE FUNCTION authz.rab_one_payout_clock() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $fn$
 BEGIN

@@ -70,8 +70,8 @@ jobs:
           tar -xJf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP" postgrest
           echo "TRIPS_LOCAL_POSTGREST=$RUNNER_TEMP/postgrest" >> "$GITHUB_ENV"
           corepack enable
-          dir=.; if [ "$TREE" = pr827 ]; then dir=pr827; fi
-          (cd "$dir" && pnpm install --frozen-lockfile --filter '@workspace/api-server...' 2>&1 | tail -3)
+          if [ "$TREE" = pr827 ]; then cd pr827; fi
+          pnpm install --frozen-lockfile
           wait $apt
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Run the suites

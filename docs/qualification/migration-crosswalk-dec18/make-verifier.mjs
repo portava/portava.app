@@ -15,31 +15,39 @@ const group = (f) => (f < '4318' && !/^407[56]_/.test(f) ? 'release 4200-4317' :
 const expected = [...own(P).map((f) => ['PR 827', f, checksumOf(readFileSync(join(P, f), 'utf8'))]), ...own(MIGRATIONS_DIR).map((f) => [group(f), f, checksumOf(readFileSync(join(MIGRATIONS_DIR, f), 'utf8'))])];
 
 const unescape = (s) => s.replace(/\\(.)/g, (_, c) => ({ n: '\n', t: '\t', r: '\r', '\\': '\\' })[c] ?? c);
-const arms = [['release', '1-release'], ['pr827', '1-pr827']].map(([arm, label]) => {
-  const cat = (l) => new Map(readFileSync(join(IN, arm, `catalog-${l}.tsv`), 'utf8').split('\n').filter(Boolean).map((r) => { const [k, key, def] = r.split('\t'); return [`${k}\t${key}`, unescape(def)]; }));
-  return { files: JSON.parse(readFileSync(join(IN, arm, 'files.json'), 'utf8')), base: cat('base'), end: cat(label) };
-});
-// Triggers: the file that last changed each one, and only those that still exist at the end.
-const triggers = [];
-// Functions that already existed and were replaced, plus the few both histories rely on.
+const catalogOf = (arm, label) => new Map(readFileSync(join(IN, arm, `catalog-${label}.tsv`), 'utf8').split('\n').filter(Boolean).map((r) => { const [k, key, def] = r.split('\t'); return [`${k}\t${key}`, unescape(def)]; }));
+const filesOf = (arm) => JSON.parse(readFileSync(join(IN, arm, 'files.json'), 'utf8'));
+const base = catalogOf('release', 'base');
+// The states a target can be in are: neither history, or each group of files in full.
+// Several functions are replaced more than once inside the release history, so the body
+// to expect depends on how far that history got. Every group's end is recorded here.
+const ends = [['release 4200-4317', catalogOf('shared-ci', '1-release')], [group('4318'), catalogOf('release', '1-release')], ['PR 827', catalogOf('pr827', '1-pr827')]];
 const WATCH = /\.(notification_insert_unless_duplicate|claim_rent_buddy_payout_dispatch|reconcile_verified_booking_commission|rab_segment_statement|rab_require_settled_disputes|mention_notice_allowed|rab_studio_edit|approve_rent_buddy_shared_trip)\(/;
+const bodyHash = (def) => { const m = /\nAS (\$[A-Za-z_]*\$)([\s\S]*)\1\n/.exec(def ?? ''); return m ? createHash('md5').update(m[2]).digest('hex') : ''; };
 const functions = [];
-const bodyHash = (def) => { const m = /\nAS (\$[A-Za-z_]*\$)([\s\S]*)\1\n/.exec(def); return m ? createHash('md5').update(m[2]).digest('hex') : null; };
-for (const { files, base, end } of arms) {
-  const last = new Map();
-  for (const f of files) for (const c of f.changes) last.set(`${c.kind}\t${c.key}`, f.filename);
-  for (const [k, def] of end) {
-    const [kind, key] = k.split('\t');
-    if (base.get(k) === def) continue;
-    if (kind === 'trigger') { const [s, t, ...n] = key.split('.'); triggers.push([last.get(k), `${s}.${t}`, n.join('.'), base.has(k) ? 'replaced' : 'new']); }
-    if (kind === 'function' && (base.has(k) || WATCH.test(key))) { const h = bodyHash(def); if (h) functions.push([last.get(k), key.replace(/(\(|, )[a-z_0-9]+ /g, '$1'), h, base.has(k) ? bodyHash(base.get(k)) : '']); }
-  }
+for (const k of new Set(ends.flatMap(([, c]) => [...c.keys()]))) {
+  const [kind, key] = k.split('\t');
+  if (kind !== 'function' || !(base.has(k) || WATCH.test(key))) continue;
+  const start = bodyHash(base.get(k));
+  if (base.has(k) && !start) continue; // not written as a quoted body, so there is nothing to compare
+  const [early, late, pr827] = ends.map(([, c]) => bodyHash(c.get(k)));
+  const rows = [['0', '', start]];
+  if (early !== start) rows.push(['1', ends[0][0], early]);
+  if (late !== early) rows.push(['2', ends[1][0], late]);
+  if (pr827 !== start) { if (rows.length > 1) throw new Error(`${key} is replaced by both histories; the verifier cannot say which body to expect`); rows.push(['1', ends[2][0], pr827]); }
+  if (rows.length > 1) functions.push(...rows.map((r) => [key.replace(/(\(|, )[a-z_0-9]+ /g, '$1'), ...r]));
 }
+// Triggers: every file that adds, replaces or removes one, so the last recorded file decides.
+const triggers = [];
+for (const c of [...base.keys()].filter((k) => k.startsWith('trigger\t'))) { const [s, t, ...n] = c.split('\t')[1].split('.'); triggers.push(['', `${s}.${t}`, n.join('.'), 'present']); }
+const touched = new Set();
+for (const arm of ['release', 'pr827']) for (const f of filesOf(arm)) for (const c of f.changes) if (c.kind === 'trigger') { const [s, t, ...n] = c.key.split('.'); touched.add(`${s}.${t}\t${n.join('.')}`); triggers.push([f.filename, `${s}.${t}`, n.join('.'), c.op === 'remove' ? 'absent' : 'present']); }
+triggers.splice(0, triggers.length, ...triggers.filter((r) => touched.has(`${r[1]}\t${r[2]}`)));
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const values = (rows) => rows.sort((a, b) => (a.join() < b.join() ? -1 : 1)).map((r) => `  (${r.map(q).join(',')})`).join(',\n');
 
 process.stdout.write(`-- verify-target.sql: read-only check of one database against both histories.
--- GENERATED by make-verifier.mjs from PR 827 at 6417cb3cc and the release tree at e124fac18.
+-- GENERATED by make-verifier.mjs from ${own(P).length} PR 827 files (to ${own(P).at(-1).slice(0, 4)}) and ${own(MIGRATIONS_DIR).length} release files (to ${lastRelease}).
 --
 --   psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f verify-target.sql
 --
@@ -49,7 +57,9 @@ process.stdout.write(`-- verify-target.sql: read-only check of one database agai
 --   STOP    do not apply anything until it is explained
 --   REVIEW  a person must decide or confirm; see README.md
 --   OK/INFO no action
+-- psql exits 3 when the result is STOP or the check could not finish, and 0 otherwise.
 \\set QUIET on
+\\set ON_ERROR_STOP on
 \\pset pager off
 \\pset format unaligned
 \\pset fieldsep ' | '
@@ -59,9 +69,9 @@ SET LOCAL lock_timeout = '2s';
 SET LOCAL search_path = pg_catalog;
 WITH expected(part, filename, sha256) AS (VALUES
 ${values(expected)}
-), expected_trigger(filename, tbl, trg, kind) AS (VALUES
+), expected_trigger(filename, tbl, trg, state) AS (VALUES
 ${values(triggers)}
-), expected_function(filename, fn, body_md5, before_md5) AS (VALUES
+), expected_function(fn, seq, part, body_md5) AS (VALUES
 ${values(functions)}
 ), boundary(filename, tbl, priv) AS (VALUES
   ('4053_trail_audit_minimization.sql','public.discovery_admin_audit_events','SELECT'),
@@ -98,6 +108,15 @@ receipt AS (
   SELECT part, count(*) AS files, count(*) FILTER (WHERE state = 'proven') AS proven, count(*) FILTER (WHERE state = 'pending') AS pending,
     min(applied_at) FILTER (WHERE state = 'proven') AS first_at, max(applied_at) FILTER (WHERE state = 'proven') AS last_at
   FROM receipt GROUP BY part
+), function_state AS (
+  SELECT f.fn, bool_or(p.pending <> p.files AND p.proven <> p.files) AS unclear,
+    (array_agg(f.body_md5 ORDER BY f.seq DESC) FILTER (WHERE f.part = '' OR p.proven = p.files))[1] AS body_md5,
+    (array_agg(CASE f.part WHEN '' THEN 'the shared history' ELSE f.part END ORDER BY f.seq DESC) FILTER (WHERE f.part = '' OR p.proven = p.files))[1] AS set_by
+  FROM expected_function f LEFT JOIN part p USING (part) GROUP BY f.fn
+), trigger_state AS (
+  SELECT x.tbl, x.trg, coalesce((array_agg(x.state ORDER BY x.filename COLLATE "C" DESC) FILTER (WHERE x.filename = '' OR r.state = 'proven'))[1], 'absent') AS state,
+    coalesce((array_agg(x.filename ORDER BY x.filename COLLATE "C" DESC) FILTER (WHERE r.state = 'proven'))[1], 'no recorded file') AS set_by
+  FROM expected_trigger x LEFT JOIN receipt r USING (filename) GROUP BY x.tbl, x.trg
 ), shape AS (SELECT string_agg(CASE WHEN proven = files THEN 'all' WHEN pending = files THEN 'none' ELSE 'part' END, ',' ORDER BY part) AS s FROM part),
 granted AS (
   SELECT b.*, has_table_privilege((SELECT oid FROM service), to_regclass(b.tbl)::oid, b.priv) AS has, r.state AS revoke_state, r.applied_at AS revoked_at, g.state AS grant_state, g.applied_at AS granted_at
@@ -128,17 +147,21 @@ granted AS (
     format('service_role %s on %s', priv, tbl),
     format('%s; %s is %s, 4383 is %s%s', CASE WHEN has IS NULL THEN 'unknown' WHEN has THEN 'granted' ELSE 'not granted' END, split_part(filename, '_', 1), revoke_state, grant_state,
       CASE WHEN revoke_state = 'proven' AND grant_state = 'pending' AND tbl <> 'public.ranking_debug_samples' THEN '. Applying 4383 reverses PR 827''s revoke: decision D1 first' ELSE '' END) FROM granted
-  UNION ALL SELECT 9, 'STOP', CASE WHEN r.state = 'proven' THEN CASE WHEN t.oid IS NULL THEN 'trigger missing' ELSE 'trigger not enabled' END ELSE 'trigger present without a receipt' END, format('%s on %s (%s)', x.trg, x.tbl, x.filename)
-    FROM expected_trigger x JOIN receipt r USING (filename) LEFT JOIN pg_trigger t ON t.tgrelid = to_regclass(x.tbl) AND t.tgname = x.trg AND NOT t.tgisinternal
-    WHERE (r.state = 'proven' AND t.tgenabled IS DISTINCT FROM 'O') OR (r.state = 'pending' AND x.kind = 'new' AND t.oid IS NOT NULL)
-  UNION ALL SELECT 10, 'STOP', CASE WHEN p.oid IS NULL THEN 'function missing' ELSE 'function body is not the expected one' END, format('%s (%s is %s)', f.fn, split_part(f.filename, '_', 1), r.state)
-    FROM expected_function f JOIN receipt r USING (filename) LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.fn)
-    WHERE (r.state = 'proven' AND md5(p.prosrc) IS DISTINCT FROM f.body_md5) OR (r.state = 'pending' AND f.before_md5 <> '' AND md5(p.prosrc) IS DISTINCT FROM f.before_md5)
+  UNION ALL SELECT 9, 'STOP', CASE WHEN x.state = 'absent' THEN 'trigger present, but the receipts say it should not be' WHEN t.oid IS NULL THEN 'trigger missing' ELSE 'trigger not enabled' END, format('%s on %s (%s)', x.trg, x.tbl, x.set_by)
+    FROM trigger_state x LEFT JOIN pg_trigger t ON t.tgrelid = to_regclass(x.tbl) AND t.tgname = x.trg AND NOT t.tgisinternal
+    WHERE CASE x.state WHEN 'present' THEN t.tgenabled IS DISTINCT FROM 'O' ELSE t.oid IS NOT NULL END
+  UNION ALL SELECT 10, CASE WHEN f.unclear THEN 'REVIEW' ELSE 'STOP' END, CASE WHEN f.unclear THEN 'function body not checked: its history is only partly recorded' WHEN f.body_md5 = '' THEN 'function present, but the receipts say it should not be' WHEN p.oid IS NULL THEN 'function missing' ELSE 'function body is not the expected one' END, format('%s (expected from %s)', f.fn, f.set_by)
+    FROM function_state f LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.fn)
+    WHERE f.unclear OR CASE f.body_md5 WHEN '' THEN p.oid IS NOT NULL ELSE md5(p.prosrc) IS DISTINCT FROM f.body_md5 END
   UNION ALL SELECT 11, CASE WHEN n = 'absent' OR n = '0' THEN 'OK' WHEN n = 'hidden' THEN 'REVIEW' WHEN before_file <> '' AND before_state = 'proven' THEN 'INFO' ELSE verdict END, 'rows: ' || label, CASE n WHEN 'absent' THEN 'the table or column does not exist here' WHEN 'hidden' THEN 'this role cannot count them' ELSE n END FROM counted
   UNION ALL SELECT 12, CASE WHEN f.enabled THEN 'STOP' ELSE 'OK' END, 'PR 827 feature flag ' || feature.flag, CASE WHEN f.flag IS NULL THEN 'absent' WHEN f.enabled THEN 'ON; release-only servers do not support it' ELSE 'off' END FROM feature LEFT JOIN public.feature_flags f ON f.flag = feature.flag
   UNION ALL SELECT 13, CASE answer WHEN 'true' THEN 'OK' WHEN 'false' THEN 'STOP' ELSE 'REVIEW' END, 'readiness ' || fn, answer FROM probe
 )
 SELECT status, item, detail FROM report
-UNION ALL SELECT 'RESULT', CASE WHEN bool_or(status = 'STOP') THEN 'STOP' WHEN bool_or(status = 'REVIEW') THEN 'REVIEW' ELSE 'OK' END, format('%s stop, %s review', count(*) FILTER (WHERE status = 'STOP'), count(*) FILTER (WHERE status = 'REVIEW')) FROM report;
+UNION ALL SELECT 'RESULT', set_config('crosswalk.result', CASE WHEN bool_or(status = 'STOP') THEN 'STOP' WHEN bool_or(status = 'REVIEW') THEN 'REVIEW' ELSE 'OK' END, true), format('%s stop, %s review', count(*) FILTER (WHERE status = 'STOP'), count(*) FILTER (WHERE status = 'REVIEW')) FROM report;
+SELECT current_setting('crosswalk.result') = 'STOP' AS stop \\gset
 ROLLBACK;
+\\if :stop
+DO $stop$ BEGIN RAISE EXCEPTION 'verify-target: the result is STOP. Apply nothing until every STOP line above is explained.'; END $stop$;
+\\endif
 `);
