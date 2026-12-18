@@ -229,6 +229,7 @@ describe("RAB-05 plan, coordinator and rescue answers are decided at the last wr
       DELETE FROM public.rab_late_rescues WHERE offer_id IN ${mine};
       DELETE FROM public.rab_rescue_meetups WHERE offer_id IN ${mine};
       DELETE FROM public.rab_action_receipts WHERE booking_id IN ${mine};
+      DELETE FROM public.rab_accepted_segment_terms WHERE booking_id IN ${mine};
       DELETE FROM public.rab_appointment_notices WHERE offer_id IN ${mine};
       DELETE FROM public.buddy_booking_events WHERE booking_id IN ${mine};
       DELETE FROM public.rab_trip_projections WHERE request_id IN ${mine};
