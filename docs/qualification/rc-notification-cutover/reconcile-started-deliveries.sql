@@ -6,7 +6,10 @@
 --              it; nothing to decide. Drain before removing the last such worker.
 --   recorded   claimed, and the push channel has a stored outcome (sent,
 --              delivered, suppressed or failed). The send finished and only the
---              cleanup was lost. Retire the claim.
+--              cleanup was lost. Retire the claim. "sent" is what Rumazi wrote
+--              down, not proof of delivery: the router also writes "sent" when
+--              the provider answered 4xx (for example 429) and nothing went
+--              out. That push is not retried either way.
 --   retrying   claimed, the push attempt is pending, AND push_retry_queue
 --              holds a live row for it (queued or processing). The retry
 --              queue owns it from here. Retire the claim.

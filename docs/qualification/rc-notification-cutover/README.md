@@ -2,23 +2,62 @@
 
 Roadmap lines 76 and 255. Branch `claude/rc-notification-cutover`, draft PR
 [portava/portava.app#838](https://github.com/portava/portava.app/pull/838) against
-`rumazi/master-v2-upgrade`. Codex owns integration; nothing here was merged.
+`rumazi/master-v2-upgrade`. Codex owns integration and merged the branch as it
+stood at `9099147d0` into the release branch (`58b66df70`), then hardened the
+worker and the gateway shutdown there. Everything after `5705d5a7f` on this
+branch is not yet integrated.
 
-## Status
+## Status and results
 
-**Not yet run.** No CI job has executed the database suite at the time of this
-commit. Until this section is replaced with run links, every outcome below is
-what the suite asserts, not a recorded result. Checked so far, locally and
-without a database: the changed files type-check, the suite loads and skips,
-`check:guard-coverage` passes, and the existing inbox unit tests pass (36 of 36).
+**Run locally, not in CI.** GitHub Actions was backed up for the whole
+session: every run for this branch was still queued or was cancelled by a later
+push, and none started the database jobs. So there is no hosted result yet,
+and nothing here is evidence about a deployed system.
+
+Local run, 2026-12-18, on a private throwaway cluster:
+
+- PostgreSQL 16.15 with PostGIS and pg_cron; schema built by
+  `scripts/local-db/up.sh` (baseline, then 800 migrations applied in order,
+  3 known-unreplayable).
+- PostgREST 16.6 (CI downloads 16.8).
+- `notificationCutover.db.test.ts`: **28 of 28 pass, five runs in a row**,
+  about 12.5 s each, no skipped case, no clone left behind.
+- Static and unit checks: `check:guard-coverage` and `check:test-registration`
+  pass; 368 of 368 pass across the nine tree-scanning and notification unit
+  files most likely to notice the new files.
+
+What the suite recorded, beyond pass and fail:
+
+| Observation | Value |
+| --- | --- |
+| P0 alert: 3 requests stored plus 1 retry of an unconfirmed store | 4 alerts stored, 4 pushes accepted |
+| Push retry after a sign-out the API never saw | Delivered to 2 of 2 addresses, the signed-out phone included |
+| Two devices registered through `POST /me/devices`, same platform | Answers 201 and 201; 1 address remains |
+| Provider accepted a push and its reply was lost | Device sent the notice 2 times |
+
+Before and after:
+
+| Situation | Base (`e124fac18`) | This branch |
+| --- | --- | --- |
+| Rollback with 1 send waiting and 1 started | Exit 0. Writers dropped, both rows left with nothing to dispatch or explain them | Refused, exit 3, nothing changed |
+| Rollback while a session is inside the writer | Not checked | Refused |
+| Rollback by a role that cannot see other sessions | Not checked | Refused unless explicitly waived |
+| Ledger after a rollback | Receipt stays; the planner never offers 4362 again | Receipt removed; the planner offers 4362, alone |
+| Started send after a worker death | No way to classify it | `waiting`, `recorded`, `retrying` or `uncertain` |
+| Offset client, dismissal between pages | Skips one notice | Same by default. With the grace window set: none skipped (P6) |
+| Old writer writes last during cutover | Two notices | Two notices. Not repairable without a migration; see drains |
+
+The first row was run by hand against one clone with each version of the
+script; the rest are suite cases.
 
 ## What changed
 
 | File | Change |
 | --- | --- |
-| `artifacts/api-server/src/test/db/notificationCutover.db.test.ts` | New suite: 27 cases over two-plus API processes, PostgREST and a throwaway clone of the harness database. |
+| `artifacts/api-server/src/test/db/notificationCutover.db.test.ts` | New suite: 28 cases over two-plus API processes, PostgREST and a throwaway clone of the harness database. |
 | `artifacts/api-server/src/test/db/notificationCutoverWorker.ts` | One API process for the suite. Mounts the real `notifications` router; can be held, killed or have a reply dropped at a named step. |
 | `artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts` | The inbox route as it was before cursors (before `a1602c863`), for the "old API" column. |
+| `artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts` | `main`'s push retry worker at `9cb623a50`, unchanged apart from four import paths. |
 | `artifacts/api-server/package.json` | Registers the suite in the curated `test` list. |
 | `db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql` | Refuses to run while it can see the rollback is unsafe, and removes 4362's ledger receipt. The drops themselves are unchanged. |
 | `artifacts/api-server/scripts/check-guard-coverage.mjs` | One written exemption, for the suite's worker process (it builds a client, from loopback values its parent passes). |
@@ -60,10 +99,11 @@ goes through `dispatchStoredNotice`, `recoverNotificationDispatches`,
 | Mobile client | Hook at `e124fac18` (cursor, with its refusal rules) | Hook before `a1602c863` (`offset += limit`) | Both re-typed as walkers in the suite. Approximation: no device, no app. |
 | Inbox API | Route at this branch's base | Route before `a1602c863` | Re-typed in `fixtures/legacyNotificationInbox.ts`. Approximation. |
 | Producer | Guarded writer, from `4b5491749` (4362) | Read-then-insert, before `4b5491749` | Current code with the guarded call answered "function not found". The fallback it takes is real code; the rest of the old process is not reproduced. Approximation. |
-| Dispatcher | Claim from the handoff table, with recovery | Inline route after the insert | The same fallback path. No old push-retry worker runs. Approximation. |
+| Dispatcher | Claim from the handoff table, with recovery | Inline route after the insert | The same fallback path. Approximation. |
+| Push retry worker | Current: asks whether each queued token is still registered | `main` at `9cb623a50`: sends to every token on the row | `main`'s own file, run as is (S3). Not an approximation. |
 
-Every "old" cell in the tables below is one of these approximations. None is
-the old source checked out and run.
+Every "old" cell in the tables below is one of these approximations, except
+the retry worker. No old API process was checked out and run.
 
 ## Reproductions
 
@@ -100,8 +140,9 @@ process falls back to the plain insert: two rows.
 | New (cursor) | Old (rolled back) | Falls back to offsets and skips one | P4 |
 | New (cursor) | Mixed fleet | Refuses the old process's page, retries, completes | P5 |
 
-A new arrival on its own costs an offset client nothing (P3): rows shift down,
-the client sees one row twice and merges by id. A dismissal whose reply is lost
+A new arrival on its own costs an offset client no notice (P3): rows shift
+down and one row is served twice. `main`'s client appends each page to its
+list, so that row is shown twice. A dismissal whose reply is lost
 answers 503, and the retry confirms without stamping it again (P7).
 
 ### Producers: who writes first × who writes last
@@ -135,7 +176,10 @@ policy ("never suppress"), now with a number on it.
 | First push fails, retry queued, cleanup lost | Row is `retrying` while the retry queue holds it; `uncertain` if the retry row is missing | D6 |
 | 4362 installed, its receipt missing or wrong | Sends are stored and queued, none dispatched. Delivered once each when the receipt is right | V1 |
 | Provider refuses once; phone signs out before the retry | Retry goes to the tablet only, once | S1 |
-| Provider accepts, reply lost | Retried: the device can get it twice | S2 |
+| Same, but the retry is run by `main`'s retry worker | Goes to the signed-out phone too | S3 |
+| Provider accepts, reply lost | Retried: the device got it twice | S2 |
+| Provider refuses with 429 | Pending, then sent once after the retry succeeds | D7 |
+| Provider refuses with 400 | Failed, no retry or delivery | D8 |
 
 The two D4 rows look identical in Rumazi's tables. Only the sink tells them
 apart. That is the reconciliation problem in one line: Rumazi does not store
@@ -148,7 +192,10 @@ handoff table and raises SQLSTATE 55000, changing nothing, when it finds:
 
 1. a send still waiting (only an upgraded recovery worker can dispatch it);
 2. a started send that was never retired (uncertain, and nobody will repeat it);
-3. another session inside the guarded writer (producers are not quiesced).
+3. another session inside the guarded writer (producers are not quiesced);
+4. sessions this role cannot inspect, which make check 3 impossible. This one
+   can be waived for the session with
+   `SET rollback_4362.accept_uninspected_sessions = 'on'` (R3).
 
 Earlier wording was "roll back, then drain". The script is now stricter than
 that. If Codex prefers the earlier order, checks 1 and 2 are the ones to relax;
@@ -181,7 +228,7 @@ nothing skipped). Costs, which is why it is a decision and not a default:
   hold no place;
 - the server cannot tell when a walk began, so a dismissal from before the
   walk holds a place too. Later pages then repeat a row the client already has
-  (P6; the old hook merges by id);
+  (P6), and `main`'s client shows it twice;
 - if such a row ages out of the window between two pages of one walk, that
   walk skips a row. Not run here: it needs a clock the suite does not control.
   It is rarer than the skip the window closes, but it is a skip the window
@@ -202,17 +249,26 @@ API they reach supports cursors: rolling the API back below cursor support
 brings the skip back for every client (P4). In a mixed API fleet a cursor
 client is safe but one page stalls until a current process answers (P5).
 
-**Before switching traffic to guarded producers.** Drain every old producer
-first. An old producer that writes last duplicates the notice (W3), and nothing
-in the database stops it. Old producers dispatch inline and hold nothing
-durable, so there is no queue of theirs to drain: stop them and let requests
-finish.
+**Before switching traffic to guarded producers.** In this order:
+
+1. Stop every old push retry worker. It shares `push_retry_queue` with the
+   upgraded router and sends to every token on a row without asking whether
+   the device is still registered, so it will push to a phone that has signed
+   out (S3).
+2. Check `push_retry_queue` for rows left in `processing` by those workers.
+   A current retry worker puts them back to `queued` once they are stale.
+3. Stop every old producer and let its requests finish. An old producer that
+   writes last duplicates the notice (W3), and nothing in the database stops
+   it. Its dispatch is inline, so it leaves nothing else behind.
 
 **Before rolling 4362 back.**
 
 1. Stop intake on every producer (API processes serving
    `/internal/notifications/send` and anything calling `NotificationService`
-   in-process). R4 shows why the script cannot check this for you.
+   in-process). R4 shows why the script cannot check this for you. Pause the
+   expiry job (`/internal/notifications/expire`) as well: deleting a notice
+   deletes its handoff row and its delivery attempts with it, which is the
+   evidence the next two steps read.
 2. Keep one upgraded recovery worker running until no row has
    `started_at IS NULL`.
 3. Run `reconcile-started-deliveries.sql`. `recorded` and `retrying` rows:
@@ -225,6 +281,10 @@ finish.
 6. Run the reconciliation query again. It must return no rows.
 7. The push retry queue is independent of 4362 and keeps running.
 8. To undo the rollback, let the planner apply 4362. Do not pipe the file.
+9. If the reconciliation query in step 6 does show a waiting row (a writer
+   the script could not see), no process will dispatch it while the receipt
+   is gone. Let the planner apply 4362, drain with a recovery worker, and
+   start again from step 1.
 
 The rollback keeps notices, read and dismiss state, delivery attempts, the
 handoff table and the claim function. It removes the two writer overloads and
@@ -292,6 +352,20 @@ the provider's ticket. That trade is listed under decisions, not taken.
     Related, and covered by D6: the router records a pending attempt before
     it enqueues the retry, and a failed enqueue is only logged. That push is
     never sent and nothing reports it.
+15. **Provider refusal (D7 and D8).** The original worker marked HTTP 429
+    as sent. The release candidate queues that refusal for retry and records
+    a permanent HTTP 400 as failed. Older records can still include false
+    successes. Treat a recorded outcome as local evidence only when
+    reconciling older claims. It cannot confirm delivery to a device.
+16. **A missing receipt fails quietly (V1).** With 4362's functions present
+    and its receipt absent or mismatched, a producer gets 201 and the person
+    gets nothing. Nothing alerts. Either alert on rows in
+    `notification_dispatch_pending` that stay unstarted for more than a
+    minute or two, or put the writer behind the same readiness check so the
+    producer is refused instead.
+17. **Old push retry workers (S3).** `main`'s retry worker sends to signed-out
+    devices. Draining it first is a rule in this document, not something the
+    system enforces.
 12. **Withheld notices and the guarded writer (Task 6, proposal C).** Where a
     `BEFORE INSERT` trigger drops a notice by returning no row (4067 and 4071,
     not on this base), 4362 answers `created` with an empty row, and its
@@ -324,7 +398,9 @@ it is evidence about a deployed system.
 - 4362 on the sanctioned CI target and on any hosted database. It was applied,
   rolled back and re-applied only on the clone.
 - `pg_stat_activity` visibility under the role that will run the rollback in a
-  hosted project. The script warns when it cannot see other sessions' queries.
+  hosted project. The script refuses when it cannot see other sessions; whether
+  the hosted role can is not known.
+- GitHub Actions. No hosted run of this suite has finished.
 - Real old binaries. See "Versions": every old role is an approximation.
 - The grace window's aging-out skip, and the retry queue's stale `processing`
   replay. Both are read from the code, not run.
@@ -336,8 +412,13 @@ cd artifacts/api-server && pnpm run test:db-local
 ```
 
 ```bash
-cd artifacts/api-server && LOCAL_DB_URL=postgresql://postgres@127.0.0.1:54329/portava_local TRIPS_LOCAL_POSTGREST=/path/to/postgrest node --import tsx/esm --test --test-concurrency=1 src/test/db/notificationCutover.db.test.ts
+cd artifacts/api-server && LOCAL_DB_URL=postgresql://postgres@127.0.0.1:54341/portava_local TRIPS_LOCAL_POSTGREST=/path/to/postgrest node --import tsx/esm --test --test-concurrency=1 src/test/db/notificationCutover.db.test.ts
 ```
+
+The local cluster needs `shared_preload_libraries=pg_cron` while `up.sh`
+replays the chain, and then a restart with `cron.database_name=postgres`, or
+the suite cannot clone the template (CI does the same in
+`prepare-ci-template.sh`).
 
 Without `LOCAL_DB_URL` the suite skips, and the database runner counts a skip
 as a failure. In CI it runs in one of the four

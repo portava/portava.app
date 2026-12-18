@@ -6,12 +6,12 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 
 ## Result
 
-- **The two histories apply together.** The six original orders applied through 4384 on PostgreSQL 16 and 17. All six also applied through 4385 locally on PostgreSQL 16. The seventh order separately tests the planner’s handling of 4383.
+- **The two histories apply together.** The six original orders applied through 4385 on PostgreSQL 16 and 17 in GitHub Actions. The seventh order separately tests the planner’s handling of 4383.
 - **One real schema conflict.** Release 4383 gives the server role back four privileges that PR 827 removes on purpose. Which side wins depends only on whether 4383 runs after the PR 827 files. On shared CI it would, so PR 827's protection would be lost. The release branch's planner now refuses that, using this comparison's first results.
 - **The planner refuses three situations, and all are right.** It refuses shared CI's 66 pending files while 4383 is among them. It refuses a target that has PR 827's files and still waits for release's, for the same reason. It refuses a merged checkout on a fresh database, because of 4383 and because two pending files share prefix 4075 and two share 4076. `check:migration-prefixes` refuses the prefixes too.
 - **PR 827's own tests fail on a mixed database.** 5 of the 26 tests in the 11 suite files that only PR 827 has fail in `pr827-first` and `shared-ci`, and pass on PR 827 alone. [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
-- **There is no SQL rollback for the whole set.** Nine of the 66 pending files have no rollback file, and others refuse until their writers are paused. Running the rest does not bring back the earlier state. A restore is the only complete way back. [The ordered plan is below](#rollback).
+- **There is no SQL rollback for the whole set.** Four of the 66 pending files have no rollback file, and others refuse until their writers are paused. Running the rest does not bring back the earlier state. A restore is the only complete way back. [The ordered plan is below](#rollback).
 - **The ledger check stays red on shared CI until PR 827's files are in the tree.** Applying the 66 files does not fix it. [Details below](#what-keeps-the-ledger-check-red).
 - **Do not apply the 66 pending files to shared CI yet.** Decisions D1 to D3 below come first. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
 
@@ -27,7 +27,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 | `merged` | All 237 in filename order | What `local-db/up.sh` runs from a merged checkout |
 | `shared-ci-g` | 118, 53, then 65 | What proposal G does on shared CI: one tree with both sets of files, and 4383 left out |
 
-The release branch's own database suites, and the 11 suite files that only PR 827 has, then ran on the clean orders, on `shared-ci` and on `pr827-first`. PR 827 also changed 24 suite files that both trees have. Only the release versions of those ran. The run on the current files is pending, as listed under [Runs](#runs).
+The release branch's own database suites, and the 11 suite files that only PR 827 has, then ran on the clean orders, on `shared-ci` and on `pr827-first`. PR 827 also changed 24 suite files that both trees have. Only the release versions of those ran. The PR 827 suites on `pr827-first` gave [21 passes and the five known failures](https://github.com/portava/portava.app/actions/runs/50271803076/job/155055776376) through 4384. The full run on the current files is pending, as listed under [Runs](#runs).
 
 ### PR 827 tests that fail on a mixed database
 
@@ -41,6 +41,8 @@ Each passes on PR 827 alone and fails in `pr827-first` and `shared-ci`, the two 
 | `trailRetentionBoundaries` | the server role must not read `discovery_admin_audit_events` | 4383 grants it back | D1 |
 | `verifiedTourUse` | three tour bookings for one host on one day are accepted | `rab_active_booking_no_overlap` from 4200 and 4202 refuses the second | D6, finding N6 |
 
+The [December 18 hosted PR 827-first run](https://github.com/portava/portava.app/actions/runs/50277212864/job/155074073737) applied 237 files and reported all 11 expected test files. Its five failing test names match this table. The run also classified five cases separately as known failures. Keep the mixed database release on hold.
+
 D1 belongs to whoever owns Discovery retention and creator rates. D6 belongs to the Rent a Buddy product owner. I changed none of these tests.
 
 Each order starts from its own new cluster, and the job stops if the starting points differ. The repository's planner decides what is pending, in which order, and writes each receipt. After every file the job fingerprints tables, columns, constraints, indexes, functions, triggers and whether each is enabled, policies, row security, views, enums and all grants. It records rows and ledger entries separately.
@@ -51,7 +53,7 @@ The shared CI order comes from CI logs only: 4200 to 4317 were recorded on Decem
 
 Counts are catalog facts: one column, one grant or one function definition each.
 
-The common base holds 20,794 facts on PostgreSQL 16. Through 4384, release alone adds, changes or removes 4,265 facts, and PR 827 alone 1,083. 4385 adds seven more on the release side. Almost all of them are additions. Release changes or removes 22 existing facts and PR 827 changes or removes 47. One of these is changed by both: the column order of `rent_buddy_bookings`.
+The common base holds 20,794 facts on PostgreSQL 16. Through 4384, release alone adds, changes or removes 4,265 facts there, and PR 827 alone 1,083. 4385 adds seven more on the release side. The hosted PostgreSQL 17 replay through 4385 gives 20,792, 4,272 and 1,083. Almost all of them are additions. Release changes or removes 22 existing facts and PR 827 changes or removes 47. One of these is changed by both: the column order of `rent_buddy_bookings`.
 
 Compared with a clean release, a mixed database has:
 
@@ -105,7 +107,7 @@ The limit exists because the provider forgets a request's key after about a day,
 2. The same claim moves `updated_at`, so release's window starts again too.
 3. Release reads a payout PR 827 sent without an answer as never sent. It will send it again at any age.
 
-The behaviour checks reproduced all three in every order that holds both histories. Proposal F makes either mark set the other and refuses a late repeat from either server. The [clock checks](payout-clock-check.sql) include a three-day-old planned payout imported with only the release marker. Before the insert trigger, 4082 returned `first`. It now returns `dispatch_window_expired`. The checks also require refusal on a future timestamp, both marks for a new claim, and an unchanged timestamp for a timely retry.
+The behaviour checks reproduced all three in every order that holds both histories. Proposal F makes either mark set the other and refuses any send from either server once the clock is 23 hours old. A payout without a clock can still be sent. One that was planned or held when 4082 ran has a clock from its creation, so its first send can be refused too. The [clock checks](payout-clock-check.sql) include a three-day-old planned payout imported with only the release marker. Before the insert trigger, 4082 returned `first`. It now returns `dispatch_window_expired`. The checks also require refusal on a future timestamp, both marks for a new claim, and an unchanged timestamp for a timely retry.
 
 On disposable PostgreSQL 16 through 4385 these checks passed inside rolled-back transactions for release-first, PR 827-first and merged filename order, plus a shared CI copy after the rollback rehearsal. Hosted replay runs them before rollback on each mixed order. No proposal was deployed. An original 4082 backfill equal to creation time remains ambiguous. Reconcile those records before switching servers.
 
@@ -218,7 +220,7 @@ C replaces the function 4362 creates, and [PR 838](https://github.com/portava/po
 
 F touches the same marks as release's payout window, so decide it together with D3. A merged payout sender must use 4082's claim alone. The claim then writes release's mark as well, so a second write that compares the earlier mark matches no row and the payout is not sent. Both branches' suites also ran with A, C, D, E and F applied: that result is pending, as listed under [Runs](#runs).
 
-`pg-schema-diff` 1.0.10 ran in plan mode only, from each mixed database to a clean release. In the first run it produced no plan, because it cannot read a CHECK constraint that calls one of our functions. It now gets a separate copy of each database without those constraints, which are compared on their own. That result is pending. Its output would remove PR 827's work. Do not run it.
+`pg-schema-diff` 1.0.10 ran in plan mode only, from each mixed database to a clean release. In the first run it produced no plan, because it cannot read a CHECK constraint that calls one of our functions. It now gets a separate copy of each database without those constraints, which are compared on their own, and [it produced a plan for all three mixed orders](https://github.com/portava/portava.app/actions/runs/50274838957/job/155066025392) on PostgreSQL 17. Each plan would drop the same 27 tables. PR 827 created every one of them. Its output would remove PR 827's work. Do not run it.
 
 ## Checking a target
 
@@ -249,9 +251,9 @@ It accepts proposal G: 4383 recorded as `backfill` counts as left out, not as ap
 
 ## Rollback
 
-**There is no working SQL rollback for this set.** With writers paused, 57 of the 66 rollback steps ran, and the other nine have no file. Afterwards 282 catalog facts still differed from the earlier state, and 48 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+**There is no working SQL rollback for this set.** With writers paused, 62 of the 66 rollback steps ran locally. Four have no file (4075, 4076, 4320 and 4383). Afterwards 259 catalog facts still differed from the earlier state and 45 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
 
-The only complete way back is to restore a backup. On the disposable copy of shared CI, the restored backup matched in all 25,505 catalog facts, all 35 populated tables and all 1,071 receipts.
+The only complete way back is to restore a backup. On the disposable copy of shared CI, the restored backup matched in all 25,505 catalog facts, all 35 populated tables and all 1,072 receipts including the 3974 backfill.
 
 **Before applying**
 
@@ -296,7 +298,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 1. Switch the feature's flag off.
 2. Deploy a corrected merged server.
 3. Write a new forward migration, and replay it here first.
-4. Use a single file from `db/rollback/` only if [rollback.csv](evidence/rollback.csv) shows that it ran, that every fact returned and that it drops nothing, and only for the newest applied file. Then look at the receipt column. If the receipt stays, the planner will not apply that file again. If the script removes it, as 18 of them do, the next planner run applies the file again and undoes the rollback. Hold every apply run, including "CI (live DB)", for as long as the rollback must last. The verifier prints STOP for a partly recorded history until then.
+4. Use a single file from `db/rollback/` only if [rollback.csv](evidence/rollback.csv) shows that it ran, that every fact returned and that it drops nothing, and only for the newest applied file. Then look at the receipt column. If the receipt stays, the planner will not apply that file again. If the script removes it, as 21 of them do, the next planner run applies the file again and undoes the rollback. Hold every apply run, including "CI (live DB)", for as long as the rollback must last. The verifier prints STOP for a partly recorded history until then.
 5. Stop all writers and restore. Everything written since the backup is lost, so deal with three things by hand:
    - **Money.** A restore does not undo what already happened at the payment provider. Compare every payment, refund, payout and dispute since the backup with the provider before payment workers start again.
    - **Erased accounts.** They come back with the backup. Before the restore, export the list of accounts erased since then, and erase them again before opening access.
@@ -358,7 +360,8 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | --- | --- | --- |
 | [50255175040](https://github.com/portava/portava.app/actions/runs/50255175040/job/155000768462) | release, December 18 | The shared evidence this work started from: 53 recorded files missing from the tree, 65 pending |
 | [50268675530](https://github.com/portava/portava.app/actions/runs/50268675530) | `0d7dd44cb`, through 4384 | All six orders applied on PostgreSQL 16 and 17, and the restore matched. The jobs are red because no evidence had been recorded yet and the schema differ gave no plan |
-| pending | this branch, through 4385 | Seven orders, the target check, proposal G, the schema plan and the rollback rehearsal |
-| pending | this branch, through 4385 | Both branches' database suites |
+| [50274838957](https://github.com/portava/portava.app/actions/runs/50274838957) | `c88363d32`, through 4385 | On PostgreSQL 16 and 17 all six orders applied and matched the recorded evidence, and the target check came out unchanged. On 17 the schema plan, the rollback rehearsal and the restore also passed: 57 rollback scripts ran, 282 facts did not return, and the restore matched all 25,503 facts and 1,071 receipts. On 16 these last steps were still running when this was written |
+| [50277011546](https://github.com/portava/portava.app/actions/runs/50277011546) | `5705d5a7f`, through 4385 | Pending. Seven orders, with proposal G and the planted rows in the target check |
+| [50277212864](https://github.com/portava/portava.app/actions/runs/50277212864) | `5705d5a7f`, through 4385 | Pending. Both branches' database suites |
 
 The [evidence notes](evidence/README.md) say where each recorded file comes from.
