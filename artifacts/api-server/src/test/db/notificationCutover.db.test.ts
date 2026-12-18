@@ -86,6 +86,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   let sink: Server | undefined;
   let sinkUrl = "";
   let sinkRefusals = 0;
+  let sinkRefusalStatus = 503;
   let G1: Worker, G2: Worker, U1: Worker, U2: Worker, GRACE: Worker;
 
   // ── the database ────────────────────────────────────────────────────────────
@@ -134,9 +135,9 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   };
 
   // ── workers ─────────────────────────────────────────────────────────────────
-  async function startWorker(label: string, opts: { writer?: "guarded" | "unguarded"; inbox?: "cursor" | "offset"; env?: Record<string, string> } = {}): Promise<Worker> {
+  async function startWorker(label: string, opts: { writer?: "guarded" | "unguarded"; inbox?: "cursor" | "offset"; retry?: "current" | "main"; env?: Record<string, string> } = {}): Promise<Worker> {
     const writer = opts.writer ?? "guarded";
-    const cfg = { label, gateway: gatewayUrl, serviceKey, sink: sinkUrl, sessions: sessionsFile, writer, inbox: opts.inbox ?? "cursor" };
+    const cfg = { label, gateway: gatewayUrl, serviceKey, sink: sinkUrl, sessions: sessionsFile, writer, inbox: opts.inbox ?? "cursor", retry: opts.retry ?? "current" };
     const child = spawn(process.execPath, ["--import", "tsx/esm", WORKER, JSON.stringify(cfg)], {
       env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: "test", LOG_LEVEL: "silent",
         INTERNAL_API_SECRET: SECRET, NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: "", ...opts.env },
@@ -238,20 +239,24 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   }
 
   // ── the two mobile clients ──────────────────────────────────────────────────
-  /** useNotifications before a1602c863: a page counter, and `offset >= total` ends the walk. */
+  /**
+   * useNotifications on main (9cb623a50) and before a1602c863: a page counter,
+   * `offset >= total` ends the walk, and each page is APPENDED to the list. A
+   * row served twice is therefore shown twice; `repeated` counts those.
+   */
   async function offsetWalk(read: Read, limit: number, between?: (page: number) => Promise<void>) {
     const seen = new Set<string>(), lengths: number[] = [], totals: number[] = [];
-    let offset = 0, total = 0;
+    let offset = 0, total = 0, repeated = 0;
     for (let page = 0; page === 0 || offset < total; page++) {
       assert.ok(page < 40, "the walk ends");
       if (page > 0) await between?.(page);
       const res = await read(`limit=${limit}${offset ? `&offset=${offset}` : ""}`, page, 0);
       assert.equal(res.status, 200, JSON.stringify(res.body));
-      for (const item of res.body.notifications) seen.add(item.id);
+      for (const item of res.body.notifications) { if (seen.has(item.id)) repeated++; seen.add(item.id); }
       lengths.push(res.body.notifications.length); totals.push(res.body.total);
       total = res.body.total; offset += limit;
     }
-    return { seen, lengths, totals };
+    return { seen, lengths, totals, repeated };
   }
   /**
    * useNotifications and listNotifications at e124fac18. `nextCursor`
@@ -332,7 +337,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       let body = "";
       req.on("data", (chunk) => { body += chunk; });
       req.on("end", () => {
-        if (sinkRefusals > 0) { sinkRefusals--; res.writeHead(503).end(); return; }
+        if (sinkRefusals > 0) { sinkRefusals--; res.writeHead(sinkRefusalStatus).end(); return; }
         const messages = JSON.parse(body) as Array<{ to: string; data?: { notificationId?: string } }>;
         const tickets = messages.map((message) => {
           const record: SinkRecord = { attempt: randomUUID(), notification: message.data?.notificationId ?? null, to: message.to, worker: String(req.headers["x-worker"]) };
@@ -396,6 +401,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       // Row 21 moved up into the place the client had already counted.
       assert.deepEqual(missing(box.ids, walk.seen), [box.ids[20]], `${label}: exactly the first older notice is never shown`);
       assert.deepEqual(walk.lengths, [20, 20, 4], label);
+      assert.equal(walk.repeated, 0, label);
     }
   });
 
@@ -414,12 +420,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(walk.seen.has(arrived), false, "a notice that arrived above the walk waits for the next refresh");
   });
 
-  it("P3 a new arrival alone never costs an offset client a notice", async () => {
+  it("P3 a new arrival alone costs an offset client no notice, and shows it one row twice", async () => {
     const box = inbox("arrival");
     const walk = await offsetWalk(inboxRead(box.phone, () => G1), 20, async (page) => {
       if (page === 1) exec(`INSERT INTO public.notifications(user_id, category, event_type, title, body) VALUES ('${box.user}', 'trips', 'trip.status_changed', 'Later', 'Later');`);
     });
     assert.deepEqual(missing(box.ids, walk.seen), []);
+    assert.equal(walk.repeated, 1, "the row pushed down across the boundary is appended a second time");
   });
 
   it("P4 the new client on a rolled-back API falls back to offsets and loses the same notice", async () => {
@@ -453,6 +460,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(walk.seen.has(box.ids[25]!), false, "a dismissed notice is not served");
     assert.deepEqual(walk.lengths, [20, 19, 5], "a retired row keeps its place and is left out");
     assert.deepEqual(walk.totals, [45, 45, 45], "later pages count retired places so the client walks to the end");
+    assert.equal(walk.repeated, 0);
     // The first page and the cursor walk are unchanged by the setting.
     const first = await inboxRead(box.phone, () => GRACE)("limit=20", 0, 0);
     assert.equal(first.body.total, 43);
@@ -465,7 +473,8 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(await dismiss(G2, earlier.tablet, earlier.ids[0]!), 200);
     const again = await offsetWalk(inboxRead(earlier.phone, () => GRACE), 20);
     assert.deepEqual(missing(earlier.ids, again.seen, [earlier.ids[0]!]), []);
-    assert.deepEqual(again.lengths, [20, 20, 5], "44 notices served from 45 places: one is repeated");
+    assert.deepEqual(again.lengths, [20, 20, 5], "44 notices served from 45 places");
+    assert.equal(again.repeated, 1, "and main's client, which appends pages, shows that row twice");
   });
 
   it("P7 a dismissal whose reply is lost is confirmed once by the retry", async () => {
@@ -657,6 +666,18 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id='${left!.notification_id}' AND claim_id='${left!.claim_id}';`);
   });
 
+  it("D7 a push the provider refused with 429 is recorded as sent, is never retried, and reached nobody", async () => {
+    const who = person("refused");
+    sinkRefusals = 1; sinkRefusalStatus = 429;
+    try {
+      assert.equal((await send(G1, notice(who.id))).status, 201);
+      await until("the refused push to be recorded", () => queued(who.id) === 0 && pushAttempts(who.id) === 1);
+    } finally { sinkRefusalStatus = 503; }
+    // Why 'recorded' in the reconciliation query means "Rumazi stored an outcome", never "the provider accepted it".
+    assert.deepEqual([pushAttempts(who.id, "sent"), deliveredTo(who.id).length,
+      count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}'`)], [1, 0, 0]);
+  });
+
   // ══ Retry after sign-out, with a second device still signed in ═════════════
 
   it("S1 a push retry queued before sign-out skips the signed-out phone and reaches the tablet", async (t) => {
@@ -703,6 +724,25 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       answers.push(res.status);
     }
     t.diagnostic(`two devices registered through POST /me/devices as platform expo (answers ${answers.join(", ")}): ${count(`SELECT count(*) FROM public.notification_devices WHERE user_id='${pair}'`)} address(es) remain`);
+  });
+
+  it("S3 main's retry worker sends the same queued retry to the signed-out phone as well", async () => {
+    const who = person("signout_oldretry", ["phone", "tablet"]);
+    const [phone, tablet] = who.tokens as [string, string];
+    const phoneSession = signIn(who.id, "phone");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(who.id))).status, 201);
+    await until("the retry to be queued", () => queued(who.id) === 0
+      && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
+    const device = scalar(`SELECT id FROM public.notification_devices WHERE user_id='${who.id}' AND push_token='${phone}'`);
+    const removed = await fetch(`${G2.url}/api/me/devices/${device}`, { method: "DELETE", headers: { authorization: `Bearer ${phoneSession}` } });
+    assert.equal(removed.status, 200, await removed.text());
+    endSession(phoneSession);
+    // An old retry worker that was not stopped: main's own file, draining the queue the upgraded router filled.
+    const oldRetry = await startWorker("main-retry", { retry: "main" });
+    await control(oldRetry, "retry", { now: new Date(Date.now() + 60_000).toISOString() });
+    assert.deepEqual(deliveredTo(who.id).map((r) => r.to).sort(), [phone, tablet].sort(),
+      "it never asks whether the phone is still registered, so the signed-out phone is sent the notice");
   });
 
   it("S2 a provider reply lost after acceptance is retried; the sink shows what the device received", async (t) => {
@@ -801,6 +841,17 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.match(refused.stderr, /rollback 4362 refused: 1 session\(s\) are inside the guarded notification writer/);
     assert.deepEqual(writers(), BOTH);
     assert.equal(stored(who.id), 0);
+    // A role that cannot read other sessions' activity cannot make that check at all: refused, unless told otherwise.
+    const blind = psql(`SET ROLE service_role;\n${ROLLBACK}`);
+    assert.notEqual(blind.status, 0);
+    assert.match(blind.stderr, /rollback 4362 refused: \d+ other session\(s\) cannot be inspected/);
+    // Told otherwise, it gets past the checks and stops at the drop it has no right to make. Nothing changes either way.
+    const waived = psql(`SET ROLE service_role;\nSET rollback_4362.accept_uninspected_sessions = 'on';\n${ROLLBACK}`);
+    assert.notEqual(waived.status, 0);
+    assert.match(waived.stderr, /could not be inspected/);
+    assert.match(waived.stderr, /must be owner of function/);
+    assert.deepEqual(writers(), BOTH);
+    assert.ok(receipt());
   });
 
   it("R4 reproduces the rollback duplicate: a request the database has not seen yet passes the checks and then writes unguarded", async () => {
