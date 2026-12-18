@@ -148,6 +148,10 @@ ${common.filter((f) => !skips.has(f)).map((f) => `(${quote(f)}, ${quote(checksum
 ON CONFLICT (filename) DO NOTHING;`);
 if (existsSync(join(HERE, 'fixture.sql'))) psql(readFileSync(join(HERE, 'fixture.sql'), 'utf8'));
 psql(OBSERVE);
+// The fingerprint must carry whole definitions. An earlier version cut them at 63
+// bytes and reported a rewritten function as unchanged.
+const whole = psql(`SELECT md5(pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure) || E'\nowner=' || 'postgres');`).trim();
+if (catalogMap(catalogText(false)).get('function\tpublic.trip_kernel_execute(p_command jsonb)') !== whole) die('the catalog fingerprint does not match the real definition of trip_kernel_execute');
 snapshot('base');
 result.sharedFiles = common.length;
 

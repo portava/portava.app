@@ -22,7 +22,8 @@ WITH ns AS (
 ), grantee AS (
   SELECT 0::oid AS oid, 'PUBLIC'::text AS name UNION ALL SELECT oid, rolname::text FROM pg_roles
 ), facts(kind, key, def) AS (
-  SELECT 'schema', nspname::text, pg_get_userbyid(nspowner) FROM ns
+  -- The cast matters: without it UNION types def as name and cuts every definition at 63 bytes.
+  SELECT 'schema', nspname::text, pg_get_userbyid(nspowner)::text FROM ns
   UNION ALL
   SELECT CASE relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'matview' WHEN 'S' THEN 'sequence' ELSE 'table' END, fq,
          CASE WHEN relkind IN ('v','m') THEN pg_get_viewdef(oid) ELSE relkind::text || relpersistence::text END
