@@ -12,15 +12,20 @@ const expectedStops = new Map([
   ['a function body changed outside the ledger', 'function body is not the expected one | public.trip_kernel_execute(jsonb)'],
   ['a grant changed outside the ledger', 'service_role SELECT on public.recommendations | not granted'],
   ['a PR 827 feature switched on', 'PR 827 feature flag rab_verified_booking_commission | ON'],
-  ['a role that may not read the rows', 'rows: refunds marked requested with no provider reference; check each with the provider before a server starts | this role cannot count them'],
+  ['a role that can read neither the receipts nor the rows', 'ledger is fully visible to this role'],
+  ['a role that reads the receipts but not the rows', 'rows: booked chargebacks; 4344 compares each with its payment and may change that payment\'s state | this role cannot count them'],
 ]);
+// The second role must really see the receipts, or it proves the same thing as the first.
+const unwanted = new Map([['a role that reads the receipts but not the rows', 'ledger is fully visible to this role']]);
 
 export function controlProblems(results) {
   const problems = [];
   for (const [name, expected] of expectedStops) {
     if (!results[name]?.noticed?.some(line => line.startsWith('STOP | ' + expected))) {
-      problems.push('verifier missed ' + name);
+      problems.push('verifier missed ' + name + (results[name]?.result?.startsWith('error') ? ': ' + results[name].result : ''));
     }
+    const other = unwanted.get(name);
+    if (other && results[name]?.noticed?.some(line => line.startsWith('STOP | ' + other))) problems.push(`${name}: stopped for the wrong reason, ${other}`);
   }
   const before = results.untouched, after = results['after undoing every change'];
   if (!before || !after || before.result !== after.result ||

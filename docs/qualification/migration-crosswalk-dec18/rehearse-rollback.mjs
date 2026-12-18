@@ -78,7 +78,7 @@ const backup = join(process.env.RUNNER_TEMP ?? tmpdir(), 'crosswalk-backup');
 const port = '54344';
 const started = spawnSync('pg_ctl', ['-D', backup, '-l', join(backup, 'restore.log'), '-w', 'start', '-o', `-h 127.0.0.1 -p ${port} -k ${backup} -c shared_preload_libraries=pg_cron -c cron.database_name=crosswalk -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024`], { stdio: 'ignore' });
 let restore = null;
-if (started.status !== 0) fail('the backup taken before the pending files did not start');
+if (started.status !== 0) fail(`the backup taken before the pending files did not start: ${existsSync(join(backup, 'restore.log')) ? readFileSync(join(backup, 'restore.log'), 'utf8').trim().split('\n').slice(-5).join(' ') : 'no log'}`);
 else {
   url = url.replace(/:\d+\//, `:${port}/`);
   const json = (sql) => JSON.parse(psql(`SELECT coalesce(json_agg(x), '[]') FROM (${sql}) x;`));

@@ -1,20 +1,33 @@
--- PROPOSAL F, not a migration: no number is claimed and nothing applies it.
--- A payout whose reply was lost may be asked for again only while the provider still
--- knows its key, about 24 hours. Each server keeps its own mark: PR 827 writes
--- first_dispatch_attempted_at (4082), release writes failure_code='no_answer_recorded'
--- and, in f65e455f8, counts 23 hours from updated_at. Neither reads the
--- other's, and 4082's claim moves updated_at, so switching servers restarts the window
--- and the same payout can be sent twice.
--- This makes either mark set the other, and refuses a resend after 23 hours from any
--- server. 4082 already forbids moving the clock back.
--- What it costs: 4082 gave every payout that was planned or held when it ran a clock
--- starting at its creation. Release could still send those today. With this it cannot,
--- once they are 23 hours old, and a person has to look them up at the provider.
--- A row whose clock is later than its creation was claimed by PR 827's server, so it also
--- gets release's mark: otherwise a hold or refund there treats it as never sent. A clock
--- equal to the creation time may only be 4082's own backfill, so it is left for a person.
--- A merged sender must use 4082's claim alone. The claim now writes release's mark too,
--- so a second write that compares the mark read before it matches no row and sends nothing.
+-- PROPOSAL F: DO NOT NUMBER. Not a migration: no number is claimed and nothing applies it.
+-- It is not safe to apply while two workers can send, so it waits for decision D3. Either
+-- one worker sends, and the other's claim path is closed, or every claim through 4082
+-- writes release's mark and checks the balance, whatever the clock says. F does neither.
+--
+-- What it does. Each server keeps its own mark of a payout that may have been sent: PR 827
+-- writes first_dispatch_attempted_at (4082), release writes failure_code='no_answer_recorded'.
+-- Neither reads the other's, and 4082's claim moves updated_at, which release uses to count 23 hours.
+-- F makes either mark set the other, and refuses a send after 23 hours from any server.
+--
+-- What it leaves open, shown by payout-clock-check.sql with F applied:
+-- 1. Unsafe. Release clears its mark when the provider never took the first request, for
+--    example after a 429. The clock stays. A later claim through 4082 leaves that clock as it is,
+--    so F writes no mark. If that request loses its reply, release reads a payout that was
+--    never sent: it can be held or refunded, and a later refusal is taken as final and
+--    frees the charges for another payout.
+-- 2. Stuck. After the same clearing, 23 hours later F refuses release's mark for good and 4082
+--    refuses its claim. The worker reports only write_failed, and Finance cannot settle the
+--    payout because that needs the mark. verify-target.sql counts the row as a STOP.
+-- 3. Overpaid. 4386 checks the person's balance when a worker writes the mark. For a claim
+--    through 4082, F writes the mark after that check has run, so a payout that the balance
+--    no longer covers goes out.
+--
+-- Other costs. 4082 gave every payout that was planned or held when it ran a clock starting
+-- at its creation. With F release cannot send those once they are 23 hours old, and a person
+-- has to look them up at the provider. A row whose clock is later than its creation was
+-- claimed by PR 827's server, so it also gets release's mark. A clock equal to the creation
+-- time may only be 4082's own backfill, so it is left for a person.
+-- A merged sender must use 4082's claim alone: a second write that compares the mark read
+-- before the claim matches no row and sends nothing.
 -- Rollback: drop the trigger and the function. Keep the marks.
 DO $guard$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.rent_buddy_monthly_payouts'::regclass AND attname='first_dispatch_attempted_at' AND NOT attisdropped) THEN

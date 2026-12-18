@@ -277,7 +277,8 @@ if (withFixture) {
     const applies = attempt(`${sql}\n${sql}\nSELECT 'applies, and applies again';`);
     if (f === 'f-one-payout-clock.sql') {
       const result = attempt(`${sql}\n${readFileSync(join(HERE, 'payout-clock-check.sql'), 'utf8')}`);
-      if (result !== 'payout clock checks passed') die(`${arm}: ${result}`);
+      if (result !== 'payout clock checks passed; unsafe, stuck and overpaid cases still open') die(`${arm}: ${result}`);
+      console.log(`${arm}: ${result}`);
     }
     const after = checksWith(sql);
     proposals[f] = { applies, checksChanged: Object.fromEntries(Object.entries(after).filter(([k, v]) => plain[k] !== v).map(([k, v]) => [k, { before: plain[k], after: v }])) };
@@ -291,7 +292,11 @@ if (withFixture) {
 }
 // The verifier must notice tampering. Each change is undone before the next.
 if (VERIFY && result.completed && arm === 'shared-ci') {
-  const verdict = (before) => { const t = verify(before).trim().split('\n'); return { result: t.at(-1), stops: t.filter((l) => l.startsWith('STOP')) }; };
+  // A verifier that breaks is a missed control, not a reason to leave the change in place.
+  const verdict = (before) => {
+    let t; try { t = verify(before).trim().split('\n'); } catch (e) { return { result: `error: ${e.message}`, stops: [] }; }
+    return { result: t.at(-1), stops: t.filter((l) => l.startsWith('STOP')) };
+  };
   const ledger = 'public.schema_migration_ledger';
   const tamper = { untouched: verdict() };
   const body = psql(`SELECT pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure);`);
@@ -303,11 +308,14 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
     ['a grant changed outside the ledger', 'REVOKE SELECT ON public.recommendations FROM service_role', () => 'GRANT SELECT ON public.recommendations TO service_role'],
     ['a PR 827 feature switched on', `UPDATE public.feature_flags SET enabled = true WHERE flag = 'rab_verified_booking_commission'`, () => `UPDATE public.feature_flags SET enabled = false WHERE flag = 'rab_verified_booking_commission'`],
   ]) { psql(`${change};`); const v = verdict(); tamper[name] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo()};`); }
-  // A role that may read the receipts but not the rows must be told to stop, not to review.
-  psql(`CREATE ROLE crosswalk_reader; GRANT USAGE ON SCHEMA public, authz TO crosswalk_reader; GRANT SELECT ON ${ledger}, public.feature_flags TO crosswalk_reader;`);
-  const limited = verdict('SET ROLE crosswalk_reader;\n');
-  tamper['a role that may not read the rows'] = { noticed: limited.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: limited.result };
-  psql('DROP OWNED BY crosswalk_reader; DROP ROLE crosswalk_reader;');
+  // Two roles that cannot see enough must be told to stop, not to review. Row security hides the
+  // receipts from the first. The second reads them all, and may not read the other tables.
+  for (const [name, attribute] of [['a role that can read neither the receipts nor the rows', ''], ['a role that reads the receipts but not the rows', 'BYPASSRLS']]) {
+    psql(`CREATE ROLE crosswalk_reader ${attribute}; GRANT USAGE ON SCHEMA public, authz TO crosswalk_reader; GRANT SELECT ON ${ledger}, public.feature_flags TO crosswalk_reader;`);
+    const limited = verdict('SET ROLE crosswalk_reader;\n');
+    tamper[name] = { noticed: limited.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: limited.result };
+    psql('DROP OWNED BY crosswalk_reader; DROP ROLE crosswalk_reader;');
+  }
   tamper['after undoing every change'] = verdict();
   writeFileSync(join(OUT, 'verifier-tamper.json'), JSON.stringify(tamper, null, 1));
   for (const problem of controlProblems(tamper)) { console.error(`::error::${problem}`); process.exitCode = 1; }

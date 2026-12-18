@@ -11,7 +11,8 @@ const file = 'example.db.test.mjs';
 const fixture = "import { test, describe } from 'node:test'; describe('group', () => { test('a', () => {}); test('a', () => {}); });";
 for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'lost duplicate on control',
   'lost duplicate on hybrid', 'skip', 'todo', 'failed suite', 'missing arm', 'failed test',
-  'listed failure', 'listed failure on another order', 'listed failure that passes']) {
+  'listed failure', 'listed failure on another order', 'listed failure that passes',
+  'listed failure with another error', 'listed failure and a killed runner', 'listed failure and no exit recorded']) {
   test(scenario, t => {
     const root = mkdtempSync(join(tmpdir(), 'crosswalk-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -34,17 +35,46 @@ for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'l
           (arm === 'release' && scenario === 'lost duplicate on control')) rows.shift();
       if (target && ['skip', 'todo'].includes(scenario)) rows[0].status = scenario;
       if (target && scenario === 'failed suite') rows.find(r => r.kind === 'suite').status = 'fail';
-      if (target && ['failed test', 'listed failure', 'listed failure on another order'].includes(scenario)) rows[0].status = 'fail';
+      if (target && (scenario === 'failed test' || (scenario.startsWith('listed failure') && !scenario.endsWith('passes')))) {
+        Object.assign(rows[0], { status: 'fail', error: scenario.endsWith('another error') ? 'connection refused' : 'ERROR:  the recorded\nreason, line 3' });
+      }
       writeFileSync(join(dir, 'shard-0.jsonl'), rows.map(row => JSON.stringify(row)).join('\n'));
+      const exit = target && scenario.endsWith('killed runner') ? '137' : rows.some(r => r.status === 'fail') ? '1' : '0';
+      if (!(target && scenario.endsWith('no exit recorded'))) writeFileSync(join(dir, 'shard-0.exit'), exit + '\n');
     }
     const known = join(root, 'known.csv');
     const order = scenario === 'listed failure on another order' ? 'pr827-first' : 'shared-ci';
-    writeFileSync(known, 'suites,order,file,test,finding\n' + (scenario.startsWith('listed failure') ? `release,${order},${file},"${records[0].name}",N1\n` : ''));
+    writeFileSync(known, 'suites,order,file,test,finding,error\n' + (scenario.startsWith('listed failure') ? `release,${order},${file},"${records[0].name}",N1,"the recorded reason, line 3"\n` : ''));
     const result = run([script('compare-suites.mjs'), '--in', root, '--known', known]);
     // A listed failure is explained, and still not a pass.
     assert.equal(result.status, { pass: 0, 'listed failure': 3 }[scenario] ?? 1, result.stdout + result.stderr);
     const report = JSON.parse(readFileSync(join(root, 'suites', 'comparison.json'), 'utf8'));
     assert.equal(report.findings.length === 0, ['pass', 'listed failure'].includes(scenario));
-    assert.equal(report.knownFailures.length, scenario === 'listed failure' ? 1 : 0);
+    assert.equal(report.knownFailures.length, /^listed failure( and .*)?$/.test(scenario) ? 1 : 0);
   });
 }
+
+// One job on its own, as run-suites.sh judges it.
+for (const [scenario, change, expected] of [
+  ['every test passed', {}, 0],
+  ['only a listed failure', { fail: 'the recorded reason', exit: '1' }, 3],
+  ['a listed test fails with another error', { fail: 'connection refused', exit: '1' }, 1],
+  ['a listed failure, and the runner was killed', { fail: 'the recorded reason', exit: '137' }, 1],
+  ['a listed failure, and no exit was recorded', { fail: 'the recorded reason' }, 1],
+  ['the runner failed and named no test', { exit: '1' }, 1],
+  ['the runner ended 0 although a test failed', { fail: 'the recorded reason', exit: '0' }, 1],
+  ['a required suite is missing', { exit: '0', required: 'src/test/db/other.db.test.ts' }, 1],
+]) test(`one job: ${scenario}`, t => {
+  const root = mkdtempSync(join(tmpdir(), 'crosswalk-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const rows = [{ file, name: 'a', status: 'pass' }, { file, name: 'b', status: change.fail ? 'fail' : 'pass', error: change.fail }];
+  writeFileSync(join(root, 'expected-files.txt'), file + '\n');
+  writeFileSync(join(root, 'shard-0.jsonl'), rows.map(r => JSON.stringify({ kind: 'test', ...r })).join('\n'));
+  if (change.exit ?? (change.fail ? null : '0')) writeFileSync(join(root, 'shard-0.exit'), (change.exit ?? '0') + '\n');
+  writeFileSync(join(root, 'run-tests.sh'), change.required ?? '');
+  writeFileSync(join(root, 'known.csv'), 'suites,order,file,test,finding,error\n' + (change.fail ? `release,shared-ci,${file},b,N1,the recorded reason\n` : ''));
+  const result = spawnSync(process.execPath, [script('check-suites.mjs'), '--dir', root, '--tree', 'release', '--order', 'shared-ci',
+    '--required', join(root, 'run-tests.sh'), '--known', join(root, 'known.csv')], { encoding: 'utf8' });
+  assert.equal(result.status, expected, result.stdout + result.stderr);
+  assert.equal(result.stdout.includes('::error::'), expected === 1, result.stdout);
+});

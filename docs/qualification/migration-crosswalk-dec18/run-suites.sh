@@ -5,13 +5,21 @@
 # shard, as scripts/local-db/run-tests.sh requires, and every arm uses the same
 # split, so arms can be compared test by test. "shared-ci+a" applies proposals/a-*.sql
 # to this disposable database first. Writes $OUT/suites/<tree>/<arm>/.
-set -euo pipefail
+set -Eeuo pipefail
+# Exit 3 means "only listed failures", and psql also ends 3 on an SQL error. Whatever stops
+# this script before the suites are judged must end 1 and say so.
+trap 'echo "::error::run-suites.sh stopped at line $LINENO before the suites were judged" >&2; exit 1' ERR
 # The PG* variables can send psql to another server whatever the URL says.
 for v in "${!PG@}"; do unset "$v"; done
 arm=$1; tree=$2; shards=${3:-4}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 [ "$tree" = release ] && api="$root/artifacts/api-server" || api="$root/pr827/artifacts/api-server"
+suites_of() { (cd "$1/artifacts/api-server/src/test/db" && ls | grep 'db\.test\.ts$' | sort); }
+only827=$(comm -23 <(suites_of "$root/pr827") <(suites_of "$root"))
+if [ -z "$only827" ]; then
+  echo "::error::PR 827's suites are already in this tree. These jobs compare the two trees before they are merged; see README.md, 'Run it again'"; exit 1
+fi
 out="$OUT/suites/$tree/$arm"; mkdir -p "$out"
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/suites.XXXXXX")
 opts="-c shared_preload_libraries=pg_cron -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024 -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
@@ -25,7 +33,7 @@ start "$work/base" 54340 portava_local
 export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:54340/portava_local"
 LOCAL_DB_TO=4044 LOCAL_DB_WORK="$work/up" bash "$root/artifacts/api-server/scripts/local-db/up.sh" | tail -n 1
 CROSSWALK_FIXTURE=off node "$here/replay.mjs" "${arm%%+*}" --pr827 "$root/pr827/artifacts/api-server/src/migrations" --out "$work/replay" --must-complete
-psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c 'DROP EVENT TRIGGER crosswalk_ddl' -c 'DROP EVENT TRIGGER crosswalk_drop' -c 'DROP SCHEMA crosswalk CASCADE' 2>/dev/null
+psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c 'DROP EVENT TRIGGER crosswalk_ddl' -c 'DROP EVENT TRIGGER crosswalk_drop' -c 'DROP SCHEMA crosswalk CASCADE'
 # The suites are written for up.sh, which records no receipts. The replay's own receipts
 # would fail a suite that checks it left none behind, even on a clean release.
 psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c "DELETE FROM public.schema_migration_ledger WHERE notes LIKE 'disposable %replay%' OR notes LIKE 'ORDER_OVERRIDES.json skip%'"
@@ -40,12 +48,12 @@ if [ "$tree" = release ]; then
   mapfile -t files < <(cd "$api/src/test/db" && ls ./*.db.test.ts | sed 's#^\./##' | grep -vxF "$first")
 else
   # Only the suites the release tree does not have: the shared ones run above.
-  mapfile -t files < <(comm -23 <(cd "$api/src/test/db" && ls | grep 'db\.test\.ts$' | sort) <(cd "$root/artifacts/api-server/src/test/db" && ls | grep 'db\.test\.ts$' | sort))
+  mapfile -t files <<< "$only827"
   first=''
 fi
 echo "$tree suites on $arm: $(( ${#files[@]} + $([ -n "$first" ] && echo 1 || echo 0) )) files, $shards shards"
 
-[[ "$shards" =~ ^[1-9][0-9]*$ && ${#files[@]} -gt 0 ]] || exit 2
+[[ "$shards" =~ ^[1-9][0-9]*$ && ${#files[@]} -gt 0 ]] || { echo "::error::nothing to run: ${#files[@]} files in $shards shards"; exit 1; }
 # Capture the expected files before launching any workers. A missing shard can
 # otherwise disappear from all three histories without changing their totals.
 printf '%s\n' "${files[@]}" > "$out/expected-files.txt"

@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { controlRows, dataRows, differences, finalCheckRows, proposalRows, verifierRows } from './evidence-rows.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i < 0 ? d : argv[i + 1]; };
@@ -183,23 +184,21 @@ for (const a of HYBRIDS) { const m = new Map(json(a, `ledger-${last[a]}.json`).m
 const answers = (file) => { const all = Object.fromEntries(ARMS.map((a) => [a, existsSync(join(IN, a, file(a))) ? json(a, file(a)) : {}])); const names = [...new Set(ARMS.flatMap((a) => Object.keys(all[a])))]; return names.map((n) => [n, ...ARMS.map((a) => all[a][n] ?? '(absent)')]); };
 const probeRows = answers((a) => `probes-${last[a]}.json`).filter((r) => new Set(r.slice(1)).size > 1);
 const checkRows = answers(() => 'scenarios.json');
-// Each migration's own final check, run again at the end (recheck-postconditions.mjs). A check that
-// already fails on either clean order is not caused by combining them, so only the others are listed.
-// Certification after an apply covers only the files of that apply. For the three orders that end
-// with release files, as a real apply would, every failure in that smaller run is listed.
+// Each migration's own final check, run again at the end (recheck-postconditions.mjs).
 const finalChecks = Object.fromEntries([...ARMS, G].filter((a) => existsSync(join(IN, a, 'postconditions.json'))).map((a) => [a, json(a, 'postconditions.json')]));
-const alone = new Set(['release', 'pr827'].flatMap((a) => (finalChecks[a]?.lists[a].failed ?? []).map((r) => r.check)));
-const listed = (a, files, list, { failed, refused }) => {
-  const rows = [...failed.map((f) => [a, files, list, f.check, f.message]), ...refused.map((m) => [a, files, list, 'refused', m])];
-  return rows.length ? rows : [[a, files, list, 'none', '']];
-};
-const finalRows = [
-  ...[...HYBRIDS, G].flatMap((a) => Object.entries(finalChecks[a]?.lists ?? {}).flatMap(([list, r]) => listed(a, 'whole ledger', list, { ...r, failed: r.failed.filter((f) => !alone.has(f.check)) }))),
-  ...['release', 'shared-ci', G].filter((a) => finalChecks[a]).flatMap((a) => listed(a, `last apply (${finalChecks[a].lastApply.files})`, 'release', finalChecks[a].lastApply)),
-];
+const MIXED = [...HYBRIDS, G];
+const stored = (a, f) => (existsSync(join(IN, a, f)) ? json(a, f) : {});
+// What the target check says at the end of every order, at every step of the shared CI order,
+// and under each planted change.
+const stagesOf = (a) => result[a].stages.map((s) => s.stage);
+const verdicts = [...ARMS, G].filter((a) => result[a]).flatMap((a) => (a.startsWith('shared-ci') ? ['base', ...stagesOf(a)] : stagesOf(a).slice(-1))
+  .flatMap((s) => (existsSync(join(IN, a, `verify-${s}.txt`)) ? verifierRows(a, s, read(a, `verify-${s}.txt`)) : [[a, s, 'the target check did not run']])));
 writeFileSync(join(OUT, 'readiness.csv'), csv([['probe', ...ARMS], ...probeRows]));
 writeFileSync(join(OUT, 'behaviour.csv'), csv([['check', ...ARMS], ...checkRows]));
-writeFileSync(join(OUT, 'final-checks.csv'), csv([['order', 'files checked', 'list of replaced checks', 'failing check', 'message'], ...finalRows]));
+writeFileSync(join(OUT, 'final-checks.csv'), csv([['order', 'files checked', 'list of replaced checks', 'failing check', 'on clean release', 'on clean PR 827', 'message'], ...finalCheckRows(finalChecks, MIXED)]));
+writeFileSync(join(OUT, 'proposals.csv'), csv([['order', 'proposal', 'what it changes', 'before, or the object', 'after'], ...['release', ...MIXED].flatMap((a) => proposalRows(a, stored(a, 'proposals.json')))]));
+writeFileSync(join(OUT, 'data-differences.csv'), csv([['order', 'table', 'rows written by a branch and lost', 'rows deleted by a branch and kept', 'rows a clean release does not have', 'rows only a clean release has'], ...dataRows(dataDiffs)]));
+writeFileSync(join(OUT, 'verifier.csv'), csv([['order', 'when', 'line'], ...verdicts, ...controlRows('shared-ci', stored('shared-ci', 'verifier-tamper.json'))]));
 writeFileSync(join(OUT, 'summary.json'), JSON.stringify({ summary, stages: Object.fromEntries(ARMS.map((a) => [a, { server: result[a].server, completed: result[a].completed, stages: result[a].stages.map(({ pending, orphaned, ...s }) => ({ ...s, pending: pending.length, orphaned: orphaned.length })) }])), versusRelease, ledger }, null, 1));
 writeFileSync(join(OUT, 'overlaps.json'), JSON.stringify(real, null, 1));
 writeFileSync(join(OUT, 'overlaps.csv'), csv([['hybrid order', 'kind', 'object', 'result', 'release files', 'PR 827 files', 'files that changed it in the hybrid'], ...real.map((d) => [d.arm, d.kind, d.key, d.verdict, d.release.join(' '), d.pr827.join(' '), d.applied.join(' ')])]));
@@ -221,19 +220,18 @@ for (const a of Object.keys(result)) {
   for (const s of result[a].stages) if (s.applied !== s.pending.length || s.drifted.length || (s.alteredReceipts ?? []).length) problems.push(`${a} stage ${s.stage}: applied ${s.applied} of ${s.pending.length}, ${s.drifted.length} drifted, ${(s.alteredReceipts ?? []).length} receipts altered`);
   if (result[a].fixtureRefused?.length) problems.push(`${a}: ${result[a].fixtureRefused.length} fixture rows were refused`);
   if (!existsSync(join(IN, a, 'scenarios.json'))) problems.push(`${a}: the behaviour checks did not run`);
-  if (!finalChecks[a]?.lists.both?.run || !finalChecks[a].lastApply?.run) problems.push(`${a}: the final checks did not run again`);
+  if (!finalChecks[a]?.lists.both?.checks.length || !finalChecks[a].lastApply?.checks.length) problems.push(`${a}: the final checks did not run again`);
 }
-for (const a of [...HYBRIDS, G]) { const p = existsSync(join(IN, a, 'proposals.json')) ? json(a, 'proposals.json') : {}; if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
-{ const a = Object.entries(existsSync(join(IN, 'release', 'proposals.json')) ? json('release', 'proposals.json') : {}).find(([f]) => f.startsWith('a-'))?.[1];
+for (const a of MIXED) { const p = stored(a, 'proposals.json'); if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
+{ const a = Object.entries(stored('release', 'proposals.json')).find(([f]) => f.startsWith('a-'))?.[1];
   if (!a) problems.push('release: proposal A was not tried'); else if (a.applies.startsWith('error') || a.factsChanged.length || Object.keys(a.checksChanged).length) problems.push(`release: proposal A must change nothing there: ${a.applies}, ${a.factsChanged?.length} facts`); }
 // The committed evidence is the record. A rerun that disagrees, or a file nobody recorded, fails.
 const recorded = opt('recorded', null);
-if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'final-checks.csv', 'files-release.csv', 'files-pr827.csv', 'proposal-g.csv']) {
-  const was = existsSync(join(recorded, f)) ? readFileSync(join(recorded, f), 'utf8').split('\n') : null;
-  const now = existsSync(join(OUT, f)) ? readFileSync(join(OUT, f), 'utf8').split('\n') : [];
-  if (!was) { problems.push(`evidence/${f} is not recorded`); continue; }
-  for (const l of now.filter((l) => !was.includes(l))) problems.push(`evidence/${f}, new: ${l.slice(0, 400)}`);
-  for (const l of was.filter((l) => !now.includes(l))) problems.push(`evidence/${f}, gone: ${l.slice(0, 400)}`);
+if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'final-checks.csv', 'proposals.csv', 'data-differences.csv', 'verifier.csv', 'files-release.csv', 'files-pr827.csv', 'proposal-g.csv']) {
+  if (!existsSync(join(recorded, f))) { problems.push(`evidence/${f} is not recorded`); continue; }
+  const { added, gone } = differences(readFileSync(join(recorded, f), 'utf8'), existsSync(join(OUT, f)) ? readFileSync(join(OUT, f), 'utf8') : '');
+  for (const l of added) problems.push(`evidence/${f}, new: ${l.slice(0, 400)}`);
+  for (const l of gone) problems.push(`evidence/${f}, gone: ${l.slice(0, 400)}`);
 }
 for (const p of problems) console.log(`::error::${p}`);
 process.exitCode = problems.length ? 1 : 0;

@@ -1,0 +1,55 @@
+// evidence-rows.mjs: turns what the replays recorded into rows that compare.mjs holds
+// against the committed evidence. Pure functions, so a lost effect can be tested.
+
+/** What each proposal did on each order: whether it applies, the checks whose answer it changes, the catalog facts it changes. */
+export function proposalRows(order, proposals) {
+  return Object.entries(proposals).sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([file, p]) => [
+    [order, file, 'applies', p.applies, ''],
+    ...Object.entries(p.checksChanged ?? {}).map(([check, v]) => [order, file, `check: ${check}`, v.before, v.after]),
+    ...(p.factsChanged ?? []).map((c) => [order, file, `${c.op} ${c.kind}`, c.key, '']).sort((a, b) => (a.join() < b.join() ? -1 : 1)),
+  ]);
+}
+
+/** Tables whose rows differ from a clean release, and rows either branch's files wrote or deleted that a mixed order lost or kept. */
+export const dataRows = (differences) => differences.map((d) => [d.arm, d.table, d.missing.length, d.resurrected.length, d.extraVsRelease, d.missingVsRelease]).sort((a, b) => (a.slice(0, 2).join() < b.slice(0, 2).join() ? -1 : 1));
+
+/** The lines of a target check that ask for something, without the times a run happened to have. */
+export const verifierRows = (order, when, report) => report.split('\n').filter((l) => /^(STOP|REVIEW|RESULT) \| /.test(l)).map((l) => [order, when, l.replace(/, applied \d{4}-.*$/, '')]);
+export const controlRows = (order, controls) => Object.entries(controls).flatMap(([name, c]) => [...(c.noticed ?? []), c.result].map((l) => [order, `control: ${name}`, l]));
+
+/**
+ * Each migration's own final check, run again at the end. `runs` holds one recheck per order.
+ * A mixed order lists every check that passes on at least one clean order and fails here, and
+ * says which clean order fails it alone. The clean orders list their own failures by name, so
+ * that a new one shows up. The last apply lists what certification reports right after it.
+ */
+export function finalCheckRows(runs, mixed) {
+  const state = (order) => {
+    const r = runs[order]?.lists[order];
+    if (!r) return () => 'not run';
+    const failed = new Set(r.failed.map((f) => f.check)), ran = new Set(r.checks);
+    return (check) => (failed.has(check) ? 'fails' : ran.has(check) ? 'passes' : 'not there');
+  };
+  const onRelease = state('release'), on827 = state('pr827');
+  const rows = (order, scope, list, { failed, refused }, keep = () => true, message = true) => {
+    const all = [
+      ...failed.filter((f) => keep(f.check)).map((f) => [order, scope, list, f.check, onRelease(f.check), on827(f.check), message ? f.message : '']),
+      ...refused.map((m) => [order, scope, list, 'refused', '', '', m]),
+    ];
+    return all.length ? all : [[order, scope, list, 'none', '', '', '']];
+  };
+  const out = [];
+  for (const order of ['release', 'pr827']) if (runs[order]) out.push(...rows(order, 'whole ledger', order, runs[order].lists[order], undefined, false));
+  for (const order of mixed) for (const [list, r] of Object.entries(runs[order]?.lists ?? {})) out.push(...rows(order, 'whole ledger', list, r, (c) => onRelease(c) === 'passes' || on827(c) === 'passes'));
+  for (const order of ['release', ...mixed]) if (runs[order]) out.push(...rows(order, `last apply (${runs[order].lastApply.files})`, 'release', runs[order].lastApply));
+  return out;
+}
+
+/** Lines that are in only one of two recorded files. */
+export function differences(recorded, now) {
+  const left = new Map();
+  for (const l of recorded.split('\n')) left.set(l, (left.get(l) ?? 0) + 1);
+  const added = [];
+  for (const l of now.split('\n')) { const n = left.get(l) ?? 0; if (n) left.set(l, n - 1); else added.push(l); }
+  return { added, gone: [...left].flatMap(([l, n]) => Array(n).fill(l)) };
+}

@@ -16,7 +16,9 @@ pg_basebackup -h 127.0.0.1 -p "$source_port" -U postgres -D "$data" -X stream -c
 # launcher off that database so PostgreSQL can clone it for the event checks.
 cron_db=crosswalk
 if [ "$source_port" = 54331 ]; then cron_db=postgres; fi
-pg_ctl -D "$data" -l "$data/plan.log" -w start -o "-h 127.0.0.1 -p $port -k $data -c shared_preload_libraries=pg_cron -c cron.database_name=$cron_db -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024"
+pg_ctl -D "$data" -l "$data/plan.log" -w start -o "-h 127.0.0.1 -p $port -k $data -c shared_preload_libraries=pg_cron -c cron.database_name=$cron_db -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024" || {
+  echo "::error::the copy of $source_port did not start: $(tail -n 5 "$data/plan.log" | tr '\n' ' ')"; df -h "$data"; exit 1
+}
 db="postgresql://postgres@127.0.0.1:$port/crosswalk?sslmode=disable"
 test "$(psql -XAt "$db" -c 'SHOW data_directory')" = "$(cd "$data" && pwd -P)"
 if [ "$source_port" = 54331 ]; then

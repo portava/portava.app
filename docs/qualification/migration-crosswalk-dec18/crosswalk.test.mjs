@@ -58,7 +58,7 @@ test('a job with a listed failure is not a pass, and a partial job is never expl
   const [entry] = knownFailures(LIST);
   const [file, name] = entry.key.split('\t');
   writeFileSync(join(dir, 'expected-files.txt'), `${file}\nnever-ran.db.test.ts\n`);
-  writeFileSync(join(dir, 'shard-0.jsonl'), JSON.stringify({ file, name, kind: 'test', status: 'fail', error: 'x' }) + '\n');
+  writeFileSync(join(dir, 'shard-0.jsonl'), JSON.stringify({ file, name, kind: 'test', status: 'fail', error: entry.error }) + '\n');
   const verdict = judge(dir, entry.tree, entry.order);
   assert.equal(verdict.known.length, 1);
   assert.ok(verdict.problems.some((p) => p.includes('never-ran.db.test.ts')));
@@ -77,7 +77,22 @@ test('the report has no unfilled placeholder and every local link works', () => 
     ['placeholder @@SIZE@@', 'placeholder @@', 'placeholder TBD', 'broken link no-such-file.csv']);
 });
 
-test('every finding named by the list of known failures exists', () => {
+// A change to anything these scripts read must start the replay, or the next unrelated push gets the blame.
+test('the replay workflow starts for every file its scripts read outside this directory', () => {
+  const workflow = readFileSync(join(HERE, '../../../.github/workflows/migration-crosswalk.yml'), 'utf8');
+  const paths = [...workflow.split('permissions:')[0].matchAll(/^ {6}- '([^']+)'$/gm)].map(([, p]) => p);
+  const covered = (f) => paths.some((p) => (p.endsWith('/**') ? f.startsWith(p.slice(0, -2)) : f === p));
+  for (const f of ['scripts/src/apply-migrations.ts', 'artifacts/api-server/src/migrations/ORDER_OVERRIDES.json', 'artifacts/api-server/baseline/any.sql',
+    'artifacts/api-server/scripts/local-db/up.sh', 'artifacts/api-server/scripts/local-db/shim.sql', 'artifacts/api-server/src/scripts/lib/migrationSqlBlocks.ts',
+    'artifacts/api-server/src/scripts/lib/postconditionAmendments.ts', 'db/rollback/any.sql', 'docs/qualification/migration-crosswalk-dec18/replay.mjs',
+    '.github/workflows/migration-crosswalk.yml']) assert.ok(covered(f), `${f} does not start the replay`);
+  assert.ok(!covered('artifacts/api-server/src/services/any.ts'));
+  // No script may import something this list does not name.
+  for (const f of readdirSync(HERE).filter((f) => f.endsWith('.mjs'))) for (const [, from] of readFileSync(join(HERE, f), 'utf8').matchAll(/from '((?:\.\.\/){3}[^']+)'/g)) assert.ok(covered(from.replace('../../../', '')), `${f} imports ${from}`);
+});
+
+test('every finding named by the list of known failures exists, and every entry says which error to expect', () => {
   const ids = new Set(readFileSync(join(HERE, 'findings.csv'), 'utf8').split('\n').slice(1).map((l) => l.split(',')[0]));
   for (const k of knownFailures(LIST)) for (const id of k.finding.match(/\b[A-Z]\d+\b/g) ?? []) assert.ok(ids.has(id) || /^D\d$/.test(id), `${id} for ${k.key}`);
+  for (const k of knownFailures(LIST)) assert.ok(k.error?.length >= 10, `no error for ${k.key}`);
 });

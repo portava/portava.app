@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { controlRows, dataRows, differences, finalCheckRows, proposalRows, verifierRows } from './evidence-rows.mjs';
+
+const text = (rows) => rows.map((r) => r.join(' ~ ')).join('\n');
+const changed = (before, after) => { const d = differences(text(before), text(after)); return [d.added.length, d.gone.length]; };
+
+test('a proposal that loses an effect, gains one or stops applying no longer matches the record', () => {
+  const was = { 'a-x.sql': { applies: 'applies, and applies again', checksChanged: { 'one check': { before: 'f', after: 't' } }, factsChanged: [{ op: 'change', kind: 'grant-relation', key: 'public.x TO service_role' }] } };
+  const now = (edit) => { const p = structuredClone(was); edit(p['a-x.sql']); return changed(proposalRows('shared-ci', was), proposalRows('shared-ci', p)); };
+  assert.deepEqual(now(() => {}), [0, 0]);
+  assert.deepEqual(now((p) => { p.factsChanged = []; }), [0, 1]);
+  assert.deepEqual(now((p) => { p.checksChanged = {}; }), [0, 1]);
+  assert.deepEqual(now((p) => { p.checksChanged['one check'].after = 'f'; }), [1, 1]);
+  assert.deepEqual(now((p) => { p.factsChanged.push({ op: 'remove', kind: 'trigger', key: 'public.y' }); }), [1, 0]);
+  assert.deepEqual(now((p) => { p.applies = 'error: 4082 is not applied here'; }), [1, 1]);
+});
+
+test('a lost or kept row is a difference, and the order tables are read in is not', () => {
+  const d = (table, missing) => ({ arm: 'shared-ci', table, missing, resurrected: [], extraVsRelease: 1, missingVsRelease: 0 });
+  assert.deepEqual(changed(dataRows([d('public.a', []), d('public.b', [])]), dataRows([d('public.b', []), d('public.a', [])])), [0, 0]);
+  assert.deepEqual(changed(dataRows([d('public.a', [])]), dataRows([d('public.a', ['row'])])), [1, 1]);
+});
+
+test('a new or vanished STOP is a difference, and the time of a run is not', () => {
+  const report = (time, extra = '') => `OK | transaction is read only | on\nINFO | receipts: PR 827 | 53 of 53, applied ${time}\nSTOP | receipts: PR 827 | 32 of 53 proven, 21 pending, applied ${time}\n${extra}RESULT | STOP | 1 stop, 0 review\n`;
+  const rows = (r) => verifierRows('shared-ci', '3-release', r);
+  assert.equal(rows(report('2026-12-18 10:00:00+00')).length, 2);
+  assert.deepEqual(changed(rows(report('2026-12-18 10:00:00+00 to x')), rows(report('2026-12-19 05:00:00-05 to y'))), [0, 0]);
+  assert.deepEqual(changed(rows(report('2026-12-18')), rows(report('2026-12-18', 'REVIEW | rows: samples | 1\n'))), [1, 0]);
+  assert.deepEqual(changed(controlRows('shared-ci', { x: { noticed: ['STOP | a'], result: 'RESULT | STOP' } }), controlRows('shared-ci', { x: { noticed: [], result: 'RESULT | STOP' } })), [0, 1]);
+});
+
+test('a repeated line that appears once less is a difference', () => {
+  assert.deepEqual(differences('a\na\nb', 'a\nb'), { added: [], gone: ['a'] });
+});
+
+test('final checks: what one history breaks in the other is listed, with the clean order that shows it alone', () => {
+  const run = (all, failed, last = { files: 1, checks: ['1.sql:1'], failed: [], refused: [] }) => ({ checks: all, failed: failed.map((check) => ({ check, message: `${check} failed` })), refused: [], last });
+  const order = (name, lists) => ({ lists, lastApply: { files: 2, checks: ['9.sql:1'], failed: [{ check: '9.sql:1', message: 'm' }], refused: [] } });
+  const old = ['1.sql:1', '2.sql:1', '3.sql:1'];
+  const runs = {
+    release: order('release', { release: run([...old, '9.sql:1'], ['1.sql:1', '9.sql:1']) }),
+    pr827: order('pr827', { pr827: run([...old, '8.sql:1'], ['1.sql:1', '2.sql:1']) }),
+    'shared-ci': order('shared-ci', { both: run([...old, '8.sql:1', '9.sql:1'], ['1.sql:1', '2.sql:1', '3.sql:1', '8.sql:1', '9.sql:1']) }),
+  };
+  const rows = finalCheckRows(runs, ['shared-ci']);
+  const mixed = rows.filter((r) => r[0] === 'shared-ci' && r[1] === 'whole ledger').map((r) => r.slice(3, 6));
+  // 1 fails everywhere and 9 already fails on clean release. 2 passes there, so PR 827 breaks it: an earlier version left that out.
+  assert.deepEqual(mixed, [['2.sql:1', 'passes', 'fails'], ['3.sql:1', 'passes', 'passes'], ['8.sql:1', 'not there', 'passes']]);
+  // A check that newly fails on the clean release itself shows up as a new line.
+  const worse = structuredClone(runs); worse.release.lists.release.failed.push({ check: '3.sql:1', message: 'm' });
+  assert.ok(differences(text(rows), text(finalCheckRows(worse, ['shared-ci']))).added.some((l) => l.startsWith('release ~ whole ledger ~ release ~ 3.sql:1')));
+  assert.equal(rows.filter((r) => r[1].startsWith('last apply')).length, 2);
+});

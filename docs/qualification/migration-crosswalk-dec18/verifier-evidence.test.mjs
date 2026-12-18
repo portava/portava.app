@@ -22,8 +22,17 @@ test('an unrelated stop cannot satisfy a control and the final verdict must matc
     'a receipt whose checksum differs': { noticed: ['STOP | history | not a recognised state'] },
     'after undoing every change': { ...before, stops: ['STOP | another reason'] },
   };
-  assert.equal(controlProblems(results).length, 8);
+  assert.equal(controlProblems(results).length, 9);
   results['a receipt whose checksum differs'].noticed.push('STOP | receipt drifted | 4046_rent_buddy_host_trip_sharing.sql');
   results['after undoing every change'] = before;
-  assert.equal(controlProblems(results).length, 6);
+  assert.equal(controlProblems(results).length, 7);
+});
+
+test('a role that cannot even read the receipts does not pass for one that can', () => {
+  const name = 'a role that reads the receipts but not the rows';
+  const rows = "STOP | rows: booked chargebacks; 4344 compares each with its payment and may change that payment's state | this role cannot count them";
+  const about = (noticed, result = 'RESULT | STOP') => controlProblems({ [name]: { noticed, result } }).filter(p => p.includes(name));
+  assert.deepEqual(about([rows]), []);
+  assert.equal(about([rows, 'STOP | ledger is fully visible to this role | 0 receipts']).length, 1);
+  assert.deepEqual(about([], 'error: permission denied for schema cron'), [`verifier missed ${name}: error: permission denied for schema cron`]);
 });
