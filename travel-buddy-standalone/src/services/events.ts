@@ -661,13 +661,16 @@ export interface EventDraft {
   locationName?: string;
   locationLat?: number;
   locationLng?: number;
+  timezone?: string;
   city?: string;
   country?: string;
   maxAttendees?: number;
+  rsvpOptions?: EventRsvpStatus[];
   ageMin?: number;
   ageMax?: number;
   trustScoreMin?: number;
   verifiedOnly?: boolean;
+  safetyNotes?: string;
   visibility?: EventVisibility;
   circleId?: string;
   tripId?: string;

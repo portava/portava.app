@@ -817,17 +817,23 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           </Text>
         </View>
 
-        {/* Global error — prefer per-item upload errors (e.g. HEIC format
-            rejection) that useMediaComposer commits in the same render batch
-            as the generic globalError fallback set by handleSubmit. */}
+        {/* Global error — prefer the item's own upload error over the fallback set by handleSubmit. */}
         {(() => {
-          const composerUploadError =
-            composer.items.find((it) => it.uploadState === 'error' && it.uploadError)
-              ?.uploadError ?? null;
-          const displayedError = composerUploadError ?? globalError;
+          const failedItem = composer.primaryItem?.uploadState === 'error' ? composer.primaryItem : null;
+          const displayedError = failedItem?.uploadError ?? globalError;
           return displayedError ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{displayedError}</Text>
+              {!submitting && failedItem?.uploadErrorKind !== 'format_unsupported' && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry"
+                  onPress={handleSubmit}
+                  style={{ alignSelf: 'flex-start', minHeight: 44, minWidth: 44, justifyContent: 'center' }}
+                >
+                  <Text style={[styles.errorText, { textDecorationLine: 'underline' }]}>Retry</Text>
+                </Pressable>
+              )}
             </View>
           ) : null;
         })()}

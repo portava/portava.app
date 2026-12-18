@@ -290,6 +290,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (d.title) setTitle(d.title);
     if (d.description) setDescription(d.description);
     if (d.category) setCategory(d.category);
+    if (d.vibe) setVibe(d.vibe);
     if (d.startsAt) {
       const p = splitIso(d.startsAt);
       setStartDateStr(p.dateStr); setStartTime(p.timeStr);
@@ -299,13 +300,18 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       setEndDateStr(p.dateStr); setEndTime(p.timeStr);
     }
     if (d.locationName) setLocationName(d.locationName);
+    if (d.locationLat != null) setLocationLat(d.locationLat);
+    if (d.locationLng != null) setLocationLng(d.locationLng);
+    if (d.timezone) setLocationTimezone(d.timezone);
     if (d.city) setCity(d.city);
     if (d.country) setCountry(d.country);
     if (d.maxAttendees != null) setMaxAttendees(String(d.maxAttendees));
+    if (d.rsvpOptions?.length) setRsvpOptions(d.rsvpOptions);
     if (d.ageMin != null) setAgeMin(String(d.ageMin));
     if (d.ageMax != null) setAgeMax(String(d.ageMax));
     if (d.trustScoreMin != null) setTrustScoreMin(String(d.trustScoreMin));
     if (d.verifiedOnly != null) setVerifiedOnly(d.verifiedOnly);
+    if (d.safetyNotes) setSafetyNotes(d.safetyNotes);
     if (d.visibility) setVisibility(d.visibility);
     if (d.circleId) setCircleId(d.circleId);
     if (d.tripId) setTripId(d.tripId);
