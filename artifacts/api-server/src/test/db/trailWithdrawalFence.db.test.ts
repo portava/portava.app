@@ -21,7 +21,7 @@ import fc from "fast-check";
 import { persistentPaymentProcessor, type PersistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
-import { approvedPayment, BEING_TAKEN, DOORS, heldPayment, payment, scheduleRunner, schedules, UNNAMED, type Payment, type Schedule } from "./withdrawalSchedules.ts";
+import { approvedPayment, BEING_TAKEN, DOORS, heldPayment, payment, scheduleRunner, type Step, schedules, UNNAMED, type Payment, type Schedule } from "./withdrawalSchedules.ts";
 
 type Booking = Awaited<ReturnType<Awaited<ReturnType<World["day"]>>["offer"]>>;
 type Worker = Awaited<ReturnType<World["worker"]>>;
@@ -323,6 +323,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       const r = await p.ask(door, by);
       assert.deepEqual([r.confirmed, r.status], [false, 409], `${door}: ${JSON.stringify(r.body)}`);
       assert.match(r.body.message, BEING_TAKEN, door);
+      assert.equal(r.body.reason, "capture_started", door);
     }
     const row = await p.row(by);
     assert.deepEqual([row.withdrawn, row.capture_pending], [false, true]);
@@ -385,7 +386,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     }
   }
 
-  it("F16 a withdrawal that has not committed holds the claim back, and decides it", async () => {
+  it("F16 a claim that waits behind a withdrawal is decided by that withdrawal's commit or rollback", async () => {
     for (const end of ["COMMIT", "ROLLBACK"] as const) for (const by of ["the review", "the fare"] as const) {
       const label = `${by}, ${end}`, p = await held(), mine = await w.session(), review = await p.booking.read("ben");
       try {
@@ -471,7 +472,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     assert.equal(taken(p), 1);
   });
 
-  it("F19 a release whose reply was lost: the read that learns of it already shows the payment as withdrawn", async () => {
+  it("F30 a release whose reply was lost: the read that learns of it already shows the payment as withdrawn", async () => {
     const gone = await w.worker(), p = await held(), capture = await claimed(p);
     p.booking.cancel("asked");
     w.loseReply("cancelPaymentIntent", "after");
@@ -538,7 +539,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       ...(action === "share" ? { facts } : action === "withdraw" ? {} : { quote: p.booking.quote, generation: mine.generation }) });
   };
 
-  it("F26 sharing limits again and leaving are not payment withdrawals: they never say so, and the payment shows what it is", async () => {
+  it("F26 sharing limits again and leaving are not payment withdrawals, and somebody else's withdrawal is not held back", async () => {
     for (const who of ["ben", "ana"] as const) for (const action of ["share", "withdraw_attendance", "decline_attendance"] as const) {
       const label = `${who} ${action}`, p = await held(), capture = await claimed(p);
       const during = await respond(p, who, action);
@@ -551,6 +552,11 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       assert.equal((await respond(q, who, action)).status, 200, label);
       assert.deepEqual([await q.act("capture", worker), captures(q).length, (await q.row(other)).withdrawn], [null, 0, false], `${label}, before the claim`);
     }
+    const p = await held(), capture = await claimed(p), hers = await respond(p, "ana", "withdraw");
+    assert.deepEqual([hers.status, hers.body.withdrawn, hers.body.payment], [200, true, undefined], "Ben's capture says nothing about Ana");
+    assert.equal((await p.row(other)).capture_pending, true);
+    capture.release();
+    assert.deepEqual(await capture.slow, { state: "captured" });
   });
 
   // Capturing again needs everything the payer approved to stand unchanged. Once it does not, nobody can send that capture again.
@@ -586,7 +592,13 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     const own = await paidChangeWorld({ processor: processor.provider }), s = await own.session();
     try {
       const by = await own.worker(), p = await heldPayment(own, by, "Checked");
-      const check = async () => { try { await s.query(PREFLIGHT); return "ready"; } catch (e) { await s.query("ROLLBACK"); return (e as Error).message; } };
+      const rows = () => own.all("SELECT to_jsonb(i) AS r FROM public.trail_fare_instructions i ORDER BY id");
+      const check = async () => {
+        const before = await rows();
+        const answer = await s.query(PREFLIGHT).then(() => "ready", async (e: Error) => { await s.query("ROLLBACK"); return e.message; });
+        assert.deepEqual(await rows(), before);
+        return answer;
+      };
       assert.equal(await check(), "ready", "with 4385, a hold nobody has tried to take is no obstacle");
       const late = own.stall("capturePaymentIntent"), slow = p.act("capture", by);
       await late.arrived;
@@ -741,6 +753,16 @@ describe("generated schedules", { skip: !HAVE_DB }, () => {
         const run = scheduleRunner(w, processor, { fenced });
         if (fenced) {
           const saved = await run(FOUND.schedule);
+          // What the fixed seed does not reach: the capture's worker dies, and the payment still has to be settled, in either way.
+          const taking: Step = { do: "capture", held: "before the processor" }, back: Step = { do: "withdraw", door: "withdraw_payment" };
+          for (const [steps, settled] of [
+            [[taking, { do: "finish", how: "never sent" }, back], 'capture again: {"state":"captured"}'],
+            [[taking, { do: "finish", how: "reply lost" }, back], 'capture again: {"state":"captured"}'],
+            [[taking, { do: "finish", how: "never sent" }, { do: "change", what: "quote" }, back], 'released by the carrier: {"state":"canceled"}'],
+          ] as Array<[Step[], string]>) {
+            const log = await run({ older: false, steps });
+            assert.ok(log.some((line) => line.endsWith("not confirmed")) && log.some((line) => line.endsWith(settled)), log.join("\n"));
+          }
           const seen: Array<{ schedule: Schedule; log: string[] }> = [];
           const result = await fc.check(fc.asyncProperty(schedules, async (s) => { seen.push({ schedule: s, log: await run(s) }); }), { seed: SEED, numRuns: RUNS });
           w.evidence("S1-schedules", { seed: SEED, runs: result.numRuns, failed: result.failed, path: result.counterexamplePath, counterexample: result.counterexample, saved, seen });

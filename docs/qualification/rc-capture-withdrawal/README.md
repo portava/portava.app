@@ -60,7 +60,8 @@ withdrawal could see.
 | The processor ends the hold by itself, and its webhook or the payment history brings that back | When the processor does |
 
 The first one closes for good when anybody shares their limits again, the payer takes the
-whole review back, the fares are quoted again, the review is replaced, or the deadline passes.
+whole review back, the split is changed, the fares are quoted again, the review is replaced,
+or the deadline passes.
 If the capture never reached the processor, the payer then waits for the carrier or the
 processor, and every withdrawal is refused until one of them acts (F27). The money was just as
 stuck before 4385. What is new is that the payer is told so and no longer told "withdrawn".
@@ -77,7 +78,7 @@ stuck before 4385. What is new is that the payer is told so and no longer told "
   a payment withdrawn while a capture can still land (F19, with the real older worker). None may
   run after the installation: [DRAIN.md](DRAIN.md).
 - **This API without 4385** refuses to open, hold or capture a payment before the processor is
-  asked. Withdrawal, history, release and webhooks keep working (F29).
+  asked (F29). Withdrawal, history, release and webhooks are let through (`capabilityRegistry.test.ts`).
 
 ## Reproduction
 
@@ -105,7 +106,7 @@ the processor's file, not from what a worker says.
 
 | Asked for | Cases |
 | --- | --- |
-| Two sessions, explicit synchronization | F1, F2, F8, F14: the capture is held before the claim or before the processor. F3, F15: both sessions wait on the same lock, in both orders, at every door. F16: an uncommitted withdrawal holds the claim back, and decides it by committing or rolling back |
+| Two sessions, explicit synchronization | F1, F2, F8, F14: the capture is held before the claim or before the processor. F3, F15: both sessions wait on the same lock, in both orders, at every door. F16: a claim waiting behind a withdrawal is decided by its commit or rollback |
 | I7 and F8 required | No longer `todo`. `suite.sh after` also fails if either is missing |
 | Worker death before and after the provider reply | F4, F5, F17, F18, I1 to I4 |
 | Processor outside the worker, kept across a restart | `helpers/persistentPaymentProcessor.ts`: every call is synced to a file before it is answered, and a restart rebuilds from the file and checks each recorded answer |
@@ -113,7 +114,7 @@ the processor's file, not from what a worker says.
 | Retry after a restart | F17, F18 |
 | Recovery when capturing again is no longer possible | F27: the review taken back, limits shared again, fares quoted again; ended by the carrier or by the processor |
 | Scope | F20, F24, F25, F26 |
-| Old dispatchers | F19, F21, F22, I5 and the schedules, with a worker that sends no purpose, and in CI with the base revision's real worker |
+| Old dispatchers | F21, F22 and the schedules with a worker that sends no purpose; those, F19 and I5 in CI with the base revision's real worker |
 | Generated schedules | S1 on the candidate. S2 on the old definitions: seed 4385, path `4:0:0:0`, shrunk to *capture held before the processor; fare withdrawal*. That schedule is saved and replayed in both |
 | Installation, rollback, drain | F7, F9 to F13, F28 (the preflight's own SQL), F29, `roundtrip.sh` |
 | Roles | F23, and the migration's own checks of every grant |
@@ -124,8 +125,9 @@ while a capture is unresolved, so it cannot pass by missing the window. Whether 
 unresolved is worked out from what the schedule did and from the recorded outcomes, and the
 database's own answer is compared with that.
 
-In the app, `TrailFarePayments.component.test.tsx` covers what the payer reads: a started
-payment, a withdrawal refused because of it, and any other refusal.
+In the app, `TrailFarePayments.component.test.tsx` and `WholeTrailReviews.component.test.tsx`
+cover what the payer reads: a started payment, a withdrawal refused because of it at each
+button, and any other refusal.
 
 ## Run it
 

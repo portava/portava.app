@@ -50,8 +50,8 @@ That is what step 3 finds.
    | --- | --- |
    | Captured, canceled or expired | Deliver its webhook again, or open that payer's payment history. Either records it. |
    | Held, and everything the payer approved still stands | The payer captures it. The key is the same, so a capture that did arrive is not repeated. Or the next row. |
-   | Held, and the payer withdrew, anybody shared their limits again, the fares were quoted again, the review was replaced, or the deadline passed | It can no longer be captured. Either the carrier releases the booking and the payer asks for the release, which cancels it at the processor, or wait until the processor ends the hold and read that back. |
-   | Opened, never held | No capture of it was ever claimed, but the check counts it. The carrier releases it as above. Or, if the approval still stands, the payer places the hold, and it is one of the rows above. |
+   | Held, and the payer withdrew, anybody shared their limits again, the split was changed, the fares were quoted again, the review was replaced, or the deadline passed | It can no longer be captured. Either the carrier releases the booking and the payer asks for the release, which cancels it at the processor, or wait until the processor ends the hold and read that back. |
+   | Opened, never held | No capture of it was ever claimed, but the check counts it. The carrier releases it as above. Or, only while old processes still serve and if the approval still stands, let `place_hold` through for this one payer, and it is one of the rows above. |
    | No such payment | It never reached the processor and is not listed. |
 
    **A hold that nobody has tried to capture is listed too**, because the old version
@@ -62,7 +62,10 @@ That is what step 3 finds.
    capture waits on the processor, so allow for its timeout. Run the preflight again. If
    it does not say `ready`, start new processes, never old ones, and go back to step 2.
 4. **Install** with everything stopped. It takes its lock at once or fails at once
-   (`could not obtain lock`); then something is still running, so go back to step 3.
+   (`could not obtain lock`); then something is still running, so go back to step 3. Use the
+   migration applier (`db:apply-migrations`): it also records the file and its hash in
+   `schema_migration_ledger`. After a bare `psql` run the fence is there, but new processes
+   keep refusing every hold and capture.
 5. **Start new processes only.** They refuse to claim until they have seen the ledger row
    for 4385, which they read at most every 30 seconds. Withdrawals, history, releases,
    refunds and webhooks are not held back by that.
@@ -91,4 +94,4 @@ The same steps, with every API process stopped at the end, then
   up to 30 seconds. It would still claim on the old definitions, and leave no mark.
 - It brings the defect back. Keep captures stopped until something replaces it: new
   processes started afterwards refuse to claim, because 4385 is missing; **old ones do not**.
-- To install again, run the migration again. It reads the kept marks.
+- To install again, go through the steps again. The migration reads the kept marks.

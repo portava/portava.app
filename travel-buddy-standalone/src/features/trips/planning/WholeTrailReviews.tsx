@@ -417,7 +417,13 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
         if (owner.isCurrent()) setOutcome(confirmed.success ? 'Funds reserved for the whole party.' :
           'Could not confirm the reservation. Check your current fare payments before retrying.');
       }
-      if (owner.isCurrent() && !response.ok) setOutcome('The change was refused. Review the latest terms before deciding again.');
+      if (owner.isCurrent() && !response.ok) {
+        // The server says so when the reason is a payment that may still go through.
+        const reply: unknown = await Promise.resolve().then(() => response.json()).catch(() => null);
+        const started = z.object({ reason: z.literal('capture_started') }).safeParse(reply).success;
+        if (owner.isCurrent()) setOutcome(started ? 'This was not confirmed. Your payment was already started and may go through. Check your fare payment history.' :
+          'The change was refused. Review the latest terms before deciding again.');
+      }
     } catch {
       if (owner.isCurrent()) setOutcome('The reply was interrupted. Check your current approval below.');
     } finally {
