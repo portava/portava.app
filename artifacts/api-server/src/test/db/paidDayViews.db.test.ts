@@ -137,16 +137,16 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     assert.deepEqual(await others(), before);
   });
 
-  it("E5 a lost dispute takes back the whole charge, and the Buddy sees the shortfall", async () => {
+  it("E5 a lost dispute takes back what the Buddy earned from the charge, and Portava bears the rest", async () => {
     await paid(maya, 4400);
     await maya.handedOver(4000);
     const d = w.processor.control.openDispute(await intent(maya), "fraudulent"); await w.deliver(worker);
     assert.deepEqual(await shown(maya), agreed(3600), "an open dispute decides nothing");
     assert.equal((await receipt(w.id.ana)).currentPaymentState, "issuer_dispute");
     w.processor.control.resolveDispute(d.disputeRef, "lost"); await w.deliver(worker); await w.deliver(await w.worker());
-    // 36.00 credited, 44.00 taken back: the platform still holds its 4.00 and the 4.00 of tax.
-    assert.deepEqual(await w.buddyBooks(), { "processor_clearing fake USD": 0, "user_payable maya USD": -800, "platform_revenue portava USD": 400, "tax_withheld portava USD": 400 });
-    assert.deepEqual(await shown(maya), agreed(-800));
+    // 44.00 taken back: the 36.00 the Buddy earned, and 8.00 from Portava, which had 4.00 of it and still owes the 4.00 of tax.
+    assert.deepEqual(await w.buddyBooks(), { "processor_clearing fake USD": 0, "user_payable maya USD": 0, "platform_revenue portava USD": -400, "tax_withheld portava USD": 400 });
+    assert.deepEqual(await shown(maya), agreed(0));
 
     // The receipt still calls the returned 44.00 a card balance. The repair is SQL, so it is a proposal (proposals/).
     const says = async () => { const r = await receipt(w.id.ana); return [r.currentCardNetMinor, r.currentPaymentState, r.state]; };
