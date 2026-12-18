@@ -5,6 +5,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
+import { memoryPlaceTarget, placeRouteParams } from '../features/memories/memoryPlaceTarget.ts';
 import { BookImage, MapPin } from 'lucide-react-native';
 import { getMemoryFeed, type Memory } from '../services/memories.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
@@ -75,29 +76,29 @@ export function MemoriesStrip({ limit = 8 }: MemoriesStripProps) {
                   {m.owner.name}
                 </Text>
               ) : null}
-              {(m.locationCity || m.locationCountry) ? (
-                <Pressable
-                  style={styles.cardLocation}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    router.push({
-                      pathname: '/memory/location' as any,
-                      params: {
-                        label: [m.locationCity, m.locationCountry].filter(Boolean).join(', '),
-                        ...(m.canonicalLocationId ? { canonicalLocationId: m.canonicalLocationId } : {}),
-                        ...(m.locationCity    ? { city: m.locationCity }       : {}),
-                        ...(m.locationCountry ? { country: m.locationCountry } : {}),
-                      },
-                    });
-                  }}
-                  hitSlop={4}
-                >
-                  <MapPin size={9} color={color.signal} />
-                  <Text style={styles.cardLocationText} numberOfLines={1}>
-                    {[m.locationCity, m.locationCountry].filter(Boolean).join(', ')}
-                  </Text>
-                </Pressable>
-              ) : null}
+              {(() => {
+                const placeTarget = memoryPlaceTarget(m);
+                const placeText = [m.locationCity, m.locationCountry].filter(Boolean).join(', ');
+                if (!placeText) return null;
+                return placeTarget ? (
+                  <Pressable
+                    style={styles.cardLocation}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      router.push({ pathname: '/memory/location' as any, params: placeRouteParams(placeTarget) });
+                    }}
+                    hitSlop={4}
+                  >
+                    <MapPin size={9} color={color.signal} />
+                    <Text style={styles.cardLocationText} numberOfLines={1}>{placeText}</Text>
+                  </Pressable>
+                ) : (
+                  <View style={styles.cardLocation}>
+                    <MapPin size={9} color={color.mute} />
+                    <Text style={styles.cardLocationText} numberOfLines={1}>{placeText}</Text>
+                  </View>
+                );
+              })()}
               {m.likeCount != null && m.likeCount > 0 ? (
                 <Text style={styles.cardLikes}>♥ {m.likeCount}</Text>
               ) : null}

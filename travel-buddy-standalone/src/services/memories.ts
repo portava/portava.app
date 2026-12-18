@@ -3,6 +3,7 @@
  */
 import { freshToken as freshApiToken } from './apiToken.ts'; import type { MemoryType } from '../features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { readMemoryPlaceTarget } from '../features/memories/memoryPlaceTarget.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { detailSession, detailToken, type MemoryDetailAccess, assertMemoryOwnerRequest, assertMemoryOwnerResponse, memoryOwnerHeaders, type MemoryOwnerRequest } from './memoryOwnerRequest.ts';
 
@@ -477,17 +478,34 @@ export async function getMemoryFeed(
   limit = 20,
   cursor?: string | null,
   filter?: MemoryFeedFilter | null,
+  access?: MemoryDetailAccess,
 ): Promise<{ ok: true; memories: Memory[]; nextCursor: string | null } | { ok: false; message: string }> {
   try {
-    const headers = await authHeader();
     const params = new URLSearchParams({ limit: String(limit) });
     if (cursor) params.set('cursor', cursor);
-    if (filter?.canonicalLocationId) params.set('canonicalLocationId', filter.canonicalLocationId);
-    else if (filter?.city)           params.set('city', filter.city);
-    if (filter?.country)             params.set('country', filter.country);
-    const res = await fetch(`${apiBase()}/api/memories?${params}`, { headers });
+    if (filter) {
+      // A place was asked for. Without something that identifies one, the answer
+      // would be the general feed, so no request is made.
+      const target = readMemoryPlaceTarget({
+        canonicalLocationId: filter.canonicalLocationId, city: filter.city, country: filter.country,
+      });
+      if (!target) return { ok: false, message: 'Choose a place to see its Memories.' };
+      if (target.canonicalLocationId) params.set('canonicalLocationId', target.canonicalLocationId);
+      else if (target.city)           params.set('city', target.city);
+      if (target.country)             params.set('country', target.country);
+    }
+    // With `access`, the token, the request and the reply are all bound to the
+    // signed-in person and the screen visit that asked: a reply that arrives
+    // after either has changed is refused, not shown.
+    const headers = await authHeader(access);
+    const res = await fetch(`${apiBase()}/api/memories?${params}`, {
+      headers,
+      ...(access ? { signal: access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
+    });
+    if (access && !access.isCurrent()) return { ok: false, message: 'This view changed. Reopen it.' };
     if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
     const json = await res.json();
+    if (access && !access.isCurrent()) return { ok: false, message: 'This view changed. Reopen it.' };
     return { ok: true, memories: json.memories ?? [], nextCursor: json.nextCursor ?? null };
   } catch (e: any) {
     return { ok: false, message: e?.message ?? 'Network error' };

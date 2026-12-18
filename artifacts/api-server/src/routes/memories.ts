@@ -31,7 +31,7 @@ import { z } from "zod";
 import { parseListPage } from "../lib/moderationCounts.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isFlagEnabled } from "../lib/featureFlags.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies, PRECISION_GATE_UNREADABLE_MESSAGE } from "../lib/memoryPrecisionGate.js"; // §10: an unreadable precision gate clamps, never widens (verifier finding 7)
+import { parseMemoryPlaceScope, parseFeedCursor, formatFeedCursor, servedRowMatchesScope, rungsThatShowScope, type MemoryPlaceScope, type MemoryFeedCursor } from "../lib/memoryPlaceScope.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies, PRECISION_GATE_UNREADABLE_MESSAGE } from "../lib/memoryPrecisionGate.js"; // §10: an unreadable precision gate clamps, never widens (verifier finding 7)
 import {
   runMemorySearch,
   runCrewMemorySearch,
@@ -589,6 +589,91 @@ router.post("/memories", async (req, res) => {
   const createdCanon = await reconcileCanonicalFields(sc, { memoryId: String((memory as any).id), ownerId: user.id, gates: canonGates, intended: { memoryType: memoryTypeForWrite(canonGates.memoryType, d.memoryType), occurrenceName: occurrenceNameForWrite(canonGates.occurrenceName, d.placeId, d.placeDisplayNameAtOccurrence) } }); if (!createdCanon.ok) { req.log.error({ memoryId: (memory as any).id, detail: createdCanon.detail }, "memories: create could not confirm the type / occurrence name — refusing rather than answering as if it held"); sendError(res, "degraded_unavailable", "Your Memory was saved, but its details could not be confirmed. Please try again."); return; } res.status(201).json({ memory: mapMemory(withCanonicalPayload(memory as object, createdCanon.payload), user.id) }); // §4/§9 (3803/3804): the kernel path names a fixed column list; this writes what the route meant. A retry is a duplicate of the same command and reconciles again
 });
 
+// ── Public Memories for one selected place ────────────────────────────────────
+//
+// The place is part of the query, so ordering, the page limit and the cursor all
+// apply to Memories that belong to it. Three things keep this from leaking:
+//   * the database only matches a stored location the owner's rung lets this
+//     viewer see at that precision (migration 4377 / the PostgREST predicates);
+//   * each candidate is then served exactly as the feed serves it (Hidden-Gem,
+//     audience and correction ceilings included) and kept only if the SERVED row
+//     still shows the place, so a coarsened field never decides membership;
+//   * the cursor is the last row RETURNED, and one is emitted only when another
+//     matching row follows, so neither it nor the page size says anything about
+//     rows the viewer cannot see at this place.
+// A stretch of 10 full batches without enough matches ends the request rather
+// than scanning without bound.
+const SCOPED_BATCH_MAX = 100;
+const SCOPED_BATCH_ROUNDS = 10;
+
+async function readScopedMemoryPage(a: {
+  sc: any; log: RouteLog; viewerId: string; scope: MemoryPlaceScope; limit: number;
+  cursor: MemoryFeedCursor | null; useProjection: boolean; precisionEnabled: boolean;
+  clamp: boolean; blockedSet: Set<string>;
+}): Promise<{ ok: true; rows: any[]; nextCursor: string | null } | { ok: false }> {
+  const { sc, log, viewerId, scope, limit } = a;
+  // The rung cannot be read, so every non-owner location is withheld: nothing
+  // is published at any place. Own Memories are not covered by this shortcut.
+  if (!a.useProjection && a.clamp && !a.precisionEnabled) return { ok: true, rows: [], nextCursor: null };
+
+  const batchSize = Math.min(SCOPED_BATCH_MAX, Math.max(limit + 1, 25));
+  const matched: any[] = [];
+  let at = a.cursor?.at ?? null;
+  let id = a.cursor?.id ?? null;
+  let exhausted = false;
+
+  for (let round = 0; round < SCOPED_BATCH_ROUNDS && matched.length <= limit && !exhausted; round++) {
+    let raw: any[];
+    if (a.useProjection) {
+      const { data, error } = await (sc as any).rpc("memory_public_feed_scoped", {
+        p_viewer: viewerId, p_limit: batchSize, p_cursor_at: at, p_cursor_id: id,
+        p_canonical: scope.canonical, p_city: scope.city, p_country: scope.country,
+      });
+      if (error) { log.error({ err: error }, "memories: scoped public feed projection failed"); return { ok: false }; }
+      raw = (data ?? []) as any[];
+    } else {
+      let q: any = sc
+        .from("memories")
+        .select((a.precisionEnabled ? MEMORY_SELECT_WITH_PRECISION : MEMORY_SELECT) as any)
+        .eq("state", "published")
+        .eq("visibility", "public")
+        .not("hidden_user_ids", "cs", `{${viewerId}}`)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(batchSize);
+      if (scope.canonical !== null) q = q.eq("canonical_location_id", scope.canonical);
+      if (scope.city !== null) q = q.eq("location_city", scope.city);
+      if (scope.country !== null) q = q.eq("location_country", scope.country);
+      if (a.precisionEnabled) q = q.or(`owner_id.eq.${viewerId},location_precision.in.(${rungsThatShowScope(scope).join(",")})`);
+      if (a.blockedSet.size > 0) q = q.not("owner_id", "in", `(${[...a.blockedSet].map((b) => `"${b}"`).join(",")})`);
+      if (at !== null) q = id !== null ? q.or(`created_at.lt.${at},and(created_at.eq.${at},id.lt.${id})`) : q.lt("created_at", at);
+      const { data, error } = await q;
+      if (error) { log.error({ err: error }, "memories: scoped discovery failed"); return { ok: false }; }
+      raw = (data ?? []) as any[];
+    }
+    if (raw.length === 0) { exhausted = true; break; }
+    if (raw.length < batchSize) exhausted = true;
+    const last = raw[raw.length - 1];
+    at = String(last.created_at); id = String(last.id);
+
+    const checks = await Promise.all(raw.map((m) => canReadMemory(sc, m, viewerId, "public_feed")));
+    const candidates = raw.filter((m, i) => checks[i] && !a.blockedSet.has(m.owner_id as string));
+    if (candidates.length === 0) continue;
+    const served = await enrichMemories(sc, candidates, viewerId, a.clamp, log);
+    if (!served.ok) return { ok: false };
+    const byId = new Map<string, any>(served.rows.map((r: any) => [String(r.id), r]));
+    for (const m of candidates) {
+      const s = byId.get(String(m.id));
+      if (s && servedRowMatchesScope({ canonical_location_id: s.canonicalLocationId, location_city: s.locationCity, location_country: s.locationCountry }, scope)) matched.push(m);
+    }
+  }
+
+  if (matched.length === 0 && !exhausted) return { ok: false }; // could not finish the search: say so rather than say "none"
+  const page = matched.slice(0, limit);
+  const more = matched.length > limit || (!exhausted && page.length > 0);
+  return { ok: true, rows: page, nextCursor: more ? formatFeedCursor(page[page.length - 1]) : null };
+}
+
 // ── GET /memories (discovery feed) ────────────────────────────────────────────
 
 router.get("/memories", async (req, res) => {
@@ -599,7 +684,17 @@ router.get("/memories", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const limit = Math.min(Number(req.query.limit ?? 30), 100);
+  // A request that names a place is answered for that place or refused. It is
+  // never answered as the general feed: that would show every place for one.
+  const placeScope = parseMemoryPlaceScope(req.query as Record<string, unknown>);
+  if (placeScope.kind === "invalid") { sendError(res, "invalid_payload", placeScope.message); return; }
+  const scoped = placeScope.kind === "scoped" ? placeScope.scope : null;
+  const scopedLimit = scoped ? Number(typeof req.query.limit === "string" ? req.query.limit : 30) : null;
+  if (scoped && (!Number.isInteger(scopedLimit) || (scopedLimit as number) < 1)) { sendError(res, "invalid_payload", "Choose a valid page size."); return; }
+  const scopedCursor = scoped ? parseFeedCursor(typeof req.query.cursor === "string" ? req.query.cursor : (req.query.cursor === undefined ? null : "\u0000")) : null;
+  if (scopedCursor === "bad") { sendError(res, "invalid_payload", "That page link is not valid."); return; }
+
+  const limit = scoped ? Math.min(scopedLimit as number, 100) : Math.min(Number(req.query.limit ?? 30), 100);
   const cursor = typeof req.query.cursor === "string" ? req.query.cursor : null;
 
   const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
@@ -653,7 +748,16 @@ router.get("/memories", async (req, res) => {
   const useProjection = await isFlagEnabled(sc, "memory_public_feed_projection_enabled");
 
   let rows: any[];
-  if (useProjection) {
+  let scopedNextCursor: string | null = null;
+  if (scoped) {
+    const page = await readScopedMemoryPage({
+      sc, log: req.log, viewerId: user.id, scope: scoped, limit, cursor: scopedCursor as MemoryFeedCursor | null,
+      useProjection, precisionEnabled, clamp: precisionClamp || useProjection, blockedSet,
+    });
+    if (!page.ok) { sendError(res, "degraded_unavailable", "Could not load memories. Please try again."); return; }
+    rows = page.rows;
+    scopedNextCursor = page.nextCursor;
+  } else if (useProjection) {
     const { data, error } = await (sc as any).rpc("memory_public_feed", {
       p_viewer: user.id,
       p_limit: limit,
@@ -780,7 +884,7 @@ router.get("/memories", async (req, res) => {
 
   res.json({
     memories: enriched.rows.map((m: any) => ({ ...m, isSaved: savedMemoryIds.has(m.id as string) })),
-    nextCursor: visible.length === limit ? (visible[visible.length - 1]?.created_at ?? null) : null,
+    nextCursor: scoped ? scopedNextCursor : (visible.length === limit ? (visible[visible.length - 1]?.created_at ?? null) : null),
   });
 });
 
