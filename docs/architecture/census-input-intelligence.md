@@ -3116,7 +3116,7 @@ down rather than papered over.
 evidence change.** Editing `SmartInput.tsx`, `smartActions.ts`,
 `creation.ts` and `app/search.tsx` moved lines underneath pointers held by
 rows in §44, §46, §9.3, §11 and §12 — and by one row in `census-discovery.md`
-(`app/search.tsx:709#{!suggestActive && !error && partialSources && (` and the shared message at `app/search.tsx:713#{SEARCH_PARTIAL_NOTICE}`). Each
+(`app/search.tsx:710#{!suggestActive && !error && partialSources && (` and the shared message at `app/search.tsx:714#{SEARCH_PARTIAL_NOTICE}`). Each
 was repointed by mapping the OLD line through this branch's own diff and then
 confirming the anchor text is on the NEW line; the anchor text itself is
 untouched in every case, which is what makes these repairs rather than
@@ -7913,7 +7913,7 @@ context gate.
 PROPOSE-ONLY: no row names a Trip or writes. The search screen dispatches
 (`travel-buddy-standalone/app/search.tsx:532#const tripAct = getTripActionTarget(suggestion)`): invite opens the
 existing picker of the viewer's own open Trips and writes through `POST /trips/:tripId/invite` (owner-only, block
-guard, Trust restriction gate) (`travel-buddy-standalone/app/search.tsx:1012#<TripInvitePickerSheet`); reorder lands
+guard, Trust restriction gate) (`travel-buddy-standalone/app/search.tsx:1021#<TripInvitePickerSheet`); reorder lands
 on the chosen Trip's edit screen.
 
 Proof: `artifacts/api-server/src/test/inputAssistanceTripActions.test.ts:158#it("invite_crew: an EXACT handle` and
