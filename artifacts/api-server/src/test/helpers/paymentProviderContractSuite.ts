@@ -26,6 +26,22 @@
  *       reported; a tampered body, the other endpoint's secret, a live event
  *       and a verified-but-unreadable body are each refused by name
  *   K11 an outage is a retriable `unavailable`, never a throw
+ *
+ * runDisputeContract is the part about a lost dispute (owner, 2026-12-18), run by
+ * test/fakePaymentProvider.test.ts and test/stripeConnectProvider.test.ts:
+ *
+ *   K12 a dispute is read with its amount, state, payment and account, its
+ *       charge as it is now, and the provider's ids for the requests
+ *   K13 an unknown dispute, or one asked for through another account, is not found
+ *   K14 a dispute on another account is never read as this one's
+ *   K15 nor is a dispute of another payment on the same account
+ *   K16 no answer, a busy provider, a broken answer or a missing field is a
+ *       refusal by name, never a throw and never a reading
+ *   K17 a reading changes nothing, whatever it answers
+ *   K18 the fee goes back for a lost dispute without a refund, once, and only
+ *       when the request says it is for a lost dispute
+ *   K19 beside a refund, only what is left of the fee goes back
+ *   K20 one key serves a charge: a larger total asked for later is another step
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -34,14 +50,16 @@ import {
   DECLINE_REASONS,
   guardPaymentProvider,
   intentHandle,
+  isDisputeReading,
   payoutHandle,
   type PaymentIntentSnapshot,
   type PaymentProvider,
   type PaymentProviderOperation,
+  type ReturnPlatformFeeRequest,
   type WebhookDelivery,
   type WebhookEndpoint,
 } from "../../services/payments/PaymentProvider.js";
-import { buildCharge, okValue } from "./paymentFixtures.js";
+import { buildCharge, okValue, tag } from "./paymentFixtures.js";
 
 export interface ContractHarness {
   readonly provider: PaymentProvider;
@@ -61,21 +79,24 @@ export interface ContractHarness {
   readonly market: { country: string; currency: string };
 }
 
-export function runPaymentProviderContract(label: string, make: () => ContractHarness): void {
-  const verified = async (h: ContractHarness, key: string) => {
-    const ref = await h.newRecipient(key, h.market.country);
-    h.verify(ref);
-    return ref;
-  };
-  const charge = async (h: ContractHarness, key: string, recipientRef: string, over: { capture?: "automatic" | "manual"; tipMinor?: number } = {}) =>
-    okValue(await h.provider.createPaymentIntent(await buildCharge({ key, recipientRef, sellerMarket: h.market.country, buyerMarket: h.market.country, currency: h.market.currency, ...over })), `create ${key}`);
-  const captured = async (h: ContractHarness, key: string) => {
-    const rec = await verified(h, `r-${key}`);
-    const created = await charge(h, key, rec, { tipMinor: 1500 });
-    const conf = okValue(await h.provider.confirmPaymentIntent({ idempotencyKey: `${key}-confirm`, intent: intentHandle(created), paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
-    return { rec, created, conf };
-  };
+/** What it takes to charge for a recipient. */
+type Charging = Pick<ContractHarness, "provider" | "newRecipient" | "verify" | "market">;
 
+const verified = async (h: Charging, key: string) => {
+  const ref = await h.newRecipient(key, h.market.country);
+  h.verify(ref);
+  return ref;
+};
+const charge = async (h: Charging, key: string, recipientRef: string, over: { capture?: "automatic" | "manual"; tipMinor?: number } = {}) =>
+  okValue(await h.provider.createPaymentIntent(await buildCharge({ key, recipientRef, sellerMarket: h.market.country, buyerMarket: h.market.country, currency: h.market.currency, ...over })), `create ${key}`);
+const captured = async (h: Charging, key: string, on?: string) => {
+  const rec = on ?? await verified(h, `r-${key}`);
+  const created = await charge(h, key, rec, { tipMinor: 1500 });
+  const conf = okValue(await h.provider.confirmPaymentIntent({ idempotencyKey: `${key}-confirm`, intent: intentHandle(created), paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+  return { rec, created, conf };
+};
+
+export function runPaymentProviderContract(label: string, make: () => ContractHarness): void {
   describe(`${label} — the PaymentProvider contract (K1-K11)`, () => {
     it("K1 a documented market is offered with direct charges; an undocumented one is not", () => {
       const h = make();
@@ -314,6 +335,142 @@ export function runPaymentProviderContract(label: string, make: () => ContractHa
         assert.equal(r.reason, "provider_unreachable");
         assert.equal(r.retriable, true);
       }
+    });
+  });
+}
+
+export interface DisputeHarness extends Charging {
+  /** The cardholder disputes this much of a captured payment. Returns the provider's reference. */
+  openDispute(intentRef: string, amountMinor: number): string;
+  closeDispute(disputeRef: string, outcome: "won" | "lost"): void;
+  /** Ways a reading can go wrong: the reason it must be refused with, and how to start it. Starting it returns how to stop it. */
+  readonly faults: ReadonlyArray<readonly [name: string, reason: string, start: () => () => void]>;
+  /** Everything a request can have changed at the provider, to compare before and after. */
+  changes(): unknown;
+}
+
+export function runDisputeContract(label: string, make: () => DisputeHarness): void {
+  describe(`${label} — a lost dispute, as the PaymentProvider contract has it (K12-K20)`, () => {
+    it("K12 a dispute of part of a charge is read as it is now, with its charge and the provider's request ids", async () => {
+      const h = make();
+      const { rec, created } = await captured(h, "k12"), intent = intentHandle(created);
+      okValue(await h.provider.refundPayment({ idempotencyKey: "k12-r1", intent, amountMinor: 2000, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false }), "refund");
+      const disputeRef = h.openDispute(created.intentRef, 3001);
+      const read = async () => okValue(await h.provider.findDispute!({ intent, disputeRef }), "reading");
+      const open = await read();
+      assert.ok(isDisputeReading(open), JSON.stringify(open));
+      const { dispute } = open;
+      assert.deepEqual(
+        [dispute.disputeRef, dispute.intentRef, dispute.recipientRef, dispute.state, dispute.amount, dispute.livemode],
+        [disputeRef, created.intentRef, rec, "needs_response", { amountMinor: 3001, currency: h.market.currency }, false],
+      );
+      const charge = okValue(await h.provider.getPaymentIntent(intent), "charge");
+      assert.deepEqual({ ...open.intent, updatedAt: "" }, { ...charge, updatedAt: "" }, "the charge is read with it");
+      assert.equal(open.intent.amountRefundedMinor, 2000);
+      assert.deepEqual([dispute.updatedAt, open.intent.updatedAt], [open.checkedAt, open.checkedAt], "both are as old as the reading");
+      h.closeDispute(disputeRef, "lost");
+      const lost = await read();
+      assert.deepEqual([lost.dispute.state, lost.dispute.amount], ["lost", dispute.amount]);
+      const ids = [...open.requestIds, ...lost.requestIds];
+      assert.ok(open.requestIds.length > 0 && lost.requestIds.length > 0 && new Set(ids).size === ids.length, `each reading has its own ids: ${ids.join(",")}`);
+      const second = h.openDispute(created.intentRef, 400);
+      h.closeDispute(second, "won");
+      assert.deepEqual([okValue(await h.provider.findDispute!({ intent, disputeRef: second }), "second").dispute.state, (await read()).dispute.state], ["won", "lost"], "two disputes of one charge are kept apart");
+    });
+
+    it("K13 an unknown dispute, or one asked for through another account or charge, is not found", async () => {
+      const h = make();
+      const { created } = await captured(h, "k13"), intent = intentHandle(created);
+      const disputeRef = h.openDispute(created.intentRef, 3000), other = await verified(h, "r-k13b");
+      for (const [what, req] of [
+        ["unknown dispute", { intent, disputeRef: "dp_unknown" }],
+        ["the payment's own reference", { intent, disputeRef: created.intentRef }],
+        ["another account", { intent: { ...intent, recipientRef: other }, disputeRef }],
+        ["unknown charge", { intent: { ...intent, intentRef: "pi_unknown" }, disputeRef }],
+      ] as const) assert.deepEqual([what, ...tag(await h.provider.findDispute!(req))], [what, "failed", "not_found"]);
+    });
+
+    it("K14 a dispute on another account is never read as this one's", async () => {
+      const h = make();
+      const mine = await captured(h, "k14"), theirs = await captured(h, "k14b");
+      const r = await h.provider.findDispute!({ intent: intentHandle(mine.created), disputeRef: h.openDispute(theirs.created.intentRef, 3000) });
+      assert.notEqual(r.status, "ok", "read beside a charge on another account");
+    });
+
+    it("K15 a dispute of another payment on the same account is never read as this one's", async () => {
+      const h = make();
+      const first = await captured(h, "k15"), second = await captured(h, "k15b", first.rec);
+      const r = await h.provider.findDispute!({ intent: intentHandle(first.created), disputeRef: h.openDispute(second.created.intentRef, 3000) });
+      assert.notEqual(r.status, "ok", "read beside a charge it is not about");
+    });
+
+    it("K16 what cannot be read, or read whole, is refused by name: never thrown, never a reading", async () => {
+      const h = make();
+      const { created } = await captured(h, "k16"), req = { intent: intentHandle(created), disputeRef: h.openDispute(created.intentRef, 3000) };
+      assert.ok(h.faults.length > 0);
+      for (const [name, reason, start] of h.faults) {
+        const stop = start();
+        const r = await h.provider.findDispute!(req);
+        stop();
+        assert.ok(r.status === "failed" || r.status === "unavailable", `${name}: ${JSON.stringify(r)}`);
+        assert.deepEqual([name, tag(r)[1], "value" in r], [name, reason, false]);
+      }
+      assert.equal(okValue(await h.provider.findDispute!(req), "afterwards").dispute.amount.amountMinor, 3000);
+    });
+
+    it("K17 a reading changes nothing at the provider, whatever it answers", async () => {
+      const h = make();
+      const { created } = await captured(h, "k17"), intent = intentHandle(created), disputeRef = h.openDispute(created.intentRef, 3000);
+      const before = h.changes();
+      okValue(await h.provider.findDispute!({ intent, disputeRef }), "reading");
+      okValue(await h.provider.findDispute!({ intent, disputeRef }), "again");
+      await h.provider.findDispute!({ intent, disputeRef: "dp_unknown" });
+      for (const [, , start] of h.faults) { const stop = start(); await h.provider.findDispute!({ intent, disputeRef }); stop(); }
+      assert.deepEqual(h.changes(), before);
+    });
+
+    it("K18 the fee goes back for a lost dispute with nothing refunded, once, and only when the request says what it is for", async () => {
+      const h = make();
+      const { created, conf } = await captured(h, "k18"), intent = intentHandle(created), collected = conf.platformFeeCollectedMinor;
+      const give = (totalReturnedMinor: number, key = "k18-fee", said: object = { lostDispute: true }) =>
+        h.provider.returnPlatformFee({ idempotencyKey: key, intent, totalReturnedMinor, ...said } as ReturnPlatformFeeRequest);
+      const untouched = h.changes();
+      for (const [i, said] of [{}, { lostDispute: false }, { lostDispute: "true" }, { lostDispute: 1 }].entries()) {
+        assert.deepEqual([said, ...tag(await give(700, `k18-no-${i}`, said))], [said, "failed", "illegal_state"]);
+      }
+      assert.deepEqual(tag(await give(collected + 1, "k18-over")), ["failed", "amount_exceeds_refundable"]);
+      assert.deepEqual(h.changes(), untouched, "what is refused moves nothing");
+
+      const first = okValue(await give(700), "fee");
+      assert.deepEqual([first.platformFeeRefundedMinor, first.amountRefundedMinor, first.amountCapturedMinor], [700, 0, created.amount.amountMinor]);
+      const once = h.changes();
+      assert.equal(okValue(await give(700), "the same request").platformFeeRefundedMinor, 700);
+      assert.equal(okValue(await give(700, "k18-fee-2"), "under another key").platformFeeRefundedMinor, 700);
+      assert.equal(okValue(await give(1, "k18-fee-3"), "a smaller total").platformFeeRefundedMinor, 700);
+      assert.deepEqual(h.changes(), once, "700 went back once");
+      assert.equal(okValue(await h.provider.getPaymentIntent(intent), "read").platformFeeRefundedMinor, 700);
+    });
+
+    it("K19 beside a refund, only what is left of the fee goes back for the loss", async () => {
+      const h = make();
+      const { created, conf } = await captured(h, "k19"), intent = intentHandle(created), collected = conf.platformFeeCollectedMinor;
+      const { platformFeeRefundedMinor: part } = okValue(await h.provider.refundPayment({ idempotencyKey: "k19-r1", intent, amountMinor: 2000, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false }), "refund");
+      assert.ok(part > 0 && part < collected);
+      const give = (totalReturnedMinor: number, key = "k19-fee") => h.provider.returnPlatformFee({ idempotencyKey: key, intent, totalReturnedMinor, lostDispute: true });
+      const before = h.changes();
+      assert.equal(okValue(await give(part, "k19-same"), "what is already back").platformFeeRefundedMinor, part);
+      assert.deepEqual(tag(await give(collected + 1, "k19-over")), ["failed", "amount_exceeds_refundable"]);
+      assert.deepEqual(h.changes(), before);
+      const rest = okValue(await give(collected), "the rest");
+      assert.deepEqual([rest.platformFeeRefundedMinor, rest.amountRefundedMinor], [collected, 2000]);
+    });
+
+    it("K20 one key serves a charge: asked twice for one total, it still takes a larger one later", async () => {
+      const h = make();
+      const { created, conf } = await captured(h, "k20"), collected = conf.platformFeeCollectedMinor;
+      const give = async (totalReturnedMinor: number) => okValue(await h.provider.returnPlatformFee({ idempotencyKey: "k20-fee", intent: intentHandle(created), totalReturnedMinor, lostDispute: true }), `${totalReturnedMinor}`).platformFeeRefundedMinor;
+      const back = [await give(700), await give(700), await give(900), await give(collected), await give(collected)];
+      assert.deepEqual(back, [700, 700, 900, collected, collected]);
     });
   });
 }
