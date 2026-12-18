@@ -54,6 +54,8 @@ export default function ChangePassword() {
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
         <Pressable
           style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
           onPress={() => router.back()}
           hitSlop={12}
         >
@@ -62,6 +64,9 @@ export default function ChangePassword() {
         <Text style={styles.title}>Change Password</Text>
         <Pressable
           style={[styles.saveBtn, (!isValid || saving) && styles.saveBtnDisabled]}
+          accessibilityRole="button"
+          accessibilityLabel="Save password"
+          accessibilityState={{ busy: saving, disabled: !isValid || saving }}
           onPress={handleSave}
           disabled={!isValid || saving}
         >
@@ -86,6 +91,7 @@ export default function ChangePassword() {
           <View style={styles.inputRow}>
             <TextInput
               style={styles.input}
+              accessibilityLabel="New password"
               value={newPassword}
               onChangeText={setNewPassword}
               placeholder="At least 8 characters"
@@ -95,7 +101,13 @@ export default function ChangePassword() {
               autoCorrect={false}
               returnKeyType="next"
             />
-            <Pressable onPress={() => setShowNew((v) => !v)} hitSlop={8} style={styles.eyeBtn}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showNew ? 'Hide new password' : 'Show new password'}
+              onPress={() => setShowNew((v) => !v)}
+              hitSlop={8}
+              style={styles.eyeBtn}
+            >
               {showNew ? (
                 <EyeOff size={18} color={color.mute} />
               ) : (
@@ -110,6 +122,7 @@ export default function ChangePassword() {
           <View style={styles.inputRow}>
             <TextInput
               style={styles.input}
+              accessibilityLabel="Confirm new password"
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               placeholder="Repeat your new password"
@@ -120,7 +133,13 @@ export default function ChangePassword() {
               returnKeyType="done"
               onSubmitEditing={handleSave}
             />
-            <Pressable onPress={() => setShowConfirm((v) => !v)} hitSlop={8} style={styles.eyeBtn}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showConfirm ? 'Hide password confirmation' : 'Show password confirmation'}
+              onPress={() => setShowConfirm((v) => !v)}
+              hitSlop={8}
+              style={styles.eyeBtn}
+            >
               {showConfirm ? (
                 <EyeOff size={18} color={color.mute} />
               ) : (
@@ -129,7 +148,7 @@ export default function ChangePassword() {
             </Pressable>
           </View>
           {confirmPassword.length > 0 && newPassword !== confirmPassword && (
-            <Text style={styles.mismatch}>Passwords do not match</Text>
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.mismatch}>Passwords do not match</Text>
           )}
         </View>
       </ScrollView>
