@@ -1,3 +1,4 @@
+import { readCountryScope } from "../lib/destinationScope.js";
 import { readCanonicalPlaceVisibility } from '../lib/places/placeGovernance.js';
 import { isCanonicalPlaceAdmissionError } from '../lib/discoveryPlaceGovernance.js';
 /**
@@ -426,6 +427,9 @@ router.get("/hidden-gems", async (req, res) => {
     limit: Math.min(parseInt(req.query.limit as string) || 40, 100),
   };
   if (req.query.city) opts.city = req.query.city as string;
+  const countryScope = readCountryScope(req.query.countryCode); // opt-in destination scope; a malformed code is refused, never ignored (that would widen it)
+  if (!countryScope.ok) { sendError(res, "invalid_payload", "countryCode must be an ISO 3166-1 alpha-2 code"); return; }
+  if (countryScope.code) opts.countryCode = countryScope.code;
   if (req.query.neighborhood) opts.neighborhood = req.query.neighborhood as string;
   if (req.query.category) opts.category = req.query.category as string;
   const layoverWindow = req.query.layoverSafe === "1" ? await layoverGemWindow(sc, callerId) : null;  // §56 (A14): see GET /hidden-gems/layover-safe below
@@ -530,6 +534,7 @@ router.get("/hidden-gems", async (req, res) => {
     const { discoverGems } = await import("../services/hiddenGems/HiddenGemDiscoveryService.js");
     const ranked = await discoverGems(sc, {
       city: opts.city,
+      countryCode: opts.countryCode,
       neighborhood: opts.neighborhood,
       category: opts.category,
       layoverSafe: opts.layoverSafe,

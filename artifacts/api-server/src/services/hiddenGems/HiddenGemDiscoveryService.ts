@@ -16,6 +16,7 @@
  * Only public + approximate gems expose coordinates for proximity ranking.
  * Protected gems are never distance-ranked (no coords).
  */
+import { countryColumnOr } from "../../lib/destinationScope.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { scoreGemForRanking } from "../../lib/hiddenGemState.js";
 
@@ -53,6 +54,8 @@ function scoreGem(
 
 export interface DiscoverGemsOptions {
   city?: string;
+  /** ISO2, opt-in destination scope: matched on the free-text country column. */
+  countryCode?: string;
   neighborhood?: string;
   category?: string;
   vibeTags?: string[];
@@ -129,6 +132,7 @@ export async function discoverGems(
   q = q.limit(Math.min((opts.limit ?? 60) * 3, 300)); // over-fetch for client-side ranking
 
   if (opts.city)     q = q.ilike("city", opts.city);
+  if (opts.countryCode) q = q.or(countryColumnOr("country", opts.countryCode));
   if (opts.neighborhood) q = q.ilike("neighborhood", opts.neighborhood);
   if (opts.category) q = q.eq("category", opts.category);
   if (opts.layoverSafe) {

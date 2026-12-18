@@ -255,6 +255,8 @@ export async function createEvent(input: CreateEventInput): Promise<ApiResult<Ev
 export interface ListEventsParams {
   state?: EventState | 'all';
   city?: string;
+  /** ISO-3166-1 alpha-2: opt-in country scope (destination guide). */
+  countryCode?: string;
   category?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -275,6 +277,7 @@ export async function listEvents(
   if (params.nearLat != null && params.nearLng != null) return listEventsNear(params, context); const qs = new URLSearchParams(); // near-me → GET /events/nearby (below): GET /events reads no location, so "Near me" and the map's events layer were shown the global feed
   if (params.state)           qs.set('state', params.state);
   if (params.city)            qs.set('city', params.city);
+  if (params.countryCode)     qs.set('countryCode', params.countryCode);
   if (params.category)        qs.set('category', params.category);
   if (params.dateFrom)        qs.set('dateFrom', params.dateFrom);
   if (params.dateTo)          qs.set('dateTo', params.dateTo);

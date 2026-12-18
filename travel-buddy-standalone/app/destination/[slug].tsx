@@ -30,6 +30,7 @@ import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { CityConfidenceBadge } from '../../src/components/compass/CityConfidenceBadge';
 import { TripFsqPlacesSection } from '../../src/components/trip/TripFsqPlacesSection';
 import { toFsqCityKey } from '../../src/utils/fsqCityKey';
+import { parseDestinationParams, type DestinationTarget } from '../../src/components/search/searchRoute.ts';
 
 type SectionState<T> = { status: 'loading' | 'ready' | 'error'; items: T[] };
 
@@ -42,17 +43,26 @@ function fmtEventDate(iso: string | null): string {
 
 export default function Destination() {
   const scope = usePrivateSurfaceKey();
-  const { slug, country } = useLocalSearchParams<{ slug: string; country?: string }>();
-  return <DestinationForViewer key={JSON.stringify([scope, slug, country])} slug={slug} country={country} />;
+  const params = useLocalSearchParams<{ slug: string; country?: string; kind?: string; cc?: string }>();
+  const target = parseDestinationParams(params);
+  // Everything that names the guide is in the key: a different viewer, kind, slug,
+  // country or code remounts the screen, so a late answer for the previous guide
+  // can never land on this one (its request counters and state die with it).
+  const key = JSON.stringify([scope, target.kind, target.slug, target.kind === 'country' ? target.countryCode : target.country]);
+  return <DestinationForViewer key={key} target={target} />;
 }
 
-function DestinationForViewer({ slug, country }: { slug: string; country?: string }) {
+function DestinationForViewer({ target }: { target: DestinationTarget }) {
   const plainInset = usePlainBottomInset();
   const requests = useRef({ gems: 0, events: 0, posts: 0, refresh: 0 });
-  const cityName = slug
-    ? slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-    : 'Destination';
-  const fsqCityKey = toFsqCityKey(cityName, country ?? null);
+  const isCountry = target.kind === 'country';
+  const slug = target.slug;
+  const cityName = target.name; // the page's display name (a country's name on a country guide)
+  const countryCode = target.kind === 'country' ? target.countryCode : null;
+  // A country guide with no authoritative code cannot be scoped: it asks for
+  // nothing (and says so) rather than fall back to the city path or the world.
+  const unscoped = isCountry && !countryCode;
+  const fsqCityKey = target.kind === 'city' ? toFsqCityKey(cityName, target.country) : null;
 
   const [gems, setGems] = useState<SectionState<HiddenGem>>({ status: 'loading', items: [] });
   const [events, setEvents] = useState<SectionState<EventListItem>>({ status: 'loading', items: [] });
@@ -60,22 +70,24 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
 
   const loadGems = useCallback(async () => {
     const request = ++requests.current.gems;
+    if (unscoped) { setGems({ status: 'ready', items: [] }); return; }
     setGems({ status: 'loading', items: [] });
     try {
-      const items = await listGems({ city: cityName, limit: 10 });
+      const items = await listGems(isCountry ? { countryCode: countryCode!, limit: 10 } : { city: cityName, limit: 10 });
       if (request !== requests.current.gems) return;
       setGems({ status: 'ready', items: items ?? [] });
     } catch {
       if (request !== requests.current.gems) return;
       setGems({ status: 'error', items: [] });
     }
-  }, [cityName]);
+  }, [cityName, isCountry, countryCode, unscoped]);
 
   const loadEvents = useCallback(async () => {
     const request = ++requests.current.events;
+    if (unscoped) { setEvents({ status: 'ready', items: [] }); return; }
     setEvents({ status: 'loading', items: [] });
     try {
-      const res = await listEvents({ city: cityName, limit: 10 });
+      const res = await listEvents(isCountry ? { countryCode: countryCode!, limit: 10 } : { city: cityName, limit: 10 });
       if (request !== requests.current.events) return;
       if (res.ok && res.data) setEvents({ status: 'ready', items: res.data.events ?? [] });
       else setEvents({ status: 'error', items: [] });
@@ -83,13 +95,16 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
       if (request !== requests.current.events) return;
       setEvents({ status: 'error', items: [] });
     }
-  }, [cityName]);
+  }, [cityName, isCountry, countryCode, unscoped]);
 
   const loadPosts = useCallback(async () => {
     const request = ++requests.current.posts;
+    if (unscoped) { setPosts({ status: 'ready', items: [] }); return; }
     setPosts({ status: 'loading', items: [] });
     try {
-      const res = await getPulseData({ city: cityName, limit: 12 });
+      const res = await getPulseData(isCountry
+        ? { scope: 'destination', countryCode: countryCode!, limit: 12 }
+        : { scope: 'destination', city: cityName, limit: 12 });
       if (request !== requests.current.posts) return;
       if (res.ok) setPosts({ status: 'ready', items: res.data.posts ?? [] });
       else setPosts({ status: 'error', items: [] });
@@ -97,7 +112,7 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
       if (request !== requests.current.posts) return;
       setPosts({ status: 'error', items: [] });
     }
-  }, [cityName]);
+  }, [cityName, isCountry, countryCode, unscoped]);
 
   useEffect(() => { loadGems(); loadEvents(); loadPosts(); }, [loadGems, loadEvents, loadPosts]);
 
@@ -147,7 +162,7 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
         </View>
 
         {/* Local data depth honesty signal */}
-        <CityConfidenceBadge city={slug ? cityName : null} />
+        {!isCountry ? <CityConfidenceBadge city={slug ? cityName : null} /> : null}
 
         {/* ── Hidden Gems ── */}
         {gems.status === 'error' ? (
@@ -260,10 +275,16 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
         ) : null}
 
         {/* ── Foursquare places ── */}
-        <TripFsqPlacesSection cityKey={fsqCityKey} />
+        {fsqCityKey ? <TripFsqPlacesSection cityKey={fsqCityKey} /> : null}
 
         {/* ── Honest all-empty state ── */}
-        {allEmpty ? (
+        {unscoped ? (
+          <View style={s.empty}>
+            <View style={s.emptyIcon}><MapPin size={30} color={color.deep} /></View>
+            <Text style={s.emptyTitle}>{cityName} isn't matched to a country yet</Text>
+            <Text style={s.emptySub}>We can't tell which gems, events or posts belong to {cityName}, so we're not guessing.</Text>
+          </View>
+        ) : allEmpty ? (
           <View style={s.empty}>
             <View style={s.emptyIcon}><MapPin size={30} color={color.deep} /></View>
             <Text style={s.emptyTitle}>Quiet in {cityName} — for now</Text>
