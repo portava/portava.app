@@ -3,7 +3,8 @@
  * definition artwork changes in place after an earlier load failure.
  */
 import React from 'react';
-import { render, screen, act } from '@testing-library/react-native';
+import { render, screen, act, fireEvent } from '@testing-library/react-native';
+import { setPassportTelemetrySink, resetPassportTelemetrySink, type PassportTelemetryEvent } from '../../../features/passport/passportTelemetry.ts';
 import { PassportStampCollection } from '../PassportStampCollection.tsx';
 import type { PassportStamp } from '../../../types/models.ts';
 
@@ -125,5 +126,19 @@ describe('PassportStampCollection — artwork changes in place', () => {
     );
     expect(screen.getByLabelText('DA NANG stamp, Verified')).toBeTruthy();
     expect(screen.getByLabelText('Verified stamp')).toBeTruthy();
+    expect(uris()).toEqual([B]);
+    const events: PassportTelemetryEvent[] = [];
+    setPassportTelemetrySink(event => events.push(event));
+    try {
+      await fireEvent.press(screen.getByLabelText('DA NANG stamp, Verified'));
+      expect(onStampPress).toHaveBeenCalledTimes(1);
+      expect(onStampPress).toHaveBeenCalledWith(stamp({ universalArtworkUrl: B, verification: 'verified' }));
+      expect(events).toEqual([{
+        type: 'stamp_viewed',
+        payload: { stampId: 's1', kind: 'city', verification: 'verified' },
+      }]);
+    } finally {
+      resetPassportTelemetrySink();
+    }
   });
 });
