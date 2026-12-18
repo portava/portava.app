@@ -3,6 +3,7 @@
   "acknowledged": [
     {
       "census": "census-passport.md",
+      "review20261218Chip": "1c60bd725 uses a paired thumbnail only on exact definition URL equality and retries the full art before the placeholder. Stamp verification, display rules and detail art are unchanged.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
       "review20261218VenueAccess": "a0d8be1c6 makes recipient responses private and non-cacheable, avoids stamping checked-in notices, checks current access before sharing and labels the freshness of a coarse area. Local share, presence and venue tests passed. Hosted and device checks remain open.",
       "since": "1fe72289b",
@@ -168,7 +169,7 @@
         "travel-buddy-standalone/app/passport/country/[country].tsx": "79e77e28d97db4c18acca5df303264f1810cb45e",
         "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql": "d47809bc8486186b4e3b10718995faaac436e09e",
         "artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts": "f6b97dbdbe6f12fd067c9c33fd488e45ed352162",
-        "travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx": "37475a1406291c073b4437e57d899d6580cee88b"
+        "travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx": "a7e358398d8a023a8092fe5e5f76276281181833"
       },
       "review20261217StartReceipt": "Reviewed-start source facts are passed only to the timer service. The Passport stamp and consumer projections retain their current guards and behavior.",
       "review20261116People": "P77 now has an explicit private owner-chosen canonical Memory association and a live People view using existing participant policy. Database/API and consumer tests cover ownership, retries, consent/block/name changes, merge/deletion, unreadable data, account changes and uncertain writes. Historical verdict remains W until integration and hosted migration/runtime validation; this does not claim rollout or physical-device completion.",

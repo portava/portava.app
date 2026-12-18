@@ -10718,7 +10718,7 @@ drops the NOT NULL. It is lane V's band and is NOT applied.
 | `GET /me/passport/postcards` (`artifacts/api-server/src/routes/passport.ts:639#mediaUrl: r.media_url ?? null,`) | `null`; pinned by a test |
 | `PATCH /passport/postcards/:id` | returns the row as stored |
 | `repointPassportCover` | reads null as "no cover" and fills it |
-| client `PassportPostcard.mediaUrl` (`travel-buddy-standalone/src/types/models.ts:531#mediaUrl: string`) | typed nullable already |
+| client `PassportPostcard.mediaUrl` (`travel-buddy-standalone/src/types/models.ts:533#mediaUrl: string`) | typed nullable already |
 | client PostcardsTab | last fallback; `displayUri` is already null for every video without a poster |
 | client `utils/destinationGrouping.ts`, `app/destinations/[city].tsx`, `services/profile.ts` `enrichPostcard` | truthiness checks |
 | SQL | no function, view or trigger in the baseline or the migration tree reads the column |
