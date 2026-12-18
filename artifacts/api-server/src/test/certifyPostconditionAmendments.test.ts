@@ -558,3 +558,24 @@ describe("committed owner checks for the release through 4386", () => {
     }
   });
 });
+
+describe("historical checks with recorded successors", () => {
+  const files = applier.listMigrationFiles(MIG).filter(f => /^(2782|3435|3477|3768|3911|3912|3913|3935|3974)_/.test(f));
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files, applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  it("uses ten read-only checks only after the reviewed migrations", () => {
+    assert.equal(files.length, 9);
+    const result = plan(ORDER);
+    assert.deepEqual(result.refused, []);
+    const changed = result.blocks.filter(b => !sqlOf(b.file).includes(b.text));
+    assert.equal(changed.length, 10);
+    for (const block of changed) assert.ok(isAssertionOnlyDoBlock(block.text));
+    const original = plan(files);
+    for (const b of original.blocks) assert.ok(sqlOf(b.file).includes(b.text));
+    for (const alterEarlier of [true, false]) {
+      const altered = plan(ORDER, name => sqlOf(name) + (files.includes(name) === alterEarlier ? "\n-- changed" : ""));
+      assert.deepEqual(altered.blocks, original.blocks);
+    }
+  });
+});

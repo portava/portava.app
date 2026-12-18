@@ -1,5 +1,6 @@
 table,PR 827 changes (kind: files),release changes (kind: files)
 public.blocks,trigger: 4056; trigger-enabled: 4056,trigger: 4202 4212 4352 4355; trigger-enabled: 4202 4212 4352 4355
+public.notifications,trigger: 4067 4071; trigger-enabled: 4067 4071; policy: 4071,trigger: 4387; trigger-enabled: 4387
 public.payment_transactions,trigger: 4074; trigger-enabled: 4074,trigger: 4344; trigger-enabled: 4344
 public.profiles,trigger: 4056 4058 4067 4071 4085 4087 4089; trigger-enabled: 4056 4058 4067 4071 4085 4087 4089,trigger: 4205; trigger-enabled: 4205
 public.rank_events,trigger: 4055; trigger-enabled: 4055,column: 4297; column-order: 4297; trigger: 4355; trigger-enabled: 4355

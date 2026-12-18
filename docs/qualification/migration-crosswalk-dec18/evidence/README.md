@@ -80,3 +80,9 @@ On the PostgreSQL 16.15 shared CI replay through 4386, [65 of 67 steps](rollback
 The PostgreSQL 16.15 shared CI rehearsal on the release migration set through 4386 applied 238 files across three stages. [All 67 rollback scripts](rollback.csv) ran. The two new steps left zero catalog differences attributed to them and removed their own receipts. The remaining 227 catalog differences and 41 receipts belong to other steps. Restoring the pre-apply backup matched all 25,505 catalog facts, 35 populated tables and 1,072 migration receipts.
 
 4075 refused an unconfirmed writer pause, missing snapshot, populated distribution table, changed writer permission and changed enum metadata. 4076 refused an unconfirmed pause, missing snapshot, edited tier, earned stamp, award event and stamp progress. A separate transaction retained an earlier bronze tier while removing the new silver and gold tiers. The positive run used empty statistics and no awards on the seeded tiers. Do not delete existing data to satisfy those conditions.
+
+## Notification cutover through 4387
+
+The disposable PostgreSQL 16.15 replay used the migrations in `746b29612`. Release alone applied 186 files. All four mixed orders applied 239 files. In each mixed order both guarded writers returned `duplicate` for the withheld mention and the permitted dispatch returned `created`. See [behaviour.csv](behaviour.csv).
+
+The shared CI simulation had 68 pending migrations. The 67 rollback scripts ran without refusals. The [paired step](rollback.csv) verifies that the 4362 transaction also removed the 4387 receipt. It retained the write gates and resolution history. Across all scripts, 261 catalog differences and 41 receipts remained. The separate backup restore matched all 25,505 catalog facts, 35 populated tables and 1,072 receipts. This rehearsal used synthetic data and does not establish hosted rollback readiness.
