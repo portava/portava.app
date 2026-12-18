@@ -673,7 +673,7 @@ export async function createDraft(
 export async function updateDraft(
   draftId: string,
   input: Partial<EventDraft>,
-): Promise<ApiResult<{ ok: boolean }>> {
+): Promise<ApiResult<{ id?: string; ok?: boolean }>> {
   return apiCall(`/api/events/drafts/${draftId}`, { method: 'PATCH', body: JSON.stringify(input) });
 }
 
