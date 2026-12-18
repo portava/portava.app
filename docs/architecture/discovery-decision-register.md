@@ -498,7 +498,7 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
 - **Grounds.** `06` §10: *"compute old ranking, compute PDE ranking, compare overlap … Feature flag must keep old user-visible output unchanged."*
 - **Reversibility.** The shadow runs only in `shadow` mode for a cohort, and production is `legacy`.
 - **Where it is implemented.**
-  - `artifacts/api-server/src/routes/discovery.ts:4444#async function observeForYouShadow(`
+  - `artifacts/api-server/src/routes/discovery.ts:4445#async function observeForYouShadow(`
   - `artifacts/api-server/src/routes/discovery.ts:1954#const shadowCands =`
   - Tests: S1–S3.
 

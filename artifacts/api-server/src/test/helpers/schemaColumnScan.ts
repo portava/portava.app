@@ -860,6 +860,17 @@ export function provenance(): Provenance {
     for (const [t, cols] of d.columns) for (const c of cols) note(out.columns, `${t}.${c}`, relName);
     for (const f of d.functions) note(out.functions, f, relName);
   }
+  // PR #827 is installed on shared CI, but outside the release migration
+  // chain. Only count the report views declared by its pinned rehearsal SQL.
+  // They remain class B until the production catalog records them.
+  for (const name of ["4059_discovery_request_event_retention.sql", "4075_discovery_shadow_event_retention.sql"]) {
+    const rel = "src/test/db/proposals/" + name;
+    const sql = fs.readFileSync(path.join(API_ROOT, rel), "utf8");
+    for (const view of declarationsIn(sql).views) {
+      note(out.tables, view, rel);
+      out.views.add(view);
+    }
+  }
   provCache = out;
   return out;
 }
