@@ -64,20 +64,20 @@ export function disputeFixture(run: string, provider: string) {
   });
   return {
     client, store, ledger, deps, delivery,
-    async account(buddy: string): Promise<string> {
-      const acct = await ensurePaymentAccount(client, { owner: { kind: "user", profileId: buddy }, accountType: "user_payable", currency: "USD" });
+    async account(buddy: string, currency = "USD"): Promise<string> {
+      const acct = await ensurePaymentAccount(client, { owner: { kind: "user", profileId: buddy }, accountType: "user_payable", currency });
       if (!acct.ok) throw new Error("the buddy's payable account");
       return scalar(`SELECT owner_id FROM public.payment_accounts WHERE id='${acct.accountId}'`)!;
     },
-    /** One captured 44.00 USD payment for `tag`. */
-    seed(party: string, tag: string, o: { state?: string; refunded?: number } = {}): string {
+    /** One captured payment of 4400 minor units for `tag`, in USD unless `currency` says otherwise. */
+    seed(party: string, tag: string, o: { state?: string; refunded?: number; currency?: string } = {}): string {
       const id = randomUUID();
       exec(`SET session_replication_role = replica;
         INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,intent_ref,recipient_ref,recipient_party_id,
           charge_model,state,intent_state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,commission_minor,
           platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,
           amount_captured_minor,amount_refunded_minor,platform_fee_collected_minor,updated_at)
-        VALUES ('${id}','${randomUUID()}',1,'${provider}','k-${id}','pi_${tag}_${run}','acct_${run}','${party}','direct','${o.state ?? "succeeded"}','succeeded','USD',
+        VALUES ('${id}','${randomUUID()}',1,'${provider}','k-${id}','pi_${tag}_${run}','acct_${run}','${party}','direct','${o.state ?? "succeeded"}','succeeded','${o.currency ?? "USD"}',
           4400,4000,0,0,400,400,0,0,1000,'fixture','fake','US','US',4400,${o.refunded ?? 0},400,'2026-12-16T08:00:00Z');
         SET session_replication_role = origin;`, { single: true });
       return id;

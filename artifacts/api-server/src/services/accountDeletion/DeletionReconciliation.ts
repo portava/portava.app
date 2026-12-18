@@ -1,0 +1,196 @@
+/** What the stored evidence says about one account deletion. It reads only.
+ *
+ * It calls no provider and no function that writes, and nothing it returns is
+ * authority to do anything. The receipt is read again at the end, so an answer
+ * never mixes two states. What cannot be read is `unknown`, never zero. Tokens,
+ * the person's id, storage paths and vendor references stay out of the answer. */
+import { ERASURE_HOLD_UNREADABLE, readErasureHolds, type ErasureHold } from './erasureHolds.js';
+import { readRedactionRows, redactionStates } from './identityRedactionJournal.js';
+import { earlierCounts, readReceiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
+
+export type DeletionPhase =
+  | 'pending' | 'cancelled' | 'failed'
+  | 'claimed_nothing_erased' | 'claimed_partly_erased' | 'claimed_unknown'
+  | 'dispatched_identity_absent' | 'dispatched_identity_present' | 'dispatched_identity_unknown'
+  | 'completed_confirmed' | 'completed_unverified' | 'subject_missing' | 'unrecognised';
+type Count = { value: number | null; meaning: 'total' | 'at_least' | 'unknown' };
+export type DeletionReason = ReceiptCaveat | 'counts_not_recorded_yet' | 'attempt_start_unknown' | 'media_outcome_unknown'
+  | 'identity_vendor_outcome_unknown' | 'evidence_unreadable' | 'default_saved_collection' | `held_${ErasureHold}` | typeof ERASURE_HOLD_UNREADABLE;
+
+export interface DeletionReconciliation {
+  requestId: string; generation: string; phase: DeletionPhase; requestedAt: string | null; completedAt: string | null;
+  attempts: { failed: number | null; currentStartedAt: string | null };
+  receipt: { workerVersion: string | null; policyVersion: string | null; deleted: Record<string, Count>; tombstoned: Record<string, Count> };
+  evidence: { identity: 'present' | 'absent' | 'unknown'; erasureBegan: boolean | null; mediaObjectsUnknown: number | null;
+    identityVendor: { accepted: number; unknown: number; notPerformed: number } | null };
+  reasons: DeletionReason[];
+  nextAction: 'none' | 'review_and_execute' | 'resolve_hold_then_review' | 'confirm_result' | 'wait_then_refresh' | 'hold_for_decision';
+  decisionNeeded: string | null;
+}
+export type DeletionReconciliationResult =
+  | { kind: 'ok'; report: DeletionReconciliation } | { kind: 'not_found' } | { kind: 'moved_on' } | { kind: 'changing' } | { kind: 'unavailable' };
+
+const RECEIPT = 'deletion_request_id, user_id, status, requested_at, completed_at, failure_code, retry_count, execution_token, '
+  + 'execution_subject_id, recovery_generation, recovery_verified, deleted_counts, tombstoned_counts, policy_version, worker_version';
+const COUNTED = { deleted: ['posts', 'media_assets', 'media_events'], tombstoned: ['posts'] } as const;
+
+const DECISIONS = {
+  claimed: 'An erasure attempt holds this request and never reported back. Nothing stored proves its worker has stopped. The owner has to decide who may release such a claim, on what proof, and how it binds to this one attempt. No release exists today.',
+  dispatched: 'The one identity deletion was sent and the sign-in identity is still there. It is never sent again automatically. The owner has to decide whether an administrator may send it again, and on what proof that the first request is finished.',
+  refused: 'The one identity deletion was sent, and the database refuses to remove the identity while the listed records exist. The owner has to decide what happens to those records, and then whether the identity deletion may be sent again.',
+  held: 'The listed records cannot be deleted under the current schema. The owner has to decide whether they are erased, kept without the name, or keep the account open. Nothing has to be erased until then.',
+  legacy: 'This receipt predates the confirmed result, and nothing stored proves the identity deletion finished. The owner has to decide whether such receipts are closed by hand after checking the identity provider.',
+} as const;
+
+interface Receipt {
+  deletion_request_id: string; user_id: string | null; status: string; requested_at: string | null; completed_at: string | null;
+  failure_code: string | null; retry_count: number | null; execution_token: string | null; execution_subject_id: string | null;
+  recovery_generation: string; recovery_verified: boolean; deleted_counts: unknown; tombstoned_counts: unknown;
+  policy_version: string | null; worker_version: string | null;
+}
+const unreadable = () => new Error('Deletion evidence could not be read');
+
+async function readReceipt(sc: any, requestId: string): Promise<Receipt | null> {
+  const { data, error } = await sc.from('user_deletion_requests').select(RECEIPT).eq('deletion_request_id', requestId).maybeSingle();
+  if (error) throw unreadable();
+  return data ?? null;
+}
+/** Unknown stays unknown: a read that fails answers null, and says so once. */
+async function known<T>(read: () => Promise<T>, reasons: Set<DeletionReason>): Promise<T | null> {
+  try { return await read(); } catch { reasons.add('evidence_unreadable'); return null; }
+}
+async function exists(sc: any, table: string, column: string, value: string): Promise<boolean> {
+  const { data, error } = await sc.from(table).select(column).eq(column, value).limit(1);
+  if (error || !Array.isArray(data)) throw unreadable();
+  return data.length > 0;
+}
+
+/** A profile cannot outlive its identity, so a profile proves the identity
+ * without touching its row. Only a missing profile needs the locking check,
+ * which then has no in-flight deletion to wait for. */
+async function identityPresent(sc: any, subject: string): Promise<boolean> {
+  if (await exists(sc, 'profiles', 'id', subject)) return true;
+  const { data, error } = await sc.rpc('lock_recoverable_account_identity', { p_user: subject });
+  if (error || typeof data !== 'boolean') throw unreadable();
+  return data;
+}
+
+/** Objects whose removal was started and never confirmed absent. */
+async function unconfirmedObjects(sc: any, subject: string): Promise<number> {
+  const open = new Set<string>(); let after: string | undefined;
+  for (let page = 0; page < 50; page++) {
+    let query = sc.from('media_asset_lifecycle_events').select('id, media_asset_id, event_type, details').eq('actor_user_id', subject)
+      .in('event_type', ['purge_object_started', 'purge_object_absent']).order('id', { ascending: true }).limit(500);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) throw unreadable();
+    for (const event of data) open.add(JSON.stringify([event.event_type, event.media_asset_id, event.details?.path]));
+    if (data.length < 500) {
+      return [...open].filter(key => key.startsWith('["purge_object_started"') && !open.has(key.replace('purge_object_started', 'purge_object_absent'))).length;
+    }
+    after = data.at(-1).id;
+  }
+  throw unreadable();
+}
+
+async function attemptStart(sc: any, row: Receipt): Promise<string | null> {
+  if (!row.execution_token || !row.user_id) return null;
+  const { data, error } = await sc.from('moderation_actions').select('created_at, metadata').eq('target_user_id', row.user_id)
+    .eq('action_type', 'account_permanent_deletion_authorized').order('created_at', { ascending: false }).limit(50);
+  if (error || !Array.isArray(data)) throw unreadable();
+  return data.find(({ metadata }) => metadata?.deletion_request_id === row.deletion_request_id && metadata?.execution_token === row.execution_token)?.created_at ?? null;
+}
+
+/** `total` only when every attempt is known to have been counted. */
+function counts(stored: unknown, keys: readonly string[], row: Receipt, running: boolean): Record<string, Count> {
+  const complete = earlierCounts(row) === 'recorded';
+  return Object.fromEntries(keys.map(key => {
+    const value = (stored as Record<string, unknown> | null)?.[key];
+    // Nothing was attempted, so nothing was removed.
+    if (row.status === 'pending' && complete && value === undefined) return [key, { value: 0, meaning: 'total' }];
+    if (!Number.isInteger(value) || (value as number) < 0 || !row.worker_version) return [key, { value: null, meaning: 'unknown' }];
+    return [key, { value: value as number, meaning: complete && !running ? 'total' : 'at_least' }];
+  }));
+}
+
+function phaseOf(row: Receipt, identity: 'present' | 'absent' | 'unknown', erasureBegan: boolean | null): DeletionPhase {
+  if (row.status === 'completed' || row.status === 'executed') {
+    return row.status === 'completed' && row.failure_code === 'auth_delete_confirmed' && !row.user_id && !row.execution_subject_id ? 'completed_confirmed' : 'completed_unverified';
+  }
+  if (row.status === 'cancelled') return 'cancelled';
+  if (row.status === 'executing' && row.execution_subject_id) {
+    return identity === 'absent' ? 'dispatched_identity_absent' : identity === 'present' ? 'dispatched_identity_present' : 'dispatched_identity_unknown';
+  }
+  if (!row.user_id) return 'subject_missing';
+  if (row.status === 'pending' || row.status === 'failed') return row.status;
+  if (row.status !== 'executing') return 'unrecognised';
+  // Every erasing step follows the fence, so its absence proves none has run.
+  return erasureBegan === null ? 'claimed_unknown' : erasureBegan ? 'claimed_partly_erased' : 'claimed_nothing_erased';
+}
+
+export async function readDeletionReconciliation(sc: any, requestId: string, generation?: string): Promise<DeletionReconciliationResult> {
+  try {
+    const row = await readReceipt(sc, requestId);
+    if (!row) return { kind: 'not_found' };
+    if (generation && row.recovery_generation !== generation) return { kind: 'moved_on' };
+
+    const reasons = new Set<DeletionReason>(), subject = row.execution_subject_id ?? row.user_id;
+    const open = ['pending', 'failed', 'executing'].includes(row.status);
+    const read = <T>(work: (id: string) => Promise<T>) => subject && open ? known(() => work(subject), reasons) : Promise.resolve(null);
+    const present = await read(id => identityPresent(sc, id));
+    const identity = present === null ? 'unknown' as const : present ? 'present' as const : 'absent' as const;
+    const erasureBegan = await read(id => exists(sc, 'media_event_erasure_fences', 'user_id', id));
+    const mediaObjectsUnknown = await read(id => unconfirmedObjects(sc, id));
+    const redactions = await read(async id => redactionStates(await readRedactionRows(sc, id)));
+    const currentStartedAt = row.status === 'executing' ? await known(() => attemptStart(sc, row), reasons) : null;
+
+    const stamp = readReceiptStamp(row.worker_version), running = row.status === 'executing';
+    for (const caveat of stamp.caveats) reasons.add(caveat);
+    if (row.status !== 'cancelled' && earlierCounts(row) === 'unknown') reasons.add('earlier-counts-unknown');
+    if (running && !row.execution_subject_id) reasons.add('counts_not_recorded_yet');
+    if (running && !currentStartedAt) reasons.add('attempt_start_unknown');
+    if (mediaObjectsUnknown) reasons.add('media_outcome_unknown');
+    const vendor = redactions && { accepted: 0, unknown: 0, notPerformed: 0 };
+    for (const { state } of redactions ?? []) vendor![state === 'accepted' ? 'accepted' : state === 'dispatched' ? 'unknown' : 'notPerformed']++;
+    if (vendor?.unknown) reasons.add('identity_vendor_outcome_unknown');
+
+    let held = false;
+    if (present && subject) {
+      const holds = await readErasureHolds(sc, subject).catch(() => null);
+      if (holds === null) { held = true; reasons.add(ERASURE_HOLD_UNREADABLE); }
+      for (const hold of holds ?? []) { held = true; reasons.add(`held_${hold}`); }
+      // The executor releases this guard before it dispatches, so it only
+      // explains a dispatch that an older worker already made.
+      if (row.execution_subject_id && await known(async () => {
+        const { data, error } = await sc.from('collections').select('id').eq('owner_id', subject).eq('is_default', true).limit(1);
+        if (error || !Array.isArray(data)) throw unreadable();
+        return data.length > 0;
+      }, reasons)) { held = true; reasons.add('default_saved_collection'); }
+    }
+
+    const phase = phaseOf(row, identity, erasureBegan);
+    const [nextAction, decisionNeeded] = ((): [DeletionReconciliation['nextAction'], string | null] => {
+      switch (phase) {
+        case 'cancelled': case 'completed_confirmed': return ['none', null];
+        case 'pending': case 'failed': return held ? ['resolve_hold_then_review', DECISIONS.held] : ['review_and_execute', null];
+        // Settlement confirms a result that has already happened; it erases nothing.
+        case 'dispatched_identity_absent': return ['confirm_result', null];
+        case 'dispatched_identity_present': return ['hold_for_decision', held ? DECISIONS.refused : DECISIONS.dispatched];
+        case 'dispatched_identity_unknown': return ['wait_then_refresh', null];
+        case 'completed_unverified': case 'subject_missing': case 'unrecognised': return ['hold_for_decision', DECISIONS.legacy];
+        default: return ['hold_for_decision', DECISIONS.claimed];
+      }
+    })();
+
+    const again = await readReceipt(sc, requestId);
+    if (!again || JSON.stringify(again) !== JSON.stringify(row)) return { kind: 'changing' };
+    return { kind: 'ok', report: {
+      requestId, generation: row.recovery_generation, phase, requestedAt: row.requested_at, completedAt: row.completed_at,
+      attempts: { failed: Number.isInteger(row.retry_count) ? row.retry_count : null, currentStartedAt },
+      receipt: { workerVersion: stamp.version, policyVersion: row.policy_version,
+        deleted: counts(row.deleted_counts, COUNTED.deleted, row, running), tombstoned: counts(row.tombstoned_counts, COUNTED.tombstoned, row, running) },
+      evidence: { identity, erasureBegan, mediaObjectsUnknown, identityVendor: vendor },
+      reasons: [...reasons].sort(), nextAction, decisionNeeded,
+    } };
+  } catch { return { kind: 'unavailable' }; }
+}

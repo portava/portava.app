@@ -103,11 +103,19 @@ export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?:
     const publications = (await db.query('SELECT pubname FROM pg_publication')).rows;
     const extensions = (await db.query("SELECT extname FROM pg_extension WHERE extname<>'plpgsql'")).rows;
     const schemas = (await db.query("SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname<>'information_schema'")).rows;
+    // The CI launcher runs in postgres so portava_local can be cloned.
+    // pg_cron refuses CREATE EXTENSION in a different database. Keep its
+    // installed objects and clear its dumped data before each restore.
+    const keepCron = extensions.some(row => row.extname === 'pg_cron');
+    if (keepCron && (await db.query("SELECT current_setting('cron.launch_active_jobs') AS cron_launch_active_jobs")).rows[0].cron_launch_active_jobs !== 'off') {
+      throw new Error('Pressed reset requires disabled cron jobs');
+    }
     await db.query('BEGIN');
     try {
       for (const row of publications) await db.query(`DROP PUBLICATION ${quote(row.pubname)}`);
-      for (const row of extensions) await db.query(`DROP EXTENSION IF EXISTS ${quote(row.extname)} CASCADE`);
-      for (const row of schemas) await db.query(`DROP SCHEMA IF EXISTS ${quote(row.nspname)} CASCADE`);
+      if (keepCron) await db.query('TRUNCATE cron.job, cron.job_run_details RESTART IDENTITY');
+      for (const row of extensions) if (row.extname !== 'pg_cron') await db.query(`DROP EXTENSION IF EXISTS ${quote(row.extname)} CASCADE`);
+      for (const row of schemas) if (!keepCron || row.nspname !== 'cron') await db.query(`DROP SCHEMA IF EXISTS ${quote(row.nspname)} CASCADE`);
       await db.query('COMMIT');
     } catch (error) { await db.query('ROLLBACK'); throw error; }
   };

@@ -72,6 +72,9 @@ describe('reusable fixture failure recovery', {skip: PRESSED_SKIP_REASON}, () =>
  const key=randomUUID().replaceAll('-','').slice(0,24);let calls=0;
  try {
   await observer.query(`CREATE TABLE public.${probe}(value text); INSERT INTO public.${probe} VALUES ('baseline')`);
+  const cronInstalled = (await observer.query("SELECT 1 FROM pg_extension WHERE extname='pg_cron'")).rowCount;
+  const cronJobs = async () => (await observer.query("SELECT * FROM cron.job ORDER BY jobid")).rows;
+  const beforeJobs = cronInstalled ? await cronJobs() : [];
   const options={url,without:[],prelude:()=>'',key:async()=>key,replay:async(db:{exec(sql:string):Promise<unknown>})=>{
    calls++;await db.exec('CREATE TABLE public.pressed_partial_replay(id integer)');throw new Error('injected replay failure');
   }};
@@ -97,6 +100,7 @@ describe('reusable fixture failure recovery', {skip: PRESSED_SKIP_REASON}, () =>
   for(let attempt=0;attempt<2;attempt++) {
    await assert.rejects(openIsolatedPressedPostgres(options),/injected replay failure/);
    assert.deepEqual((await observer.query(`SELECT value FROM public.${probe}`)).rows,[{value:'baseline'}]);
+   if (cronInstalled) assert.deepEqual(await cronJobs(),beforeJobs,'failed replay must restore every registered job exactly once');
    assert.equal((await observer.query("SELECT to_regclass('public.pressed_partial_replay') AS relation")).rows[0].relation,null);
   }
   assert.equal(calls,2,'failed variants must replay again, never reuse a partial cache');

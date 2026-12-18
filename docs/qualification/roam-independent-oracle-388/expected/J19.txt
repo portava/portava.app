@@ -1,0 +1,43 @@
+J19  Check-in needs a host-started outing and closes exactly at the meeting deadline
+scoring: scored   tags: expiry-boundary, check-in   requirements: R-02, R-03, R-36
+
+   1. t=10  A request @O1 party=1 checkpoint=1 [intent a1]
+      -> ok | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:1:pending
+   2. t=11  B request @O1 party=1 checkpoint=1 [intent b1]
+      -> ok | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:1:pending B:1:pending
+   3. t=12  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 1
+      O1 upcoming/open rev 1 seats 1/4 free 3 | pending [B] waitlist [] | A:1:approved(1 seats) B:1:pending
+      calendar A@O1:confirmed
+   4. t=13  host approve @O1 target="B" [intent h2]
+      -> ok | approved for 1
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:1:approved(1 seats) B:1:approved(1 seats)
+      calendar A@O1:confirmed B@O1:confirmed
+   5. t=99  A check_in @O1 [intent a2]
+      -> rejected:not_started | approved for 1 | next none
+      O1 upcoming/closed rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:1:approved(1 seats) B:1:approved(1 seats)
+      calendar A@O1:confirmed B@O1:confirmed
+   6. t=100  A detail @O1
+      -> ok | approved for 1 | next none
+      O1 awaiting_host/closed rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:1:approved(1 seats) B:1:approved(1 seats)
+      calendar A@O1:confirmed B@O1:confirmed
+      note: Past the scheduled start, not yet started by the host.
+   7. t=102  A check_in @O1 [intent a3]
+      -> rejected:not_started | approved for 1 | next none
+      O1 awaiting_host/closed rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:1:approved(1 seats) B:1:approved(1 seats)
+      calendar A@O1:confirmed B@O1:confirmed
+   8. t=103  host start @O1
+      -> ok
+      O1 happening/closed rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:1:approved(1 seats) B:1:approved(1 seats)
+      calendar A@O1:confirmed B@O1:confirmed
+   9. t=119  A check_in @O1 [intent a4]
+      -> ok | checked_in for 1 | next none
+      O1 happening/closed rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:1:checked_in(1 seats) B:1:approved(1 seats)
+      calendar A@O1:confirmed B@O1:confirmed
+  10. t=120  B check_in @O1 [intent b2]
+      -> rejected:checkin_closed | approved for 1 | next none
+      O1 happening/closed rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:1:checked_in(1 seats) B:1:approved(1 seats)
+      calendar A@O1:confirmed B@O1:confirmed
+      note: Check-in closes exclusively at tick 120.

@@ -448,6 +448,10 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     updatePayment: (id, patch) => touched(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id).select("id")),
     updatePaymentIfUnchanged: (id, held, patch) =>
       touched(unchanged(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id), held).select("id"), true), // zero rows = another write landed first (F1)
+    releasePayoutPayments: async (payoutId, updatedAt) => {
+      const r = await touched(sc.from("rent_buddy_booking_payments").update({ payout_id: null, updated_at: updatedAt }).eq("payout_id", payoutId).select("id"), true);
+      return r.ok || !r.conflict ? r : writeOk; // zero rows = every payment was already let go
+    },
     // 4344: the evidence is read by the dispute path alone (not in PAYMENT_COLUMNS),
     // so a worker running ahead of 4344 fails disputes closed and nothing else.
     readDisputeEvidence: async (paymentId) => {

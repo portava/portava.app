@@ -35,8 +35,30 @@ BEGIN;
 -- src/test/db/rabPaymentDisputeRecovery.db.test.ts.
 --
 -- Never drop the column to make 4344 apply: that loses which disputes had closed.
+--
+-- WHEN IT REFUSES, changing nothing
+--   loss_not_booked   an accepted loss with no chargeback. The functions dropped here are the only thing that
+--                     names it, the recovery's replay books nothing, and once the provider stops retrying nobody
+--                     would. Let that dispute's delivery finish, or have it sent again, and run this again.
+-- It does not refuse over a held contradiction or any other finding: those are kept in `disputes` and listed again
+-- after the recovery. It names how many there are, so that leaving them is a decision somebody saw.
+SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.payment_transactions IN SHARE ROW EXCLUSIVE MODE;
 LOCK TABLE public.rent_buddy_booking_payments IN ACCESS EXCLUSIVE MODE;
+DO $guard$
+DECLARE unbooked bigint; others text;
+BEGIN
+  -- Already rolled back: there is nothing left to ask, and running this again changes nothing.
+  IF to_regprocedure('public.rab_dispute_findings()') IS NULL THEN RETURN; END IF;
+  SELECT count(*) FILTER (WHERE finding = 'loss_not_booked') INTO unbooked FROM public.rab_dispute_findings();
+  IF unbooked > 0 THEN
+    RAISE EXCEPTION 'ROLLBACK REFUSED (4344): % accepted loss(es) not booked in the journal', unbooked
+      USING HINT = 'SELECT * FROM public.rab_dispute_findings() as the owner names each one.';
+  END IF;
+  SELECT string_agg(f.finding || '=' || f.n, ', ' ORDER BY f.finding) INTO others
+    FROM (SELECT finding, count(*) AS n FROM public.rab_dispute_findings() GROUP BY finding) f;
+  IF others IS NOT NULL THEN RAISE WARNING '4344 rollback: left for a person, and not listed again until 4344 is back: %', others; END IF;
+END $guard$;
 DROP TRIGGER IF EXISTS ptx_rab_chargeback_fence ON public.payment_transactions;
 DROP TRIGGER IF EXISTS rbbp_dispute_fence ON public.rent_buddy_booking_payments;
 ALTER TABLE public.rent_buddy_booking_payments

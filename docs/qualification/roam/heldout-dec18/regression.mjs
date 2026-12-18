@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -64,7 +66,28 @@ function verify(batch, actual) {
   assert.deepEqual(mismatches.sort(), batch.misses);
   return { count: rows.size, steps: batch.steps, mismatches };
 }
+// The scorer hashes the exact JSON representation. Retain just synthetic
+// states for comparison, never the transport replies in the raw trace.
+function validateStates(row, states) {
+  assert.equal(states.length, row.steps, row.id);
+  assert.equal(createHash('sha256').update(JSON.stringify(states)).digest('hex').slice(0, 16), row.trace, row.id);
+}
+function differences(left, right) {
+  assert.equal(left.length, right.length);
+  const orderOnly = [], changed = [];
+  left.forEach((state, i) => {
+    if (!isDeepStrictEqual(state, right[i])) changed.push(i + 1);
+    else if (JSON.stringify(state) !== JSON.stringify(right[i])) orderOnly.push(i + 1);
+  });
+  return { orderOnly, changed };
+}
 if (process.argv[2] === '--self-test') {
+  const a = { parties: { a: ['approved', 2], b: ['held', 1] } };
+  const b = { parties: { b: ['held', 1], a: ['approved', 2] } };
+  assert.deepEqual(differences([a, b, a], [b, b, { parties: { a: ['approved', 3], b: ['held', 1] } }]),
+    { orderOnly: [1], changed: [3] });
+  assert.throws(() => validateStates({ id: 'fixture', steps: 1, trace: '0000000000000000' }, [a]));
+
   for (const batch of batches) {
     verify(batch, reference(batch));
     for (const mutate of [
@@ -94,6 +117,7 @@ if (process.argv[2] === '--self-test') {
     assert.match(read(dir, 'cluster.txt'), /^[0-9]+$/);
   }
   assert.notEqual(read(left, 'cluster.txt'), read(right, 'cluster.txt'), 'same PostgreSQL cluster');
+  const failures = [];
   for (const batch of batches) {
     const name = 'run' + batch.suffix + '.json';
     const [a, b] = [left, right].map(dir => {
@@ -101,14 +125,17 @@ if (process.argv[2] === '--self-test') {
       assert.equal(data.platform, 'linux');
       assert.match(data.postgres, /^16\./);
       assert.match(data.node, /^v24\./);
-      verify(batch, data);
-      return data;
+      const histories = JSON.parse(read(dir, name + '.states'));
+      for (const row of data.results) validateStates(row, histories[row.id]);
+      try { verify(batch, data); } catch (error) { failures.push(error); }
+      return { ...data, histories };
     });
     const traces = new Map(a.results.map(row => [row.id, row.trace]));
     const changed = b.results.filter(row => traces.get(row.id) !== row.trace).map(row => row.id);
-    console.log(name, 'verified', batch.count, 'cases. Different permitted serial histories:', changed);
+    for (const id of changed) console.log(name, id, differences(a.histories[id], b.histories[id]));
     console.log('Known mismatches in both runs:', batch.misses);
   }
+  if (failures.length) throw new AggregateError(failures, 'Reported differences do not waive baseline failures');
 } else {
   assert.equal(process.platform, 'linux');
   assert.equal(process.env.HELDOUT_PG, 'postgresql://postgres@127.0.0.1:54329');
@@ -118,8 +145,9 @@ if (process.argv[2] === '--self-test') {
   for (const batch of batches) {
     const file = join(dir, 'run' + batch.suffix + '.json');
     assert.ok(!existsSync(file), 'Refusing stale results');
+    const raw = mkdtempSync(join(tmpdir(), 'roam-regression-'));
     const child = spawnSync(process.execPath, ['--import','tsx/esm',join(here,'run.mjs')], {
-      stdio: 'inherit', env: { ...process.env, HELDOUT_OUT: file, HELDOUT_BATCH: batch.suffix ? 'b' : 'a' },
+      stdio: 'inherit', env: { ...process.env, HELDOUT_OUT: file, HELDOUT_TRACE: raw, HELDOUT_BATCH: batch.suffix ? 'b' : 'a' },
     });
     try {
       assert.ifError(child.error);
@@ -127,12 +155,22 @@ if (process.argv[2] === '--self-test') {
       assert.equal(data.platform, 'linux');
       assert.match(data.postgres, /^16\./);
       assert.match(data.node, /^v24\./);
+      const histories = {};
+      for (const row of data.results) {
+        assert.match(row.id, /^[A-Z][0-9]+$/);
+        const trace = JSON.parse(readFileSync(join(raw, row.id + '.json'), 'utf8'));
+        const states = trace.map(step => step.state);
+        validateStates(row, states);
+        histories[row.id] = states;
+      }
+      writeFileSync(file + '.states', JSON.stringify(histories));
       const summary = verify(batch, data);
       // The original scorer exits 1 for any mismatch, even a documented oracle error.
       assert.equal(child.status, summary.mismatches.length ? 1 : 0);
       writeFileSync(file + '.summary', JSON.stringify({ ...summary, rawExit: child.status }) + '\n');
       console.log('Regression matched prior results. Unresolved oracle cases', summary.mismatches);
     } catch (error) { failures.push(error); }
+    finally { rmSync(raw, { recursive: true, force: true }); }
   }
   if (failures.length) throw new AggregateError(failures, 'Roam regression changed or failed');
 }

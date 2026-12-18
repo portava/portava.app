@@ -1086,6 +1086,13 @@ const EXEMPT = [
       'this file must import the guard.',
   },
   {
+    file: 'src/test/db/notificationCutoverWorker.ts',
+    reason: 'IPC child of notificationCutover.db.test.ts, which passes a synthetic service key and no inherited ' +
+      'project credentials. The worker accepts only literal HTTP 127.0.0.1 origins with ports, checks the fetch ' +
+      'origin against its local PostgREST gateway and refuses redirects on both the gateway and push sink. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE: void if those constraints or the injected fetch change.',
+  },
+  {
     file: 'src/test/db/discoveryAudience.postgrest.local.ts',
     reason:
       'Standalone Discovery replay outside the package test scripts and workflows. It requires the local ' +
@@ -1582,6 +1589,12 @@ const EXEMPT = [
     reason: 'createClient("http://deletion-worker.invalid", "synthetic") with an injected fetch that hands every ' +
       'request to the disposable database client its caller opened; Auth and Storage are replaced in memory. It reads ' +
       'no environment. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch is removed or the URL changes.',
+  },
+  {
+    file: 'src/test/helpers/erasureWorker.ts',
+    reason: 'createClient("http://erasure-worker.invalid", "synthetic") with an injected fetch that answers from a ' +
+      'loopback PostgreSQL clone and the synthetic providers, and throws for any other host. Its parent starts it ' +
+      'without credentials. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch or the loopback check goes.',
   },
 
   // Registered (CI-run) unit tests with a REAL createClient that cannot dial —

@@ -117,10 +117,16 @@ const cases: Array<[string, () => Promise<unknown>]> = [
     const name = `slow-jscancel-${run}`;
     const upload = await start(await transport(lifetime), name);
     await until(() => upload.state.sent > 0, 15_000, 'no progress event reached JavaScript');
+    // Native progress can precede the first byte reaching the proxy.
+    const before = await host<{ bytes: number }>('started', { name });
+    check(before.bytes > 0 && before.bytes < PART, 'no partial request observed before cancellation');
     lifetime.cancel();
     check((await upload.done).error, 'the cancelled upload resolved');
     await until(() => native!.wasCancelledAsync(lifetime.key), 5_000, 'the cancellation was not stored');
-    check((await host<{ aborted: boolean }>('aborted', { name })).aborted, 'the server saw a complete request');
+    const after = await host<{ aborted: boolean; complete: boolean; bytes: number }>('aborted', { name });
+    check(!after.complete && after.bytes < PART, 'the server saw a complete request');
+    check(after.aborted, 'no client disconnect observed before the deadline');
+    return { before: before.bytes, after: after.bytes };
   }],
   ['a replaced session stops old work and the next owner still uploads', async () => {
     const old = session('old');

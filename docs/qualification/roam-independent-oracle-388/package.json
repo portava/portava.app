@@ -1,0 +1,19 @@
+{
+  "name": "roam-independent-oracle-388",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Frozen independent Roam request-to-booking evaluation package (roadmap 388). Test tooling only; not a production dependency.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "generate": "node tools/generate.mjs",
+    "verify": "node tools/verify.mjs",
+    "selftest": "node tools/selftest.mjs"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1"
+  }
+}

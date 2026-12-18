@@ -243,7 +243,12 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
 
   it("E6 the rollback script runs and removes the checks, the fence and every function (then rolled back)", () => {
     const body = readFileSync(ROLLBACK, "utf8").replace(/^BEGIN;\s*$/m, "").replace(/^COMMIT;\s*$/m, "");
-    const out = exec(`${body}
+    // E3 left an accepted loss that was never booked. Only the functions this script drops can name it, so it refuses.
+    const refused = psql(`${body}\nROLLBACK;`, { single: true });
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /ROLLBACK REFUSED \(4344\): 1 accepted loss\(es\) not booked/);
+    const out = exec(`DELETE FROM public.rent_buddy_booking_payments WHERE id IN (SELECT payment_id FROM public.rab_dispute_findings() WHERE finding='loss_not_booked');
+      ${body}
       SELECT count(*) FROM pg_constraint WHERE conname IN ('rbbp_dispute_state','rbbp_dispute_evidence_shape');
       SELECT count(*) FROM pg_proc WHERE proname LIKE 'rab\\_dispute\\_%' OR proname IN
         ('rab_replay_dispute_evidence','rab_booked_losses','rab_require_settled_disputes','rab_chargeback_fence');
