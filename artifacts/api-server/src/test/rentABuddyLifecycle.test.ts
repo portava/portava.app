@@ -180,7 +180,7 @@ describe("A — Booking state transition: accept (Requested → Scheduled)", () 
   });
 
   async function callAccept(bookingId: string, userId: string, state: LifecycleState) {
-    _setTestClient(withVerifiedBookingParties(makeLifecycleClient(userId, state), [TRAVELER_ID, BUDDY_USER_ID]) as any, true); // both people verified: accept re-checks them (verifier F7)
+    _setTestClient(withVerifiedBookingParties(withAnswerOwner(makeLifecycleClient(userId, state)), [TRAVELER_ID, BUDDY_USER_ID]) as any, true); // both people verified: accept re-checks them (verifier F7)
     return fetch(
       `http://127.0.0.1:${port}/api/rent-a-buddy/bookings/${bookingId}/accept`,
       {
@@ -755,7 +755,7 @@ describe("F7 — accept re-runs requireBookingKyc and requireVerifiedBookingPart
       b.update = (patch: unknown) => { updates.push(patch); return realUpdate(patch); };
       return b;
     } };
-    return { c: withVerifiedBookingParties(spied, verified), updates };
+    return { c: withVerifiedBookingParties(withAnswerOwner(spied), verified), updates };
   }
   async function accept(c: unknown): Promise<{ status: number; body: any }> {
     _setTestClient(c as any, true);
@@ -875,6 +875,7 @@ describe("F7 — accept re-runs requireBookingKyc and requireVerifiedBookingPart
 
 // Accept re-checks both people's identity (verifier F7); appended so no cited line moves.
 import { withVerifiedBookingParties } from "./helpers/verifiedBookingParties.js";
+import { withAnswerOwner } from "./helpers/answerOwnerFake.js";
 
 // N-1b (#612): the test-runner-only certification seam; appended so no cited line moves.
 import { _certifyIdentityProvidersForTest } from "../services/identityVerification/readiness.js";

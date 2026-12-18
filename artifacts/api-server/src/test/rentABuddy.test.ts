@@ -24,6 +24,7 @@ import rentABuddyRouter, { POLICY_TEXT, toPublicBuddyReview, applyReleasedBuddyR
 import { toLedgerEntryView } from "../routes/rentABuddyMarketplace.js";
 import { specAliasRewrite } from "../lib/specAliasRewrite.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
+import { withAnswerOwner } from "./helpers/answerOwnerFake.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -752,7 +753,7 @@ function makeClient(userId: string, role = "user") {
     };
   }
 
-  return {
+  return withAnswerOwner({ // RAB-05: Accept/Decline/Suggest write through SQL owners; see helpers/answerOwnerFake.ts
     from: (table: string) => fakeTable(table),
     auth: {
       getUser: async (token: string) => {
@@ -762,7 +763,7 @@ function makeClient(userId: string, role = "user") {
         return { data: { user: null }, error: { message: "invalid token" } };
       },
     },
-  };
+  });
 }
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
@@ -851,7 +852,7 @@ function setupState(extra: Partial<FakeState> = {}, rpc?: (name: string, args: R
     ...restExtra,
   };
 
-  const client = withVerifiedBookingParties(Object.assign(makeClient(USER_ID), rpc ? { rpc } : {}), "everyone");
+  const client = withVerifiedBookingParties(withAnswerOwner(Object.assign(makeClient(USER_ID), rpc ? { rpc } : {})), "everyone");
   _setTestClient(client as any, true);
   _setTestServiceClient(client as any);
 }
