@@ -1,8 +1,8 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { GlobalCalendarPicker } from '../GlobalCalendarPicker';
-import { toISODate } from '../../../lib/dateTime/formatters';
+import { GlobalCalendarPicker } from '../GlobalCalendarPicker.tsx';
+import { toISODate } from '../../../lib/dateTime/formatters.ts';
 
 function wrapper({ children }: React.PropsWithChildren) {
   return <SafeAreaProvider initialMetrics={{
