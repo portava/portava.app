@@ -290,7 +290,6 @@ export class ShareStore {
   }
 
   from(table: string): any {
-    const store = this;
     const s: Statement = { table, kind: "select", columns: "*", touches: [table], filters: [], patch: null };
     let ors: string[] = [];
     let limit = Infinity;
@@ -307,12 +306,12 @@ export class ShareStore {
       if (unknown) return { data: null, error: { code: "42703", message: `column ${table}.${unknown} does not exist` } };
 
       let hit: Row[];
-      if (s.kind === "insert") hit = inserts.map((r) => store.insertRow(table, r));
+      if (s.kind === "insert") hit = inserts.map((r) => this.insertRow(table, r));
       else {
-        hit = store.rows(table).filter((r) =>
+        hit = this.rows(table).filter((r) =>
           s.filters.every((f) => test(r, f.col, f.op, f.val)) && ors.every((e) => testOr(r, e)));
         if (s.kind === "update") for (const r of hit) Object.assign(r, structuredClone(s.patch));
-        if (s.kind === "delete") store.tables[table] = store.rows(table).filter((r) => !hit.includes(r));
+        if (s.kind === "delete") this.tables[table] = this.rows(table).filter((r) => !hit.includes(r));
       }
       const count = hit.length;
       if (order) {
@@ -325,7 +324,7 @@ export class ShareStore {
 
       const data: Row[] = [];
       for (const r of hit) {
-        const p = store.project(table, s.columns, r);
+        const p = this.project(table, s.columns, r);
         if (p.error) return { data: null, error: p.error };
         data.push(p.row!);
       }
@@ -360,7 +359,7 @@ export class ShareStore {
       range(a: number, z: number) { offset = a; limit = z - a + 1; return b; },
       single() { mode = "single"; return b; },
       maybeSingle() { mode = "maybe"; return b; },
-      then(ok: any, bad: any) { return store.run(s, evaluate).then(ok, bad); },
+      then: (ok: any, bad: any) => this.run(s, evaluate).then(ok, bad),
     };
     return b;
   }
