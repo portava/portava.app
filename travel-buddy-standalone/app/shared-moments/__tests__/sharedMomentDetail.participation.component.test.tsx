@@ -25,7 +25,8 @@ jest.mock('expo-router', () => {
   const { View: V } = jest.requireActual('react-native');
   return {
     Stack: { Screen: () => <V /> },
-    router: { back: jest.fn(), push: jest.fn() },
+    router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+    useFocusEffect: (cb: () => void) => jest.requireActual('react').useEffect(cb, [cb]),
     useLocalSearchParams: () => ({ id: '55555555-5555-4555-8555-555555555555' }),
   };
 });
