@@ -116,7 +116,7 @@ export async function environment() {
   try {
     await world.script(readFileSync(new URL('clock.sql',import.meta.url),'utf8'));
     await all("INSERT INTO feature_flags(flag,enabled) SELECT flag,true FROM unnest($1::text[]) flag ON CONFLICT(flag) DO UPDATE SET enabled=true",
-      [['roam_activity_enabled','roam_public_live_plans_enabled','shared_moments_enabled','external_places_enabled','live_places_enabled','place_days_enabled']]);
+      [['roam_activity_enabled','roam_assisted_offers_enabled','roam_public_live_plans_enabled','shared_moments_enabled','external_places_enabled','live_places_enabled','place_days_enabled']]);
     await all('CREATE ROLE '+login+' LOGIN NOINHERIT');
     created=true;
     await all('GRANT service_role, anon TO '+login);
@@ -140,6 +140,11 @@ export async function environment() {
     }
     await start();
     return {all,one,send,advance,close,overlap,get now(){return now;},
-      async restart(){await stop(server,'SIGKILL');await start();}};
+      async restart(tick=now){
+        await stop(server,'SIGKILL');
+        assert.equal(server.signalCode,'SIGKILL');
+        await advance(tick);
+        await start();
+      }};
   } catch (e) {await close();throw e;}
 }

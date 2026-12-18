@@ -1,3 +1,4 @@
+import { assistance } from './assistance.mjs';
 import { Unsupported, admission, actionReply, wireKey } from './admission.mjs';
 import { publish, reviewedCard } from './publication.mjs';
 import { iso, detailReply, hostView, travelerView, unavailable } from './observations.mjs';
@@ -43,7 +44,11 @@ export async function ordinary(env,fixture,params) {
       throw new Unsupported('Missing outing detail: '+occ+' HTTP '+reply.status);
     return reply.body;
   }
+  const assisted=assistance({send,id,read,outings,all:env.all});
+  await assisted.setup(fixture.people);
   async function prepare(cmd) {
+    const recovery=await assisted.prepare(cmd);
+    if (recovery) return recovery;
     const o=outings.get(cmd.occ);
     if (!o) throw new Unsupported('No ordinary outing for '+cmd.op);
     const stepKey=cmd.key ?? 'generated:'+ ++sequence;
@@ -80,7 +85,7 @@ export async function ordinary(env,fixture,params) {
         if (state) parties[o.id][actor]=state;
       }
     }
-    return {occurrences,parties,calendar:unavailable,backups:unavailable,offers:unavailable};
+    return {occurrences,parties,calendar:unavailable,backups:await assisted.backups(),offers:unavailable};
   }
   return {observe,prepare,command:async cmd=>(await prepare(cmd))(),
     async concurrent(cmds) {
