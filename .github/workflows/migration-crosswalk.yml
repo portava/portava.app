@@ -108,6 +108,22 @@ jobs:
         env:
           LOCAL_DB_URL: postgresql://postgres@127.0.0.1:54334/crosswalk
         run: node "$CROSSWALK/rehearse-rollback.mjs" --out "$OUT"
+      # The small results, so a reader need not download every full catalog.
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: crosswalk-summary-pg${{ matrix.pg }}
+          path: |
+            crosswalk-out/comparison
+            crosswalk-out/pg-schema-diff
+            crosswalk-out/logs
+            crosswalk-out/*/verify-*.txt
+            crosswalk-out/*/scenarios.json
+            crosswalk-out/*/proposals.json
+            crosswalk-out/*/result.json
+            crosswalk-out/shared-ci/verifier-tamper.json
+            crosswalk-out/shared-ci/rollback-rehearsal.json
+          retention-days: 90
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
