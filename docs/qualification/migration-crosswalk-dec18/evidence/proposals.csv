@@ -11,9 +11,6 @@ pr827-first,b-restore-release-access.sql,applies,"applies, and applies again",
 pr827-first,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
 pr827-first,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
 pr827-first,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
-pr827-first,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
-pr827-first,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
-pr827-first,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
 pr827-first,d-erase-mention-author.sql,applies,"applies, and applies again",
 pr827-first,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
 pr827-first,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
@@ -44,9 +41,6 @@ shared-ci,b-restore-release-access.sql,applies,"applies, and applies again",
 shared-ci,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
 shared-ci,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
 shared-ci,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
-shared-ci,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
-shared-ci,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
-shared-ci,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
 shared-ci,d-erase-mention-author.sql,applies,"applies, and applies again",
 shared-ci,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
 shared-ci,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
@@ -71,9 +65,6 @@ release-first,b-restore-release-access.sql,applies,"applies, and applies again",
 release-first,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
 release-first,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
 release-first,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
-release-first,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
-release-first,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
-release-first,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
 release-first,d-erase-mention-author.sql,applies,"applies, and applies again",
 release-first,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
 release-first,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
@@ -104,9 +95,6 @@ merged,b-restore-release-access.sql,applies,"applies, and applies again",
 merged,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
 merged,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
 merged,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
-merged,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
-merged,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
-merged,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
 merged,d-erase-mention-author.sql,applies,"applies, and applies again",
 merged,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
 merged,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
@@ -131,9 +119,6 @@ shared-ci-g,b-restore-release-access.sql,applies,"applies, and applies again",
 shared-ci-g,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
 shared-ci-g,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
 shared-ci-g,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
-shared-ci-g,c-withheld-notice-outcome.sql,"check: 4362 delivery of a mention notice the recipient never consented to (outcome, id, stored rows)",created|f / 0,duplicate|f / 0
-shared-ci-g,c-withheld-notice-outcome.sql,check: the same notice through the dispatching overload,"error 23502: null value in column ""notification_id"" of relation ""notification_dispatch_pending"" violates not-null constraint",duplicate
-shared-ci-g,c-withheld-notice-outcome.sql,change function,"public.notification_insert_unless_duplicate(p_row jsonb, p_fence jsonb)",
 shared-ci-g,d-erase-mention-author.sql,applies,"applies, and applies again",
 shared-ci-g,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
 shared-ci-g,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),

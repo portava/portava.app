@@ -13,13 +13,14 @@ export function proposalRows(order, proposals) {
 /** Tables whose rows differ from a clean release, and rows either branch's files wrote or deleted that a mixed order lost or kept. */
 export const dataRows = (differences) => differences.map((d) => [d.arm, d.table, d.missing.length, d.resurrected.length, d.extraVsRelease, d.missingVsRelease]).sort((a, b) => (a.slice(0, 2).join() < b.slice(0, 2).join() ? -1 : 1));
 
+const timeless = (l) => l.replace(/, applied \d{4}-.*$/, '');
 /** The lines of a target check that ask for something, without the times a run happened to have. */
-export const verifierRows = (order, when, report) => report.split('\n').filter((l) => /^(STOP|REVIEW|RESULT) \| /.test(l)).map((l) => [order, when, l.replace(/, applied \d{4}-.*$/, '')]);
+export const verifierRows = (order, when, report) => report.split('\n').filter((l) => /^(STOP|REVIEW|RESULT) \| /.test(l)).map((l) => [order, when, timeless(l)]);
 /** A role that cannot read the receipts finds every trigger and function unexpected. Those lines follow from the first and grow with every migration, so they and their count are left out. */
 export const controlRows = (order, controls) => Object.entries(controls).flatMap(([name, c]) => {
   const noticed = c.noticed ?? [], blind = noticed.some((l) => l.startsWith('STOP | ledger is fully visible'));
   const lines = blind ? [...noticed.filter((l) => !/^STOP \| (trigger|function|service_role|readiness) /.test(l)), c.result.replace(/\d+ stop, .*/, 'count left out')] : [...noticed, c.result];
-  return lines.map((l) => [order, `control: ${name}`, l]);
+  return lines.map((l) => [order, `control: ${name}`, timeless(l)]);
 });
 
 /**

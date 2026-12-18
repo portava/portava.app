@@ -28,6 +28,8 @@ test('a new or vanished STOP is a difference, and the time of a run is not', () 
   assert.equal(rows(report('2026-12-18 10:00:00+00')).length, 2);
   assert.deepEqual(changed(rows(report('2026-12-18 10:00:00+00 to x')), rows(report('2026-12-19 05:00:00-05 to y'))), [0, 0]);
   assert.deepEqual(changed(rows(report('2026-12-18')), rows(report('2026-12-18', 'REVIEW | rows: samples | 1\n'))), [1, 0]);
+  const control = (time) => controlRows('shared-ci', { x: { noticed: [`STOP | receipts: PR 827 | 52 of 53 proven, 0 pending, applied ${time}`], result: 'RESULT | STOP' } });
+  assert.deepEqual(changed(control('2026-12-18 10:00:00+00 to x'), control('2026-12-19 05:00:00-05 to y')), [0, 0]);
   assert.deepEqual(changed(controlRows('shared-ci', { x: { noticed: ['STOP | a'], result: 'RESULT | STOP' } }), controlRows('shared-ci', { x: { noticed: [], result: 'RESULT | STOP' } })), [0, 1]);
 });
 

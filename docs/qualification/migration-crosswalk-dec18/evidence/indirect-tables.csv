@@ -23,11 +23,11 @@ public.memory_tags,PR 827,trigger: 4067 4070; trigger-enabled: 4067 4070,,delete
 public.message_requests,release,trigger: 4352; trigger-enabled: 4352,,insert update
 public.message_thread_members,release,column: 4329; column-order: 4329; constraint: 4329; trigger: 4329 4352; trigger-enabled: 4329 4352,4050,delete insert update upsert
 public.messages,release,policy: 4324 4329,4050,delete insert update
-public.notifications,PR 827,trigger: 4067 4071; trigger-enabled: 4067 4071; policy: 4071,4241 4253 4254 4257 4272 4350 4362 4364,delete insert update
 public.payment_ledger_entries,PR 827,trigger: 4079; trigger-enabled: 4079,4317 4347,
 public.post_media,PR 827,column: 4047 4092; column-order: 4047 4092; constraint: 4047; grant-column: 4047,4234 4239 4242 4246 4249 4250 4252 4253 4254 4255 4257 4258 4338,delete insert update
 public.posts,release,trigger: 4375; trigger-enabled: 4375,4052 4061 4064 4065,delete insert update
 public.profile_privacy_settings,PR 827,trigger: 4067 4071; trigger-enabled: 4067 4071,,upsert
+public.push_retry_queue,release,column: 4387; column-order: 4387; trigger: 4387; trigger-enabled: 4387,,insert update
 public.ranking_debug_samples,PR 827,column: 4054; column-order: 4054; constraint: 4054; grant-relation: 4054,,insert
 public.recommendations,PR 827,grant-relation: 4059; trigger: 4059; trigger-enabled: 4059,4341 4383,
 public.rent_buddy_earnings_entries,release,trigger: 4204; trigger-enabled: 4204,,upsert

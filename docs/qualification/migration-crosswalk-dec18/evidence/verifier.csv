@@ -27,8 +27,8 @@ shared-ci,base,REVIEW | rows: Trail audit rows whose detail 4053 reduces for goo
 shared-ci,base,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
 shared-ci,base,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci,base,"RESULT | REVIEW | 0 stop, 5 review"
-shared-ci,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
 shared-ci,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
+shared-ci,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
 shared-ci,1-release,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
 shared-ci,1-release,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci,1-release,"RESULT | REVIEW | 0 stop, 4 review"
@@ -88,7 +88,7 @@ shared-ci-g,3-merged,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci-g,3-merged,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 1
 shared-ci-g,3-merged,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: untouched,"RESULT | STOP | 1 stop, 6 review"
-shared-ci,control: a receipt whose checksum differs,"STOP | receipts: PR 827 | 52 of 53 proven, 0 pending, applied 2026-12-18 06:35:44.048264-05 to 2026-12-18 06:36:01.324291-05"
+shared-ci,control: a receipt whose checksum differs,"STOP | receipts: PR 827 | 52 of 53 proven, 0 pending"
 shared-ci,control: a receipt whose checksum differs,"STOP | history | not a recognised state: part,all,all"
 shared-ci,control: a receipt whose checksum differs,STOP | receipt drifted | 4046_rent_buddy_host_trip_sharing.sql
 shared-ci,control: a receipt whose checksum differs,"STOP | trigger present, but the receipts say it should not be | restrict_rent_buddy_trip_sharing on public.trips (no recorded file)"
@@ -98,7 +98,7 @@ shared-ci,control: a receipt from an unknown branch,STOP | receipt for a file in
 shared-ci,control: a receipt from an unknown branch,"RESULT | STOP | 2 stop, 6 review"
 shared-ci,control: a disabled trigger,STOP | trigger not enabled | mention_notice_consent on public.notifications (4071_mention_notification_consent.sql)
 shared-ci,control: a disabled trigger,"RESULT | STOP | 2 stop, 6 review"
-shared-ci,control: a function body changed outside the ledger,"STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4075, 4076, 4318-4386)"
+shared-ci,control: a function body changed outside the ledger,"STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4075, 4076, 4318-4387)"
 shared-ci,control: a function body changed outside the ledger,"RESULT | STOP | 2 stop, 6 review"
 shared-ci,control: a grant changed outside the ledger,"STOP | service_role SELECT on public.recommendations | not granted; 4059 is proven, 4383 is proven"
 shared-ci,control: a grant changed outside the ledger,"RESULT | STOP | 2 stop, 5 review"
