@@ -19,6 +19,16 @@ const actions = new Map(Object.entries({
   start:'start', end:'end', set_waitlist:'set_waitlist',
 }));
 
+// Input-only limits. Availability of a reviewed card, visible request or
+// delivery job can only be checked later, against the actual product.
+export function commandGap(cmd) {
+  if (cmd.op==='decline' || cmd.op==='cancel') return 'No admission mapping for '+cmd.op;
+  if (['accept_move','resize'].includes(cmd.op) && cmd.confirmed!==true)
+    return 'Confirmation is not represented by the action schema';
+  if (cmd.op==='show_backup' && cmd.opened!==true) return 'No open flag on assistance endpoint';
+  if (cmd.op==='file_backup' && cmd.tapped!==true) return 'No tap flag on filing endpoint';
+}
+
 // ctx is a snapshot captured before submission. The caller must retain the
 // original bound identifiers for retries, including retries after a crash.
 export function admission(cmd, ctx) {
@@ -26,8 +36,8 @@ export function admission(cmd, ctx) {
   if (cmd.op === 'detail') return { method:'GET', path };
   const action = actions.get(cmd.op);
   if (!action) throw new Unsupported('No admission mapping for ' + cmd.op);
-  if (['accept_move','resize'].includes(action) && cmd.confirmed !== true)
-    throw new Unsupported('Confirmation is not represented by the action schema');
+  const gap=commandGap(cmd);
+  if (gap) throw new Unsupported(gap);
   const key = wireKey(cmd.key === undefined ? ctx.stepKey : cmd.key);
   const checkpoint = cmd.checkpoint ?? ctx.checkpoint;
   if (!Number.isSafeInteger(checkpoint)) throw new Unsupported('No observed meeting revision');

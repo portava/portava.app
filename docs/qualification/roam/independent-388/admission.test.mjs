@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { admission, wireKey, Unsupported, actionReply } from './admission.mjs';
+import { admission, wireKey, Unsupported, actionReply, commandGap } from './admission.mjs';
 const ctx = { outing:'O', card:'reviewed', checkpoint:3, requestId:'R', bookerId:'B', party:4, stepKey:'step-5' };
 test('intent survives changed terms and explicit stale checkpoints', () => {
   const request = {op:'request', checkpoint:1, party:3, key:'a1'};
@@ -35,4 +35,13 @@ test('preserve unknown errors and never manufacture missing reply fields', () =>
   assert.equal(actionReply(200,{outcome:'unknown'}).reason,'unknown');
   assert.equal(actionReply(200,{outcome:'ended',action:'end'}).outcome,'ok');
   assert.equal(actionReply(200,{outcome:'ended',action:'request'}).reason,'ended');
+});
+test('input gaps distinguish an absent interaction from a positive one', () => {
+  for (const [op,field] of [['resize','confirmed'],['accept_move','confirmed'],['show_backup','opened'],['file_backup','tapped']]) {
+    assert.ok(commandGap({op}));
+    assert.ok(commandGap({op,[field]:false}));
+    assert.equal(commandGap({op,[field]:true}),undefined);
+  }
+  for (const op of ['decline','cancel']) assert.match(commandGap({op}),/No admission mapping/);
+  assert.equal(commandGap({op:'withdraw'}),undefined);
 });

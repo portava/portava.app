@@ -24,7 +24,7 @@ try {
   assert.deepEqual(replies.map(r=>r.outcome),['ok','ok']);
   assert.equal((await actions.observe()).occurrences.park.pending_seats,4);
   const approvals=await actions.concurrent(['lee','sam'].map(target=>({
-    actor:'guide',occ:o.id,op:'approve',target,key:'approve-'+target,
+    actor:target==='lee'?'guide':'helper',occ:o.id,op:'approve',target,key:'approve-'+target,
   })));
   assert.deepEqual(approvals.map(r=>r.outcome).sort(),['ok','rejected']);
   assert.equal(approvals.find(r=>r.outcome==='rejected').reason,'no_whole_party_fit');
@@ -61,11 +61,19 @@ try {
   assert.equal((await actions.observe()).backups[0].status,'filed');
   await actions.advance(155);
   await actions.restart();
-  assert.deepEqual((await command({...host,op:'release_backup',accept:[actor],key:'release'})).results,
-    {[actor]:'approved'});
+  const [released,requested]=await actions.concurrent([
+    {...host,op:'release_backup',accept:[actor],key:'release'},
+    {...request,occ:'hill',actor:'newcomer',key:'newcomer'},
+  ]);
+  assert.deepEqual(released.results,{[actor]:'approved'});
+  assert.equal(requested.outcome,'ok');
+  const duplicate={...request,occ:'hill',actor:'twin',key:'same-intent',party:1};
+  const pair=await actions.concurrent([duplicate,{...duplicate}]);
+  assert.deepEqual(pair.map(r=>r.outcome),['ok','ok']);
   assert.equal((await command(file)).backup_state,'approved');
   const final=await actions.observe();
   assert.equal(final.occurrences.hill.occupied,2);
+  assert.equal(final.occurrences.hill.pending_seats,3);
   assert.equal(final.backups[0].status,'approved');
   console.log('Synthetic ordinary and early backup HTTP checks passed');
 } finally {await actions.teardown();}

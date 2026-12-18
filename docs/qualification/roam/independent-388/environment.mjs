@@ -67,23 +67,31 @@ export async function environment() {
     base = (await ready).base;
     assert.match(base,/^http:\/\/127\.0\.0\.1:\d+\/api$/);
   }
-  async function overlap(ids,ready) {
-    // Let every prepared admission enter the database before releasing any
-    // occurrence. Read the waiters in a single snapshot on this clone only.
-    const hold=await world.hold('SELECT id FROM roam_occurrences WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids]);
-    const replies=Promise.allSettled(ready.map(run=>run()));
-    let waiting=0;
+  async function overlap(ids,ready,releases) {
+    // A tuple waiter can be queued behind another waiter. Follow the blocking
+    // chain to this transaction so unrelated locks cannot stand in for overlap.
+    const hold=await world.hold('SELECT id,pg_backend_pid() AS pid FROM roam_occurrences WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids]);
+    let replies,waiting;
     try {
+      assert.equal(hold.rows.length,new Set(ids).size,'missing occurrence lock');
+      replies=Promise.allSettled(ready.map(async run=>run()));
       for (let i=0;i<200;i++) {
-        waiting=await one(`SELECT count(DISTINCT pid)::int FROM pg_stat_activity
-          WHERE datname=current_database() AND usename=$1 AND wait_event_type='Lock'
-            AND position('roam_admission_command' in query)>0`,[login]);
-        if (waiting===ready.length) break;
+        waiting=await one(`WITH RECURSIVE waiters AS MATERIALIZED (
+            SELECT pid,pg_blocking_pids(pid) AS blockers,query FROM pg_stat_activity
+            WHERE datname=current_database() AND usename=$1 AND wait_event_type='Lock'
+          ), blocked(pid) AS (
+            SELECT $2::int UNION
+            SELECT w.pid FROM waiters w JOIN blocked b ON b.pid=ANY(w.blockers)
+          )
+          SELECT count(*) FILTER (WHERE position('roam_admission_command' in query)>0)=$3
+             AND count(*) FILTER (WHERE position('roam_recovery_action' in query)>0)=$4
+          FROM waiters JOIN blocked USING(pid)`,[login,hold.rows[0].pid,ready.length-releases,releases]);
+        if (waiting) break;
         await sleep(20);
       }
     } finally { await hold.release(); }
     const results=await replies;
-    assert.equal(waiting,ready.length,'concurrent commands did not overlap inside admission');
+    assert.ok(waiting,'concurrent commands did not overlap on the held occurrences');
     return results.map(r=>{if (r.status==='rejected') throw r.reason; return r.value;});
   }
   async function advance(tick) {

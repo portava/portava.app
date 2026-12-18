@@ -1,4 +1,4 @@
-import { Unsupported, actionReply } from './admission.mjs';
+import { Unsupported, actionReply, commandGap } from './admission.mjs';
 import { iso, unavailable } from './observations.mjs';
 
 const path='/roam/assistance';
@@ -46,7 +46,8 @@ export function assistance({send,id,read,outings,all}) {
       return {outcome:'ok',...normalize(r.body)};
     };
     if (op==='show_backup') {
-      if (c.opened!==true) throw new Unsupported('No open flag on assistance endpoint');
+      const gap=commandGap(c);
+      if (gap) throw new Unsupported(gap);
       const {denials}=await query(actor,{action:'denials'});
       const matches=denials.filter(d=>d.source===id('outing',source));
       if (matches.length!==1) throw new Unsupported('Need one visible capacity denial');
@@ -61,7 +62,8 @@ export function assistance({send,id,read,outings,all}) {
       }));
     }
     if (op==='file_backup') {
-      if (c.tapped!==true) throw new Unsupported('No tap flag on filing endpoint');
+      const gap=commandGap(c);
+      if (gap) throw new Unsupported(gap);
       const card=shown.get(lookup(actor,source,c.target,c.revision));
       if (!card) throw new Unsupported('No matching reviewed backup');
       return submit({action:'file',token:card.token},r=>({backup_state:r.current,actual_party:r.party}));

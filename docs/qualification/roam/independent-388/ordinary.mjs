@@ -119,6 +119,7 @@ export async function ordinary(env,fixture,params) {
   return {observe,prepare,command:async cmd=>(await prepare(cmd))(),
     async concurrent(cmds) {
       const ready=await Promise.all(cmds.map(prepare));
-      return env.overlap(cmds.map(cmd=>id('outing',cmd.occ)),ready);
+      return env.overlap(cmds.map(cmd=>id('outing',cmd.occ)),ready,
+        cmds.filter(cmd=>cmd.op==='release_backup').length);
     }};
 }
