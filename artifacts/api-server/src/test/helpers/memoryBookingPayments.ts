@@ -230,6 +230,7 @@ export function createMemoryStore(): MemoryStore {
     }),
     listRefundsForPayment: (id) => r("listRefundsForPayment", () => clone([...refunds.values()].filter((x) => x.bookingPaymentId === id))),
 
+    payoutReported: () => w("payoutReported", () => ok), // without the proof that 4394 asks for
     insertPayout: (rec) => w("insertPayout", () => {
       if ([...payouts.values()].some((x) => x.idempotencyKey === rec.idempotencyKey)) return { ok: false, conflict: true, detail: "duplicate idempotency key" };
       payouts.set(rec.id, clone(rec));

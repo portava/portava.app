@@ -1396,7 +1396,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "refund_pending");
     await deliverAll(w);
     assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "payments_changed");
-    assert.deepEqual([kinds(sent), w.store.payouts.get(payoutId)!.state], [["refund"], "planned"]);
+    assert.deepEqual([kinds(sent), w.store.payouts.get(payoutId)!.state, charge().payoutId], [["refund"], "carried_forward", null], "the plan is taken back, and the next one pays what is left");
   });
 
   it("Follow-up A: a payout worker that dies after saying it is leaving holds back every refund and hold, and the next worker cannot resend", async () => {
@@ -1423,7 +1423,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "refund_pending");
     await deliverAll(w);
     assert.equal(rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"])[0]!.result, "payments_changed");
-    assert.deepEqual([kinds(sent), w.store.payouts.get(payoutId)!.state, w.fake.control.balances().paidOut], [["refund"], "planned", {}]);
+    assert.deepEqual([kinds(sent), w.store.payouts.get(payoutId)!.state, charge().payoutId, w.fake.control.balances().paidOut], [["refund"], "carried_forward", null, {}]);
   });
 
   it("Follow-up A: a payout the provider declines releases its charge, and the refund then goes", async () => {
@@ -1647,6 +1647,9 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       if (expected === "carried_forward") {
         assert.equal(w.store.payouts.get(payoutId)?.state, "canceled");
         assert.equal(charge().payoutId, null);
+      } else if (change === "a refund that has landed") {
+        // What is left is planned again, so the plan made on the old amount lets its charge go.
+        assert.deepEqual([w.store.payouts.get(payoutId)?.state, charge().payoutId], ["carried_forward", null]);
       } else assert.deepEqual(w.store.payouts.get(payoutId), planned);
       assert.deepEqual(w.fake.control.balances().paidOut, paidOut);
     });
@@ -3070,7 +3073,7 @@ describe("O5: a full refund retried after the provider settled it answers with t
     assert.equal(same.body["refundId"], first.body["refundId"]);
     const other = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1000, requestKey: "support-full/" + BOOKING });
     assert.equal(other.httpStatus, 409, JSON.stringify(other.body));
-    assert.equal(other.body["error"], "nothing_to_refund");
+    assert.equal(other.body["error"], "refund_terms_changed");
     assert.equal(w.store.refunds.size, 1);
   });
 

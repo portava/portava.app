@@ -351,7 +351,7 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
   it("a false loss whose fee never went back: nothing is given up, and Portava's share leaves the books with the loss", async () => {
     feeReturns = false;
     const c = await contradicted(await paid("fee_not_back"), "lost", "won"), was = await everything(c);
-    assert.deepEqual([was.row["adjustment"], was.row["fee_back"], await findings(c.payment)], [800, 0, [["loss_fee_not_returned", 800]]], "premise: Portava's share is in the books alone");
+    assert.deepEqual([was.row["adjustment"], was.row["fee_back"], await findings(c.payment)], [800, 0, []], "premise: Portava's share is in the books alone, and nobody is told to return a fee for a loss that is in doubt");
     const no = await settle(c, { acceptFeeLossMinor: 800 });
     assert.deepEqual([no.httpStatus, no.body["error"], no.body["feeGivenUpMinor"], await everything(c)], [409, "fee_given_up", 0, was], "there is no fee to give up");
     const answer = await settle(c), [made, ...more] = await decisions(c);

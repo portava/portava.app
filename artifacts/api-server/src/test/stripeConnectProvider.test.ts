@@ -313,7 +313,7 @@ describe("SC1 — what is sent to Stripe", () => {
     const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
     const ask = async (now: number) => {
       const p = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => now, transport: async (r) => {
-        const answer = await sim.transport(r);
+        const answer = { ...await sim.transport(r), date: new Date(now).toUTCString() };
         return r.method === "POST" && r.path === "/v1/refunds" ? { ...answer, body: { ...(answer.body as object), created: T0 / 1000 + 5, status: "pending" } } : answer;
       } });
       return okValue(await p.refundPayment({ idempotencyKey: "c10-r1", intent, amountMinor: 1000, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "refund");

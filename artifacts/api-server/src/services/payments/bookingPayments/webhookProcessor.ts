@@ -51,7 +51,7 @@ import { stateFromIntent } from "./checkout.js";
 import { decideDispute, heldDispute, stateWithDisputes } from "./disputeEvidence.js";
 import { planChargebackPosting } from "./ledgerPostings.js";
 import { lostMinor } from "./lossShare.js";
-import type { BookingPaymentRecord, MonthlyPayoutState, RefundRecord, WebhookEventOutcome } from "./model.js";
+import type { BookingPaymentRecord, BookingPaymentState, MonthlyPayoutState, RefundRecord, WebhookEventOutcome } from "./model.js";
 import { feeReturnKey, lossShareOf, planChange, writeChange } from "./paymentWrite.js";
 import { payoutEnded, settlePayout } from "./payoutSettlement.js";
 
@@ -120,6 +120,8 @@ export async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSna
 }
 
 const done = (r: string): boolean => r === "applied" || r === "stale";
+/** The journal refused the counters because the Buddy's account cannot take them: a refund of a charge that was paid out. */
+export const balanceTooLow = (r: string): boolean => r.startsWith("payment not written: insufficient_balance");
 
 /** Book the counters and nothing else: no fee is returned. disputeReconciliation.ts does this before it decides. */
 export async function bookIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string, readFrom?: BookingPaymentRecord): Promise<WebhookEventOutcome | string> {
@@ -181,25 +183,31 @@ const asOfSecond = (s: PaymentIntentSnapshot): PaymentIntentSnapshot => ({ ...s,
 /**
  * The booking's payment_status from the payment row as it stands; CAS_MISS when the row moved underneath. A booking can
  * have several attempts, and the one that took money decides: the end of another one says nothing about it, and a booking
- * is not refunded while an attempt still holds its money.
+ * is not refunded while an attempt still holds its money, nor failed while another one is open. A dispute writes no status
+ * of its own (the payment row carries it), but one that was heard before the capture leaves the booking to say it was paid.
  */
 async function projectBooking(deps: PaymentSliceDeps, payment: BookingPaymentRecord): Promise<string | null | typeof CAS_MISS> {
   let bs = bookingStatusFor(payment.state);
-  if (!bs) return null;
-  if (payment.amountCapturedMinor === 0 || bs === "refunded") {
-    const all = await deps.store.listPaymentsForBooking(payment.bookingId);
-    if (!all.ok) return "store unreadable";
-    const others = all.value.filter((p) => p.id !== payment.id && p.amountCapturedMinor > 0);
-    if (payment.amountCapturedMinor === 0 && others.length > 0) return null;
-    if (others.some((p) => p.state !== "reversed" && p.amountCapturedMinor > p.amountRefundedMinor)) bs = "partial";
+  if (!bs) {
+    if (payment.amountCapturedMinor === 0) return null;
+    const paid = await deps.store.setBookingPaymentStatus(payment.bookingId, "captured", "pending");
+    return paid.ok || paid.conflict ? null : "booking payment_status write failed";
   }
+  const all = await deps.store.listPaymentsForBooking(payment.bookingId);
+  if (!all.ok) return "store unreadable";
+  const others = all.value.filter((p) => p.id !== payment.id);
+  if (payment.amountCapturedMinor === 0 && others.some((p) => p.amountCapturedMinor > 0 || (bs === "failed" && STILL_OPEN.includes(p.state)))) return null;
+  if (bs === "refunded" && others.some((p) => p.state !== "reversed" && p.amountCapturedMinor > p.amountRefundedMinor)) bs = "partial";
   const b = await deps.store.setBookingPaymentStatus(payment.bookingId, bs);
   if (!b.ok) return "booking payment_status write failed";
-  const again = await deps.store.findPaymentByIntent(deps.provider.id, payment.intentRef ?? "");
+  const again = await deps.store.listPaymentsForBooking(payment.bookingId);
   if (!again.ok) return "store unreadable";
-  if (again.value && !sameInstant(again.value.updatedAt, payment.updatedAt)) return CAS_MISS; // another delivery wrote the row after we read it (compared as INSTANTS: PostgREST answers "+00:00", JS writes "Z" — verifier NEW-1)
-  return null;
+  // Another delivery wrote one of them after it was read (compared as INSTANTS: PostgREST answers "+00:00", JS writes "Z" — verifier NEW-1).
+  const read = new Map([...others, payment].map((p) => [p.id, p.updatedAt]));
+  return again.value.every((p) => { const was = read.get(p.id); return was !== undefined && sameInstant(p.updatedAt, was); }) ? null : CAS_MISS;
 }
+/** An attempt that the payer can still complete. */
+const STILL_OPEN: readonly BookingPaymentState[] = ["creating", "awaiting_payment", "processing"];
 
 /**
  * A refund that fails lowers the charge's total, and between two reports of one second the higher total counts
@@ -360,11 +368,16 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
   if (!referenced.ok) return "store unreadable";
   let payout = referenced.value;
   if (!payout) return "ignored";
+  // It was closed here, and its charges may be in another payout by now. Nothing more is sent to this Buddy until somebody
+  // has read the provider (4394). The event stays unprocessed either way.
+  const closedId = payout.id;
+  const leftAfterAll = async (why: string): Promise<string> =>
+    payoutEnded(PAYOUT_STATE[snap.state]) || (await deps.store.payoutReported(closedId)).ok ? why : `${why}, and it could not be marked`;
   if (payout.id !== snap.reference.id || payout.provider !== event.provider || payout.recipientRef !== snap.recipientRef ||
     payout.amountMinor !== snap.amount.amountMinor || payout.currency !== snap.amount.currency ||
     (payout.payoutRef !== null && payout.payoutRef !== snap.payoutRef)) return "payout record binding mismatch";
   if (payout.payoutRef === null) {
-    if ((payout.state !== "planned" && payout.state !== "held") || payout.lastSnapshot !== null) return "payout cannot recover an unrecorded reference in this state";
+    if ((payout.state !== "planned" && payout.state !== "held") || payout.lastSnapshot !== null) return leftAfterAll("payout cannot recover an unrecorded reference in this state");
     const bound = await deps.store.transitionPayout(payout.id, [payout.state], {
       state: "requested", payoutRef: snap.payoutRef, failureCode: null, updatedAt: deps.now().toISOString(),
     });
@@ -383,7 +396,7 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
       return "provider report conflicts with manual payout resolution";
     // Its charges were let go and may be in another payout by now: money reported to have left after all is for Finance
     // to reconcile, not for this row to take back. The unprocessed event keeps the provider's word.
-    if (payoutEnded(payout.state) && !payoutEnded(state)) return `payout reported ${snap.state} after it was recorded ${payout.state}`;
+    if (payoutEnded(payout.state) && !payoutEnded(state)) return leftAfterAll(`payout reported ${snap.state} after it was recorded ${payout.state}`);
     const w = await deps.store.transitionPayout(payout.id, [payout.state], {
       state,
       failureCode: snap.failureCode,

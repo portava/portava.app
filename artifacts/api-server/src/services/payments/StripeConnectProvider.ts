@@ -444,7 +444,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
    * The intent with its charge expanded and the platform's application fee read: the only way to know the refunded and fee
    * counters. `onForeign` hears of an intent that was read and carries none of this platform's metadata.
    */
-  const readIntentFull = async (h: IntentHandle, updatedAt = nowIso(), onFee?: (feeId: string) => unknown, requestIds?: string[], onForeign?: () => unknown): Promise<PaymentResult<PaymentIntentSnapshot>> => {
+  const readIntentFull = async (h: IntentHandle, updatedAt?: string, onFee?: (feeId: string) => unknown, requestIds?: string[], onForeign?: () => unknown): Promise<PaymentResult<PaymentIntentSnapshot>> => {
     if (h.chargeModel !== "direct" || !h.recipientRef) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
     const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge"]], account: h.recipientRef, requestIds });
     if (!r.ok) return r.refusal;
@@ -466,7 +466,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       onFee?.(feeId);
       fee = { collectedMinor, refundedMinor };
     }
-    const snap = intentSnapshot(r.body, h.recipientRef, fee, updatedAt);
+    // By Stripe's clock, like its events: one made after this reading is then never older than it.
+    const snap = intentSnapshot(r.body, h.recipientRef, fee, updatedAt ?? r.at ?? nowIso());
     return snap ? paymentOk(id, snap) : malformed("payment intent");
   };
 
@@ -539,7 +540,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
   const REFUND_STATE: Record<string, RefundState> = { pending: "pending", requires_action: "pending", succeeded: "succeeded", failed: "failed", canceled: "canceled" };
 
-  const refundSnapshot = (r: Obj, recipientRef: string, extra: { feeRefundedMinor: number; fullyRefunded: boolean; reason?: RefundReason }, updatedAt: string): RefundSnapshot | null => {
+  const refundSnapshot = (r: Obj, recipientRef: string, extra: { feeRefundedMinor: number; fullyRefunded: boolean; chargeRefundedMinor?: number; reason?: RefundReason }, updatedAt: string): RefundSnapshot | null => {
     const refundRef = str(r["id"]);
     const intentRef = str(r["payment_intent"]);
     const amount = int(r["amount"]);
@@ -556,7 +557,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       state,
       amount: { amountMinor: amount, currency: currency.toUpperCase() },
       platformFeeRefundedMinor: extra.feeRefundedMinor,
-      fullyRefunded: extra.fullyRefunded,
+      fullyRefunded: extra.fullyRefunded, ...(extra.chargeRefundedMinor !== undefined && { chargeRefundedMinor: extra.chargeRefundedMinor }),
       reason: extra.reason ?? (REFUND_REASONS.includes(metaReason) ? metaReason : "support_decision"),
       livemode: r["livemode"] === true,
       updatedAt,
@@ -709,7 +710,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       form.push([`metadata[${META.refundReason}]`, req.reason], [`metadata[${META.refundRequest}]`, req.idempotencyKey]);
       // Stripe answers a repeated key only for a day. A charge with money already gone back may hold THIS refund: look before asking.
       let made: Obj | null = null, byHand = false;
-      const lookedAt = isoFromUnix(Math.floor(nowMs() / 1000));
+      let lookedAt = isoFromUnix(Math.floor(nowMs() / 1000));
       // Stripe v1 can forget keys after 24 hours. Use the release's conservative
       // 23-hour send window, measured from the first send, never from a retry's write.
       // An old or uncertain clock allows lookup only, even for a stale charge read.
@@ -721,7 +722,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       };
       if (before.value.amountRefundedMinor > 0 || req.firstSentAt !== undefined || lookupOnly()) {
         const list = await send("GET", "/v1/refunds", { query: [["payment_intent", req.intent.intentRef], ["limit", "100"]], account: req.intent.recipientRef });
-        if (!list.ok) return paymentNotSent(list.refusal);
+        if (!list.ok) return paymentNotSent(list.refusal); lookedAt = list.at ?? lookedAt;
         const listed = refundList(list.body);
         if (!listed) return paymentNotSent(malformed("list of refunds"));
         const keyOf = (x: Obj) => (isObj(x["metadata"]) ? str(x["metadata"][META.refundRequest]) : null);
@@ -747,7 +748,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       if (after.status !== "ok") return paymentUnavailable(id, "provider_unreachable", `the refund was made, and its charge could not be read again (${after.status}: ${after.reason})`, true);
       const snap = refundSnapshot(r.body, req.intent.recipientRef as string, {
         feeRefundedMinor: Math.max(0, after.value.platformFeeRefundedMinor - before.value.platformFeeRefundedMinor),
-        fullyRefunded: after.value.amountCapturedMinor > 0 && after.value.amountRefundedMinor >= after.value.amountCapturedMinor,
+        fullyRefunded: after.value.amountCapturedMinor > 0 && after.value.amountRefundedMinor >= after.value.amountCapturedMinor, chargeRefundedMinor: after.value.amountRefundedMinor,
         reason: req.reason,
         // The time Stripe said this: when it made the refund, or when the refund was looked up, in whole seconds like its
         // events. A later time would make an event sent while the charge was read again look old, and an earlier one would
@@ -759,14 +760,14 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     async findRefund(req: FindRefundRequest): Promise<PaymentResult<RefundSearch>> {
       const { intent: h } = req, account = h.recipientRef;
       if (h.chargeModel !== "direct" || !account) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
-      // In whole seconds, like Stripe's events: one made after this reading is then never older than it.
-      const at = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso();
+      // In whole seconds and by Stripe's clock, like its events: one made after this reading is then never older than it.
+      let at = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso();
       const requestIds: string[] = [], listed: Obj[] = [];
       let complete = false;
       // Stripe lists the refunds of ONE charge, newest first, a hundred at a time.
       for (let page = 0, after: string | null = null; page < REFUND_PAGES && !complete; page++) {
         const list: Call = await send("GET", "/v1/refunds", { query: [["payment_intent", h.intentRef], ["limit", "100"], ...(after ? [["starting_after", after] as [string, string]] : [])], account, requestIds });
-        if (!list.ok) return list.refusal;
+        if (!list.ok) return list.refusal; if (page === 0) at = list.at ?? at;
         const data = refundList(list.body);
         if (!data) return malformed("list of refunds");
         listed.push(...data);
@@ -776,7 +777,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       }
       const read = await readIntentFull(h, at, undefined, requestIds);
       if (read.status !== "ok") return read.status === "failed" || read.status === "unavailable" ? read : malformed("payment intent");
-      const whole = { feeRefundedMinor: 0, fullyRefunded: read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor };
+      const whole = { feeRefundedMinor: 0, fullyRefunded: read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor, chargeRefundedMinor: read.value.amountRefundedMinor };
       const refunds = listed.map((r) => refundSnapshot(r, account, whole, at));
       if (!refunds.every((r): r is RefundSnapshot => r !== null && r.intentRef === h.intentRef)) return malformed("refund");
       const madeAt = new Map(listed.map((r) => [str(r["id"]), isoFromUnix(r["created"])]));
@@ -793,9 +794,9 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     async findDispute(req: FindDisputeRequest): Promise<PaymentResult<DisputeReading>> {
       const { intent: h } = req, account = h.recipientRef;
       if (h.chargeModel !== "direct" || !account) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
-      const at = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso(), requestIds: string[] = []; // in whole seconds, as in findRefund
+      const askedAt = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso(), requestIds: string[] = [];
       const r: Call = await send("GET", `/v1/disputes/${encodeURIComponent(req.disputeRef)}`, { account, requestIds });
-      if (!r.ok) return r.refusal;
+      if (!r.ok) return r.refusal; const at = r.at ?? askedAt; // in whole seconds and by Stripe's clock, as in findRefund
       const dispute = disputeSnapshot(r.body, account, at);
       if (!dispute || typeof r.body["livemode"] !== "boolean") return malformed("dispute");
       if (dispute.intentRef !== h.intentRef) return paymentFailed(id, "not_found", "this dispute is about another payment");
@@ -808,7 +809,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const refused = validateReturnPlatformFee(id, req);
       if (refused) return refused;
       const feeIds: string[] = [];
-      const before = await readIntentFull(req.intent, nowIso(), (f) => feeIds.push(f));
+      const before = await readIntentFull(req.intent, undefined, (f) => feeIds.push(f));
       if (before.status !== "ok") return before;
       const invalid = validateFeeReturnAgainstIntent(id, before.value, req);
       if (invalid) return invalid;
@@ -1001,7 +1002,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
       // Intents and charges: the event's object lacks the refunded and fee counters, so the intent is RE-READ
       // (providerRegistry.ts checklist item 7), stamped with the event's own time.
-      let intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") ? str(object["payment_intent"]) : null;
+      let intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") && type !== "charge.refund.updated" ? str(object["payment_intent"]) : null;
       let chargedOn = accountRef;
       if (type === "application_fee.refunded") {
         // On the PLATFORM endpoint: the fee names its charge and the account it was taken from.

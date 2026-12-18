@@ -10,7 +10,8 @@
  * also checks the operator, writes the audit record and changes the refund in one transaction. Anything the reading does
  * not prove is refused and changes nothing.
  *
- * NOTHING IS SENT. This file only reads the provider, so no run of it, repeated or concurrent, can refund anybody twice.
+ * NO REFUND IS SENT from here, so no run of it, repeated or concurrent, can refund anybody twice. The one thing the provider
+ * is asked to do is to give back Portava's part of the fee for a refund somebody made by hand: always as a total, once.
  *
  * THE MONEY is booked afterwards by applyIntent, the function the provider's own events go through, from the same
  * counters and so under the same journal keys: whichever of the two comes first books it, and the other adds nothing. A

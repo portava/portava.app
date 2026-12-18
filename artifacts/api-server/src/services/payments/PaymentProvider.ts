@@ -787,6 +787,8 @@ export interface RefundSnapshot {
   readonly platformFeeRefundedMinor: number;
   /** True when, after this refund, nothing captured remains un-refunded. */
   readonly fullyRefunded: boolean;
+  /** Everything refunded on the charge as this was read, when the adapter read the charge with it. */
+  readonly chargeRefundedMinor?: number;
   readonly reason: RefundReason;
   readonly livemode: boolean;
   readonly updatedAt: string;

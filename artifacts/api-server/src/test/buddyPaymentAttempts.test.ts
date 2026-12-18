@@ -188,20 +188,21 @@ describe("one attempt", () => {
 
   it("refused while the bank was checking: the provider repeats that refusal, and the attempt is ended all the same", async () => {
     const p = await failedAtTheBank();
-    // The first request met a payment being processed. Its refusal is what the key answers from then on.
+    // A request met a payment being processed. Its refusal is what its key answers from then on, so no key is used twice.
     const real = deps.provider, keys: string[] = [];
     const busy: PaymentProvider = { ...real, cancelPaymentIntent: async (req) => {
       keys.push(req.idempotencyKey);
-      return req.idempotencyKey === `${p.idempotencyKey}:cancel`
+      return keys.length < 4 || keys.indexOf(req.idempotencyKey) < 3
         ? { status: "failed", provider: "fake", reason: "illegal_state", retriable: false, detail: "replayed" } as Awaited<ReturnType<PaymentProvider["cancelPaymentIntent"]>>
         : real.cancelPaymentIntent(req);
     } };
     deps = { ...deps, provider: busy };
+    for (const r of [await ask(), await ask(), await ask()]) { assert.notEqual(r.body["canceled"], true); saysNothingIsCancelled(r); }
     const r = await ask();
     assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
     assert.equal(await atProvider(p), "canceled");
-    assert.equal(keys.length, 2);
-    assert.notEqual(keys[0], keys[1]);
+    assert.equal(new Set(keys).size, keys.length);
+    assert.ok(!keys.includes(`${p.idempotencyKey}:cancel`), "nor the one that an older server may have used");
   });
 
   it("being set up, with no answer recorded: it is not called cancelled, and not called untaken", async () => {

@@ -200,7 +200,7 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     await w.deliver(next);
     assert.equal(await send(next, id), "payments_changed");
     const after = await records();
-    assert.deepEqual([after.processor.balances.paidOut, after.payments[0].refunded, after.payouts[0].state], [{}, 1100, "planned"]);
+    assert.deepEqual([after.processor.balances.paidOut, after.payments[0].refunded, after.payouts[0].state], [{}, 1100, "carried_forward"]);
     w.evidence("A3-refund-worker-died", { afterDeath: dead, refundAnswer: answer, after });
   });
 

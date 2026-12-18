@@ -30,7 +30,7 @@
  * profile id (#598 refuses a profile id in any ledger text column).
  */
 import type { BookingPaymentRecord, MonthlyPayoutRecord } from "./model.js";
-import { refundFeeMinor, share } from "./lossShare.js";
+import { refundFeeInAllMinor, refundFeeMinor, share } from "./lossShare.js";
 
 export type LedgerAccount = "user_receivable" | "processor_clearing" | "user_payable" | "platform_revenue" | "tax_withheld";
 export type LedgerReason = "principal" | "tip" | "platform_fee" | "processor_fee" | "tax" | "refund" | "chargeback" | "payout" | "payout_return" | "adjustment";
@@ -87,8 +87,8 @@ export interface PaymentLedgerPort {
   post(posting: LedgerPosting): Promise<LedgerPostResult>;
   /** The same posting, made ready and not booked. A port that cannot leaves it out, and a payment that owes a posting is then not written. */
   prepare?(posting: LedgerPosting): Promise<{ readonly ok: true; readonly posting: PreparedPosting } | LedgerRefusal>;
-  /** Whether a transaction is booked under this key and has not been reversed. A port that cannot say leaves it out, and its callers stop. */
-  booked?(key: string): Promise<{ readonly ok: true; readonly value: boolean } | { readonly ok: false }>;
+  /** Whether a transaction is booked under this key, under which provider reference, and not reversed. A port that cannot say leaves it out, and its callers stop. */
+  booked?(key: string): Promise<{ readonly ok: true; readonly value: boolean; readonly externalRef?: string | null } | { readonly ok: false }>;
 }
 
 /**
@@ -192,10 +192,11 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
   /** What refunds and losses have moved in all, as the journal has it at these counters (+ debit). */
   const moved = (c: CaptureCounters) => {
     const lost = (c.lostMinor ?? 0) > 0, adjustment = c.lossAdjustmentMinor ?? 0;
-    const forRefunds = refundFeeMinor({ ...c, approvedFeeMinor: approved });
+    const forRefunds = refundFeeMinor({ ...c, approvedFeeMinor: approved }), ordinary = refundFeeMinor({ ...c, approvedFeeMinor: null });
     // Tax goes back only with a refund. A fee returned for anything else is Portava's own loss. One unit is the provider's
-    // rounding, and a refund asked for after a reviewed one returns the ordinary proportion.
-    const taxedFee = Math.min(c.feeRefundedMinor, lost || c.refundedMinor <= 0 ? forRefunds : Math.max(forRefunds, refundFeeMinor({ ...c, approvedFeeMinor: null })) + 1);
+    // rounding, and a refund asked for after a reviewed one returns the ordinary proportion. A loss does not take that back.
+    const most = !lost ? Math.max(forRefunds, ordinary) + 1 : Math.min(Math.max(forRefunds, ordinary), refundFeeInAllMinor({ ...c, approvedFeeMinor: approved, reviewedRefundMinor: credit?.refundMinor ?? null }));
+    const taxedFee = Math.min(c.feeRefundedMinor, c.refundedMinor <= 0 ? forRefunds : most);
     const tax = refundedTax(taxedFee);
     return { payable: c.refundedMinor - c.feeRefundedMinor - adjustment, revenue: c.feeRefundedMinor + adjustment - tax, tax };
   };

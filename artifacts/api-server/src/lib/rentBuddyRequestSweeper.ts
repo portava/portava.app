@@ -696,7 +696,7 @@ export async function reconcileRescueFinance(
       actorUserId: claim.data.traveler,
       actorIsAdmin: true,
       trigger: "service_unavailable",
-      requestKey: "rab-rescue/" + claim.data.offerId,
+      requestKey: "rab-rescue/" + claim.data.offerId, worker: true,
     });
     // Finance persists its request before contacting the provider. The next claim
     // reads that record and the reconciled payment, including an owed cancellation.

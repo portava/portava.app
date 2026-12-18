@@ -133,7 +133,7 @@ export const RETRYABLE_PAYMENT_STATES: readonly BookingPaymentState[] = ["failed
 
 export interface BookingPaymentRecord {
   /** Immutable Finance decision linked to this original charge. */
-  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number };
+  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number; /** What it decided to refund. */ refundMinor?: number };
   readonly id: string;
   readonly bookingId: string;
   readonly attemptNo: number;
@@ -202,6 +202,8 @@ export interface RefundRecord {
   readonly firstSentAt?: string | null;
   /** Finance's decision that this failed refund is not asked for again (4393). Only that decision writes it. */
   readonly notRepeatedBy?: string | null;
+  /** How much of it was still owed when Finance gave it up. What it had besides was covered by money returned by hand. */
+  readonly givenUpMinor?: number | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -352,6 +354,8 @@ export interface BookingPaymentStore {
 
   releasedPayoutCredits(): Promise<Read<readonly Pick<MonthlyPayoutRecord, "recipientPartyId" | "recipientRef" | "provider" | "currency">[]>>;
   payoutBalance(party: string, currency: string, exclude: string | null): Promise<Read<number>>;
+  /** The provider's own signed event says that this payout left. If it is recorded as closed it needs proof from then on (4394). */
+  payoutReported(payoutId: string): Promise<Write>;
   insertPayout(rec: MonthlyPayoutRecord): Promise<Write>;
   getPayout(id: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByRef(provider: string, payoutRef: string): Promise<Read<MonthlyPayoutRecord | null>>;

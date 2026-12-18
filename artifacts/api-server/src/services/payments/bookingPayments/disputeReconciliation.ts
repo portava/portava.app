@@ -22,8 +22,8 @@ import { factsOf, heldDispute, parseDisputeEvidence, projectDisputeEvidence, set
 import { readFail, readOk, type BookingPaymentRecord, type Read } from "./model.js";
 import { lossShareOf, planChange, preparePostings } from "./paymentWrite.js";
 import { admitOperator, financeRead, isFinanceOperator } from "./refundReconciliation.js";
-import { PAYMENT_WITH_REVIEW_COLUMNS, heldRow, settledDispute, toPayment } from "./supabaseStore.js";
-import { applyDispute, applyIntent, bookIntent } from "./webhookProcessor.js";
+import { PAYMENT_WITH_REVIEW_COLUMNS, heldRow, paymentRow, settledDispute, toPayment, withReviewedRefund } from "./supabaseStore.js";
+import { applyDispute, applyIntent, balanceTooLow, bookIntent } from "./webhookProcessor.js";
 
 type Answer = Record<string, unknown>;
 
@@ -52,7 +52,8 @@ export function supabaseDisputeFinance(sc: any): DisputeFinance {
       if (!r.ok || !r.value) return r as Read<null>;
       const held = await financeRead(sc.from("rent_buddy_booking_payments").select("disputes, updated_at").eq("id", paymentId).maybeSingle(), (v) => v as Answer | null);
       const disputes = held.ok && held.value?.["updated_at"] === r.value["updated_at"] ? parseDisputeEvidence(held.value?.["disputes"]) : null;
-      return disputes ? readOk({ payment: toPayment(r.value), disputes }) : readFail("the payment's disputes could not be read");
+      const payment = await withReviewedRefund(sc, readOk(toPayment(r.value)));
+      return disputes && payment.ok && payment.value ? readOk({ payment: payment.value, disputes }) : readFail("the payment's disputes could not be read");
     },
     settleDispute: (d) => financeRead(sc.rpc("rab_settle_dispute", {
       p_operator: d.operatorUserId, p_payment: d.payment.id, p_dispute: d.disputeRef, p_reason: d.reason, p_held: heldRow(d.payment), p_evidence: d.evidence,
@@ -81,6 +82,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
   evidence_does_not_match: [409, "What the provider answered does not match this payment. Nothing was changed."],
   amount_differs: [409, "The amount is not the one on record. Nothing was changed."],
   exceeds_charge: [409, "The provider's amount is more than this charge has left. Nothing was changed."],
+  state_unexplained: [409, "The provider has closed this dispute, and no dispute explains why this charge is still held here. Nothing was settled."],
   balance_too_low: [409, "The Buddy's account in the journal cannot take this, so nothing was changed. Compare the two first."],
   share_differs: [409, "The share worked out for this loss is not the one the database works out. Nothing was changed."],
   journal_differs: [409, "The journal does not agree with this, so nothing was changed. Compare the two first."],
@@ -136,17 +138,25 @@ export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFina
     // The charge's own money first: who bears a loss depends on what was captured and refunded. No fee goes back here: the
     // provider may have just said that there was no loss.
     const booked = await bookIntent(deps, intent, checkedAt);
-    if (booked !== "applied" && booked !== "stale") return refusal(503, "degraded_unavailable", "This payment could not be brought up to date. Nothing was settled.");
+    // The account may be too low to book them, and this very dispute may be why: they are then booked with the settlement.
+    const together = balanceTooLow(booked);
+    if (!together && booked !== "applied" && booked !== "stale") return refusal(503, "degraded_unavailable", "This payment could not be brought up to date. Nothing was settled.");
     if (!heldDispute(found.value.disputes, req.disputeRef)?.reconcile) {
+      if (together) return refused({ refused: "balance_too_low" })!;
       const taken = await applyDispute(deps, dispute);
       if (taken !== "applied" && taken !== "stale") return refusal(503, "degraded_unavailable", "The dispute could not be recorded now. Run this again.");
     }
     const held = await finance.load(req.paymentId);
     if (!held.ok || !held.value) return unreadable;
     const { payment, disputes } = held.value;
+    if (together && payment.updatedAt !== found.value.payment.updatedAt) {
+      if (attempt < 2) continue; // something was booked since the provider was read: these figures may be older than it
+      return refused({ refused: "payment_changed" })!;
+    }
     const entry = heldDispute(disputes, req.disputeRef);
     const answer = { paymentId: payment.id, disputeRef: req.disputeRef, outcome: dispute.state, state: payment.state, decisionId: null as unknown, feeGivenUpMinor: 0 as unknown, writeOffTakenBackMinor: 0 as unknown };
     if (entry && !entry.reconcile) {
+      if ((payment.state === "disputed" || payment.state === "reversed") && settledState(payment, disputes) !== payment.state) return refused({ refused: "state_unexplained", state: payment.state })!;
       // Settled, now by the provider's word alone or before by a decision: that one is named again.
       const decided = await finance.decision(payment.id, req.disputeRef);
       if (!decided.ok) return unreadable;
@@ -159,16 +169,23 @@ export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFina
       state: said.state, amountMinor: said.amountMinor, requestIds, checkedAt,
     };
     const after = settledEvidence(disputes, req.disputeRef, said);
-    const change = planChange(payment, disputes, after, payment, checkedAt);
+    const counted = {
+      amountCapturedMinor: intent.amountCapturedMinor, amountRefundedMinor: intent.amountRefundedMinor, platformFeeCollectedMinor: intent.platformFeeCollectedMinor,
+      platformFeeRefundedMinor: intent.platformFeeRefundedMinor, settlement: intent.settlement ?? payment.settlement,
+    };
+    const next = together ? counted : payment, carried = together ? paymentRow({ ...counted, intentState: intent.state, lastSnapshot: intent }) : {};
+    const change = planChange(payment, disputes, after, next, checkedAt);
     const changes = entry?.accepted?.state === "lost" && (said.state === "won" || said.amountMinor !== entry.accepted.amountMinor);
-    const given = changes ? Math.max(0, payment.platformFeeRefundedMinor - lossShareOf(payment, payment, after).feeTargetMinor) : 0;
+    // What went back for nothing now, without what an earlier decision had given up already.
+    const tooMuch = (evidence: DisputeEvidence): number => Math.max(0, next.platformFeeRefundedMinor - lossShareOf(payment, next, evidence).feeTargetMinor);
+    const given = changes ? Math.max(0, tooMuch(after) - tooMuch(disputes)) : 0;
     const closed = said.state === "won" || said.state === "lost";
     if (closed && given !== accepted) return refused({ refused: "fee_given_up", feeGivenUpMinor: given, currency: payment.amount.currency })!;
     const prepared = await preparePostings(deps, change.postings);
     if (!prepared.ok) return refusal(503, "degraded_unavailable", "The journal could not be reached. Nothing was changed.");
     const settled = await finance.settleDispute({
       operatorUserId: req.operatorUserId, payment, disputeRef: req.disputeRef, reason: admitted.reason, evidence, feeGivenUpMinor: given,
-      row: { state: settledState(payment, after), disputes: projectDisputeEvidence(after), loss_adjustment_minor: change.lossAdjustmentMinor, updated_at: stampAfter(payment.updatedAt, deps.now()) },
+      row: { ...carried, state: settledState({ ...payment, ...next }, after), disputes: projectDisputeEvidence(after), loss_adjustment_minor: change.lossAdjustmentMinor, updated_at: stampAfter(payment.updatedAt, deps.now()) },
       postings: prepared.ready,
     });
     if (!settled.ok) return NOT_WRITTEN[settled.detail] ? refused({ refused: NOT_WRITTEN[settled.detail] })! : NOT_KNOWN;

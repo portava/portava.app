@@ -202,7 +202,8 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.match(await refusedWith(w.db.query("SELECT public.rab_enable_payouts('','no name')")), /^23514/);
     // A dispute that is not settled keeps them off.
     await w.db.query("SET session_replication_role=replica; UPDATE public.rent_buddy_booking_payments SET state='disputed' WHERE id=" + lit(b.payment) + "; SET session_replication_role=origin");
-    assert.match(await refusedWith(enable()), /^RB409 Buddy disputes are not settled: disputed_unexplained=1/);
+    assert.match(await refusedWith(enable()), /^RB409 Payouts stay off: nobody has settled 1 of the records/);
+    assert.deepEqual((await w.all<Json>("SELECT record, state, finding FROM public.rab_payout_findings()")), [{ record: b.payment, state: "disputed", finding: "disputed_unexplained" }]);
     await w.db.query("SET session_replication_role=replica; UPDATE public.rent_buddy_booking_payments SET state='succeeded' WHERE id=" + lit(b.payment) + "; SET session_replication_role=origin");
     // So does a payout that may have been sent.
     await w.db.query("UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded' WHERE id=$1", [payout]);
@@ -1094,15 +1095,15 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
       ["failed for no reason", "state='failed'", CLOSED],
       ["failed, with a reference", "state='failed', failure_code='provider_error', payout_ref='po_1'", CLOSED],
       ["another amount", "state='requested', failure_code=NULL, payout_ref='po_1', amount_minor=1", CLOSED],
-      ["another account", "failure_code=NULL, recipient_ref='acct_other'", CLOSED],
-      ["another key", "failure_code=NULL, idempotency_key='another'", CLOSED],
+      ["another account", "state='requested', failure_code=NULL, payout_ref='po_1', recipient_ref='acct_other'", CLOSED],
+      ["another key", "state='requested', failure_code=NULL, payout_ref='po_1', idempotency_key='another'", CLOSED],
       ["paid at once, whatever the report", paid("po_1"), CLOSED],
       ["said to be proven", "proof_needed='closed_without_reference'", "23514 only the provider's records prove a payout"],
     ];
     for (const [what, change, why] of refusals) assert.equal(await set(change, o.planned), why, what);
     assert.equal(await set("state='planned', release_reason='review finished'", o.held), CLOSED, "released");
-    for (const [what, change, state] of [["the payout", "state='requested', failure_code=NULL, payout_ref='po_1'", "requested"], ["a refusal", "state='failed', failure_code='provider_error'", "failed"],
-      ["nothing was sent", "failure_code=NULL", "planned"]] as const) assert.equal(await set(change, o.planned), state, what);
+    for (const [what, change, state] of [["the payout", "state='requested', failure_code=NULL, payout_ref='po_1'", "requested"], ["a refusal", "state='failed', failure_code='provider_error'", "failed"]] as const) assert.equal(await set(change, o.planned), state, what);
+    assert.equal(await set("failure_code=NULL", o.planned), FENCE, "nothing was sent, says a server that did not write the mark");
     assert.equal(await set("state='requested', failure_code=NULL, payout_ref='po_1'", o.held), "requested", "a held one hears it too");
 
     const sent = await o.insert({ recipient_party_id: o.buddy, period: "2026-09", state: "requested", payout_ref: "po_1" });
@@ -1119,7 +1120,16 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     // The server on main sends, and only then closes what it was refused. It may have sent it before, and lost that answer.
     const fresh = await o.insert({ recipient_party_id: o.buddy, period: "2026-08" });
     const closes = "UPDATE public.rent_buddy_monthly_payouts SET state='failed', failure_code='provider_error' WHERE id=$1 RETURNING proof_needed";
-    assert.deepEqual([await o.asApi(closes, [fresh]), await o.asApi(closes, [o.planned])], ["closed_without_reference", null], "release's worker closes one only from its own mark");
+    assert.deepEqual([await o.asApi(closes, [fresh]), await o.asApi(closes, [o.planned])], ["closed_without_reference", "closed_without_reference"], "nobody knows when the first request for these was sent");
+
+    // Release's worker marks first. Its refusal is the answer to that request for as long as the provider keeps the answer.
+    const marked = await o.insert({ recipient_party_id: o.buddy, period: "2026-03" });
+    await o.w.db.query("SET session_replication_role=replica; UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded', asked_at=now() WHERE id=" + lit(marked) + "; SET session_replication_role=origin");
+    assert.equal(await o.asApi("UPDATE public.rent_buddy_monthly_payouts SET asked_at=now()+interval '1 day', updated_at=now(), state='held', hold_reason='x', held_at=now() WHERE id=$1", [marked]), CLOSED);
+    assert.equal(await set("failure_code=NULL, recipient_ref='acct_other'", marked), CLOSED, "not sent after all, and to another account");
+    assert.deepEqual([await o.asApi(closes, [marked]), await set("failure_code=NULL", marked)], [null, "planned"], "refused at once, or not sent after all");
+    await o.w.db.query("UPDATE public.rent_buddy_monthly_payouts SET asked_at=now()-interval '23 hours' WHERE id=$1", [marked]);
+    assert.equal(await o.asApi(closes, [marked]), "closed_without_reference", "a refusal a day later is one to a second request");
   });
 
   it("payouts are not turned on while PR 827's backfill is being written: what it marks is counted", async () => {
@@ -1175,7 +1185,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     const guard = () => w.one<string>("SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_dispatch_guard()'::regprocedure");
     const used = await shape();
     assert.equal(await back(), "allowed");
-    const gone = await shape(), ours = /rab_payout_(switch|reconciliations|findings|api_guard)|rab_payouts_enabled|rab_(enable|disable)_payouts|rab_reconcile_payout|zz_rab_payout_clock_fence|^f rab_dispatch_guard| proof_needed /;
+    const gone = await shape(), ours = /rab_payout_(switch|reconciliations|findings|api_guard)|rab_payouts_enabled|rab_(enable|disable)_payouts|rab_reconcile_payout|zz_rab_payout_clock_fence|^f rab_dispatch_guard| proof_needed | asked_at |^f rab_payout_reported/;
     assert.deepEqual(gone.filter((l) => !/^f rab_dispatch_guard/.test(l)), used.filter((l) => !ours.test(l)));
     assert.equal(await guard(), GUARD_4386);
     await w.db.query(MIGRATION);

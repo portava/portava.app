@@ -281,7 +281,7 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     assert.equal((await back(b, 400, "first")).httpStatus, 202);
     await deliver();
     sim.control.loseReplyTo("/v1/refunds");
-    await back(b, 4000, "rest");
+    await requestBookingRefund(deps, { bookingId: b.booking, actorUserId: w.id.admin, actorIsAdmin: true, trigger: "safety_issue_upheld" });
     const open = (await refunds(b)).find((r) => r["state"] === "pending")!;
     assert.equal(open["amount"], null, "premise: asked for as everything left");
     const answer = await settle(open["id"]);
@@ -293,7 +293,6 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     const b = await unsent("by_hand");
     await aged(b.refund, 48);
     const other = sim.control.refundByHand(b.intent, 500);
-    assert.equal((await settle(b.refund)).body["why"], "unexplained_refund");
     assert.equal((await settle(b.refund, { reference: other })).body["error"], "amount_differs");
     const same = sim.control.refundByHand(b.intent, 1100);
     assert.equal((await settle(b.refund)).body["why"], "unexplained_refund", "never taken for ours unasked");
@@ -610,8 +609,8 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
       assert.notDeepEqual(rescue(gone), rescue(before_));
       const body = (f: string) => { const x = readFileSync(f, "utf8"), at = x.indexOf("CREATE OR REPLACE FUNCTION public.rab_rescue_finance_state"); return x.slice(at, x.indexOf("$$;", at)); };
       assert.equal(body(ROLLBACK), body(BEFORE));
-      const ours = /rab_rescue_finance_state|rab_finance_(operator|record)|rab_refund_(reconciliations|in_flight|success_guard)|rab_reconcile_refund|rbprf_success_guard/;
-      assert.equal(gone.split("\n").filter((line) => !line.startsWith("f rab_rescue_finance_state")).join("\n"), before_.split("\n").filter((line) => !ours.test(line)).join("\n"));
+      const ours = /rab_rescue_finance_state|^f rab_check_replacement_finance|rab_finance_(operator|record)|rab_refund_(reconciliations|in_flight|success_guard)|rab_reconcile_refund|rbprf_success_guard/;
+      assert.equal(gone.split("\n").filter((line) => !/^f rab_(rescue_finance_state|check_replacement_finance)/.test(line)).join("\n"), before_.split("\n").filter((line) => !ours.test(line)).join("\n"));
       assert.ok(gone.length < before_.length);
       await c.query(readFileSync(MIGRATION, "utf8"));
       assert.equal(await shape(c), before_);

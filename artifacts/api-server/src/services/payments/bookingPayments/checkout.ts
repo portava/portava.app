@@ -33,7 +33,7 @@ import {
   intentHandle,
   selectChargeModel,
   type CreatePaymentIntentRequest,
-  type PaymentIntentSnapshot,
+  type PaymentIntentSnapshot, type PaymentIntentState,
   type PaymentResult,
 } from "../PaymentProvider.js";
 import { quoteBookingCharge, type BookingQuote } from "./bookingQuote.js";
@@ -190,7 +190,7 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
   // before creating another intent or handing an existing intent to the payer.
   const captured = payments.find((p) => p.amountCapturedMinor > 0);
   if (captured) return awaitingReconciliation(captured.id);
-  if (!payableNow(booking)) return refusal(409, "booking_not_payable", "This booking can't be paid for in its current state."); if (booking.paymentMode !== "full_in_app") return NOT_IN_APP(); const owed = await settleOwedCancels(deps, payments); if (owed) return owed; // Step 5(b): an earlier declined intent is closed first
+  if (!payableNow(booking)) { await settleOwedCancels(deps, payments); return refusal(409, "booking_not_payable", "This booking can't be paid for in its current state."); } if (booking.paymentMode !== "full_in_app") return NOT_IN_APP(); const owed = await settleOwedCancels(deps, payments); if (owed) return owed; // Step 5(b): an earlier declined intent is closed first
 
   const parties = await deps.bookingParties(booking);
   if (!parties.allowed) return refusal(parties.httpStatus, parties.code, parties.message, { side: parties.side });
@@ -346,7 +346,8 @@ async function answerIntent(
     if (!write.ok) return READ_FAILED();
     return refusal(402, "payment_declined", "Your payment was declined. No charge was made.", { paymentId: record.id });
   }
-  if (r.retriable) return awaitingReconciliation(record.id);
+  // A refused question about an intent that exists says nothing about its money.
+  if (r.retriable || record.intentRef) return awaitingReconciliation(record.id);
   const write = await deps.store.updatePaymentIfUnchanged(record.id, record, {
     state: "failed", failureReason: `${r.status}:${r.reason}`, updatedAt: now,
   });
@@ -414,17 +415,23 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
     return declineOutcome(open.id, cancelled);
   }
   if (r.retriable) return awaitingReconciliation(open.id);
+  // Refused, and an earlier press may have gone through with its answer lost: only the intent says that nothing was charged.
+  const intent = await deps.provider.getPaymentIntent(intentHandle({ intentRef: open.intentRef, chargeModel: open.chargeModel, recipientRef: open.recipientRef }));
+  if (intent.status !== "ok" || intent.value.amountCapturedMinor > 0 || !UNPAID_INTENT.includes(intent.value.state)) return awaitingReconciliation(open.id);
   return r.status === "unavailable"
     ? refusal(503, "payments_unavailable", "Payments are not available right now. No charge was made.", { reason: r.reason })
     : refusal(422, "payment_failed", "The payment could not be confirmed. No charge was made.", { reason: r.reason });
 }
 
+/** The intent waits for the payer: nothing was charged, and nothing is under way. */
+const UNPAID_INTENT: readonly PaymentIntentState[] = ["requires_payment_method", "requires_confirmation", "requires_action"];
+
 // ── Step 5(b): a declined attempt's intent is cancelled through the contract ──
 // A declined confirmation leaves the provider's intent open
 // (requires_payment_method), so the payer's card form could still complete it
 // later against an attempt this slice has marked failed. It is cancelled here,
-// reason "abandoned", under a key derived from the ATTEMPT (`<key>:cancel`), so
-// a retry is the same request. A cancel that does not go through is recorded
+// reason "abandoned", under a new key each time (openAttempts.ts). A cancel that
+// does not go through is recorded
 // on the row (provider_cancel_owed, 3931) and retried by the next checkout for
 // the booking, which opens no new intent while one is still owed: at most one
 // open intent per booking.

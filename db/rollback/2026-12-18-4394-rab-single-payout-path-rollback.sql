@@ -45,7 +45,7 @@ BEGIN
  RETURN NEW;
 END $$;
 DROP FUNCTION public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb),public.zz_rab_payout_clock_fence(),
- public.rab_payout_api_guard(),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),public.rab_payout_findings(),public.rab_payouts_enabled();
+ public.rab_payout_api_guard(),public.rab_payout_reported(uuid),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),public.rab_payout_findings(),public.rab_payouts_enabled();
 DROP TABLE public.rab_payout_reconciliations,public.rab_payout_switch;
-ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN proof_needed;
+ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN proof_needed,DROP COLUMN asked_at;
 COMMIT;

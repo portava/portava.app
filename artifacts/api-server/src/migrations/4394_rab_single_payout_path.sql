@@ -43,7 +43,9 @@
 -- WHAT IT CANNOT DO. The server on main sends without writing here first. Stop
 -- those servers, and replace the provider's key, before this is applied and again
 -- before payouts are enabled. When one of them closes a payout, that payout needs
--- proof. When one of them only sends, nothing here shows it: compare each account.
+-- proof, unless it was marked less than 23 hours ago: the provider then still has the
+-- first answer and repeats it. When one of them only sends, nothing here shows it until
+-- the provider's event arrives: compare each account.
 --
 -- DEPLOY ORDER. Apply before the worker that calls it. From then on every worker
 -- that writes first, an older one too, is refused and so sends nothing, until
@@ -67,9 +69,12 @@ BEGIN
 END $pre$;
 
 ALTER TABLE public.rent_buddy_monthly_payouts ADD COLUMN proof_needed text
- CONSTRAINT rbmp_proof_needed CHECK(proof_needed IN ('closed_without_reference','closed_on_a_statement'));
+ CONSTRAINT rbmp_proof_needed CHECK(proof_needed IN ('closed_without_reference','closed_on_a_statement','reported_after_it_was_closed')),
+ ADD COLUMN asked_at timestamptz;
 COMMENT ON COLUMN public.rent_buddy_monthly_payouts.proof_needed IS
  '4394: this payout was closed and nobody proved how it ended. Only what the provider says clears it. Until then its Buddy gets no other payout.';
+COMMENT ON COLUMN public.rent_buddy_monthly_payouts.asked_at IS
+ '4394: when a worker marked this payout as about to be sent, while the mark stands. Null for a mark that no worker wrote: nobody knows when that one was first sent.';
 
 -- ── The path of PR 827 ───────────────────────────────────────────────────────
 -- Its clock is read through to_jsonb, so this works whether or not the column is
@@ -127,8 +132,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
  SELECT coalesce((SELECT s.enabled FROM public.rab_payout_switch s ORDER BY s.id DESC LIMIT 1),false)
 $$;
 
--- Every payout that may have left and that nobody has settled, and every charge (4393) whose share of a loss or whose books
--- are not what its row says, so that a payout with it could be too much. One that the owner set aside is still listed.
+-- Every payout that may have left and that nobody has settled, every charge (4393) whose share of a loss or whose books are
+-- not what its row says, so that a payout with it could be too much, and every charge with an unsettled dispute (4344's
+-- findings). One that the owner set aside is still listed.
 CREATE FUNCTION public.rab_payout_findings() RETURNS TABLE(record uuid,state text,finding text,since timestamptz)
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
  SELECT p.id,p.state,coalesce(p.proof_needed,'payout_outcome_unknown'),p.updated_at FROM public.rent_buddy_monthly_payouts p
@@ -136,6 +142,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
     AND (p.failure_code='no_answer_recorded' OR to_jsonb(p)->>'first_dispatch_attempted_at' IS NOT NULL)
  UNION ALL SELECT c.id,c.state::text,f.finding,c.updated_at FROM public.rab_loss_findings() f JOIN public.rent_buddy_booking_payments c ON c.id=f.record
   WHERE f.finding IN ('loss_share_not_booked','journal_differs_from_payment')
+ UNION ALL SELECT d.payment_id,coalesce(c.state::text,'no_such_payment'),d.finding,c.updated_at FROM public.rab_dispute_findings() d LEFT JOIN public.rent_buddy_booking_payments c ON c.id=d.payment_id
  ORDER BY 4,1,3
 $$;
 
@@ -143,8 +150,8 @@ $$;
 -- once a call has returned, every later mark sees it.
 --
 -- `p_set_aside` names the records that the owner leaves unsettled. A payout stays blocked, by its mark or by the proof it
--- needs. A charge is blocked by nothing but the journal, which no payout may exceed. This call is the record of who decided
--- that. It must name them all, and nothing else.
+-- needs. What a disputed charge holds stays held (4393). Any other charge is blocked by nothing but the journal, which no
+-- payout may exceed. This call is the record of who decided that. It must name them all, and nothing else.
 CREATE FUNCTION public.rab_enable_payouts(p_by text,p_reason text,p_set_aside uuid[] DEFAULT '{}') RETURNS boolean
 LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 DECLARE open_ bigint; named bigint;
@@ -153,7 +160,6 @@ BEGIN
  LOCK TABLE public.rent_buddy_monthly_payouts IN SHARE MODE;
  PERFORM pg_advisory_xact_lock(hashtextextended('rab_payout_switch',0));
  IF public.rab_payouts_enabled() THEN RETURN false; END IF;
- PERFORM public.rab_require_settled_disputes();
  SELECT count(DISTINCT f.record) FILTER(WHERE f.record=ANY(p_set_aside)),count(DISTINCT f.record) FILTER(WHERE f.record=ANY(p_set_aside) IS NOT TRUE)
   INTO named,open_ FROM public.rab_payout_findings() f;
  IF named IS DISTINCT FROM cardinality(p_set_aside) THEN
@@ -246,7 +252,7 @@ BEGIN
  IF current_user<>'service_role' THEN RETURN NEW; END IF;
  IF TG_OP='INSERT' THEN
   IF NEW.state NOT IN ('planned','carried_forward') OR NEW.payout_ref IS NOT NULL OR NEW.failure_code IS NOT NULL
-     OR NEW.resolution IS NOT NULL OR NEW.proof_needed IS NOT NULL
+     OR NEW.resolution IS NOT NULL OR NEW.proof_needed IS NOT NULL OR NEW.asked_at IS NOT NULL
     THEN RAISE EXCEPTION 'a new payout is a plan and nothing else' USING ERRCODE='23514'; END IF;
   RETURN NEW;
  END IF;
@@ -255,7 +261,8 @@ BEGIN
    THEN RAISE EXCEPTION 'a payout is paid only on the provider''s own report of it' USING ERRCODE='23514'; END IF;
  IF OLD.state IN ('planned','held') AND OLD.payout_ref IS NULL AND OLD.failure_code='no_answer_recorded' THEN
   -- A worker from before 4386, or PR 827's, is about to ask again. The provider may have forgotten the key and pay twice.
-  IF OLD.state='planned' AND NEW.state='planned' AND NEW.payout_ref IS NULL AND NEW.failure_code='no_answer_recorded'
+  -- And only the worker that wrote a mark knows that it sent nothing: one that no worker wrote does not come off.
+  IF OLD.state='planned' AND NEW.state='planned' AND NEW.payout_ref IS NULL AND (NEW.failure_code='no_answer_recorded' OR NEW.failure_code IS NULL AND OLD.asked_at IS NULL)
     THEN RAISE EXCEPTION 'payout dispatch belongs to the release worker' USING ERRCODE='23514'; END IF;
   -- What may have been sent keeps its terms, and takes only the provider's answer to it: the payout, or a refusal. Or the
   -- worker that marked it knows that it sent nothing, and takes the mark back.
@@ -264,10 +271,15 @@ BEGIN
      OR NOT coalesce(NEW.state='requested' AND NEW.payout_ref IS NOT NULL
        OR OLD.state='planned' AND NEW.payout_ref IS NULL AND (NEW.state='failed' AND NEW.failure_code<>'no_answer_recorded' OR NEW.state='planned' AND NEW.failure_code IS NULL),false)
     THEN RAISE EXCEPTION 'this payout may have been sent: only the answer to it can be recorded' USING ERRCODE='23514'; END IF;
+  -- A refusal is the answer to the first request only while the provider still keeps that answer. Later it is one to a second
+  -- request, and may even say that the first one took the money.
+  IF NEW.state='failed' AND NOT coalesce(clock_timestamp()-OLD.asked_at<interval '23 hours',false) THEN NEW.proof_needed:='closed_without_reference'; END IF;
  ELSIF OLD.state='planned' AND NEW.state='failed' AND NEW.payout_ref IS NULL THEN
   -- Release's worker fails a payout only from its mark. A server older than it does without, and may have sent it before.
   NEW.proof_needed:='closed_without_reference';
  END IF;
+ -- The database says when a worker marked it, and no server.
+ NEW.asked_at:=CASE WHEN NEW.failure_code IS DISTINCT FROM 'no_answer_recorded' THEN NULL WHEN OLD.failure_code IS DISTINCT FROM 'no_answer_recorded' THEN clock_timestamp() ELSE OLD.asked_at END;
  RETURN NEW;
 END $$;
 CREATE TRIGGER rab_payout_api_guard BEFORE INSERT OR UPDATE ON public.rent_buddy_monthly_payouts
@@ -285,6 +297,16 @@ ALTER TABLE public.rent_buddy_monthly_payouts ENABLE TRIGGER rab_dispatch_guard;
 UPDATE public.rent_buddy_monthly_payouts SET proof_needed=CASE WHEN resolution IS NULL THEN 'closed_without_reference' ELSE 'closed_on_a_statement' END
  WHERE resolution IS NOT NULL OR payout_ref IS NULL AND state NOT IN ('planned','held')
    AND (state<>'carried_forward' OR idempotency_key LIKE 'taken-back:%');
+
+-- The provider's own event says that a payout left although it was closed here. Its charges were let go and may be paid again,
+-- so it needs proof, and its Buddy gets no other payout until somebody has read the provider (rab_reconcile_payout). Only the
+-- code that has checked the event's signature calls this. It settles nothing and clears nothing.
+CREATE FUNCTION public.rab_payout_reported(p_payout uuid) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+ WITH u AS (UPDATE public.rent_buddy_monthly_payouts SET proof_needed='reported_after_it_was_closed',updated_at=greatest(clock_timestamp(),updated_at+interval '1 millisecond')
+   WHERE id=p_payout AND proof_needed IS NULL AND state IN ('failed','returned','canceled','carried_forward') RETURNING id)
+ SELECT EXISTS(SELECT FROM u)
+$$;
 
 -- ── An administrator settles a payout ────────────────────────────────────────
 -- Answers {"outcome",…} when the payout now says what the provider says, and {"refused": why} when nothing was changed.
@@ -373,7 +395,7 @@ BEGIN
   VALUES(r.id,result,ref,p_operator,reason_,p_evidence,
     jsonb_strip_nulls(jsonb_build_object('firstDispatchAttemptedAt',to_jsonb(r)->>'first_dispatch_attempted_at','proofNeeded',r.proof_needed,'resolution',r.resolution))
     ||jsonb_build_object('state',r.state,'payoutRef',r.payout_ref,'failureCode',r.failure_code,'updatedAt',r.updated_at)) RETURNING * INTO done;
-  UPDATE public.rent_buddy_monthly_payouts SET state=next_state,payout_ref=ref,proof_needed=NULL,
+  UPDATE public.rent_buddy_monthly_payouts SET state=next_state,payout_ref=ref,proof_needed=NULL,asked_at=NULL,
     failure_code=CASE WHEN result='not_sent' THEN 'not_sent' ELSE p_snapshot->>'failureCode' END,
     last_snapshot=CASE WHEN result='not_sent' THEN last_snapshot ELSE p_snapshot END,
     -- Written once, for the payout whose end nobody could prove. Later decisions are in the record only.
@@ -390,9 +412,9 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.zz_rab_payout_clock_fence(),public.rab_payouts_enabled(),public.rab_payout_findings(),
- public.rab_payout_api_guard(),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),
+ public.rab_payout_api_guard(),public.rab_payout_reported(uuid),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),
  public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.rab_payouts_enabled(),public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.rab_payouts_enabled(),public.rab_payout_reported(uuid),public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb) TO service_role;
 
 DO $post$
 DECLARE api text; t text; f text;
@@ -415,7 +437,7 @@ BEGIN
   FOREACH f IN ARRAY ARRAY['public.rab_enable_payouts(text,text,uuid[])','public.rab_disable_payouts(text,text)','public.rab_payout_findings()'] LOOP
    IF has_function_privilege(api,f,'EXECUTE') THEN RAISE EXCEPTION 'POSTCONDITION FAILED (4394): % can call %.',api,f; END IF;
   END LOOP;
-  IF api<>'service_role' AND (has_function_privilege(api,'public.rab_payouts_enabled()','EXECUTE')
+  IF api<>'service_role' AND (has_function_privilege(api,'public.rab_payouts_enabled()','EXECUTE') OR has_function_privilege(api,'public.rab_payout_reported(uuid)','EXECUTE')
     OR has_function_privilege(api,'public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb)','EXECUTE'))
     THEN RAISE EXCEPTION 'POSTCONDITION FAILED (4394): % can settle a payout.',api; END IF;
  END LOOP;

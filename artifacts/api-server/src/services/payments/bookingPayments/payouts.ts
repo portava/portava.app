@@ -149,14 +149,17 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
 
 /**
  * Why a refund of this charge keeps it out of payouts, or null. `refund_pending`: its own total does not show one yet that
- * was asked for, is on its way, or is confirmed and not booked. `refund_failed`: one failed at the bank, so its money is
+ * was asked for, is on its way, or is confirmed and not booked. Money that went back by hand can make up for one of ours in
+ * that total, so the total that the provider stated beside the refund counts as well, until the charge is read later than
+ * that. `refund_failed`: one failed at the bank, so its money is
  * back with the Buddy and still owed to the traveller, or the provider still counts it as returned. Only somebody can end
  * that: by asking for the refund again, or by a Finance decision not to.
  */
 function refundHold(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): "refund_pending" | "refund_failed" | null {
   if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return "refund_pending";
   const confirmed = refunds.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
-  if (confirmed > p.amountRefundedMinor) return "refund_pending";
+  const read = Date.parse(p.lastSnapshot?.updatedAt ?? "");
+  if (confirmed > p.amountRefundedMinor || refunds.some((r) => r.state === "succeeded" && (r.lastSnapshot?.chargeRefundedMinor ?? 0) > p.amountRefundedMinor && !(read > Date.parse(r.lastSnapshot!.updatedAt)))) return "refund_pending";
   return refundOwedMinor(p, refunds) > 0 || failedStillCounted(p, refunds) ? "refund_failed" : null;
 }
 
@@ -443,10 +446,10 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       continue;
     }
     if (checked === "payments_changed") {
-      // It holds other charges than it lists, so no run can ever send it: the plan is taken back, and they are let go. One
-      // that holds nothing stays, and so does one whose own charge was refunded or disputed, for Finance to look at.
-      const tied = await deps.store.listPaymentsForPayout(id), listed = payout.bookingPaymentIds;
-      if (tied.ok && tied.value.length > 0 && (tied.value.length !== listed.length || tied.value.some((p) => !listed.includes(p.id)))) {
+      // It holds other charges than it lists, or one was refunded since, so no run can ever send it as it was planned: the
+      // plan is taken back, and the next one takes what is left of them. One that holds nothing stays, for Finance to look at.
+      const tied = await deps.store.listPaymentsForPayout(id);
+      if (tied.ok && tied.value.length > 0) {
         const plan = await settlePlan(deps, id);
         results.push({ payoutId: id, result: checked, ...(plan === "unsettled" && { unresolved: "payout_not_settled" }) });
         continue;

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Ask the API to settle an unconfirmed refund from the provider's own records. It never sends a refund.
+// Ask the API to settle an unconfirmed refund from the provider's own records. It never sends a refund. Portava's part of the fee
+// may go back with one that was made by hand.
 const [id, ...args] = process.argv.slice(2);
 const { RAB_API_URL, RAB_ADMIN_TOKEN } = process.env;
 function usage() {
@@ -35,6 +36,6 @@ fetch(url, {
   // Settled means a final answer. One the provider has not finished is recorded, and stays blocked.
   if (outcome === "pending") { console.error("The provider has not finished this refund. It stays blocked. Run this again later."); process.exitCode = 1; }
 }).catch(() => {
-  console.error("No confirmation. Nothing was sent to the provider. Run this again to find out.");
+  console.error("No confirmation. Whether anything was recorded, or Portava's part of the fee went back, is not known. No refund was sent. Run this again to find out.");
   process.exitCode = 1;
 });

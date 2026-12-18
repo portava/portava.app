@@ -686,8 +686,8 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     await paid(); // a Buddy for the decision below to be about
     /** Every function of 4393, and whether the API's own role may call it. */
     const functions: Record<string, boolean> = {
-      rab_charge_position: true, rab_payout_position: true, rab_payout_balance: true, rab_payout_credits: true, rab_commit_payment: true, rab_buddy_debt: true, rab_write_off_debt: true, rab_settle_dispute: true, rab_write_off_fare_loss: true,
-      rab_write_payment: false, rab_take_back: false, rab_book_decision: false, rab_portava_account: false, rab_loss_share: false, rab_loss_findings: false, rab_payment_books: false,
+      rab_charge_position: true, rab_payout_position: true, rab_payout_balance: true, rab_payout_credits: true, rab_commit_payment: true, rab_buddy_debt: true, rab_write_off_debt: true, rab_settle_dispute: true, rab_write_off_fare_loss: true, rab_loss_share: true, rab_loss_borne: true,
+      rab_write_payment: false, rab_take_back: false, rab_book_decision: false, rab_portava_account: false, rab_loss_findings: false, rab_payment_books: false, rab_charge_shortfalls: false,
     };
     const found = await all<{ name: string; call: string }>(`SELECT proname AS name, 'SELECT * FROM public.'||proname||'('||coalesce((SELECT string_agg('NULL::'||format_type(t,NULL),',' ORDER BY i) FROM unnest(proargtypes) WITH ORDINALITY q(t,i)),'')||')' AS call
       FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=ANY($1) ORDER BY 1`, [Object.keys(functions)]);
@@ -696,7 +696,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     for (const { name, call } of found) for (const role of ["anon", "authenticated", "service_role"] as const)
       assert.equal((await refusal(role, call))?.message === `permission denied for function ${name}`, !(role === "service_role" && functions[name]), `${role}: ${call}`);
 
-    const insert = `INSERT INTO public.rab_finance_decisions(kind,payment_id,charge_net_minor,party_id,currency,amount_minor,operator_id,reason,evidence,previous) SELECT 'debt_written_off',id,0,recipient_party_id,'USD',1,'${operator}','a synthetic decision','{}','{}' FROM public.rent_buddy_booking_payments LIMIT 1`;
+    const insert = `INSERT INTO public.rab_finance_decisions(kind,payment_id,charge_net_minor,charge_short_minor,losses,party_id,currency,amount_minor,operator_id,reason,evidence,previous) SELECT 'debt_written_off',id,0,0,'{}',recipient_party_id,'USD',1,'${operator}','a synthetic decision','{}','{}' FROM public.rent_buddy_booking_payments LIMIT 1`;
     const changes = ["UPDATE public.rab_finance_decisions SET amount_minor=2", "DELETE FROM public.rab_finance_decisions", "TRUNCATE public.rab_finance_decisions CASCADE"];
     const read = "SELECT 1 FROM public.rab_finance_decisions", share = "UPDATE public.rent_buddy_booking_payments SET loss_adjustment_minor=1";
     for (const role of ["anon", "authenticated", "service_role"] as const) for (const s of [insert, ...changes]) assert.equal(await as(role, s), "42501", `${role}: ${s}`);

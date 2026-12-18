@@ -34,6 +34,8 @@ export interface ChargeFigures {
   readonly providerFeeMinor: number;
   /** The fee a reviewed settlement gives back for the refund; null when none was reviewed. */
   readonly approvedFeeMinor: number | null;
+  /** What that review decided to refund, where it is known. Anything refunded beyond it takes its ordinary part of the fee. */
+  readonly reviewedRefundMinor?: number | null;
   /** Every loss accepted on this charge. */
   readonly lostMinor: number;
 }
@@ -60,8 +62,14 @@ export function refundFeeMinor(f: Pick<ChargeFigures, "capturedMinor" | "refunde
   return f.approvedFeeMinor !== null ? Math.min(f.approvedFeeMinor, f.feeCollectedMinor) : share(f.feeCollectedMinor, f.refundedMinor, f.capturedMinor);
 }
 
+/** The same for every refund of the charge: the approved fee, and the ordinary part of what was refunded beyond the review. */
+export function refundFeeInAllMinor(f: Omit<ChargeFigures, "feeRefundedMinor" | "providerFeeMinor" | "lostMinor">): number {
+  if (f.approvedFeeMinor === null || f.reviewedRefundMinor == null || f.refundedMinor <= 0 || f.refundedMinor >= f.capturedMinor) return refundFeeMinor(f);
+  return Math.min(f.feeCollectedMinor, f.approvedFeeMinor + share(f.feeCollectedMinor, Math.max(0, f.refundedMinor - f.reviewedRefundMinor), f.capturedMinor));
+}
+
 export function lossShare(f: ChargeFigures): LossShare {
-  const refundFee = refundFeeMinor(f);
+  const refundFee = refundFeeInAllMinor(f);
   if (f.lostMinor <= 0) return { buddyMinor: 0, platformMinor: 0, feeTargetMinor: refundFee, adjustmentMinor: 0 };
   const left = Math.max(0, f.capturedMinor - f.refundedMinor);
   const earned = Math.max(0, f.capturedMinor - f.feeCollectedMinor - f.refundedMinor + Math.min(f.feeRefundedMinor, refundFee) - f.providerFeeMinor);

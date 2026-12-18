@@ -199,9 +199,9 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
   };
 
   return Object.freeze({
-    async booked(key: string): Promise<{ ok: true; value: boolean } | { ok: false }> {
+    async booked(key: string): Promise<{ ok: true; value: boolean; externalRef: string | null } | { ok: false }> {
       try {
-        const { data, error } = await sc.from("payment_transactions").select("id").eq("scope", scope).eq("idempotency_key", key).maybeSingle();
+        const { data, error } = await sc.from("payment_transactions").select("id, external_ref").eq("scope", scope).eq("idempotency_key", key).maybeSingle();
         if (error) return { ok: false };
         // A booking somebody has reversed no longer stands, until that reversal is itself reversed. The journal takes one
         // reversal of a transaction, so this is a chain.
@@ -212,7 +212,7 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
           last = next.data?.id;
           if (!last) break;
         }
-        return { ok: true, value: stands };
+        return { ok: true, value: stands, externalRef: data?.external_ref ?? null };
       } catch {
         return { ok: false };
       }

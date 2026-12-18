@@ -5,6 +5,8 @@ Use this for a payout that nobody can say the end of. The owner report in [rab-d
 - `payout_outcome_unknown`: it may have been sent, and no answer was recorded. Nobody sends it again, and its charges stay in it.
 - `payout_closed_without_proof`: an older server closed it without Stripe's reference, or an administrator said how it ended. Its charges may be in another payout by now, so its Buddy gets no other payout until this one is settled.
 
+`closed_without_reference`, `closed_on_a_statement` and `reported_after_it_was_closed` say which kind the second one is. The last means that it was closed as not sent, and Stripe reported it later.
+
 It also works for a payout whose event never came.
 
 Any signed-in administrator can run it. You decide that a payout is settled. You do not decide how. The server reads Stripe, and the database works the outcome out from that reading. There is no option to say that a payout was paid. The command sends nothing to Stripe and cannot pay anybody twice.
@@ -33,7 +35,7 @@ It does not settle a marked payout in the first 23 hours after the mark. A worke
 | `not_sent` | Stripe never had it, and nobody can send it any more. It is canceled, and its charges are free for a later month, under a new key. If it was booked as paid, that is reversed. | 0 |
 | `pending`, `in_transit` | Stripe has it and it is on its way. Its event settles it. Run this again if none comes. | 1 |
 
-A payout that was closed here and that Stripe did pay is recorded as paid. If its charges went into another payout as well, the Buddy then owes them, and the next plans recover that.
+A payout that was closed here and that Stripe did pay is recorded as paid. If its charges went into another payout as well, the Buddy then owes them, and the next plans recover that. The report lists them as `paid_twice`. Finance can write that off with [write-off-debt](finance-disputes.md#write-a-buddys-debt-off).
 
 **Not settled** means that nothing was changed. It exits with 1 and says why:
 
@@ -81,8 +83,9 @@ It also lists charges, because a payout with one of them could be too much:
 
 - `loss_share_not_booked`: Portava's share of a loss is not booked yet. Run [settle-dispute](finance-disputes.md) on that charge's dispute.
 - `journal_differs_from_payment`: the journal does not say the same about a charge as its row. Find out which is right before you go on.
+- every charge whose dispute is not settled, with the reason. [finance-disputes.md](finance-disputes.md) says what to do with each.
 
-Payouts stay off while anything is listed there and while any dispute is not settled. Until then every worker answers `payouts_not_enabled` and sends nothing. `SELECT public.rab_disable_payouts('<who>', '<why>')` turns them off again. A payout already sent is not called back.
+Payouts stay off while anything is listed there. Until then every worker answers `payouts_not_enabled` and sends nothing. `SELECT public.rab_disable_payouts('<who>', '<why>')` turns them off again. A payout already sent is not called back.
 
 Some of these cannot be settled: the account has left the platform, or nobody can explain a payout of the same amount. So that one of them does not stop every Buddy, the owner can set it aside by its id:
 
@@ -90,7 +93,7 @@ Some of these cannot be settled: the account has left the platform, or nobody ca
 SELECT public.rab_enable_payouts('<who decided this>', '<why, and why each of these can wait>', ARRAY['<record>']::uuid[]);
 ```
 
-This settles nothing. It stays listed, and the switch keeps who set it aside and why. A payout stays blocked. A charge does not block its Buddy's payouts, but none of them can be more than the journal owes that Buddy. The call is refused unless it names every record that is still listed, and no other.
+This settles nothing. It stays listed, and the switch keeps who set it aside and why. A payout stays blocked, and so does what a disputed charge holds. Any other charge does not block its Buddy's payouts, but none of them can be more than the journal owes that Buddy. The call is refused unless it names every record that is still listed, and no other.
 
 A worker can also answer, and send nothing:
 

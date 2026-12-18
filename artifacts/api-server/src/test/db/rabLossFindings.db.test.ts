@@ -655,8 +655,8 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const decide = async (kind: string, minor: number) => (await client.query(`INSERT INTO public.rab_finance_decisions(kind,payment_id,charge_net_minor,party_id,currency,amount_minor,operator_id,reason,evidence,previous)
-          VALUES($1,$2,0,$3,'USD',$4,$5,$6,'{}','{}') RETURNING id`, [kind, c.payment, b.party, minor, fin, WHY])).rows[0].id as string;
+        const decide = async (kind: string, minor: number) => (await client.query(`INSERT INTO public.rab_finance_decisions(kind,payment_id,charge_net_minor,charge_short_minor,losses,party_id,currency,amount_minor,operator_id,reason,evidence,previous)
+          VALUES($1,$2,0,0,'{}',$3,'USD',$4,$5,$6,'{}','{}') RETURNING id`, [kind, c.payment, b.party, minor, fin, WHY])).rows[0].id as string;
         const back = await decide("write_off_taken_back", -500), off = await decide("debt_written_off", 500);
         const ask = async (...args: unknown[]) => (await client.query("SELECT public.rab_may_owe($1,$2,$3,$4,$5,$6) AS may", args)).rows[0].may;
         assert.equal(await ask("rab_finance", "fee", `decision:${back}`, b.party, "USD", -500), true);

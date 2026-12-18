@@ -17,12 +17,15 @@
 --   buddy_loss      the findings of 4393's rab_loss_findings(): who bears a loss, and what is still to be done about it
 --     loss_share_not_booked         Portava's share is not in the books: a loss accepted before 4393, or a provider fee reported
 --                                   since. The next event of that dispute books it, and so does settle-dispute.
---     loss_fee_not_returned         Portava's share is booked, and its fee is not back with the Buddy at the provider yet
+--     loss_fee_not_returned         Portava's share is booked, and its fee is not back with the Buddy at the provider yet. Not listed
+--                                   while another report contradicts the loss. Look at the provider first what went back already.
 --     loss_cover_not_funded         no fee is left to cover this much of Portava's share. Finance funds the Buddy's balance. Nothing
 --                                   records that here and the line stays, so look at the provider first whether it was done.
 --     refund_fee_not_returned       money went back on this charge and this much of Portava's fee did not go with it, usually
 --                                   because the refund was made by hand. The Buddy pays for it until the fee is returned.
 --     journal_differs_from_payment  what is booked for this payment is not what its row says (by this much)
+--     paid_twice                    two payouts paid this charge, and the Buddy still owes this much of it. Later earnings
+--                                   cover it, or Finance writes it off with write-off-debt and this charge's id.
 --     write_off_exceeds_debt        more is written off for this party than the charges it was for still take. Take the rest back
 --                                   with write-off-debt.
 --   trail_dispute   a lost fare dispute that is not booked: `owed` (the recovery books it), `owed_by_erased_account`
@@ -47,17 +50,24 @@
 --                               is still planned, plan the same month again: that ties it. If it stays listed here, run the
 --                               payout: it sends nothing, takes the plan back and lets its other charges go.
 --   charge_not_listed           a charge is tied to a planned or held payout that does not list it. Run that payout, as above.
---   unsent_payout_changed       a planned or held payout whose charges no longer add up to it (a dispute, or a refund since):
---                               dispatch recalculates disputes and offsets, while changed refunds require review
+--   unsent_payout_changed       a planned or held payout whose charges no longer add up to it (a dispute, or a refund since).
+--                               Run a planned one: it is recalculated, or taken back so that the next plan pays what is left
 --   payouts_exceed_payable      the payouts not yet booked add up to more than the payee is owed (by this much). The journal
 --                               does not cover them, and one that was not sent yet is refused until it does (4394).
 --   payee_owes_platform         the payee's balance is below zero (by this much). The Buddy owes it against future earnings,
 --                               unless Finance writes it off with write-off-debt.
+--   payment_end_not_confirmed   an attempt to pay that was over here, and the provider has not said that it ended: the payer's
+--                               card form can still complete it. Cancelling the booking again, a new checkout of it, or
+--                               cancelling it at the provider ends it.
+--   cancelled_booking_paid      a cancelled, declined or expired booking still holds this much, and nobody asked for a refund of it. The payment
+--                               may have gone through after the cancellation. Support decides what goes back.
 --   refund_not_sent             a refund recorded over an hour ago that no worker has sent
 --   refund_outcome_unknown      a refund recorded over an hour ago that was sent, and no answer was recorded. It may have left.
 --   refund_no_final_report      a refund the provider took, and nothing heard for over 7 days
---   refund_not_booked           this much of the refunds that were made is not in the payment's own total. Run reconcile-refund
---                               on the refund again, or have the provider send the charge's last event again.
+--   refund_not_booked           this much of the refunds that were made is not in the payment's own total, or the provider
+--                               stated that much more than it beside one of them. `record` is the payment, and the refunds
+--                               that were made are named beside it. Run reconcile-refund on the last of them again, or have the
+--                               provider send the charge's last event again.
 --   refund_failed_not_repeated  a refund failed, and the traveller is still owed this much of it. It is kept out of payouts
 --                               until it is asked for again (repeat-refund) or Finance gives it up (give-up-refund).
 --   refund_failed_still_counted a refund failed, and the provider's total for the charge counts money as returned that no
@@ -143,6 +153,13 @@ SELECT 'payout', 'payouts_exceed_payable', o.recipient_party_id::text, NULL, o.c
 UNION ALL
 SELECT 'payout', 'payee_owes_platform', b.party::text, NULL, b.currency, -b.minor, NULL FROM payable b WHERE b.minor < 0
 UNION ALL
+SELECT 'payment', x.finding, p.id::text, p.intent_ref, p.currency, x.minor, p.updated_at
+  FROM public.rent_buddy_booking_payments p JOIN public.rent_buddy_bookings b ON b.id = p.booking_id CROSS JOIN LATERAL (VALUES
+    ('payment_end_not_confirmed', p.provider_cancel_owed, p.amount_minor),
+    ('cancelled_booking_paid', (b.status::text LIKE 'cancelled%' OR b.status::text IN ('declined', 'expired')) AND p.state IN ('succeeded', 'partially_refunded') AND p.amount_captured_minor > p.amount_refunded_minor
+       AND NOT EXISTS (SELECT FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id AND f.state <> 'refused'), p.amount_captured_minor - p.amount_refunded_minor)) AS x(finding, found, minor)
+ WHERE x.found
+UNION ALL
 SELECT 'refund', x.finding, f.id::text, f.refund_ref, f.currency, f.amount_minor, x.since
   FROM public.rent_buddy_payment_refunds f CROSS JOIN LATERAL (VALUES
     -- Asking again writes updated_at, and the rescue sweep asks every few minutes: these two are as old as the refund.
@@ -151,9 +168,13 @@ SELECT 'refund', x.finding, f.id::text, f.refund_ref, f.currency, f.amount_minor
     ('refund_no_final_report', f.state = 'pending' AND f.refund_ref IS NOT NULL AND f.updated_at < now() - interval '7 days', f.updated_at)) AS x(finding, found, since)
  WHERE x.found
 UNION ALL
-SELECT 'refund', 'refund_not_booked', p.id::text, p.intent_ref, p.currency, sum(coalesce(f.amount_minor, p.amount_captured_minor))::bigint - p.amount_refunded_minor, min(f.updated_at)
-  FROM public.rent_buddy_payment_refunds f JOIN public.rent_buddy_booking_payments p ON p.id = f.booking_payment_id
- WHERE f.state = 'succeeded' GROUP BY p.id HAVING sum(coalesce(f.amount_minor, p.amount_captured_minor)) > p.amount_refunded_minor
+SELECT 'refund', 'refund_not_booked', p.id::text, x.refunds, p.currency, x.minor, x.since
+  FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (
+    SELECT greatest(sum(coalesce(f.amount_minor, p.amount_captured_minor)), max((f.last_snapshot ->> 'chargeRefundedMinor')::bigint)
+             FILTER (WHERE NOT (p.last_snapshot ->> 'updatedAt')::timestamptz > (f.last_snapshot ->> 'updatedAt')::timestamptz))::bigint - p.amount_refunded_minor AS minor, min(f.updated_at) AS since,
+           string_agg(f.id::text, ',' ORDER BY f.created_at, f.id) AS refunds
+      FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id AND f.state = 'succeeded') x
+ WHERE x.minor > 0
 UNION ALL
 SELECT 'refund', CASE WHEN o.owed > 0 AND o.last THEN 'refund_failed_not_repeated' ELSE 'refund_failed_still_counted' END, f.id::text, f.refund_ref, f.currency,
        CASE WHEN o.owed > 0 AND o.last THEN least(coalesce(f.amount_minor, p.amount_captured_minor), o.owed) ELSE f.amount_minor END, f.updated_at

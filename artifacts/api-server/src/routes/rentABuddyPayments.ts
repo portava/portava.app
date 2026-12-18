@@ -264,7 +264,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     send(res, refusal(410, "replaced_by_reconcile_payout", "Nobody states how a payout ended any more. Nothing was changed. Use reconcile-payout: it reads the outcome from the payment provider."));
   }));
 
-  // An administrator who is also a Finance operator (4392). It reads the provider and sends it nothing.
+  // An administrator who is also a Finance operator (4392). It sends no refund. Portava's part of the fee may go back with one made by hand.
   router.post("/admin/rent-a-buddy/refunds/:refundId/reconcile", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;

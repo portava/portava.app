@@ -27,7 +27,7 @@ export function lossShareOf(payment: Pick<BookingPaymentRecord, "amount" | "refu
     capturedMinor: c.amountCapturedMinor, refundedMinor: c.amountRefundedMinor,
     feeCollectedMinor: c.platformFeeCollectedMinor, feeRefundedMinor: c.platformFeeRefundedMinor,
     providerFeeMinor: providerFeeMinor(c.settlement, payment.amount.currency),
-    approvedFeeMinor: reviewed ? reviewed.taxCreditMinor + reviewed.commissionCreditMinor : null,
+    approvedFeeMinor: reviewed ? reviewed.taxCreditMinor + reviewed.commissionCreditMinor : null, reviewedRefundMinor: reviewed?.refundMinor ?? null,
     lostMinor: lostMinor(evidence),
   });
 }

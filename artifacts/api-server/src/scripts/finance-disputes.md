@@ -6,9 +6,9 @@ Three commands for a Finance operator. The owner report in [rab-dispute-payout-r
 | --- | --- |
 | `buddy_dispute` with a contradiction | `settle-dispute` |
 | `loss_share_not_booked`, `loss_not_booked` | `settle-dispute` |
-| `payee_owes_platform`, `write_off_exceeds_debt` | `write-off-debt` |
+| `payee_owes_platform`, `write_off_exceeds_debt`, `paid_twice` | `write-off-debt` |
 | `owed_by_erased_account`, `booked_against_erased_account` | `write-off-fare-loss` |
-| `loss_fee_not_returned`, `refund_fee_not_returned`, `loss_cover_not_funded`, `journal_differs_from_payment` | none: see [Lines without a command](#lines-without-a-command) |
+| `loss_fee_not_returned`, `refund_fee_not_returned`, `loss_cover_not_funded`, `journal_differs_from_payment`, `disputed_unexplained`, `reversed_unexplained`, `booking_without_loss`, `booking_without_payment` | none: see [Lines without a command](#lines-without-a-command) |
 
 Most losses need none of this. A lost dispute is booked by itself: the Buddy bears their part of what they earned from the charge, and Portava gives its fee back for the rest. While a dispute is open, only the disputed amount is held. All of it is, also the part that is more than the Buddy earned from that charge, because Stripe takes the whole amount from their balance when the dispute opens.
 
@@ -49,6 +49,8 @@ Reports can come late. One from before Stripe was read is ignored when a decisio
 
 `balance_too_low` means the Buddy's account in the journal cannot take the booking. Nothing was changed. Compare the account with the report first.
 
+`state_unexplained` means Stripe closed this dispute, and the charge is still held here although no dispute explains it. Nothing was settled: see `reversed_unexplained` below.
+
 ## Write a Buddy's debt off
 
 Look first. This changes nothing.
@@ -57,7 +59,7 @@ Look first. This changes nothing.
 src/scripts/write-off-debt <party-uuid> USD
 ```
 
-`charges` lists the charges that left the debt, and how much each one left. Name one of them, the amount to give up, and the `debtMinor` you were shown. A debt that has changed since is shown again and nothing is written off. A debt from several charges takes one command per charge. Later earnings pay the oldest loss first, so a charge that they made good is not listed any more.
+`charges` lists the charges that left the debt, and how much each one left: by a loss, by a refund after its payout, or because two payouts paid it. Name one of them, the amount to give up, and the `debtMinor` you were shown. A debt that has changed since is shown again and nothing is written off. A debt from several charges takes one command per charge. Later earnings pay the oldest loss first, so a charge that they made good is not listed any more.
 
 While a dispute is open, its amount counts in `debtMinor`, and no charge is listed for it. It is not owed before the dispute is lost, so nothing can be written off for it.
 
@@ -65,7 +67,7 @@ While a dispute is open, its amount counts in `debtMinor`, and no charge is list
 src/scripts/write-off-debt <party-uuid> USD --payment <payment-uuid> --amount 3600 --seen 3600 --reason "Account erased. Case 131"
 ```
 
-A write-off covers what that one charge left. It never becomes money to pay out, and it never covers a later debt from another charge. When the debt goes away later, because a payout came back or a dispute was won, the report says `write_off_exceeds_debt`. Take that part back with the `unusedWriteOffMinor` you were shown:
+A write-off covers what that one charge left, from the losses it had then. It never becomes money to pay out, and it never covers a later loss or a debt from another charge. When the debt goes away later, because a payout came back or a dispute was won, the report says `write_off_exceeds_debt`. Take that part back with the `unusedWriteOffMinor` you were shown:
 
 ```sh
 src/scripts/write-off-debt <party-uuid> USD --take-back 3600 --reason "Payout was returned. Case 131"
@@ -83,10 +85,14 @@ Contradictory reports about a trail fare stay held. There is no command for them
 
 ## Lines without a command
 
-- `loss_fee_not_returned`: Stripe refused to give Portava's fee back for a lost dispute. Open the application fee of that charge in Stripe and return the amount in the line. Stripe's event books it here.
+- `loss_fee_not_returned`: Stripe refused to give Portava's fee back for a lost dispute. Open the application fee of that charge in Stripe and look at what went back already: an event that could not be booked yet leaves the line standing although Stripe has returned the fee. Return only what is missing. Stripe's event books it here. While another report contradicts the loss the line is not shown. Settle the dispute first, because a fee that went back cannot be fetched again.
 - `refund_fee_not_returned`: money went back on a charge and Portava's part of the fee did not, usually because somebody refunded it by hand. Return it the same way. Until then the Buddy pays for it.
 - `loss_cover_not_funded`: Portava bears more than the fee it collected on that charge. Nothing sends the difference by itself. Finance adds it to the Buddy's balance at Stripe. No record of that is kept here and the line stays, so look in Stripe for an earlier transfer first.
 - `journal_differs_from_payment`: the journal and the payment say different things. Do not pay this Buddy until it is explained. Compare the payment's entries with the charge in Stripe. If an event never arrived, have Stripe send it again. If something was booked twice, reverse the extra transaction in the journal.
+- `disputed_unexplained`, `reversed_unexplained`: the charge is held, and no dispute on record says why. An older server left it like that. Look the charge up in Stripe. If a dispute is missing here, `settle-dispute` with its id takes it in.
+- `booking_without_loss`, `booking_without_payment`: the journal has a chargeback that no accepted loss, or no payment, explains. Find out where it came from. If it is wrong, reverse it in the journal.
+
+The last four keep payouts off until the owner sets them aside: see [reconcile-payout.md](reconcile-payout.md#turn-payouts-on). What the charge holds stays held.
 
 ## Exit codes and records
 

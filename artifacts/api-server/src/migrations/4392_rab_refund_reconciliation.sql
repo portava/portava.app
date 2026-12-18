@@ -14,8 +14,9 @@
 --   made      the provider has the refund and reports it succeeded
 --   pending   the provider has it and has not finished; the refund stays blocked
 --   failed    the provider has it and reports it failed or canceled
---   not_made  every refund of the charge was read, none is this request's and
---             none is unexplained, and the request can no longer be sent
+--   not_made  every refund of the charge was read, none is this request's, none
+--             could have been made in its place unexplained, and the request can
+--             no longer be sent
 -- Anything else is refused and changes nothing. The payment, the account, the
 -- amount, the currency and the mode must all match what is recorded here.
 --
@@ -200,7 +201,8 @@ BEGIN
   -- A full refund has no amount of its own until it is answered: it is everything the other refunds left.
   IF r.amount_minor IS NOT NULL THEN
    IF r.amount_minor<>amount THEN RETURN '{"refused":"amount_differs"}'; END IF;
-  ELSIF (CASE WHEN said IN ('succeeded','pending') THEN amount+others<>captured ELSE amount+others>captured END) THEN RETURN '{"refused":"amount_differs"}'; END IF;
+  -- One with this request's own key is ours at any amount the charge has: a refund that failed since it was asked left more.
+  ELSIF (CASE WHEN same=0 AND r.refund_ref IS NULL THEN amount+others<>captured ELSE amount+others>captured END) THEN RETURN '{"refused":"amount_differs"}'; END IF;
   result:=CASE said WHEN 'succeeded' THEN 'made' WHEN 'pending' THEN 'pending' ELSE 'failed' END;
   next_state:=said;
  ELSE
@@ -214,9 +216,10 @@ BEGIN
   -- is for a request already on its way and for clocks that differ.
   IF clock_timestamp()-coalesce(r.first_sent_at,r.created_at)<interval '24 hours' THEN RETURN '{"refused":"not_conclusive","why":"window_open"}'; END IF;
   IF public.rab_refund_in_flight(r.updated_at) THEN RETURN '{"refused":"not_conclusive","why":"in_flight"}'; END IF;
-  -- Money that went back and belongs to no refund on record may have been given in place of this one.
+  -- Money that went back and belongs to no refund on record may have been given in place of this one. Not when it could
+  -- not even be named for it, above: then this request is over, and what is still owed waits for Finance as after any failure.
   IF EXISTS(SELECT FROM jsonb_array_elements(refunds_) e WHERE e->>'state' IN ('succeeded','pending')
-     AND NOT (e->>'requestKey' IS NULL AND (e->>'createdAt')::timestamptz<asked) AND NOT EXISTS(
+     AND NOT (e->>'requestKey' IS NULL AND ((e->>'createdAt')::timestamptz<asked OR coalesce((e->>'amountMinor')::bigint<>r.amount_minor,succeeded+unfinished<>captured))) AND NOT EXISTS(
      SELECT FROM public.rent_buddy_payment_refunds x WHERE x.booking_payment_id=r.booking_payment_id AND x.id<>r.id
       AND (x.refund_ref=e->>'ref' OR x.idempotency_key=e->>'requestKey'))) THEN RETURN '{"refused":"not_conclusive","why":"unexplained_refund"}'; END IF;
   result:='not_made'; next_state:='failed';

@@ -56,12 +56,18 @@ export async function settlePayout(deps: PaymentSliceDeps, payoutId: string): Pr
     const paid = planPayoutPaidPosting(payout, at), back = planPayoutReturnedPosting(payout, at);
     const standing = async () => {
       const [p, b] = [await deps.ledger.booked?.(paid.key), await deps.ledger.booked?.(back.key)];
-      return p?.ok && b?.ok ? { paid: p.value, back: b.value } : null;
+      return p?.ok && b?.ok ? { paid: p.value, back: b.value, ref: p.externalRef } : null;
     };
     const before = ended ? await standing() : null;
     if (ended && !before) return open("the journal could not say whether this payout was booked");
     if (!ended || (before!.paid && !before!.back)) {
-      const r = await deps.ledger.post(ended ? back : paid);
+      let r = await deps.ledger.post(ended ? back : paid);
+      if (!ended && !r.ok && r.reason === "idempotency_conflict") {
+        // Booked while somebody's typed reference stood on the row, and found at the provider under its own since. The same
+        // posting with the reference it was booked under replays only if nothing else differs. The journal keeps that one.
+        const ref = (await standing())?.ref;
+        if (ref !== undefined && ref !== paid.externalRef) r = await deps.ledger.post({ ...paid, externalRef: ref });
+      }
       if (!r.ok) return !ended && r.reason === "rejected" ? unbooked(`${r.reason}: ${r.detail}`) : open(`payout ${payout.state} and its booking not ${ended ? "reversed" : "confirmed"}: ${r.reason}: ${r.detail}`);
     }
     const now = await standing();

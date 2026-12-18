@@ -58,7 +58,7 @@ export const PAYMENT_COLUMNS =
 /** With the fee a Finance review approved, which decides how much of the fee a refund takes back. */
 export const PAYMENT_WITH_REVIEW_COLUMNS = PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)";
 export const REFUND_COLUMNS =
-  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, first_sent_at, not_repeated_by, created_at, updated_at";
+  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, first_sent_at, not_repeated_by, given_up_minor, created_at, updated_at";
 export const PAYOUT_COLUMNS =
   "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, gross_minor, adjustment_minor, minimum_minor, resolution, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
 
@@ -266,6 +266,7 @@ export function toRefund(r: Record<string, unknown>): RefundRecord {
     lastSnapshot: (r["last_snapshot"] ?? null) as RefundSnapshot | null,
     firstSentAt: str(r["first_sent_at"]),
     notRepeatedBy: str(r["not_repeated_by"]),
+    givenUpMinor: r["given_up_minor"] == null ? null : Number(r["given_up_minor"]),
     createdAt: String(r["created_at"]),
     updatedAt: String(r["updated_at"]),
   };
@@ -347,6 +348,15 @@ export async function settledDispute(sc: any, paymentId: string, disputeRef: str
   return one(sc.from("rab_finance_decisions").select("id, amount_minor, evidence").eq("kind", "dispute_settled").eq("payment_id", paymentId).eq("dispute_ref", disputeRef)
     .order("recorded_at", { ascending: false }).limit(1).maybeSingle(),
   (row) => ({ id: String(row["id"]), feeGivenUpMinor: Number(row["amount_minor"]), checkedAt: String((row["evidence"] as Record<string, unknown> | null)?.["checkedAt"]) }));
+}
+
+/** A reviewed payment with what the review decided to refund. That stands on the decision beside it, which nobody can change. */
+export async function withReviewedRefund(sc: any, read: Read<BookingPaymentRecord | null>): Promise<Read<BookingPaymentRecord | null>> {
+  const p = read.ok ? read.value : null, credit = p?.refundAllocation;
+  if (!p || !credit) return read;
+  const due = await one(sc.from("rab_segment_decisions").select("due_minor").eq("booking_id", p.bookingId).maybeSingle(), (row) => num(row["due_minor"]));
+  if (!due.ok || due.value === null) return due.ok ? read : due;
+  return readOk({ ...p, refundAllocation: { ...credit, refundMinor: p.components.serviceMinor - due.value + credit.taxCreditMinor } });
 }
 
 /** Read-only payment information used by Buddy discovery and checkout. */
@@ -471,7 +481,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       }, { onConflict: "party_id" }).select("party_id")),
 
     listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
-    findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_WITH_REVIEW_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
+    findPaymentByIntent: async (provider, intentRef) => withReviewedRefund(sc, await one(sc.from("rent_buddy_booking_payments").select(PAYMENT_WITH_REVIEW_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment)),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
     updatePayment: (id, patch) => {
       const q = sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id);
@@ -556,6 +566,12 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         const { data, error } = await sc.rpc("rab_payout_balance", { p_party: party, p_currency: currency, p_exclude: exclude });
         return error || !Number.isSafeInteger(num(data)) ? readFail("balance unavailable") : readOk(num(data));
       } catch { return readFail("balance unavailable"); }
+    },
+    payoutReported: async (id) => {
+      try {
+        const { error } = await sc.rpc("rab_payout_reported", { p_payout: id });
+        return error ? writeFail("payout report write failed") : writeOk;
+      } catch { return writeFail("payout report write threw"); }
     },
     insertPayout: (rec) => touched(sc.from("rent_buddy_monthly_payouts").insert(payoutRow(rec)).select("id")),
     getPayout: (id) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("id", id).maybeSingle(), toPayout),
