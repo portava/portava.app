@@ -146,8 +146,8 @@ export interface ExperienceCandidate {
   reviewedAccess?: { verified: string[]; party: number; starts_s: number; ends_s: number } | null;
   /** null = hours unknown (UNCERTAIN unless the primitive is always-open); [] = never open. */
   openingWindows?: OpeningWindow[] | null;
-  /** Outside a finite review, missing intervals do not prove closure. */
-  reviewedHours?: ReviewedVenueHours;
+  /** Outside a finite review, missing intervals do not prove closure. `hoursUnread`: a review may exist and could not be read — never "no hours", even open-air. */
+  reviewedHours?: ReviewedVenueHours; hoursUnread?: boolean;
   liveConditions?: LiveConditions | null;
   /** Where it came from: a saved idea, a plan, a pulse fallback. */
   source: string;
@@ -408,11 +408,11 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
     // opening hours (§22.4) and live closure
     const hours = c.reviewedHours;
     const covered = hours && Date.parse(hours.from) <= arriveMs && arriveMs < Date.parse(hours.until);
-    const windows = hours ? (covered ? hours.windows : null) : c.openingWindows;
+    const windows = c.hoursUnread ? null : hours ? (covered ? hours.windows : null) : c.openingWindows;
     if (hours && !covered) {
       unsure("EXPERIENCE_HOURS_UNKNOWN", "The venue hours review does not cover arrival");
     } else if (windows === undefined || windows === null) {
-      if (!OPEN_AIR_PRIMITIVES.includes(primitive)) unsure("EXPERIENCE_HOURS_UNKNOWN", `${c.name}'s opening hours are not known`);
+      if (c.hoursUnread || !OPEN_AIR_PRIMITIVES.includes(primitive)) unsure("EXPERIENCE_HOURS_UNKNOWN", `${c.name}'s opening hours ${c.hoursUnread ? "could not be read" : "are not known"}`);
     } else {
       const openMinutes = openMinutesAfterArrival(windows, arriveMs);
       if (openMinutes <= 0) fail("EXPERIENCE_CLOSED_BEFORE_ARRIVAL", `${c.name} is closed at ${new Date(arriveMs).toISOString()} (§22.4)`);

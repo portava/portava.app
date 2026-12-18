@@ -46,12 +46,12 @@ function writeFailure(call: Failure): Extract<TripWrite<never>, { ok: false }> {
 // ── windows, opportunities, bored ────────────────────────────────────────────
 
 export interface FreedomWindowView { id: string; beginsAt: string; endsAt: string; durationMinutes: number; certified: boolean; confidence: string; requiredDestination: { commitmentId: string; arriveBy: string } | null }
-export interface FreedomView { windows: FreedomWindowView[]; conflicts: { kind: string }[]; reading: string }
+export interface FreedomView { windows: FreedomWindowView[]; conflicts: { kind: string }[]; reading: string; timezone: string | null }
 
 export async function fetchFreedomWindows(tripId: string): Promise<TripRead<FreedomView>> {
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/freedom-windows`);
   return read(call, (b) => Array.isArray(b.windows) && Array.isArray(b.conflicts), 'freedom windows', true,
-    (b) => ({ windows: b.windows, conflicts: b.conflicts, reading: String(b.reading ?? '') }));
+    (b) => ({ windows: b.windows, conflicts: b.conflicts, reading: String(b.reading ?? ''), timezone: typeof b.tripBounds?.timezone === 'string' ? b.tripBounds.timezone : null }));
 }
 
 export interface TripExperience { id: string; windowId: string; name: string; verdict: string; arriveAt: string | null; leaveBy: string | null; stayMinutes: number | null; explanation: string[] }
@@ -73,13 +73,13 @@ export interface BoredView {
   window: { id: string; beginsAt: string; endsAt: string; minutesLeft: number } | null;
   nextWindow: { id: string; beginsAt: string; endsAt: string } | null;
   candidates: { windowId: string; executable: TripExperience[]; uncertain: TripExperience[]; notExecutable: number; suppressed: boolean } | null;
-  readings: { window: string; candidates: string; touched: string };
+  readings: { window: string; candidates: string; touched: string }; timezone: string | null;
 }
 
 export async function fetchBored(tripId: string): Promise<TripRead<BoredView>> {
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/bored`);
   return read(call, (b) => 'window' in b && 'candidates' in b && b.readings && typeof b.readings.window === 'string', 'bored answer', false,
-    (b) => ({ window: b.window, nextWindow: b.nextWindow ?? null, candidates: b.candidates, readings: b.readings }));
+    (b) => ({ window: b.window, nextWindow: b.nextWindow ?? null, candidates: b.candidates, readings: b.readings, timezone: typeof b.timezone === 'string' ? b.timezone : null }));
 }
 
 export async function acceptOpportunity(tripId: string, experienceId: string): Promise<TripWrite<{ duplicate: boolean }>> {
@@ -110,7 +110,7 @@ export interface ReplanEntry {
   reason: string; detail: string; sharedMutation: boolean; experienceId: string | null;
 }
 export interface ReplanView {
-  day: string; reviewToken: string; entries: ReplanEntry[]; proposals: number; requiresUserConfirmation: boolean; summary: string;
+  day: string; timezone: string | null; reviewToken: string; entries: ReplanEntry[]; proposals: number; requiresUserConfirmation: boolean; summary: string;
   unread: string[]; created: { proposalId: string | null; duplicate: boolean; reason: string | null }[]; skipped: string | null;
 }
 
@@ -122,7 +122,7 @@ export async function replanToday(tripId: string, opts: { alternate?:{planId:str
   return {
     ok: true,
     value: {
-      reviewToken:String(call.body.reviewToken??''), day: String(d.day ?? ''), entries: d.entries, proposals: Array.isArray(d.proposals) ? d.proposals.length : 0,
+      reviewToken:String(call.body.reviewToken??''), day: String(d.day ?? ''), timezone: typeof call.body.timezone === 'string' ? call.body.timezone : null, entries: d.entries, proposals: Array.isArray(d.proposals) ? d.proposals.length : 0,
       requiresUserConfirmation: d.requiresUserConfirmation === true, summary: String(d.summary ?? ''),
       unread: Array.isArray(call.body.unread) ? call.body.unread.map(String) : [],
       created: call.body.proposals?.created ?? [], skipped: call.body.proposals?.skipped ?? null,
@@ -173,4 +173,23 @@ export const FREE_TIME_REFUSAL_WORDS: Record<string, string> = {
 };
 export function writeLine(f: Extract<TripWrite<never>, { ok: false }>): string {
   return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Portava — nothing was changed${f.detail ? ` (${f.detail})` : ''}.` : `Refused (${f.reason}${f.detail ? `: ${f.detail}` : ''}).`);
+}
+
+const deviceZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
+
+/** HH:MM on the TRIP's clock. Windows, venue visits and replan slots are instants
+ * judged against opening hours where the trip is; a phone still at home must not
+ * restate them in its own zone. The device clock is used only without a usable zone. */
+export function tripClock(iso: string | null | undefined, zone: string | null | undefined): string {
+  const d = new Date(iso ?? NaN);
+  if (!Number.isFinite(d.getTime())) return '?';
+  if (zone) {
+    try { return new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d); } catch { /* an unknown zone: the device clock below */ }
+  }
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Names the trip's zone when the phone is in another one; null when they agree or it is unknown. */
+export function tripZoneNote(zone: string | null | undefined): string | null {
+  return zone && zone !== deviceZone() ? `Times are in ${zone.replace(/_/g, ' ')}.` : null;
 }

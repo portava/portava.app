@@ -35,7 +35,7 @@
  * have, §19.4); `notify` on the projection says what that delivery would
  * decide. It does not search the city: candidates are what the crew saved.
  */
-import { reviewedVenueHours, type ReviewedVenueHours } from "../services/ReviewedVenueHours.js";
+import { readVenueReviews, type VenueReviews } from "../services/ReviewedVenueHours.js";
 import { randomUUID } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
@@ -363,45 +363,34 @@ export async function buildTripOpportunityProjection(
   // trip session. Read once per projection, never per candidate. Do not store names
   // or requirements in the shared portfolio, decision ledger or diagnostics.
   type Grant = { viewer:string; starts_s:number; ends_s:number; requirements:string[] };
-  type Evidence = { place_id:string; verified:string[]; party:number; starts_s:number; ends_s:number };
   let grants:Grant[]=[];
-  const access=new Map<string,Evidence>();
-  const schedules=new Map<string,ReviewedVenueHours>();
+  let reviews:VenueReviews={access:new Map(),schedules:new Map(),unread:new Set()};
   if (candidates.length && freedom.windows.length) {
     const result=await sc.from("trip_opportunity_access").select("viewer, starts_s, ends_s, requirements").eq("trip",tripId).limit(257);
     if (result.error || !Array.isArray(result.data) || result.data.length>256)
       return {ok:false,reason:"TRIP_PROJECTION_UNAVAILABLE",message:"Trip access preferences could not be verified"};
     grants=result.data;
-    if (subjectIds.length) {
-      // One bounded snapshot for both access and hours. Preserve the older
-      // access-only path during a staged rollout. It cannot establish hours.
-      const ids=subjectIds.slice(0,128);
-      const result=await sc.from("trip_opportunity_place_reviews")
-        .select("place_id, verified, party, starts_s, ends_s, observed_s, until_s, opening_hours")
-        .in("place_id",ids).limit(128);
-      if (result.error && grants.length && ["SCHEMA_MISSING","PGRST205","42P01"].includes(result.error.code)) {
-        const old=await sc.from("trip_opportunity_place_access").select("place_id, verified, party, starts_s, ends_s")
-          .in("place_id",ids).limit(128);
-        if (!old.error) for (const row of (old.data ?? []) as Evidence[]) {
-          if (Array.isArray(row.verified)) access.set(row.place_id,row);
-        }
-      } else if (!result.error) {
-        for (const row of (result.data ?? []) as (Evidence & {opening_hours:unknown; observed_s:number; until_s:number})[]) {
-          if (!Number.isSafeInteger(row.observed_s) || !Number.isSafeInteger(row.until_s) ||
-              row.observed_s*1000>nowMs || row.until_s*1000<=nowMs) continue;
-          if (grants.length && Array.isArray(row.verified)) access.set(row.place_id,row);
-          const hours=reviewedVenueHours.safeParse(row.opening_hours);
-          if (hours.success) schedules.set(row.place_id,hours.data);
-        }
-      }
-    }
+    // One bounded snapshot per 128 places for both access and hours, from
+    // trip_opportunity_place_reviews (4335). Every saved place is read: a venue
+    // past the first batch keeps its reviewed closure like any other. During a
+    // staged rollout the older access-only view (4319) still answers for access
+    // and cannot establish hours.
+    //
+    // A read that FAILED is not a venue with no hours. Its places are marked
+    // unread and compile as EXPERIENCE_HOURS_UNKNOWN — the open-air primitives
+    // too, whose exception is for a place nobody reviewed. Otherwise one timeout
+    // would offer, and let a member accept, a park whose review says closed.
+    if (subjectIds.length) reviews=await readVenueReviews(sc,subjectIds,nowMs,grants.length>0);
+    if (reviews.unread.size) log.warn({ tripId, places: reviews.unread.size }, "opportunity: venue reviews unreadable — their hours stay unknown");
   }
 
   for (const candidate of candidates) {
     if (!candidate.placeId) continue;
-    candidate.reviewedAccess=access.get(candidate.placeId) ?? null;
-    const hours=schedules.get(candidate.placeId);
+    const id=candidate.placeId.toLowerCase();
+    candidate.reviewedAccess=reviews.access.get(id) ?? null;
+    const hours=reviews.schedules.get(id);
     if (hours) candidate.reviewedHours=hours;
+    candidate.hoursUnread=reviews.unread.has(id);
   }
 
   // 4. compile per open window, current-or-next first

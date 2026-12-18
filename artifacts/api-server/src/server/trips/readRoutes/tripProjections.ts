@@ -387,7 +387,7 @@ router.get("/trips/:tripId/bored", asyncHandler(async (req, res) => {
     }
   }
   res.json({
-    tripId, now: now.toISOString(),
+    tripId, now: now.toISOString(), timezone: freedom.projection.tripBounds?.timezone ?? null,
     window: window ? { id: window.id, beginsAt: window.beginsAt, endsAt: window.endsAt, durationMinutes: window.durationMinutes, minutesLeft: Math.max(0, Math.round((Date.parse(window.endsAt) - nowMs) / 60_000)), position: window.position, requiredDestination: window.requiredDestination, certified: window.certified, confidence: window.confidence } : null,
     nextWindow: next ? { id: next.id, beginsAt: next.beginsAt, endsAt: next.endsAt, durationMinutes: next.durationMinutes } : null,
     candidates,
@@ -589,7 +589,7 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
       }
     }
   }
-  res.json({ tripId: ctx.tripId, sourceTripVersion: r.sourceTripVersion, reviewToken, unread: r.unread, diff, proposals: { created, skipped: proposalsSkipped } });
+  res.json({ tripId: ctx.tripId, timezone: r.timezone, sourceTripVersion: r.sourceTripVersion, reviewToken, unread: r.unread, diff, proposals: { created, skipped: proposalsSkipped } });
 }));
 
 // §14.3: the smart meeting point. Positions come through the crew map (every §10 rule first); candidates are the crew's saved ideas and the day's plans with a public point.
