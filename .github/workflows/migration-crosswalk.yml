@@ -67,8 +67,8 @@ jobs:
           wait $!
           echo "/usr/lib/postgresql/$PG/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # Five clusters, each from its own initdb. No arm copies another's database.
-      - name: Replay all five orders, each on its own new cluster
+      # Six clusters, each from its own initdb. No arm copies another's database.
+      - name: Replay all six orders, each on its own new cluster
         shell: bash
         run: |
           set -uo pipefail
@@ -79,14 +79,16 @@ jobs:
           bash "$CROSSWALK/run-arm.sh" pr827-first 54333 > "$OUT/logs/pr827-first.log" 2>&1 & pids+=($!)
           bash "$CROSSWALK/run-arm.sh" shared-ci 54334 > "$OUT/logs/shared-ci.log" 2>&1 & pids+=($!)
           bash "$CROSSWALK/run-arm.sh" release-first 54335 > "$OUT/logs/release-first.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" merged 54336 > "$OUT/logs/merged.log" 2>&1 & pids+=($!)
           rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
           tail -n 12 "$OUT"/logs/*.log
           exit $rc
-      - name: Compare the five results
+      - name: Compare the six results
         shell: bash
         run: |
           node "$CROSSWALK/compare.mjs" --in "$OUT" --out "$OUT/comparison"
           node "$CROSSWALK/make-verifier.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" | diff -q - "$CROSSWALK/verify-target.sql"
+          node "$CROSSWALK/plan-merged-tree.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" --out "$OUT/comparison/merged-tree-plan.json"
       # What a schema differ would do to make each mixed database look like a clean
       # release. Plan only: the output is evidence, and nothing here runs it.
       - name: Plan-only schema diff

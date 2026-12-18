@@ -16,8 +16,8 @@ const IN = resolve(opt('in', 'crosswalk-out'));
 const OUT = resolve(opt('out', join(IN, 'comparison')));
 mkdirSync(OUT, { recursive: true });
 
-const ARMS = ['release', 'pr827', 'pr827-first', 'shared-ci', 'release-first'];
-const HYBRIDS = ['pr827-first', 'shared-ci', 'release-first'];
+const ARMS = ['release', 'pr827', 'pr827-first', 'shared-ci', 'release-first', 'merged'];
+const HYBRIDS = ['pr827-first', 'shared-ci', 'release-first', 'merged'];
 const read = (arm, f) => readFileSync(join(IN, arm, f), 'utf8');
 const json = (arm, f) => JSON.parse(read(arm, f));
 const unescape = (s) => s.replace(/\\(.)/g, (_, c) => ({ n: '\n', t: '\t', r: '\r', '\\': '\\' })[c] ?? c);

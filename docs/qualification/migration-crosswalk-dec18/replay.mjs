@@ -36,6 +36,13 @@ const ARMS = {
   // The order a merged tree can use on a target that has neither history: the planner
   // refuses both 4075s and both 4076s while all four are pending.
   'release-first': [release(), { tree: 'pr827', keep: () => true }],
+  // Plain filename order of both trees together, which is what scripts/local-db/up.sh
+  // runs on a fresh database from a merged checkout.
+  merged: [
+    { tree: 'pr827', keep: (f) => f < '4076' }, release((f) => f < '4076'),
+    { tree: 'pr827', keep: (f) => f < '4077' }, release((f) => f < '4077'),
+    { tree: 'pr827', keep: () => true }, release(),
+  ],
   'shared-ci': [release(throughDec15), { tree: 'pr827', keep: () => true }, release()],
 };
 if (!ARMS[arm]) die(`unknown arm "${arm}"; expected ${Object.keys(ARMS).join(', ')}`);
