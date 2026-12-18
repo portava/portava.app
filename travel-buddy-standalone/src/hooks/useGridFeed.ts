@@ -9,7 +9,10 @@
  * base URL on all platforms.
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useLayoutEffect } from 'react';
+import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, ANONYMOUS_VIEWER } from '../services/discoveryViewerScope.ts';
 import { fetchGridFeed } from '../services/mediaFeed.ts';
 import type { MediaGridItem, GridFilter } from '../types/media.ts';
 
@@ -77,18 +80,31 @@ export function useGridFeed(): GridFeedState {
   const [, bumpVersion] = useState(0);
   const rerender = useCallback(() => bumpVersion((v) => v + 1), []);
 
+  const pending = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pending.current?.abort();
+    };
+  }, []);
+
   // ── Fetch helper ────────────────────────────────────────────────────────────
 
   const fetchPage = useCallback(
     async (f: GridFilter, cursor: string | null): Promise<void> => {
       const s = slotRef.current;
-      if (s.loading) return;
-
-      // Capture the session ID before the async gap so we can detect stale
-      // responses: if the user switches filters while this request is in
-      // flight, `setFilter` resets the slot (new sessionId), and we must
-      // discard the old response instead of overwriting the new slot.
+      if (s.loading || !mounted.current) return;
+      const scope = currentDiscoveryScope();
+      if (scope.viewer === ANONYMOUS_VIEWER) return;
+      const owner = captureMessagingOwnerRequest();
       const requestSessionId = s.sessionId;
+      pending.current?.abort();
+      const request = new AbortController();
+      pending.current = request;
+      const isCurrent = () => mounted.current && pending.current === request
+        && slotRef.current.sessionId === requestSessionId && isCurrentDiscoveryScope(scope);
 
       slotRef.current = { ...s, loading: true, error: null };
       rerender();
@@ -101,10 +117,11 @@ export function useGridFeed(): GridFeedState {
         sessionId: requestSessionId,
         lat: coords?.lat,
         lng: coords?.lng,
-      });
+      }, { owner: owner ?? undefined, signal: request.signal, isCurrent }, fetchOwnedApi);
 
-      // Discard if a filter switch happened while this request was in flight.
-      if (slotRef.current.sessionId !== requestSessionId) return;
+      // Even a transport that ignores cancellation cannot commit a retired page.
+      if (!isCurrent()) return;
+      pending.current = null;
 
       if (result.ok && result.data) {
         const data = result.data;

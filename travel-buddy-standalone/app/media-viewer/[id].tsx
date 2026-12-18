@@ -577,33 +577,14 @@ function MediaViewerForSession() {
   const worldShellEnabled = isEnabled('MEDIA_WORLD_SHELL_ENABLED');
   const [actionsOpen, setActionsOpen] = useState(false);
 
-  // ── Read viewer context (snapshot on mount) ────────────────────────────────
-  const [items] = useState<ViewerContextItem[]>(() => {
-    const ctx = getViewerContext();
-    if (ctx.items.length > 0) return ctx.items;
-    // Fallback: single item from deep-link
-    if (id) {
-      return [{
-        id,
-        posterUrl: null,
-        thumbnailUrl: null,
-        mediaType: 'video',
-      }];
-    }
-    return [];
-  });
-
-  const [initialIndex] = useState<number>(() => {
-    const ctx = getViewerContext();
-    if (ctx.items.length === 0) return 0;
-    const found = ctx.items.findIndex((i) => i.id === id);
-    return found !== -1 ? found : ctx.initialIndex;
-  });
-
-  // Clear context so it doesn't leak to future opens
-  useEffect(() => {
-    return () => { clearViewerContext(); };
-  }, []);
+  // Accept only the tapped destination for this audience. A previous viewer
+  // retiring later must not clear a newer pending navigation.
+  const [context] = useState(() => getViewerContext(id ?? ''));
+  const [items] = useState<ViewerContextItem[]>(() => context.items.length ? context.items : id ? [{
+    id, posterUrl: null, thumbnailUrl: null, mediaType: 'video',
+  }] : []);
+  const initialIndex = context.initialIndex;
+  useEffect(() => { clearViewerContext(context); }, [context]);
 
   // ── Active index tracking ──────────────────────────────────────────────────
   const [activeIndex, setActiveIndex] = useState(initialIndex);

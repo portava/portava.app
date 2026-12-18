@@ -27,6 +27,7 @@
 
 import React, {
   useCallback,
+  useLayoutEffect,
   useEffect,
   useRef,
   useState,
@@ -42,13 +43,20 @@ import { GridFilterBar } from './GridFilterBar.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { useGridFeed } from '../../hooks/useGridFeed.ts';
 import { useMediaStore } from '../../stores/mediaStore.ts';
-import { setViewerContext } from '../../lib/viewerContext.ts';
+import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
+import { captureGridAudience, setViewerContext } from '../../lib/viewerContext.ts';
 import type { MediaGridItem, GridFilter } from '../../types/media.ts';
 import { color } from '../../theme/tokens.ts';
 
 // ── GridFeed ──────────────────────────────────────────────────────────────────
 
 export function GridFeed() {
+  const scope = usePrivateSurfaceKey();
+  return <GridForViewer key={scope} />;
+}
+
+function GridForViewer() {
+  const [current] = useState(captureGridAudience);
   const { getModeState, setModeState } = useMediaStore();
 
   const {
@@ -91,12 +99,8 @@ export function GridFeed() {
   }, [cancelRestore, loadFeed, setModeState]);
 
   // ── Initial load ────────────────────────────────────────────────────────────
-  const hasFetched = useRef(false);
   useEffect(() => {
-    if (!hasFetched.current) {
-      hasFetched.current = true;
-      loadFeed();
-    }
+    void loadFeed();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Scroll restoration ──────────────────────────────────────────────────────
@@ -116,18 +120,28 @@ export function GridFeed() {
 
   const handleScrollOffsetChange = useCallback(
     (offset: number) => {
+      if (!current()) return;
       cancelRestore();
       setModeState('grid', { scrollOffset: offset });
     },
-    [cancelRestore, setModeState],
+    [cancelRestore, setModeState, current],
   );
 
   // ── Tile press → fullscreen viewer ──────────────────────────────────────────
+  const displayed = useRef<MediaGridItem[] | null>(null);
+  useLayoutEffect(() => {
+    displayed.current = items;
+    return () => { displayed.current = null; };
+  }, [items]);
+
   const handleTilePress = useCallback(
-    (item: MediaGridItem, _index: number) => {
-      // Store the full items list so the viewer can page between them.
+    (item: MediaGridItem, index: number) => {
+      const list = displayed.current;
+      if (!current() || !list || list[index] !== item) return;
+      // Keep the Pressable stable when pages append. Read the committed
+      // list at press time so a queued tap can page through the new rows.
       setViewerContext(
-        items.map((i) => ({
+        list.map((i) => ({
           id: i.id,
           posterUrl: i.posterUrl,
           thumbnailUrl: i.thumbnailUrl,
@@ -139,7 +153,7 @@ export function GridFeed() {
       );
       router.push(`/media-viewer/${item.id}` as any);
     },
-    [items],
+    [current],
   );
 
   // ── Filter change ───────────────────────────────────────────────────────────
@@ -211,6 +225,7 @@ export function GridFeed() {
       <MasonryGrid
         ref={masonryRef}
         items={items}
+        restoreOffset={getModeState('grid').scrollOffset}
         loading={loading}
         refreshing={refreshing}
         onRefresh={handleRefresh}

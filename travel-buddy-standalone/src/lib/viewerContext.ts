@@ -10,6 +10,16 @@
  * boundaries without provider nesting.
  */
 
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
+
+/** A scroll position and an adjacent-item list belong to the same Grid visit. */
+export function captureGridAudience() {
+  const scope = currentDiscoveryScope();
+  const owner = captureObservedOwnerSnapshot();
+  return () => isCurrentDiscoveryScope(scope) && (!owner || owner.isCurrent());
+}
+
 export interface ViewerContextItem {
   id: string;
   posterUrl: string | null;
@@ -26,7 +36,9 @@ interface ViewerContextState {
   initialIndex: number;
 }
 
-let _state: ViewerContextState = { items: [], initialIndex: 0 };
+const empty: ViewerContextState = { items: [], initialIndex: 0 };
+let pending: { value: ViewerContextState; current: () => boolean } | undefined;
+onDiscoveryScopeChange(() => clearViewerContext());
 
 /**
  * Call before navigating to /media-viewer/[id] so the viewer can page
@@ -37,18 +49,21 @@ export function setViewerContext(
   initialId: string,
 ): void {
   const idx = items.findIndex((i) => i.id === initialId);
-  _state = { items, initialIndex: idx === -1 ? 0 : idx };
+  pending = idx < 0 ? undefined : { value: { items, initialIndex: idx }, current: captureGridAudience() };
 }
 
 /**
- * Read by the viewer on mount.  Returns a snapshot; subsequent calls
- * return the same data until the next setViewerContext call.
+ * Read only for the intended route, before the viewer consumes this visit.
+ * Visiting a different route must not take over the pending list.
  */
-export function getViewerContext(): ViewerContextState {
-  return _state;
+export function getViewerContext(destination?: string): ViewerContextState {
+  if (pending && !pending.current()) pending = undefined;
+  const value = pending?.value;
+  if (!value || (destination !== undefined && value.items[value.initialIndex]?.id !== destination)) return empty;
+  return value;
 }
 
 /** Call once the viewer has consumed the context so it doesn't persist. */
-export function clearViewerContext(): void {
-  _state = { items: [], initialIndex: 0 };
+export function clearViewerContext(consumed?: ViewerContextState): void {
+  if (!consumed || pending?.value === consumed) pending = undefined;
 }
