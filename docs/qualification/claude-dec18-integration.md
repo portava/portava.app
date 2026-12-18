@@ -38,3 +38,9 @@ The command below passed all ten cases in 78.8 seconds with two API workers and 
 ```sh
 PG_BIN=/opt/homebrew/opt/postgresql@16/bin python3 docs/qualification/telegraph/pair/replay.py --observer
 ```
+
+### Android compile and cancellation evidence
+
+At aaf522e5e the [production build](https://github.com/portava/portava.app/actions/runs/50252275845/job/154990284573) ran assembleRelease and verified the service manifest entry, bridge in DEX and native libraries for both architectures. The [emulator job](https://github.com/portava/portava.app/actions/runs/50252275845/job/155002572020) recorded six passing instrumentation tests before the separate JS-to-Storage failure. The isolated tests exclude the Expo bridge. The stale notification test sends both an untagged Cancel and the previous notification's action after rebinding, requires HTTP 200 for the new upload and checks that only the previous owner is cancelled.
+
+Module tree bf0f030b09d6d775dd789caf52ebee0ed68b9258 matches bd31946c0. All four fixture source hashes match the release checkout. Physical devices and end-to-end transport remain unverified. Keep background transport off.
