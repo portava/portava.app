@@ -20,6 +20,8 @@ import { submitGem } from '../../services/hiddenGems.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 import * as creationAssistance from '../../hooks/useCreationAssistance.ts';
 import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
+import * as apiToken from '../../services/apiToken.ts';
+import { noteDiscoveryViewer, viewerKeyForToken } from '../../services/discoveryViewerScope.ts';
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
 
@@ -266,6 +268,22 @@ const press = async (el: ReturnType<typeof screen.getByText>) => { await act(asy
 const type = async (placeholder: string, text: string) => {
   await act(async () => { await fireEvent.changeText(screen.getByPlaceholderText(placeholder), text); });
 };
+/** The real submitGem over a fetch whose first `lost` replies never arrive. */
+function serveLostReplies(lost: number) {
+  const realFetch = globalThis.fetch;
+  const fetchMock = jest.fn(async (_url: string, _init: RequestInit) => {
+    if (fetchMock.mock.calls.length <= lost) throw new TypeError('Network request failed');
+    return new Response(JSON.stringify({ ok: true, gem: { id: 'gem-1', name: 'Lantern Steps' } }));
+  });
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  noteDiscoveryViewer(viewerKeyForToken('account-a'));
+  jest.spyOn(apiToken, 'freshToken').mockResolvedValue('account-a');
+  mockSubmitGem.mockImplementation(jest.requireActual('../../services/hiddenGems.ts').submitGem);
+  return {
+    keys: () => fetchMock.mock.calls.map(([, init]) => (init.headers as Record<string, string>)['Idempotency-Key']),
+    restore: () => { globalThis.fetch = realFetch; },
+  };
+}
 const NAME = 'e.g. Warung Nasi Campur Bu Oka';
 const CITY = 'e.g. Ubud, Bali';
 const CAPTION = 'Describe what makes this place special…';
@@ -535,6 +553,25 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     expect(mockUploadMedia).toHaveBeenCalledTimes(1);
     expect(mockSubmitGem).toHaveBeenCalledTimes(2);
     expect(payload(1)).toEqual(payload(0));
+  });
+
+  it('a gem that was saved but whose reply was lost is sent again under the same key, and an edited one under a new key', async () => {
+    const { keys, restore } = serveLostReplies(2);
+    try {
+      await openDetails();
+      await choose(LANTERN);
+      await fillRest();
+      await publish(); // saved, reply lost
+      await press(button('Retry')); // the same gem, reply lost again
+      await type(CAPTION, 'Quiet at dusk');
+      await press(button('Retry')); // a different gem now
+      expect(keys()).toHaveLength(3);
+      expect(keys()[0]).toMatch(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,254}$/); // what the server accepts
+      expect(keys()[1]).toBe(keys()[0]);
+      expect(keys()[2]).not.toBe(keys()[0]);
+      expect(mockUploadMedia).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Your gem is being prepared')).toBeTruthy();
+    } finally { restore(); }
   });
 
   it('a format the server cannot read offers no Retry, and is not sent again', async () => {

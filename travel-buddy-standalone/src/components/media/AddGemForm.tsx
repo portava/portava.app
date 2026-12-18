@@ -40,7 +40,7 @@ import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import { useMediaComposer } from '../../hooks/useMediaComposer.ts';
 import { useMediaPicker } from '../../hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
-import { submitGem, type GemCategory } from '../../services/hiddenGems.ts';
+import { submitGem, type GemCategory } from '../../services/hiddenGems.ts'; import type { GemSubmissionKeys } from '../../lib/gems/submissionKey.ts';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 // §16.1 DUPLICATE CHECK (census-media §21) — the same inline merge-or-create step /gems/submit runs.
@@ -119,7 +119,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
   // ── Flow state ──────────────────────────────────────────────────────────────
   const [step, setStep] = useState<Step>('media');
   const [submitting, setSubmitting] = useState(false);
-  const submitLock = useRef(false);
+  const submitLock = useRef(false); const submissionKeys = useRef<GemSubmissionKeys>(new Map()); // a retry of the same gem keeps its key
 
   // ── Place state ─────────────────────────────────────────────────────────────
   const [placePickerOpen, setPlacePickerOpen] = useState(false);
@@ -335,7 +335,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         safetyNotes: tips.trim() || undefined,
         visibility,
         tripId: selectedTripId ?? undefined,
-      });
+      }, submissionKeys.current);
 
       setGemId(gem.id);
       setStep('processing');

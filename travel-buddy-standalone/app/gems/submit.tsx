@@ -19,7 +19,7 @@ import { GpsLocationCapture } from '../../src/components/location/GpsLocationCap
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { resolvePickedPlace } from '../../src/lib/location/applyPickedPlace';
 import type { Place } from '../../src/lib/location/placeTypes';
-import { canNext as wizardCanNext, buildSubmitPayload } from '../../src/lib/gems/submitMachine';
+import { canNext as wizardCanNext, buildSubmitPayload } from '../../src/lib/gems/submitMachine'; import type { GemSubmissionKeys } from '../../src/lib/gems/submissionKey';
 import { GemLocationPreview } from '../../src/components/gems/GemLocationPreview';
 import { uploadMedia } from '../../src/services/media';
 import { avatar, icon } from '../../src/theme/tokens';
@@ -640,7 +640,7 @@ export default function SubmitGemScreen() {
   const [step, setStep]       = useState(0);
   const [form, setForm]       = useState<FormState>(INITIAL);
   const [submitting, setSub]  = useState(false);
-  const photoUploadRun = useRef(0);
+  const photoUploadRun = useRef(0); const submissionKeys = useRef<GemSubmissionKeys>(new Map()); // a retry of the same gem keeps its key
 
   const update = useCallback((key: keyof FormState, value: any) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -658,7 +658,7 @@ export default function SubmitGemScreen() {
       }
       setSub(true);
       try {
-        await submitGem(payload);
+        await submitGem(payload, submissionKeys.current);
 
         Alert.alert(
           'Gem Submitted!',
