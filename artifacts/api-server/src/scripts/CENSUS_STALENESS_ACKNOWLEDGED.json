@@ -1026,6 +1026,7 @@
     },
     {
       "census": "census-telegraph.md",
+      "review20261218CardActions": "98591bbb5 CompassTelegraphTray separates preview and share. The mounted tray test selects the card, shares once and checks the disabled receipt.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
       "review20261218ChatActions": "724e9f43 adds names and button roles to existing chat controls. Mounted cases open the sheets and invoke removal and navigation. Message input, meetup eligibility and trip membership are unchanged.",
       "review20261218RoamRetry": "Migration 4384 changes the inventory count only for Telegraph. The index belongs to Roam.",
@@ -1877,7 +1878,7 @@
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. T9, T34, T41, T46, T164, T211, T227, T320, T346 and T390. Pair serialization and interrupted acceptance recovery preserve the original participants and receipt. Call admission and history guards recheck authority. Header, settings and accessible switches preserve consent and preferences. Diagnostic filtering changes no SLO target. No device or transport rollout follows from these tests.",
       "reviewedBlobs": {
         "travel-buddy-standalone/src/components/RouteBuilderSheet.tsx": "e4ed894284ca82263b5ffe5d241eaa70cd7d1744",
-        "travel-buddy-standalone/src/components/CompassTelegraphTray.tsx": "55648a08f5c1abb45aa6f38afc4baeb0ad5fed06",
+        "travel-buddy-standalone/src/components/CompassTelegraphTray.tsx": "6959e68118b3bbe3ba4a776f1e84d24be89d96d2",
         "artifacts/api-server/src/lib/calls/callReconciler.ts": "453aba373fc9bacda163e7ae173fbdaa9c493f0d",
         "artifacts/api-server/src/lib/calls/callStoreAdapter.ts": "f42b60f344897bb84fded2c8fb4976aa2367d9b8",
         "artifacts/api-server/src/lib/calls/callTypes.ts": "c2dd299e4bd89213c56581b4483adb35be59bb13",
@@ -2251,6 +2252,7 @@
     },
     {
       "census": "census-media.md",
+      "review20261218CardActions": "98591bbb5 GridTile now renders the stamp disc beside the media button. The same disc width, view count and poster loading conditions remain in force.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
       "review20261217PerspectiveDestinations": "The added tests verify that a hidden place stays hidden and that a non-place entry ID cannot become a place. They do not alter the media release or sharing model.",
       "review20261217SelectedMentions": "A selected place opens the same current listing from the inline text or preview. A withdrawn target retires the preview. The uploader and media delivery are unchanged.",
@@ -3116,7 +3118,7 @@
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "629487bbf1e92eb50199a2c11604c1b093388e0f",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "667f81b2d40533ec11441b202cea06ba188064a5",
         "travel-buddy-standalone/src/services/messaging.ts": "70f6a77799fcddaef155a3ea6b11d62a91bbc55a",
-        "travel-buddy-standalone/src/components/media/GridTile.tsx": "73fd25b8dfa56859824e28da696a0dad3c91cd35",
+        "travel-buddy-standalone/src/components/media/GridTile.tsx": "ff4d5350a3ad19f51b4ae98f4311b058d1474468",
         "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "d8d9be5a13a79f96ce4e0a406680eed2c490b73c",
         "travel-buddy-standalone/src/components/media/__tests__/GridTile.posterRendition.component.test.tsx": "b8b7efc2707e831d1664814d5678c35d59e387f2",
         "travel-buddy-standalone/src/components/media/__tests__/MasonryGrid.scrollRender.component.test.tsx": "45004fcc8f5c56ba0a9e7666fdb1ca7208e1765a",

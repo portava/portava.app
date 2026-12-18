@@ -5218,7 +5218,7 @@ tells an outage from an answered nothing
 The review screen
 (`travel-buddy-standalone/src/platform/input-assistance/paste/PasteReviewSheet.tsx:55#export function PasteReviewSheet`)
 is mounted by the Trip stop editor
-(`travel-buddy-standalone/src/components/trip/DestinationListEditor.tsx:366#<PasteReviewSheet`),
+(`travel-buddy-standalone/src/components/trip/DestinationListEditor.tsx:367#<PasteReviewSheet`),
 pre-ticks only complete answers
 (`travel-buddy-standalone/src/platform/input-assistance/paste/pasteReview.ts:116#export function initialSelection`),
 refuses any answer that does not say `mutated: false`
@@ -5304,7 +5304,7 @@ opens the §6.2 LOCATION sheet pre-filled
 | G156 | N | **C** | Controlled. Google (place, dir, @, q), Apple (ll, q), OpenStreetMap (mlat/mlon, #map) and geo: parsers (`artifacts/api-server/src/lib/inputAssistance/pasteExtraction.ts:286#export function parseMapLink`); a shortened or unknown link is REPORTED `unsupported` with copy, never dropped (mutation S9 red). |
 | G157 | N | **C** | Controlled. Decimal, hemisphere and DMS pairs (`artifacts/api-server/src/lib/inputAssistance/pasteExtraction.ts:202#export function parseCoordinates`), named by `artifacts/api-server/src/services/geocodingService.ts:110#export async function reverseGeocodeOutcome` and then resolved like typed text; a geocoder outage is `failed` (mutations S5, S6 red). |
 | G160 | N | W | Itinerary blocks are PARSED: day headings and time hints are carried to the review screen and kept out of the place query (`artifacts/api-server/src/lib/inputAssistance/pasteExtraction.ts:472#export function classifyPaste`). NOT built: §24's "Create 3 Trip stops" with their TIMES — the only mounted target is the Trip's destination list, which has no time column, so "Dinner at 7" is shown as an honest no-match for a city field. |
-| G161 | N | **C** | Controlled. Newline, bullet, numbered, arrow, semicolon and "then" lists split into items (`artifacts/api-server/src/lib/inputAssistance/pasteExtraction.ts:472#export function classifyPaste`) and land on the Trip stop editor's review screen (`travel-buddy-standalone/src/components/trip/DestinationListEditor.tsx:366#<PasteReviewSheet`). |
+| G161 | N | **C** | Controlled. Newline, bullet, numbered, arrow, semicolon and "then" lists split into items (`artifacts/api-server/src/lib/inputAssistance/pasteExtraction.ts:472#export function classifyPaste`) and land on the Trip stop editor's review screen (`travel-buddy-standalone/src/components/trip/DestinationListEditor.tsx:367#<PasteReviewSheet`). |
 | G162 | N | **C** | Controlled. The extract route writes nothing (`artifacts/api-server/src/routes/inputAssistance.ts:985#mutated: false,`; the server suite fails on ANY write verb, mutation S8 red), the client refuses an answer that does not say so (`travel-buddy-standalone/src/platform/input-assistance/paste/pasteReview.ts:80#if (b.mutated !== false) return null;`, mutation C4 red), and `travel-buddy-standalone/src/platform/input-assistance/paste/__tests__/pasteReviewFlow.component.test.tsx` asserts zero POSTs to `/destinations` while the review screen is up and only the ticked ones after confirm. |
 | G163 | N | W | Implementation of the ROUTING is complete and controlled-proven: a platform transcript enters `voiceIntakeRequest` (`travel-buddy-standalone/src/platform/input-assistance/voice/voiceIntake.ts:383#return voiceIntakeRequest(outcome.result, opts);`) and the dictated paste reaches `POST /api/input-assistance/extract` exactly as typed text does (`travel-buddy-standalone/src/platform/input-assistance/voice/__tests__/voiceDictation.component.test.tsx`). The hosted testing app is iOS/Android, where no recognizer is installed, so no user can dictate there today. AWAITS OWNER APPROVAL: II-TM-A1 |
 | G133 | N | W | Three of §21's six Telegraph actions: meeting point, Trip stop and location when permitted (`artifacts/api-server/src/lib/inputAssistance/telegraphActions.ts:170#export async function serveTelegraphMeetAt`). Share Place is covered only as a meeting point; Event and media have no candidate. |
@@ -6981,7 +6981,7 @@ Five mutants are killed.
 
 **Why `W`, by the one grading rule.** The spec reads "flight/hotel text when the receiving field supports those
 objects". The only mounted paste surface is the Trip stop editor
-(`travel-buddy-standalone/src/components/trip/DestinationListEditor.tsx:366#<PasteReviewSheet`), whose
+(`travel-buddy-standalone/src/components/trip/DestinationListEditor.tsx:367#<PasteReviewSheet`), whose
 `trip_destination` field takes cities, not hotels or flights. There, a pasted hotel booking yields its one item and
 an honest no-match, and flight text yields its fixed refusal. No mounted field supports a hotel or flight object
 that the item could bind to.
