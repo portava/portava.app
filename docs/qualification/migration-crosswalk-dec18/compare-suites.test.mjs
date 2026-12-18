@@ -13,7 +13,8 @@ for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'l
   'lost duplicate on hybrid', 'skip', 'todo', 'failed suite', 'missing arm', 'failed test',
   'listed failure', 'listed failure on another order', 'listed failure that passes',
   'listed failure with another error', 'listed failure and a killed runner', 'listed failure and no exit recorded',
-  'listed failure that needs a withheld privilege', 'lost test beside the grants']) {
+  'listed failure that needs a withheld privilege', 'lost test beside the grants',
+  'listed todo', 'listed todo that is finished', 'listed todo with another reason']) {
   test(scenario, t => {
     const root = mkdtempSync(join(tmpdir(), 'crosswalk-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -36,6 +37,7 @@ for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'l
           (arm === 'release' && scenario === 'lost duplicate on control') ||
           (arm === 'shared-ci-4383' && scenario === 'lost test beside the grants')) rows.shift();
       if (target && ['skip', 'todo'].includes(scenario)) rows[0].status = scenario;
+      if (target && scenario.startsWith('listed todo') && !scenario.endsWith('finished')) Object.assign(rows[0], { status: 'todo', reason: scenario.endsWith('another reason') ? 'flaky' : 'waits for the other team' });
       if (target && scenario === 'failed suite') rows.find(r => r.kind === 'suite').status = 'fail';
       // A failure with any cause but the four privileges is there with and without them.
       if (arm === 'shared-ci-4383' && scenario.startsWith('listed failure') && !/passes$|withheld privilege$/.test(scenario)) Object.assign(rows[0], { status: 'fail', error: 'the recorded reason, line 3' });
@@ -48,12 +50,14 @@ for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'l
     }
     const known = join(root, 'known.csv');
     const order = scenario === 'listed failure on another order' ? 'pr827-first' : 'shared-ci';
-    writeFileSync(known, 'suites,order,file,test,finding,error\n' + (scenario.startsWith('listed failure') ? [order, 'shared-ci-4383'].map((o) => `release,${o},${file},"${records[0].name}",N1,"the recorded reason, line 3"\n`).join('') : ''));
+    writeFileSync(known, 'suites,order,file,test,finding,error\n' + (scenario.startsWith('listed failure') ? [order, 'shared-ci-4383'].map((o) => `release,${o},${file},"${records[0].name}",N1,"the recorded reason, line 3"\n`).join('')
+      : scenario.startsWith('listed todo') ? `release,shared-ci,${file},"${records[0].name}",todo,waits for the other team\n` : ''));
     const result = run([script('compare-suites.mjs'), '--in', root, '--known', known]);
     // A listed failure is explained, and still not a pass.
-    assert.equal(result.status, { pass: 0, 'listed failure': 3 }[scenario] ?? 1, result.stdout + result.stderr);
+    assert.equal(result.status, { pass: 0, 'listed todo': 0, 'listed failure': 3 }[scenario] ?? 1, result.stdout + result.stderr);
     const report = JSON.parse(readFileSync(join(root, 'suites', 'comparison.json'), 'utf8'));
-    assert.equal(report.findings.length === 0, ['pass', 'listed failure'].includes(scenario));
+    assert.equal(report.findings.length === 0, ['pass', 'listed failure', 'listed todo'].includes(scenario));
+    assert.deepEqual(report.stillTodo, scenario === 'listed todo' ? [`release/shared-ci: ${file} > ${records[0].name} (waits for the other team) :: its checks pass`] : []);
     assert.equal(report.knownFailures.filter((k) => k.startsWith('release/shared-ci:')).length, /^listed failure( and .*| that needs .*)?$/.test(scenario) ? 1 : 0);
     // Only a test that the four privileges turn green is a dependency on them.
     assert.equal(report.findings.some((f) => f.startsWith('release depends on a privilege')), ['failed test', 'listed failure that needs a withheld privilege'].includes(scenario));

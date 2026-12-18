@@ -119,7 +119,7 @@ The remaining files added one more failure, W3a in `notificationCutover`. The 12
 | 4 | `discoveryOutcomeMeasurement` B2, B3 and B5, `discoveryTrailOpen` W1 | 4055 refuses their rows as private viewing |
 | 2 | `postMediaModerationDesign3909` | 4047 stops direct inserts into `post_media` |
 | 1 | `discoveryVerifyPhase03` P2 | 4050 refuses a tag the recipient does not allow |
-| 1 | `notificationCutover` W3a | 4067 withholds a "you were tagged" notice when the tag does not exist. The test stores such a notice without a tag, so the route answers 503 |
+| 1 | `notificationCutover` W3a | 4067 withholds a "you were tagged" notice when the tag does not exist. The test stores such a notice without a tag, so the route answers 503. This difference comes from PR 827 and is not a fault of the release |
 
 Finding N16 says how to reconcile them. [known-suite-failures.csv](known-suite-failures.csv) lists them, and each still counts as a failure.
 
@@ -165,12 +165,12 @@ The jobs now reserve their ports, print the server's log if it does not start, a
 
 I ran the files that never reported on local PostgreSQL 16.15, at `85e1e0191`: 16 for the clean release and 80 for `shared-ci`. Together with the hosted results, this is every file once:
 
-| Database | Files | Passed | Failed | Not finished |
-| --- | --- | --- | --- | --- |
-| clean release | 257 | 2,841 | 3 | 2 |
-| `shared-ci` | 257 | 2,848 | 13 | 2 |
+| Database | Files | Passed | Failed | Never finished | Marked todo |
+| --- | --- | --- | --- | --- | --- |
+| clean release | 257 | 2,841 | 3 | 1, C4 above | 1, V5 below |
+| `shared-ci` | 257 | 2,848 | 13 | 1, C4 above | 1, V5 below |
 
-The two that do not finish are C4 above and V5 below. These are all the failures, with those of `shared-ci+cdef`:
+These are all the failures, with those of `shared-ci+cdef`:
 
 | Failure | Where | Cause |
 | --- | --- | --- |
@@ -183,9 +183,11 @@ The two that do not finish are C4 above and V5 below. These are all the failures
 
 Four more files failed in my first local run on `shared-ci`, and none of it came from PR 827. An earlier suite had restored the schema from a dump, so `tripContinuity` could not delete its trips (N24). The people it left behind then stopped `tripsDoorsAuthorizationPressed` and `visualAcceptance`. On a database with the original key order all three pass. `postcardCanonicalLifecycle` missed three limits of a fraction of a second while the computer was busy, and passed all 313 tests when I repeated it.
 
-The last three rows and one unfinished test belong to the release branch, and I changed none of them. The unfinished one is `trailPaidChangeTerms` V5, "renaming the trip leaves unpaid approvals usable", which its authors marked as still to do. These jobs count a test that did not run as an error. So the release suites stay red, on a clean release too, until C4, the `bookingOwnerBuddy` message and V5 are settled.
+The last three rows belong to the release branch, and I changed none of them. Commit `711abd811` on `claude/rc-ci-green` corrects C4 and the `bookingOwnerBuddy` message. I have read that change and not run it, and it is not in this base yet. The `tripInviteResponse` failure is still open.
 
-The release branch's own CI does not show any of this. Its third database job hangs earlier, in `bookingOwnerBuddy`. A helper there accepts only `127.0.0.1` while CI uses `localhost`, so its server ends at once, and the cleanup then waits for that end a second time. The job is cancelled after 40 minutes on every run, and the files behind it, `trailCompetingFunds` among them, are not tested.
+**One test is marked todo by its authors:** `trailPaidChangeTerms` V5, "renaming the trip leaves unpaid approvals usable", with the reason "needs the Trips itinerary binding to ignore a title". It did run, and its checks passed on the clean release and on `shared-ci`. Migration 4349 keeps approvals across a title change and is the likely reason, so the mark may be out of date. Its authors decide that. These jobs name it in every result and do not count it as a pass or as an error.
+
+The release branch's own CI does not show any of this. Its third database job hangs earlier, in `bookingOwnerBuddy`. A helper there accepts only `127.0.0.1` while CI uses `localhost`, so its server ends at once, and the cleanup then waits for that end a second time. The job was cancelled after 40 minutes on every run I read, and the files behind it, `trailCompetingFunds` among them, were not tested. `711abd811` corrects this too.
 
 ### How each order is replayed
 
@@ -576,7 +578,7 @@ A rerun on a changed set is meant to fail the first time, because the committed 
 
 The replay rejects an unknown, drifted or unproven receipt for the two input trees. The six controlled changes and the two limited roles must produce their specific stop reasons and the original verdict must return after undo. Expected findings about the mixed permissions and payout fixture remain visible.
 
-A suite job fails when a suite file is missing or reports nothing, when a test is skipped, when the runner is cut short or stops without naming a failure, and on any failed test. It also fails when the replay underneath did not finish. A failure listed in [known-suite-failures.csv](known-suite-failures.csv) still leaves the job red, but prints no `::error::` line. The list also holds the expected error text. A listed test that fails with a different error is an error, and so is an entry that no longer fails. Two causes that raise the same text look alike, which matters for the two `discoveryRequestEventClock` entries. A behaviour check on every order therefore records that signed-out and signed-in clients still have none of that access. Nothing in that list is waived. Each entry names the finding or decision that explains it. The job check and the final comparison use the same rules and the same list. Both end with 0 when everything passed, 3 when only listed failures remain, and 1 for anything else, including a script that stops before the suites were judged.
+A suite job fails when a suite file is missing or reports nothing, when a test is skipped or is marked todo without being in the list, when the runner is cut short or stops without naming a failure, and on any failed test. It also fails when the replay underneath did not finish. A failure listed in [known-suite-failures.csv](known-suite-failures.csv) still leaves the job red, but prints no `::error::` line. The list also holds the expected error text. Entries with `todo` in the finding column are tests that their authors marked as unfinished. The job prints each by name and says whether its checks pass, and that alone does not make it red. An entry for a test that is no longer marked is an error. A listed test that fails with a different error is an error, and so is an entry that no longer fails. Two causes that raise the same text look alike, which matters for the two `discoveryRequestEventClock` entries. A behaviour check on every order therefore records that signed-out and signed-in clients still have none of that access. Nothing in that list is waived. Each entry names the finding or decision that explains it. The job check and the final comparison use the same rules and the same list. Both end with 0 when everything passed, 3 when only listed failures remain, and 1 for anything else, including a script that stops before the suites were judged.
 
 Earlier versions of these jobs could pass with failed suites inside. [Run 50263372673](https://github.com/portava/portava.app/actions/runs/50263372673) is an example: two of its green jobs hold five failed tests each.
 

@@ -7,11 +7,12 @@ import { join, resolve } from 'node:path';
 import { LIST, exitCode, judge } from './suite-results.mjs';
 const opt = (n, otherwise) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? otherwise : process.argv[i + 1]; };
 const root = resolve(opt('in'));
-const problems = [], known = [];
+const problems = [], known = [], unfinished = [];
 const load = (tree, arm) => {
   const v = judge(join(root, 'suites', tree, arm), tree, arm, opt('known', LIST));
   problems.push(...v.problems.map((p) => `${tree}/${arm}: ${p}`));
   known.push(...v.known.map((k) => `${tree}/${arm}: ${k}`));
+  unfinished.push(...v.unfinished.map((u) => `${tree}/${arm}: ${u}`));
   return v;
 };
 const report = {}; const rows = [['suites', 'mixed order', 'file', 'test', 'control', 'mixed', 'error']];
@@ -41,7 +42,7 @@ for (const [tree, control] of [['release', 'release'], ['pr827', 'pr827']]) {
 }
 const csv = rows.map((r) => r.map((v) => { const s = String(v).replace(/\s+/g, ' '); return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(',')).join('\n') + '\n';
 writeFileSync(join(root, 'suites', 'comparison.csv'), csv);
-report.findings = problems; report.knownFailures = known;
+report.findings = problems; report.knownFailures = known; report.stillTodo = unfinished;
 writeFileSync(join(root, 'suites', 'comparison.json'), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1)); console.log(csv.slice(0, 30000));
 for (const p of problems) console.log(`::error::${p}`);
