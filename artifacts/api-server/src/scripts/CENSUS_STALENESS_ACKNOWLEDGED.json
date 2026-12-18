@@ -193,6 +193,7 @@
     },
     {
       "census": "census-discovery.md",
+      "review20261218DatabaseRegistration": "Fourteen payment suites skip without PostgreSQL. The mandatory SQL job retains each one and rejects skipped tests. Removing duplicate no-database invocations leaves Discovery registrations unchanged.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
       "review20261218PaymentIntegration": "b7513b89e The combined test command retains every prior registration and adds the Payments recovery guard and database tests. Discovery scripts and assertions are unchanged.",
       "review20261218VenueAccess": "146592fe2 registers the venue schedule suite in the API test command. No Discovery script was removed.",
@@ -957,7 +958,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "056ce8dd457175ca0f7c54aa2f328b72c456ba70",
+        "artifacts/api-server/package.json": "027a8659fb644dcc47c5c37b9e3263a4cb6428d0",
         "travel-buddy-standalone/app/search.tsx": "4719f0b9a8947fcb1e0c3f8869b095f94b5d62f1",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "a2c1910aa95fb1a898b1a3c9dcfeae6d6f2ad71b",
