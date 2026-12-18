@@ -25,7 +25,7 @@ const steps = [];
 // Several files refuse until their writers are paused. Pause them as an operator would:
 // the Roam flag off, and the Discovery confirmation set for the session.
 psql(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('shared_moments_enabled', false) ON CONFLICT (flag) DO UPDATE SET enabled = false;`);
-const PAUSED = "SET rumazi.discovery_writers_paused = 'on';\n";
+const PAUSED = "SET rumazi.discovery_writers_paused = 'on';\nSET rumazi.event_writers_paused = 'on';\n";
 for (const file of [...pending].reverse()) {
   const rollback = scripts.find((s) => s.includes(`-${file.slice(0, 4)}-`)) ?? null;
   let outcome = null;
