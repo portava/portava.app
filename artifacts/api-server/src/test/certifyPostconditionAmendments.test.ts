@@ -579,3 +579,40 @@ describe("historical checks with recorded successors", () => {
     }
   });
 });
+
+it("keeps the KYC prohibition before retirement and requires absence only after reviewed 3932", () => {
+  const file = ORDER.find(name => name.startsWith("2085_"))!;
+  const successor = ORDER.find(name => name.startsWith("3932_"))!;
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files: [file], applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const before = plan([file]);
+  assert.match(before.blocks.find(b => b.line === 97)!.text, /IS DISTINCT FROM false/);
+  const current = plan([file, successor]);
+  assert.deepEqual(current.refused, []);
+  assert.equal(current.reasserted.length, 2);
+  assert.doesNotMatch(current.blocks.find(b => b.line === 73)!.text, /without_kyc/);
+  assert.match(current.blocks.find(b => b.line === 97)!.text, /retired booking override/);
+  assert.deepEqual(current.blocks.find(b => b.line === 117), before.blocks.find(b => b.line === 117));
+  for (const changed of [file, successor]) {
+    assert.deepEqual(plan([file, successor], f => sqlOf(f) + (f === changed ? "\n-- changed" : "")).blocks, before.blocks);
+  }
+});
+
+it("requires reviewed ownership for the memory trigger and private SQL helpers", () => {
+  const files = ORDER.filter(f => /^(2190|2973)_/.test(f));
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files, applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const current = plan(ORDER);
+  assert.deepEqual(current.refused, []);
+  assert.equal(current.reasserted.length, 2);
+  const before = plan(files);
+  assert.equal(before.reasserted.length, 0);
+  for (const number of ["2994", "3890", "3992", "4241", "4254", "4281", "4287", "4316", "4385"]) {
+    const owner = ORDER.find(f => f.startsWith(number + "_"))!;
+    const missing = plan(ORDER.filter(f => f !== owner));
+    assert.equal(missing.reasserted.length, 1, number);
+    assert.deepEqual(plan(ORDER, f => sqlOf(f) + (f === owner ? "\n-- changed" : "")).blocks, missing.blocks);
+  }
+});

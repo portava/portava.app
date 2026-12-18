@@ -799,6 +799,18 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
 // the checked code or replace a temporary apply-time measurement. Pin both
 // sources and keep the original assertion until that successor is recorded.
 const historicalChecks: Record<string, { lines: number[]; hash: string; successor: string; successorHash: string }> = {
+  "2085_converge_absent_seeded_flags.sql": {
+    lines: [73, 97], hash: "a9a56b3a3d6348ac86c6511fd50a3024054fbdb578e75fc72b8f096b4255886a",
+    successor: "3932_retire_rent_buddy_kyc_override.sql", successorHash: "1773886c9a7e022b014906e5d15c22c20269f66012db1fb507e9c3d4d83ee3a3",
+  },
+  "2190_memory_lifecycle_fixes.sql": {
+    lines: [318], hash: "f9703292c0b0d89b547ee5ee0a64c702a8c69c5d5c9bafb64700fabcd0280dd7",
+    successor: "2994_memory_relations_and_outbox_consumer.sql", successorHash: "c9ec9dff507e22795733b27cb7f66cc9895c93c4b924589ed66481b347fe0c31",
+  },
+  "2973_security_definer_execute_boundary.sql": {
+    lines: [419], hash: "bca8cc7ec445d9916470015bd658ef35ce97b729f43e7b137ab257dadf1767d7",
+    successor: "4385_trail_capture_withdrawal_fence.sql", successorHash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
+  },
   "2782_trip_transport_segments.sql": {
     lines: [249], hash: "8e0023d8c4da16e4970d9160ed1ae52f95a851c7c0333bbb9a85b68aab68e6c8",
     successor: "3826_trip_kernel_flight_segments.sql", successorHash: "4aabf3ef4838f2a91c7c9c11d50a94df8b25e93562f2d928401aa61962e6f8f4",
@@ -837,6 +849,38 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
   },
 };
 
+// These migrations explicitly make helpers private to their SQL owners.
+// 4385 renames the 4281 helper and keeps its replacement private too.
+const privateHelpers = [
+  ["3890_layover_service_write_audit.sql", "7871a06a186bc2884992473c739ab85eaf2cc622a2e270082f8c5c5224583dd3", [
+    "public.layover_install_service_write_audit()",
+  ]],
+  ["3992_memory_import_batches.sql", "538b45c9bd078a3b4e537185a0411b6380c401994b7847d776a5a4c84f685cbb", [
+    "public.memory_import_batches_enabled()",
+    "public.memory_import_batches_reject_command(jsonb,text)",
+  ]],
+  ["4241_roam_delivery_sources.sql", "1ad7eb0e04092527cb72650ca9e95f8b3c4b969944b672bf589e853b851f8758", [
+    "public.roam_unscoped_delivery_step(text,uuid,uuid,text)",
+  ]],
+  ["4254_roam_activity_pages.sql", "d1198f65398daa892f870a0c47689576f13905bf66e5dd347055b52c83fe8c68", [
+    "public.roam_activity_rows(uuid,text,integer,uuid[])",
+  ]],
+  ["4281_trail_party_funding.sql", "81f8f411e6e8e411389ed4e9f9f0ee724e9893289849bf6e8d6a016add0beb51", [
+    "public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)",
+  ]],
+  ["4287_rab_unsubmitted_reservation.sql", "9ff305e0ca123b85fc24d68e7fa89722dab3e98c7a7027537d49f387e2794c00", [
+    "public.rab_record_payer_attestation(uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,timestamptz)",
+  ]],
+  ["4316_rab_pilot_rescue_openings.sql", "6da0952d703531ef2c37e118bd6bec567c8e0c6a28bd44aff9696eaf66c23568", [
+    "public.rab_store_rescue_signals(uuid,uuid,integer,jsonb)",
+    "public.rab_open_pilot_rescue(uuid,text)",
+    "public.rab_pilot_buddy_loss(uuid)",
+  ]],
+  ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", [
+    "public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)",
+  ]],
+] as const;
+
 function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlock,
   applied: ReadonlySet<string>, sqlOf: (name: string) => string | null): string | undefined {
   const entry = historicalChecks[file];
@@ -851,6 +895,35 @@ function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlo
       AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
       AND has_function_privilege('service_role',p.oid,'EXECUTE'))`;
   switch (entry.successor.slice(0, 4)) {
+    case "2994":
+      // A trigger cannot be invoked as an RPC. Require the specific invoker
+      // trigger and its enabled binding, keeping every other 2190 grant check.
+      return block.text.replace("  -- Catch the DROP/CREATE", `  IF NOT EXISTS (
+        SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+        WHERE t.tgrelid='public.memory_relations'::regclass
+          AND t.tgname='trg_memory_relations_owner_matches' AND t.tgtype=23
+          AND t.tgenabled IN ('O','A') AND NOT p.prosecdef AND p.prorettype='trigger'::regtype
+          AND p.oid=to_regprocedure('public.memory_relations_owner_matches_source()')
+      ) THEN RAISE EXCEPTION '2994: expected memory ownership trigger missing or changed'; END IF;
+  -- Catch the DROP/CREATE`).replace("AND (p.proname LIKE 'memory",
+        "AND p.oid <> 'public.memory_relations_owner_matches_source()'::regprocedure AND (p.proname LIKE 'memory");
+    case "4385": {
+      const signatures: string[] = [];
+      for (const [name, hash, functions] of privateHelpers) {
+        if (!applied.has(name) || digest(sqlOf(name) ?? "") !== hash) return;
+        signatures.push(...functions);
+      }
+      const ids = signatures.map(sig => `'${sig}'::regprocedure`).join(",\n         ");
+      return block.text.replace("AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE');",
+        `AND p.oid NOT IN (${ids})
+     AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE');
+  IF EXISTS (
+    SELECT FROM pg_proc p WHERE p.oid IN (${ids})
+      AND (NOT p.prosecdef OR has_function_privilege('anon', p.oid, 'EXECUTE')
+           OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+           OR has_function_privilege('service_role', p.oid, 'EXECUTE'))
+  ) THEN RAISE EXCEPTION '2973: private helper definition or grants changed'; END IF;`);
+    }
     case "3826":
       // The third assignment must be inside the new flight branch.
       return block.text.replace("IF n <> 2 THEN RAISE EXCEPTION '2782: expected 2", `IF d IS NULL OR
@@ -861,6 +934,15 @@ function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlo
     case "4291":
       return block.text.replace("      WHEN ''CANCEL_TRIP'', ''COMPLETE_TRIP'', ''ARCHIVE_TRIP'' THEN",
         " WHEN ''ORGANIZER_HANDOVER'' THEN");
+    case "3932":
+      // 3932 retires the KYC override outright. Even a disabled row is drift.
+      if (block.firstLine === 97) return `DO $retired$ BEGIN
+        IF EXISTS (SELECT FROM public.feature_flags WHERE flag = 'rent_buddy_allow_bookings_without_kyc') THEN
+          RAISE EXCEPTION '3932: retired booking override is present';
+        END IF;
+      END $retired$;`;
+      return block.text.replace(",\n     'rent_buddy_allow_bookings_without_kyc'", "")
+        .replace("n <> 6", "n <> 5").replace("expected 6 converged", "expected 5 surviving");
     case "3988":
       // The protected-zone version applies only while zones are active.
       return block.text.replace("c_feature    CONSTANT text := ''discovery-row-activity-v2''",
