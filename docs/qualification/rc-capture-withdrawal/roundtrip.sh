@@ -26,7 +26,15 @@ dump() { pg_dump --schema-only "$PG/$1" | grep -vE '^.(un)?restrict ' > "$2"; }
 for name in fence_before fence_after fence_roundtrip; do sql postgres -c "CREATE DATABASE $name TEMPLATE $TEMPLATE"; done
 sql fence_before -At -f "$PREFLIGHT" | tee "$OUT/preflight.txt"
 accepted fence_after "$INSTALL" "install"
+accepted fence_after "$PREFLIGHT" "installed preflight"
+sql fence_roundtrip -c 'ALTER FUNCTION public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb) RENAME TO fixture_missing'
+refused fence_roundtrip "$PREFLIGHT" "missing payment owner" "PRECONDITION FAILED"
+sql fence_roundtrip -c 'ALTER FUNCTION public.fixture_missing(uuid,uuid,uuid,text,jsonb) RENAME TO trail_fare_instruction_internal'
 accepted fence_roundtrip "$INSTALL" "install (round trip)"
+sql fence_roundtrip -c 'REVOKE EXECUTE ON FUNCTION public.trail_fare_capture_pending(uuid,uuid,uuid,uuid) FROM service_role'
+refused fence_roundtrip "$PREFLIGHT" "missing service execution grant" "wrong access"
+sql fence_roundtrip -c 'GRANT EXECUTE ON FUNCTION public.trail_fare_capture_pending(uuid,uuid,uuid,uuid) TO service_role'
+accepted fence_roundtrip "$PREFLIGHT" "repaired preflight"
 refused  fence_roundtrip "$INSTALL" "install again" "already installed"
 accepted fence_roundtrip "$ROLLBACK" "roll back"
 refused  fence_roundtrip "$ROLLBACK" "roll back again" "unexpected installed definition"
