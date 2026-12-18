@@ -3536,6 +3536,7 @@
     {
       "census": "census-trips.md",
       "review20261209": "2026-12-09 #826 CI repair: names memoryKernelTransactionLive.test.ts. Test-only change: every edit command in that live suite now carries the `expected` field bases 4042 (#826) requires, read from the canonical row, and the concurrent-writers case asserts one same-base winner with MEMORY_FIELD_CONFLICT for the rest. No production code changed and no trip path is touched, so it cannot move a verdict in this census. NO ROW MOVES in this pass.",
+      "review20261217TripPanels": "TR5 retains the Map consumer and its refusal before drawing stale or incompatible projections. TR153 still reads the same proposal fields. Only simultaneous reads of a single trip panel in the same observed session join. Subsequent edits and refreshes read again. There are no changes to proposal writes, projection generation, stored access rules or deployment gates.",
       "review20261217reservation": "TR297 and TR298 retain W. New tests exercise the linked plan, version conflict and missing receipt. An unlinked DELETE still hard-deletes with the flag off. Compensation remains separately gated.",
       "review20261024telegraphPrivateState": "2026-10-24 Telegraph lane (branch claude/telegraph-archived-write-guard-20261024): the one file added here is a Telegraph db suite (migration 3941, message_thread_members client column privileges) that sits under this census's src/test/db scope only by directory. It touches no Trips table, route or verdict. NO ROW MOVES; nothing re-measured.",
       "review20261022readinessFix": "2026-10-22 iPhone fix (PR #770): TripReadinessCard.tsx \u2014 category rows that are incomplete/action_needed become buttons (onFix) that scroll the trip page to where the category is added, and a row the traveller cannot add here shows why (`unavailable`). What readiness COMPUTES, its seven categories, statuses, explanation header (the :148 ExplanationHeader citation is unchanged) and critical rows are untouched. No row in this census grades whether a readiness row is tappable \u2014 TR140-TR143, TR188 and TR314 are graded on the server computation/projection \u2014 so no verdict can have moved. NO ROW MOVES; not re-measured.",
@@ -3949,6 +3950,7 @@
         "artifacts/api-server/src/test/tripProductSurfacesDoor.test.ts",
         "travel-buddy-standalone/src/features/trips/map/TripMapLayersCard.tsx",
         "travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts",
+        "travel-buddy-standalone/src/features/trips/shared/tripPanelRead.ts",
         "travel-buddy-standalone/src/features/trips/planning/StructureDetailFields.tsx",
         "travel-buddy-standalone/src/features/trips/planning/TripItineraryPaste.tsx",
         "travel-buddy-standalone/src/features/trips/planning/TripPlanPrivacyCard.tsx",
@@ -4268,6 +4270,9 @@
       "review20261217Community": "The two local Discovery suites coordinate block, mute, moderation, bookmark and visibility writes and verify count and receipt consistency. A synthetic trip_add receipt exercises ranking only. Neither suite changes an itinerary, a booking or Trips authorization.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "travel-buddy-standalone/src/features/trips/planning/tripDecisions.ts": "d8171e6f803889fdf2892298a9036dc704a34491",
+        "travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts": "58e75e717d82f44a8d8dbd430e2475bdeb13ccad",
+        "travel-buddy-standalone/src/features/trips/shared/tripPanelRead.ts": "21391a6bd3525c8d77d3023ecd2709e354353f6e",
         "artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts": "003a4a75c97f522c431db891f8b81bf5f0ef0b39",
         "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts": "71a85945ef2aee0c435b7081223ccc425f46a5c9",
         "artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts": "ae466d7f2bbd2cb700d10a4748b0bf389fda1b59",
