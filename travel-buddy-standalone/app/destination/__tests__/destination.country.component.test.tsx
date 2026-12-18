@@ -25,14 +25,24 @@ const mockListEvents = jest.fn();
 const mockGetPulse = jest.fn();
 const mockConfidence = jest.fn();
 const mockFsq = jest.fn();
-jest.mock('../../../src/services/hiddenGems', () => ({ listGems: (...a: unknown[]) => mockListGems(...a) }));
-jest.mock('../../../src/services/events', () => ({ listEvents: (...a: unknown[]) => mockListEvents(...a) }));
-jest.mock('../../../src/services/pulse', () => ({ getPulseData: (...a: unknown[]) => mockGetPulse(...a) }));
+jest.mock('../../../src/services/hiddenGems', () => ({
+  ...jest.requireActual('../../../src/services/hiddenGems'),
+  listGems: (...a: unknown[]) => mockListGems(...a),
+}));
+jest.mock('../../../src/services/events', () => ({
+  ...jest.requireActual('../../../src/services/events'),
+  listEvents: (...a: unknown[]) => mockListEvents(...a),
+}));
+jest.mock('../../../src/services/pulse', () => ({
+  ...jest.requireActual('../../../src/services/pulse'),
+  getPulseData: (...a: unknown[]) => mockGetPulse(...a),
+}));
 jest.mock('../../../src/services/compass', () => ({
   ...jest.requireActual('../../../src/services/compass'),
   fetchCityConfidence: (...a: unknown[]) => mockConfidence(...a),
 }));
 jest.mock('../../../src/components/trip/TripFsqPlacesSection', () => ({
+  ...jest.requireActual('../../../src/components/trip/TripFsqPlacesSection'),
   TripFsqPlacesSection: (p: unknown) => { mockFsq(p); return null; },
 }));
 

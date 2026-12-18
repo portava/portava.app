@@ -18,7 +18,10 @@ jest.mock('expo-router', () => {
     useFocusEffect: (cb: () => void) => R.useEffect(cb, []),
   };
 });
-jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({ useRentABuddyFlag: () => ({ enabled: false, loading: false }) }));
+jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({
+  ...jest.requireActual('../../../src/hooks/useRentABuddyFlag'),
+  useRentABuddyFlag: () => ({ enabled: false, loading: false }),
+}));
 const mockAsk = jest.fn();
 let mockResolveAsk: ((v: unknown) => void) | null = null;
 // NOTE: intentionally exhaustive — the transport under test.
@@ -30,18 +33,54 @@ jest.mock('../../../src/services/compass', () => ({
 }));
 const reply = { ok: true, data: { message: 'ok', quickActions: [], pendingProposals: [], uiBlocks: [], payload: null, conversationId: 'c-1' } };
 jest.mock('../../../src/components/ui/KeyboardSafeView', () => ({ KeyboardSafeScrollView: jest.requireActual('react-native').View }));
-jest.mock('../../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandler: () => () => undefined, NavBarFiller: () => null }));
-jest.mock('../../../src/components/compass/CompassChatBlocks', () => ({ CompassChatBlocks: () => null, usePlaceNavigation: () => jest.fn() }));
-jest.mock('../../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
-jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet: () => null }));
-jest.mock('../../../src/components/PlanPickerController', () => ({ usePlanPicker: () => ({ open: jest.fn() }) }));
-jest.mock('../../../src/components/compass/CompassHome', () => ({ CompassHome: () => null }));
-jest.mock('../../../src/components/compass/CompassLive', () => ({ CompassLive: () => null }));
-jest.mock('../../../src/context/LocationContext', () => ({ useLocationContext: () => ({ resolvedLocation: { place: { city: null } } }) }));
-jest.mock('../../../src/hooks/useAiWritingAssist.ts', () => ({ useAiWritingAssist: () => ({ proposals: [], loading: false }) }));
-jest.mock('../../../src/context/FeatureFlagsContext.tsx', () => ({ useFeatureFlags: () => ({ isEnabled: () => false, loading: false }) }));
-jest.mock('../../../src/platform/input-assistance/hooks/useInputAssistance.ts', () => ({ useInputAssistance: () => ({ suggestions: [], loading: false }) }));
-jest.mock('../../../src/platform/input-assistance', () => ({ CompassStarters: () => null, AiWritingAssist: () => null, startersFromSuggestions: () => [], COMPASS_FIELD_IDS: { compassPrompt: 'compass.prompt' } }));
+jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
+  ...jest.requireActual('../../../src/hooks/useNavBarCollapse'),
+  useNavBarScrollHandler: () => () => undefined, NavBarFiller: () => null,
+}));
+jest.mock('../../../src/components/compass/CompassChatBlocks', () => ({
+  ...jest.requireActual('../../../src/components/compass/CompassChatBlocks'),
+  CompassChatBlocks: () => null, usePlaceNavigation: () => jest.fn(),
+}));
+jest.mock('../../../src/components/ui/AppHeader', () => ({
+  ...jest.requireActual('../../../src/components/ui/AppHeader'),
+  AppHeader: () => null,
+}));
+jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({
+  ...jest.requireActual('../../../src/components/layover/LayoverModeSheet'),
+  LayoverModeSheet: () => null,
+}));
+jest.mock('../../../src/components/PlanPickerController', () => ({
+  ...jest.requireActual('../../../src/components/PlanPickerController'),
+  usePlanPicker: () => ({ open: jest.fn() }),
+}));
+jest.mock('../../../src/components/compass/CompassHome', () => ({
+  ...jest.requireActual('../../../src/components/compass/CompassHome'),
+  CompassHome: () => null,
+}));
+jest.mock('../../../src/components/compass/CompassLive', () => ({
+  ...jest.requireActual('../../../src/components/compass/CompassLive'),
+  CompassLive: () => null,
+}));
+jest.mock('../../../src/context/LocationContext', () => ({
+  ...jest.requireActual('../../../src/context/LocationContext'),
+  useLocationContext: () => ({ resolvedLocation: { place: { city: null } } }),
+}));
+jest.mock('../../../src/hooks/useAiWritingAssist.ts', () => ({
+  ...jest.requireActual('../../../src/hooks/useAiWritingAssist.ts'),
+  useAiWritingAssist: () => ({ proposals: [], loading: false }),
+}));
+jest.mock('../../../src/context/FeatureFlagsContext.tsx', () => ({
+  ...jest.requireActual('../../../src/context/FeatureFlagsContext.tsx'),
+  useFeatureFlags: () => ({ isEnabled: () => false, loading: false }),
+}));
+jest.mock('../../../src/platform/input-assistance/hooks/useInputAssistance.ts', () => ({
+  ...jest.requireActual('../../../src/platform/input-assistance/hooks/useInputAssistance.ts'),
+  useInputAssistance: () => ({ suggestions: [], loading: false }),
+}));
+jest.mock('../../../src/platform/input-assistance', () => ({
+  ...jest.requireActual('../../../src/platform/input-assistance'),
+  CompassStarters: () => null, AiWritingAssist: () => null, startersFromSuggestions: () => [], COMPASS_FIELD_IDS: { compassPrompt: 'compass.prompt' },
+}));
 
 import AiChat from '../ai.tsx';
 import { mediaCompassHandoff, placeCompassHandoff } from '../../../src/features/media/state/compassHandoff.ts';
