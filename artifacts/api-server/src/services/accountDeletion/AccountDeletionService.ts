@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-17.1";
+export const DELETION_WORKER_VERSION = "2026-12-17.2";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -551,11 +551,11 @@ async function executeAccountDeletionSteps(
     });
     if (!eventsOk) { warnings.push('Media event erasure unconfirmed — deletion remains pending before content removal'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   }
-  const mediaOk = await step(steps, "erase_canonical_account_media", async () => {
-    const count = await eraseAccountMedia(sc, userId);
-    if (count > 0) deletedCounts.media_assets = count;
-    return count;
-  });
+  // Set on each verified removal, so a failed attempt still reports them.
+  const mediaOk = await step(steps, "erase_canonical_account_media", () =>
+    eraseAccountMedia(sc, userId, {
+      onVerified: removed => { deletedCounts.media_assets = removed; },
+    }));
   if (!mediaOk) {
     warnings.push("Media cleanup unconfirmed — account deletion remains pending; retry is safe");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
