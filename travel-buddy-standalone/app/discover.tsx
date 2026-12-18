@@ -209,7 +209,7 @@ export default function DiscoverScreen() {
             clearButtonMode="never"
           />
           {query.length > 0 && (
-            <Pressable onPress={handleClear} style={styles.clearBtn} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={handleClear} style={styles.clearBtn} hitSlop={8}>
               <X size={15} color={color.mute} />
             </Pressable>
           )}
@@ -244,7 +244,7 @@ export default function DiscoverScreen() {
               ListHeaderComponent={
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.sectionHeader}>People you may know</Text>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel="Refresh suggestions"
                     onPress={handleRefreshSuggestions}
                     hitSlop={8}
                     disabled={refreshingSuggestions || loadingSuggestions}

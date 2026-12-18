@@ -214,7 +214,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
           <Users size={18} color={color.signal} />
           <Text style={s.title}>Invite to Trip</Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onDismiss} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close trip invitation" onPress={onDismiss} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -236,7 +236,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
             autoCapitalize="none"
           />
           {search.length > 0 && (
-            <Pressable onPress={() => setSearch('')} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear invitee search" onPress={() => setSearch('')} hitSlop={8}>
               <X size={14} color={color.mute} />
             </Pressable>
           )}

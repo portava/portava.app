@@ -111,7 +111,7 @@ export default function NewTelegraphScreen() {
             testID="new-telegraph-search"
           />
           {query.length > 0 && (
-            <Pressable onPress={() => setQuery('')} style={styles.clearBtn} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear recipient search" onPress={() => setQuery('')} style={styles.clearBtn} hitSlop={8}>
               <X size={15} color={color.mute} />
             </Pressable>
           )}

@@ -1,3 +1,7 @@
+import { GroupChatScreen } from '../../../components/GroupChatScreen.tsx';
+import * as attachments from '../../../hooks/useMessageMediaPicker.ts';
+import * as group from '../../../hooks/useGroupChat.ts';
+
 import React from 'react';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 import { render, fireEvent, act } from '@testing-library/react-native';
@@ -359,4 +363,37 @@ it('opens a current message at its grouped list position and never jumps to a de
   await fireEvent.press(await view.findByText('First result'));
   expect(view.queryByTestId('telegraph-content-drawer')).toBeNull();
   expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({index:1,viewPosition:0.5}));
+});
+
+it.each(['direct', 'circle'] as const)('exposes separate %s conversation actions with an attachment', async kind => {
+  const clearMedia = jest.fn();
+  jest.spyOn(attachments, 'useMessageMediaPicker').mockReturnValue({
+    media: { mediaType: 'image', uri: 'file:///test.jpg' }, clearMedia, state: 'ready',
+  } as unknown as ReturnType<typeof attachments.useMessageMediaPicker>);
+  if (kind === 'circle') {
+    jest.spyOn(group, 'useGroupChat').mockReturnValue({
+      state: 'ready', thread: { id: 'thread', memberAccess: 'accepted' }, messages: [],
+      typingUserIds: [], sending: false, notifyTyping: mockNoop,
+    } as unknown as ReturnType<typeof group.useGroupChat>);
+  } else {
+    jest.mocked(fetchConversationProjection).mockResolvedValueOnce({
+      conversationId: 'thread', conversationType: 'direct', capabilities: { canSendMessage: true },
+      reasons: {}, degraded: false, conversation: { memberCount: 2, isE2ee: false, degraded: false },
+    });
+  }
+  const view = await render(kind === 'direct' ? <TelegraphThread /> : <GroupChatScreen type="circle" id="circle" />);
+  const button = (name: string) => view.getByRole('button', { name });
+  for (const label of ['Back', 'Translation settings', 'Remove attachment', kind === 'direct' ? 'Plan a meetup' : 'Attach media']) {
+    expectSeparateAction(button(label));
+  }
+  await fireEvent.press(button('Remove attachment'));
+  expect(clearMedia).toHaveBeenCalledTimes(1);
+  await fireEvent.press(button('Back'));
+  expect(router.back).toHaveBeenCalledTimes(1);
+  await fireEvent.press(button('Translation settings'));
+  expect(view.getByText('Auto-translate messages')).toBeTruthy();
+  await fireEvent.press(button('Close translation settings'));
+  expect(view.queryByText('Auto-translate messages')).toBeNull();
+  await fireEvent.press(button(kind === 'direct' ? 'Plan a meetup' : 'Attach media'));
+  expect(view.getByText(kind === 'direct' ? 'New Meetup' : 'Photo Library')).toBeTruthy();
 });

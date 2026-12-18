@@ -16,7 +16,7 @@ import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyDashboardSummary, BuddyBooking, ChecklistItem } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration';
+import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 function StatusBanner({ status }: { status: string }) {
   if (status === 'active') return null;
@@ -289,8 +289,8 @@ export default function BuddyDashboard() {
         />
         <StatCard
           label="Est. earnings"
-          value={summary?.totalEarningsUsd != null ? `$${summary.totalEarningsUsd.toFixed(0)}` : '—'}
-          sub="All time · estimated"
+          value={summary?.totalEarningsUsd != null ? signedUsd(summary.totalEarningsUsd) : '—'}
+          sub={summary?.totalEarningsUsd != null ? 'All time · after commission' : "Couldn't be totalled"}
           icon={TrendingUp}
           iconColor={color.success}
         />

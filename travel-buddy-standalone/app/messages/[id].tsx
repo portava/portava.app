@@ -1889,7 +1889,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
     return (
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
           <ArrowLeft size={20} color={palette.recvText} />
         </Pressable>
 
@@ -2034,7 +2034,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 </Pressable>
               </>
             )}
-            <Pressable hitSlop={8} style={styles.headerIconBtn} onPress={() => setShowTranslationSheet(true)}>
+            <Pressable hitSlop={8} style={styles.headerIconBtn} onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel="Translation settings">
               <Languages size={18} color={autoTranslate ? palette.operational : palette.mute} />
             </Pressable>
             <Pressable
@@ -2432,7 +2432,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
             </Text>
           </View>
-          <Pressable onPress={mediaPicker.clearMedia} hitSlop={8}>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -2549,7 +2549,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
         {/* Plan meetup button */}
         {isAcceptedMember && (
-          <Pressable style={styles.composeIconBtn} onPress={handlePlanMeetupButton} hitSlop={6}>
+          <Pressable style={styles.composeIconBtn} onPress={handlePlanMeetupButton} accessibilityRole="button" accessibilityLabel="Plan a meetup" hitSlop={6}>
             <CalendarClock size={18} color={palette.operational} />
           </Pressable>
         )}

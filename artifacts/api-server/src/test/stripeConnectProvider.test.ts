@@ -159,6 +159,59 @@ describe("SC1 — what is sent to Stripe", () => {
     assert.deepEqual(sim.violations, []);
   });
 
+  it("an exact fee: refunded without its proportion, then the stated amount on the PLATFORM's application fee, and the event finds the intent", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r5");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c5", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "c5-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    okValue(await provider.refundPayment({ idempotencyKey: "c5-r1", intent, amountMinor: 1000, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "refund");
+    sim.control.deliveries();
+    okValue(await provider.returnPlatformFee({ idempotencyKey: "c5-r1:fee", intent, totalReturnedMinor: 137 }), "fee");
+    const r = sim.requests.filter((x) => x.method === "POST").at(-1)!;
+    assert.match(r.path, /^\/v1\/application_fees\/fee_[^/]+\/refunds$/);
+    assert.deepEqual([r.formMap["amount"], r.headers["Stripe-Account"], r.headers["Idempotency-Key"], r.formMap["metadata[portava_refund_request]"]], ["137", undefined, "c5-r1:fee:0", "c5-r1:fee"]);
+    const [event] = sim.control.deliveries();
+    assert.equal(event!.endpoint, "platform", "the fee is the platform's, so the event is too");
+    const e = okValue(await provider.verifyAndParseWebhook(event!), "event");
+    assert.equal(e.providerEventType, "application_fee.refunded");
+    assert.ok(e.body.kind === "payment_intent");
+    if (e.body.kind === "payment_intent") assert.deepEqual([e.body.intent.intentRef, e.body.intent.recipientRef, e.body.intent.platformFeeRefundedMinor, e.body.intent.amountRefundedMinor], [pi.intentRef, rec, 137, 1000]);
+    assert.deepEqual(sim.violations, []);
+  });
+
+  it("a lost reply is recovered once, even after Stripe has forgotten the key", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r6");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c6", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "c6-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const refund = { idempotencyKey: "c6-r1", intent, amountMinor: 1000, reason: "support_decision" as const, refundPlatformFee: false, reverseTransfer: false };
+    const fee = { idempotencyKey: "c6-r1:fee", intent, totalReturnedMinor: 137 };
+    for (const [path, ask] of [["/v1/refunds", () => provider.refundPayment(refund)], ["/refunds", () => provider.returnPlatformFee(fee)]] as const) {
+      sim.control.loseReplyTo(path);
+      const lost = await ask();
+      assert.deepEqual([lost.status, lost.status === "unavailable" && lost.retriable], ["unavailable", true]);
+      sim.control.forgetKeys();
+      okValue<unknown>(await ask() as never, "asked again");
+    }
+    const after = okValue(await provider.getPaymentIntent(intent), "read");
+    assert.deepEqual([after.amountRefundedMinor, after.platformFeeRefundedMinor], [1000, 137]);
+    const other = await provider.refundPayment({ ...refund, amountMinor: 900 });
+    assert.deepEqual([other.status, other.status === "failed" && other.reason], ["failed", "idempotency_conflict"], "the same request cannot become another amount");
+    assert.deepEqual(sim.violations, []);
+  });
+
+  it("a request Stripe is still working on is not a refusal of it", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r7");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c7", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    sim.control.failNext(409);
+    const busy = await provider.confirmPaymentIntent({ idempotencyKey: "c7-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null });
+    assert.deepEqual([busy.status, busy.status === "unavailable" && busy.retriable], ["unavailable", true]);
+  });
+
   it("a payout: POST /v1/payouts as the connected account, with the caller's key and the platform's reference", async () => {
     const { sim, provider } = world();
     const rec = await onboard(provider, sim, "r4");

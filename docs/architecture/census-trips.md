@@ -3656,7 +3656,7 @@ carried a freshness (TR368). No metric measured read-model lag (TR394).
   (`:108#TRIP_PROJECTION_UNAVAILABLE`), and a flag-off crew
   projection is served visibly degraded with `freshness: "unattributable"`
   (`:275#featureEnabled`). The map projection's own response
-  now spreads the envelope too (`server/trips/readRoutes/tripMapProjection.ts:467#liveEnvelope`).
+  now spreads the envelope too (`server/trips/readRoutes/tripMapProjection.ts:470#liveEnvelope`).
   `/plan`, `/plan/map`, `/crew/map`, `/map-projection` keep their shapes.
 - **Consumers.** `compass/CompassTools.ts:845#toolGetCurrentTrip`
   builds the context projection (`:521#buildTripCompassProjection`)
@@ -4271,7 +4271,7 @@ scenario or replay test existed.
   trip and its events from a non-member (`:163#RLS`).
 - A CI job runs it on a `postgis/postgis:16-3.4` service container
   (`.github/workflows/ci.yml:931#api-server-local-db:`); the verdict job requires
-  it (`.github/workflows/ci.yml:1783-1792#ci-verdict:`). The same files sit in the ordinary `test` list and skip there without a
+  it (`.github/workflows/ci.yml:1797-1806#ci-verdict:`). The same files sit in the ordinary `test` list and skip there without a
   database, exactly as `tripKernelLive.test.ts` skips without credentials.
 
 **What it does not prove.** Drift. `docs/ci/BOOTSTRAP.md` §1's argument
@@ -5087,7 +5087,7 @@ re-derives and cites rather than argues.
   private anchor's plan yields no point, §14.4), plus 2782's transport
   segment endpoints through `public.places` under the gate that owns that
   table (`server/trips/readRoutes/tripMapProjection.ts:407#safe_return_sessions`,
-  `server/trips/readRoutes/tripMapProjection.ts:453#transport_endpoint`); a layer is one status,
+  `server/trips/readRoutes/tripMapProjection.ts:456#transport_endpoint`); a layer is one status,
   so `safetyLogisticsReading` on the response says which half was assembled
   (`server/trips/readRoutes/tripMapProjection.ts:402#safetyLogisticsReading`;
   `src/test/tripMapProjection.test.ts:581#guards,`). One layer has no producer
@@ -5604,11 +5604,11 @@ under a mutation before its commit.
   far future); that instant becomes `last_known_at`, and a fix observed
   before the one already stored is not written over it
   (`routes/location.ts:246#staleObservation`): the rest of the request
-  (permission, place, manual city) still applies, and the client is told —
+  (permission, manual city; not the place named from that fix) still applies, and the client is told —
   200, `observation: "stale_ignored"`, `TRIP_PRESENCE_STALE`, both instants
   named. A client that sends no `observedAt` is the legacy shape and gets
   the receipt time exactly as before. Expiry and confidence were already
-  §10's (TR160, TR162). `test/tripPresenceNewestObservation.test.ts:69#stale_ignored`
+  §10's (TR160, TR162). `test/tripPresenceNewestObservation.test.ts:111#stale_ignored`
   drives the app both ways and pins the skew rule. Mutation: the guard
   never firing (1 red).
 - **§18.3 saved ideas as set operations, idempotent (TR350)** —
@@ -5882,7 +5882,7 @@ and the column §17.4 needed.
   active subgroup of that trip the caller is currently in
   (`routes/safeReturn.ts:352#source.subgroupId`); the crew alert goes to
   that subgroup's current members rather than the whole crew
-  (`services/safeReturn/SafeReturnNotificationService.ts:396#trip_subgroup_members`).
+  (`services/safeReturn/SafeReturnNotificationService.ts:398#trip_subgroup_members`).
   The column is written only when named, so a database without 2794 still
   starts a solo or full-crew session; `check:flag-schema-prerequisites`
   ledgers the two Safe Return flags' new reads with the runtime guard that
@@ -6653,10 +6653,10 @@ rows stay W with the reason narrowed to the gate alone.
   turns a booking's date and start time into an instant in the trip's own
   zone (UTC, and said so, when the trip declares none). The Buddy booking
   route consults it when a `tripId` rides on the request
-  (`routes/rentABuddy.ts:2341#tripFit = await readSlotFit(serviceClient, {`) and
+  (`routes/rentABuddy.ts:2347#tripFit = await readSlotFit(serviceClient, {`) and
   refuses a CONFLICT with `409 trip_time_conflict`, reason
   `TRIP_TEMPORAL_CONFLICT`, the commitments named
-  (`routes/rentABuddy.ts:2351#error: "trip_time_conflict"`); every other verdict
+  (`routes/rentABuddy.ts:2357#error: "trip_time_conflict"`); every other verdict
   rides on the 201. Discovery search takes `tripId`
   (`routes/discoverySearch.ts:192#tripId: ctxTripId,`), reads the windows once
   (`lib/inputAssistance/searchCandidates.ts:801#const read = await readTripWindows(sc, ctx.tripId, userId);`),
@@ -6675,7 +6675,7 @@ rows stay W with the reason narrowed to the gate alone.
   `tripId` ignored (`test/discoverySearch.test.ts:1718#events carry tripFit when a trip is in context`);
   the booking route's wiring on its own harness, where the trip tables are
   not modelled and the response says NOT_CONSULTED rather than guessing
-  (`test/rentABuddy.test.ts:5163#a booking on a trip consults the freedom windows`).
+  (`test/rentABuddy.test.ts:5259#a booking on a trip consults the freedom windows`).
 - **TR267 — the assumption carried beside the bound.**
   `domain/trips/services/TripDepartureAssumptions.ts:94#export function assumeDeparture(`
   states, for a departure instant in the trip's zone and a mode, the band —
@@ -11527,7 +11527,7 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
-| TR255 Layer: stage | W | **C** | **Its last stated reason is false, and the gap behind it is closed.** §68's ledger held TR255 at W on one line, *"2760 `trip_stages` is in portava-ci and in no other database — apply 2760 + 2764"*. Both are in the production-applied ledger (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:323#2764_trip_kernel_stage_family`), as the trips wave-5 section records for TR78. There was a second gap, which that section named and did not fix: the layer read only `place_id`, so every stage the product issues (city-anchored, by TripStructureComposer) was absent from it. It now resolves both anchors. A place stage is unchanged. A city stage is drawn at its city's centre and says it is coarse (`artifacts/api-server/src/test/tripMapProjection.test.ts:647#a city-anchored stage is drawn at its canonical city`). Every stage that cannot be drawn is listed with its reason (`artifacts/api-server/src/test/tripMapProjection.test.ts:660#never fabricates a position`), and the route is pinned to select `city_id`, because this file's fake returns whole rows. TR254–TR262 grade §14.1's projection contract, not a geographic renderer. TR259 and TR260 are C on the same footing, and the projection's consumer is TripMapLayersCard. |
+| TR255 Layer: stage | W | **C** | **Its last stated reason is false, and the gap behind it is closed.** §68's ledger held TR255 at W on one line, *"2760 `trip_stages` is in portava-ci and in no other database — apply 2760 + 2764"*. Both are in the production-applied ledger (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:323#2764_trip_kernel_stage_family`), as the trips wave-5 section records for TR78. There was a second gap, which that section named and did not fix: the layer read only `place_id`, so every stage the product issues (city-anchored, by TripStructureComposer) was absent from it. It now resolves both anchors. A place stage is unchanged. A city stage is drawn at its city's centre and says it is coarse (`artifacts/api-server/src/test/tripMapProjection.test.ts:661#a city-anchored stage is drawn at its canonical city`). Every stage that cannot be drawn is listed with its reason (`artifacts/api-server/src/test/tripMapProjection.test.ts:674#never fabricates a position`), and the route is pinned to select `city_id`, because this file's fake returns whole rows. TR254–TR262 grade §14.1's projection contract, not a geographic renderer. TR259 and TR260 are C on the same footing, and the projection's consumer is TripMapLayersCard. |
 
 ### Tests and mutation proofs, run for this section on 2026-10-17
 
@@ -11579,7 +11579,7 @@ The C bar applied is the lead's 2026-10-17 ruling: a table row is C only when a 
 | TR14 `TripLeg` | W | **W** | §68.2's *"2761 … in portava-ci and in no other database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:327#2765_trip_kernel_leg_and_commitment_families`), and the product issues ADD_LEG (TR79). **Still W, on the vocabulary:** 2761's `leg_type` is a list of transport modes (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:75#CHECK (leg_type IN ('flight','train','bus','ferry','car','walk','other'))`). It is not §2.1's list of transition kinds: stay, transit, layover, road trip, day trip, event, cruise stop. Closing that takes a vocabulary decision and a migration. The product's ADD_LEG also carries no times (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:98#payload: { leg_type: input.legType, from_stage_id: input.fromStageId, to_stage_id: input.toStageId }`). |
 | TR15 Commitment, hard/soft with required arrival | W | **W** | §68.2's *"portava-ci only"* is false (as TR14), and the product issues ADD_COMMITMENT (TR81). **Still W: the product never writes the required arrival.** Its ADD_COMMITMENT carries a type, a flexibility and an optional stage, and nothing else (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:109#payload: { type: input.type, flexibility: input.flexibility,`). So `required_arrival_at` (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:101#required_arrival_at timestamptz NULL,`) is null on every commitment the product makes. The kernel takes it (`artifacts/api-server/src/migrations/2765_trip_kernel_leg_and_commitment_families.sql:207#(trip_id, stage_id, type, starts_at, required_arrival_at, place_id,`), and the unflagged structure read serves it (`artifacts/api-server/src/routes/tripStructure.ts:116#.select("id, stage_id, type, starts_at, required_arrival_at, place_id, lateness_tolerance, prep_duration, flexibility, confidence, source_ref")`). |
 | TR16 `Plan` | W | **W** | *"W because 2770/2771 are in no database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:347#2770_trip_plans_spec_columns`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:351#2771_trip_plan_participants`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:355#2772_trip_kernel_plan_attendance_and_plan_version`). **Still W.** No legacy plan route writes a plan's `stage_id`. The plan family that could is behind the cutover (`artifacts/api-server/src/server/trips/commandRoute.ts:109#"ADD_PLAN", "UPDATE_PLAN", "MOVE_PLAN", "CONFIRM_PLAN", "CANCEL_PLAN",`), and the legacy routes reach the kernel only under the flag (`artifacts/api-server/src/routes/trips.ts:63#return (await isTripKernelEnabled(sc)) ? sc : null;`). The §3.3 arrows that have a legacy twin, and the plan `version` they bump, therefore move only under `trip_kernel_enabled`. START_PLAN and SKIP_PLAN need no flag, but they have no product issuer (TR46). The participants relation has no product writer (TR149). The six-value scope is TR116's, held on 3720/3727. |
-| TR18 `TransportSegment` | W | **W** | *"No database has 2782"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`). **Still W.** The door issues the family (`artifacts/api-server/src/server/trips/commandRoute.ts:91#"ADD_TRANSPORT_SEGMENT", "UPDATE_TRANSPORT_SEGMENT", "SET_TRANSPORT_STATE", "REMOVE_TRANSPORT_SEGMENT",`), but no product surface issues it (fact 2). Every reader of `trip_transport_segments` rides the operational flag. The map says so (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:430#safety points only; transport endpoints not read`). So do Today, the route chain, the pulse, opportunities and impact state, and no unflagged read serves a segment. |
+| TR18 `TransportSegment` | W | **W** | *"No database has 2782"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`). **Still W.** The door issues the family (`artifacts/api-server/src/server/trips/commandRoute.ts:91#"ADD_TRANSPORT_SEGMENT", "UPDATE_TRANSPORT_SEGMENT", "SET_TRANSPORT_STATE", "REMOVE_TRANSPORT_SEGMENT",`), but no product surface issues it (fact 2). Every reader of `trip_transport_segments` rides the operational flag. The map says so (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:433#safety points only; transport endpoints not read`). So do Today, the route chain, the pulse, opportunities and impact state, and no unflagged read serves a segment. |
 | TR19 `TripParticipant` | W | **W** | *"No database has 2783"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:399#2783_trip_goal_scope_and_member_permissions_version`). **Still W.** `permissions_version` is bumped only by the kernel's SET_PARTICIPANT_ROLE (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:112#permissions_version = permissions_version + 1`). That command is behind the cutover (`artifacts/api-server/src/server/trips/commandRoute.ts:112#"INVITE_PARTICIPANT", "ADD_PARTICIPANT", "SET_PARTICIPANT_ROLE",`). The flag-off twin updates the role and leaves the version unchanged (`artifacts/api-server/src/routes/trips.ts:2331#trip-kernel:legacy-path — the flag-off twin of SET_PARTICIPANT_ROLE above.`). A grep finds no reader of `permissions_version` outside migrations, tests and guard scripts, so no projection or client can name the grant it acted under. |
 | TR20 `TripGoal` | W | **W** | §68.2's *"2762 … portava-ci only"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:315#2762_trip_goals_decisions_risks`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:331#2766_trip_kernel_goal_decision_risk_families`), and the product issues ADD_GOAL (wave 5). **Still W, as TR84:** the goal's `type`, `priority` and `status` vocabularies are 2762's and not §8.1's (TR138; `artifacts/api-server/src/migrations/2762_trip_goals_decisions_risks.sql:56#trip_goals_priority_known`). Closing that needs a migration. |
 | TR24 `TripCrew` | W | **W** | §68.2's *"2780 … in no database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:387#2780_trip_subgroups`). **Still W.** The door issues the four subgroup commands (`artifacts/api-server/src/server/trips/commandRoute.ts:88#"CREATE_SUBGROUP", "JOIN_SUBGROUP", "LEAVE_SUBGROUP", "DISSOLVE_SUBGROUP",`), but no product surface issues them. Every reader of `trip_subgroups` rides the operational flag. Safe Return refuses on it (`artifacts/api-server/src/routes/safeReturn.ts:356#Subgroup execution contexts need trip_operational_projections_enabled`), and so do the closeout (`artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:77#gate off: the step is deferred and trip_subgroups is not read`) and the crew map (`artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:213#gate off: subgroup_id is not read`). |

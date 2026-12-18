@@ -143,7 +143,7 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
             <ShieldCheck size={20} color={TEAL} strokeWidth={2} />
             <Text style={s.title}>Trust Score</Text>
           </View>
-          <Pressable onPress={onClose} hitSlop={12} style={s.closeBtn} testID="trust-sheet-close">
+          <Pressable accessibilityRole="button" accessibilityLabel="Close trust score information" onPress={onClose} hitSlop={12} style={s.closeBtn} testID="trust-sheet-close">
             <X size={18} color={MUTED} strokeWidth={2} />
           </Pressable>
         </View>

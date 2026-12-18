@@ -91,7 +91,7 @@ function AttendeeRow({
         <View style={[ar.statusChip, { backgroundColor: cfg.bg }]}>
           <Text style={[ar.statusText, { color: cfg.color }]}>{cfg.label}</Text>
         </View>
-        <Pressable style={ar.overrideBtn} onPress={() => setOverrideOpen(!overrideOpen)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Attendance options for ${attendee.name || attendee.handle || 'traveler'}`} accessibilityState={{ expanded: overrideOpen }} style={ar.overrideBtn} onPress={() => setOverrideOpen(!overrideOpen)}>
           <ChevronDown size={13} color={color.mute} />
         </Pressable>
       </View>
@@ -165,7 +165,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
         <View style={d.header}>
           <Users size={18} color={color.deep} />
           <Text style={d.headerTitle}>Attendance</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={{ marginLeft: 'auto' }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close attendance dashboard" onPress={onClose} hitSlop={8} style={{ marginLeft: 'auto' }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>

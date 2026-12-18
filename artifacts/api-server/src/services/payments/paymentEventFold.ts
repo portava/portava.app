@@ -131,7 +131,8 @@ const RECIPIENT_RANK: Record<string, number> = { not_started: 0, in_progress: 1,
 /** The numbers that order two same-instant snapshots, most significant first. Each only grows over an object's life. */
 type Counters<T> = (snapshot: T) => readonly number[];
 
-export const intentCounters: Counters<PaymentIntentSnapshot> = (s) => [s.amountRefundedMinor, s.amountCapturedMinor, INTENT_RANK[s.state] ?? 0];
+/** The first three are read by position (trailFareAuthority.ts keeps the state's rank): a new counter goes last. */
+export const intentCounters: Counters<PaymentIntentSnapshot> = (s) => [s.amountRefundedMinor, s.amountCapturedMinor, INTENT_RANK[s.state] ?? 0, s.platformFeeRefundedMinor];
 const refundCounters: Counters<RefundSnapshot> = (s) => [REFUND_RANK[s.state] ?? 0];
 const recipientCounters: Counters<RecipientSnapshot> = (s) => [RECIPIENT_RANK[s.onboarding] ?? 0];
 const payoutCounters: Counters<PayoutSnapshot> = (s) => [s.amountReversedMinor, PAYOUT_RANK[s.state] ?? 0];
@@ -151,6 +152,16 @@ function compareSnapshots<T extends { updatedAt: string }>(a: T, b: T, counters:
   const xa = canonicalJson(a);
   const xb = canonicalJson(b);
   return xb > xa ? 1 : xb < xa ? -1 : 0;
+}
+
+/**
+ * The fold's order for two reports of ONE dispute: positive when `b` is
+ * strictly later — by time, then open before closed, then canonical text. The
+ * Buddy payment's held dispute evidence (bookingPayments/disputeEvidence.ts)
+ * orders with this, so the two can never disagree about which report is newer.
+ */
+export function compareDisputeReports<T extends { updatedAt: string; state: string }>(a: T, b: T): number {
+  return compareSnapshots(a, b, (s) => [DISPUTE_RANK[s.state] ?? 0]);
 }
 
 function put<T extends { updatedAt: string }>(

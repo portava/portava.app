@@ -29,10 +29,15 @@ export const PREVIEW = "Hi Ben, Ana here. Are you still doing the night market w
 export interface Reply { status: number; body: any; lost?: true }
 export interface Api {
   name: string;
+  port: number;
   call(who: string, method: string, path: string, body?: unknown): Promise<Reply>;
   accept(who?: string, request?: string): Promise<Reply>;
   kill(): Promise<void>;
   advance(ms: number): Promise<void>;
+  /** Hand this process an event another worker broadcast. */
+  deliver(to: string[], event: Record<string, unknown>): Promise<void>;
+  /** Close this person's streams on this process, as a revocation does. */
+  terminate(who: string): Promise<void>;
 }
 
 export interface World {
@@ -130,11 +135,14 @@ export async function makeWorld(open: (dir: string) => Store | Promise<Store> = 
         r.on("error", () => resolve({ status: 0, body: null, lost: true }));
         r.end(body === undefined ? undefined : JSON.stringify(body));
       });
+      const tell = (message: Record<string, unknown>) => new Promise<void>((resolve) => { child.once("message", () => resolve()); child.send(message); });
       return {
-        name, call,
+        name, port, call,
         accept: (who = BEN, request = REQUEST) => call(who, "POST", `/message-requests/${request}/accept`),
         async kill() { child.kill("SIGKILL"); await exited; },
-        advance: (ms) => new Promise<void>((resolve) => { child.once("message", () => resolve()); child.send({ advanceMs: ms }); }),
+        advance: (ms) => tell({ advanceMs: ms }),
+        deliver: (to, event) => tell({ deliver: { to, event } }),
+        terminate: (who) => tell({ terminate: who }),
       };
     },
     journal: readJournal,

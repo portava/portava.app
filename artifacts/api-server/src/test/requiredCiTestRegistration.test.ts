@@ -191,7 +191,18 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   const read = (name: string) => readFile(new URL("artifacts/api-server/scripts/local-db/" + name, root), "utf8");
   const db = await read("run-tests.sh"), race = await read("run-race-tests.sh");
   const files: Set<string> = requiredDatabaseTestFiles(scripts, workflow, db, race);
-  assert.equal(files.size, 13);
+  // The 14 paid-change and settlement suites joined the original 10 database
+  // suites. Each of those 24 and the three race tests is mandatory.
+  const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
+  const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
+  assert.equal(databaseFiles.length, 24);
+  assert.equal(raceFiles.length, 3);
+  for (const file of databaseFiles) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replaceAll(file, ""), race), file);
+  }
+  for (const file of raceFiles) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db, race.replaceAll(file, "")), file);
+  }
   assert.ok(files.has("src/test/db/layoverStoredCohortRoundTrip.db.test.ts"));
   assert.ok(files.has("src/test/db/tripInviteResponse.db.test.ts"));
   for (const file of files) {

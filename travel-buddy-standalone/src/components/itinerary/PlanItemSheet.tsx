@@ -156,7 +156,7 @@ function EditForm({
     <View style={ef.wrap}>
       <View style={ef.row}>
         <Text style={ef.sectionLabel}>Edit Item</Text>
-        <Pressable onPress={onCancel} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={8}>
           <X size={18} color={color.mute} />
         </Pressable>
       </View>
@@ -313,7 +313,7 @@ export function PlanItemSheet({
 
           {/* Header */}
           <View style={sh.header}>
-            <Pressable onPress={onClose} hitSlop={8} style={sh.closeBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close plan item" onPress={onClose} hitSlop={8} style={sh.closeBtn}>
               <X size={20} color={color.mute} />
             </Pressable>
             {canAct && !editing && (

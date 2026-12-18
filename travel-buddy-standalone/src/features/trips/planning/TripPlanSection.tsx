@@ -512,11 +512,11 @@ export function TripPlanSection({
         )}
         {!accessDenied && (
           <>
-            <Pressable style={ps.refreshBtn} onPress={load} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Refresh trip plan" style={ps.refreshBtn} onPress={load} hitSlop={8}>
               <RotateCcw size={15} color={color.mute} />
             </Pressable>
             {isOwner && (
-              <Pressable style={ps.settingsBtn} onPress={() => setSettingsOpen(true)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Trip plan settings" style={ps.settingsBtn} onPress={() => setSettingsOpen(true)} hitSlop={8}>
                 <Settings2 size={15} color={color.mute} />
               </Pressable>
             )}

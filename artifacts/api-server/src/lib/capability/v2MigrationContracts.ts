@@ -107,6 +107,8 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4318_trail_replacement_identity.sql", "903dbf60fef544283227152237abc915fd21b863062be937fb048cee49b8fc75", ["trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_register()", "trail_mixed_effect_permit()", "trail_departure_facts()"]],
   ["4319_trip_opportunity_access.sql", "4c0b016946390f42785d674779948f773b9369995d3943ace87f9708635b910c", ["publish_trip_access_session()", "trip_opportunity_access", "trip_opportunity_place_access"]],
   ["4320_trail_fare_disputes.sql", "139ce84664e327c2bc716f136c900317743cf81e02dbfa141063486fe6ed3912", ["trail_fare_instruction()", "trail_record_fare_dispute()"]],
+  ["4344_rab_payment_dispute_evidence.sql", "cc57d0126d3b825630b4150a73b7f068b6243dc8a9c6ef3d576f0fd98f46b4c2", ["rab_replay_dispute_evidence()", "rent_buddy_booking_payments.disputes"]],
+  ["4347_trail_fare_chargeback_recovery.sql", "f41b154238dbd6a2c4dddfc85ab50931cce9f51331272bc6d856aa5dc493077b", ["trail_record_fare_dispute()", "trail_unposted_fare_losses()", "trail_post_fare_chargeback()"]],
   ["4323_roam_coordinator_expiry.sql", "bdb213c72161dff4d7bf141a2a566748833bb67d1ae06cb08b52e17f683d3863", ["roam_coordinate()", "roam_core_claim()", "roam_core_enqueue()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()"]],
   ["4325_trip_invitation_responses.sql", "9793b033fbefceb6cc5c3f5c2d2fb897e4dbbd5a25d6ed189fd382d1e9ee9daf", ["trip_invitation_response_once()", "trip_kernel_execute()", "trip_legacy_invitation_response()", "trip_open_return_invite()"]],
   ["4326_trip_legacy_invitation_response.sql", "dea943acc6908ee014f3e85dbbddc92693fe6bcd493c9c9c6c9266b73e7112ce", ["trip_invitation_response_once()", "trip_kernel_execute()", "trip_legacy_invitation_response()", "trip_open_return_invite()"]],
@@ -157,5 +159,6 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4376_account_media_progress.sql", "1704323872d5c24034a758c961b644d3d4d225a598214dbc5ff2ae7d0a72e5c0", ["account_deletion_terminal_ready()", "remove_account_media_asset()"]],
   ["4377_memory_public_feed_scoped.sql", "d07ba936f14f899fb25d8f76d4afc3c62821d28cc83331e0e473f17f2298a282", ["memory_public_feed_scoped()"]],
   ["4378_account_post_progress.sql", "0399dfb93977fbd53558b9ff4da36b2107e6d22f216e5335d3dbe69a005e93fb", ["account_deletion_terminal_ready()", "erase_account_post()", "erase_account_post_comments()", "prepare_account_auth_deletion()"]],
+  ["4379_visual_acceptance.sql", "ea42a31388d3733acd7cf3f69bb044f2465893029d5cb0c92b70e6a4990a5a49", ["accept_generated_visual()"]],
   ["4380_rab_review_release_effects.sql", "e1f93fb95ee108f8da99e844be0f5555310ac34fdb9bcdeb11239b302a6e652f", ["rab_claim_review_effects()", "rab_review_effect_due()", "rab_review_effects_backlog()", "rab_settle_review_effect()"]],
 ];

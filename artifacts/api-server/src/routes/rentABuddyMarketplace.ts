@@ -83,7 +83,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { logger } from "../lib/logger.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
-import { collectedInAppUsd, NOTHING_COLLECTED_WARNING } from "../lib/rentBuddyCollectedMoney.js";
+import { collectedInAppUsd, NOTHING_COLLECTED_WARNING, readCreditedBookings, SOME_COLLECTED_WARNING } from "../lib/rentBuddyCollectedMoney.js";
 // The ONE reader of rent_buddy_fee_rules. The dashboard used to carry its own
 // `defaultFeePercent = 22`; see lib/rentBuddyFeeSchedule.ts for why a numeric
 // fallback was the defect rather than the safety net (M1 / M10).
@@ -226,7 +226,7 @@ function mapOffer(row: any) {
     gapPlan:row.rab_gap_plan??null,
     paymentMode: row.payment_mode,
     expiresAt: row.expires_at,
-    status: row.status,
+    status: offerStatus(row),
     acceptedBookingId: row.accepted_booking_id,
     createdAt: row.created_at,
   };
@@ -1454,13 +1454,13 @@ router.get("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   const { requestId } = req.params;
 
   // Only traveler who owns the request can view all offers
-  const { data: requestRow } = await svc
+  const { data: requestRow, error: requestErr } = await svc
     .from("rent_buddy_requests")
     .select("traveler_id")
     .eq("id", requestId)
     .maybeSingle();
 
-  if (!requestRow || (requestRow as any).traveler_id !== auth.user.id) {
+  if (requestErr) return sendError(res, 'degraded_unavailable', "Offers unavailable."); if (!requestRow || (requestRow as any).traveler_id !== auth.user.id) {
     return sendError(res, 'forbidden', "Not authorized to view offers for this request.");
   }
 
@@ -1470,7 +1470,7 @@ router.get("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   // with their name, photo and rating. The offer row is left alone rather than
   // rejected: it simply is not shown, and expires on its own `expires_at`.
   const blockedSet = await fetchBlockedSet(svc as any, auth.user.id);
-  if (blockedSet === null) { res.json({ offers: [] }); return; }
+  if (blockedSet === null) { res.json({ offers: [], unavailable: true }); return; } // still nobody exposed; the flag keeps the app from reading it as "no offers yet"
 
   // The buddy embed is an EXPLICIT column list, already narrower than
   // BUDDY_PUBLIC_COLUMNS — no private column is read here, so this endpoint
@@ -1539,7 +1539,7 @@ router.post("/rent-a-buddy/offers/:offerId/accept", async (req, res) => {
     .eq("id", offerId)
     .maybeSingle();
 
-  if (offerErr || !offer) return sendError(res, 'not_found', "Offer not found.");
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   const o = offer as any;
   if (o.status !== "pending") return sendError(res, 'invalid_payload', `Offer is already ${o.status}.`);
   if (o.request.traveler_id !== user.id) return sendError(res, 'forbidden', "Only the traveler can accept offers.");
@@ -1626,13 +1626,13 @@ router.post("/rent-a-buddy/offers/:offerId/decline", async (req, res) => {
   if (!await requireRentBuddyEnabled(svc, res)) return;
   const { offerId } = req.params;
 
-  const { data: offer } = await svc.from("rent_buddy_offers").select("*, request:rent_buddy_requests(traveler_id)").eq("id", offerId).maybeSingle();
-  if (!offer) return sendError(res, 'not_found', "Offer not found.");
+  const { data: offer, error: offerErr } = await svc.from("rent_buddy_offers").select("*, request:rent_buddy_requests(traveler_id)").eq("id", offerId).maybeSingle();
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   const o = offer as any;
   if (o.request.traveler_id !== auth.user.id) return sendError(res, 'forbidden', "Only the traveler can decline offers.");
 
-  const { error: declineErr } = await svc.from("rent_buddy_offers").update({ status: "declined", updated_at: new Date().toISOString() }).eq("id", offerId);
-  if (declineErr) return sendError(res, 'db_error', declineErr.message);
+  const { data: declinedRows, error: declineErr } = await svc.from("rent_buddy_offers").update({ status: "declined", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "pending").select("id"); // compare-and-set like /withdraw: another device may have accepted it into a booking
+  if (declineErr) return sendError(res, 'db_error', declineErr.message); if (!declinedRows?.length) return sendOfferSettled(svc, res, offerId, "declined");
   emitAnalyticsEvent(svc, "offer_declined", { userId: auth.user.id });
   res.json({ ok: true });
 });
@@ -1644,13 +1644,13 @@ router.post("/rent-a-buddy/offers/:offerId/withdraw", async (req, res) => {
   if (!await requireRentBuddyEnabled(svc, res)) return;
   const { offerId } = req.params;
 
-  const { data: offer } = await svc.from("rent_buddy_offers").select("buddy_user_id, status").eq("id", offerId).maybeSingle();
-  if (!offer) return sendError(res, 'not_found', "Offer not found.");
+  const { data: offer, error: offerErr } = await svc.from("rent_buddy_offers").select("buddy_user_id, status").eq("id", offerId).maybeSingle();
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   if ((offer as any).buddy_user_id !== auth.user.id) return sendError(res, 'forbidden', "Only the Buddy can withdraw their offer.");
   // Compare-and-set on `pending` (testing-mode lane tm-rab): an ACCEPTED offer has a live booking behind it, and withdrawing it used to flip it to `withdrawn` anyway.
   const { data: withdrawnRows, error: withdrawErr } = await svc.from("rent_buddy_offers").update({ status: "withdrawn", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "pending").select("id");
   if (withdrawErr) return sendError(res, 'db_error', withdrawErr.message);
-  return (Array.isArray(withdrawnRows) && withdrawnRows.length > 0) ? res.json({ ok: true }) : res.status(409).json({ error: "invalid_transition", message: "Only a pending offer can be withdrawn.", currentStatus: (offer as any).status });
+  return (Array.isArray(withdrawnRows) && withdrawnRows.length > 0) ? res.json({ ok: true }) : sendOfferSettled(svc, res, offerId, "withdrawn");
 });
 
 // ── Packages (v2) ─────────────────────────────────────────────────────────────
@@ -2436,12 +2436,13 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
   // they had earned the more was missing. Worse, `(res.data ?? [])` turned a
   // FAILED read into an empty array, so an outage published a confident $0.
   // Both now page to exhaustion and return null on failure, and null is a 500.
-  const [bookingRows, tipRows, feeSchedule, trustRes] = await Promise.all([
+  const [bookingRows, tipRows, feeSchedule, trustRes, credited] = await Promise.all([
     fetchAllBuddyBookingRows(svc, buddyProfile.id, EARNINGS_DASHBOARD_BOOKING_COLUMNS),
     fetchAllBuddyTipRows(svc, auth.user.id),
     resolveFeeSchedule(svc, buddyProfile.buddy_level),
     // Through the canonical seam (census-trust A17).
     getTrustProfileResult(svc, auth.user.id),
+    readCreditedBookings(svc, auth.user.id),
   ]);
 
   // A buddy is told a take rate or told nothing. Quoting a fee the operator did
@@ -2466,9 +2467,9 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
 
   // A partial total is worse than no total on a buddy's own money screen: the
   // buddy cannot tell one from the other, and neither can an operator.
-  if (bookingRows === null || tipRows === null) {
+  if (bookingRows === null || tipRows === null || credited === null) {
     logger.error(
-      { userId: auth.user.id, buddyProfileId: buddyProfile.id, bookingsFailed: bookingRows === null, tipsFailed: tipRows === null },
+      { userId: auth.user.id, buddyProfileId: buddyProfile.id, bookingsFailed: bookingRows === null, tipsFailed: tipRows === null, journalFailed: credited === null },
       "earnings summary refused: booking/tip rows could not be read in full",
     );
     return sendError(res, 'db_error', "Earnings could not be totalled. Please try again.");
@@ -2519,9 +2520,13 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
   // Platform fee estimate — one take rate, from the schedule of record, in
   // basis points (3601), rounded by the one rule in `applyBasisPoints`.
   const feeBasisPoints = feeSchedule.rule.platformFeeBasisPoints;
-  const estimatedPlatformFee = platformFeeUsdFor(completedTotal, feeSchedule.rule);
+  // A booking paid in app is not estimated: the journal says what was credited.
+  const creditedCompleted = completed.filter((b) => credited.bookings.has(String(b.id)));
+  const creditedUsd = creditedCompleted.reduce((s, b) => s + credited.bookings.get(String(b.id))!, 0) / 100;
+  const estimatedTotal = creditedCompleted.length === 0 ? completedTotal : completedTotal - sum(creditedCompleted, "total_usd");
+  const estimatedPlatformFee = platformFeeUsdFor(estimatedTotal, feeSchedule.rule);
   const estimatedBuddyEarnings =
-    estimatedPlatformFee === null ? null : roundUsd(completedTotal - estimatedPlatformFee);
+    estimatedPlatformFee === null ? null : roundUsd(estimatedTotal - estimatedPlatformFee + creditedUsd);
 
   // `null` means the completed total could not be priced. It is not a zero fee
   // and must not be published as one on a buddy's own money screen — the same
@@ -2541,8 +2546,8 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
     // balance was not charged and that payouts were not connected, and said
     // nothing about the in-app side — which is how it could sit directly above
     // a non-zero "Deposit collected".
-    warning: "All figures are estimates. " + NOTHING_COLLECTED_WARNING +
-      " Cash balance is tracked but not charged. Payout system not connected.",
+    warning: credited.bookings.size > 0 ? SOME_COLLECTED_WARNING + " Cash balance is tracked but not charged." :
+      "All figures are estimates. " + NOTHING_COLLECTED_WARNING + " Cash balance is tracked but not charged. Payout system not connected.",
     today: {
       bookingCount: todayBkgs.length,
       bookings: todayBkgs,
@@ -2557,16 +2562,14 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
       // What the bookings say WOULD be charged in app, under a name that does
       // not assert it happened — the ledger row's `deposit_amount`, aggregated.
       depositScheduled,
-      // Both of these are the ledger's `in_app_amount_collected`, aggregated:
-      // nothing has been collected, so nothing may be reported as collected.
-      // `depositCollected` is kept in the shape (at 0) rather than removed, for
-      // the same reason the ledger kept its column: the field is the place a
-      // real collection would eventually be reported.
-      depositCollected: collectedInAppUsd(depositScheduled),
+      // What the payment journal credited for these bookings; 0 until one is paid in app.
+      depositCollected: creditedUsd,
       cashBalanceDue,
       cashBalanceConfirmed,
-      inAppAmountCollected: collectedInAppUsd(depositScheduled),
+      inAppAmountCollected: creditedUsd,
     },
+    /** Credited and not yet paid out. Negative when a refund or dispute took back money already paid out. */
+    awaitingPayoutUsd: credited.unpaidMinor / 100,
     tips: { total: totalTips, count: tips.length },
     // The rate and the level it came from, published together so a buddy can
     // see WHICH schedule row priced them. Previously the percentage was never
@@ -2625,13 +2628,15 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
  * `cashBalanceConfirmed` are still reported, because they are what the row
  * actually says — but nothing DECIDES on them here any more.
  *
- * When a settlement writer is built (Stage 3, `09` §§4–10), this is the line
- * that becomes conditional again, and the test that makes the false arm
- * reachable must land in the same change as the writer that reaches it.
+ * A booking paid in app is different: the payment journal holds its settled
+ * amount, so the row shows that and says so (test: db/paidDayViews.db.test.ts).
  */
 export const LEDGER_NOT_SETTLED_WARNING = "Estimated — payout not processed";
+export const LEDGER_CREDITED_NOTE = "Paid in app — credited after commission, refunds and disputes";
 
-export function toLedgerEntryView(row: any) {
+/** `creditedMinor`: what the payment journal credited for this booking, when it was paid in app. */
+export function toLedgerEntryView(row: any, creditedMinor?: number) {
+  const credited = creditedMinor === undefined ? null : creditedMinor / 100;
   return {
     id: row.id,
     bookingId: row.booking_id,
@@ -2653,14 +2658,14 @@ export function toLedgerEntryView(row: any) {
     platformFeeAmount: row.platform_fee_amount,
     travelerServiceFeeAmount: row.traveler_service_fee_amount,
     buddyGrossAmount: row.buddy_gross_amount,
-    buddyNetEstimatedAmount: row.buddy_net_estimated_amount,
+    buddyNetEstimatedAmount: credited ?? row.buddy_net_estimated_amount,
     depositAmount: row.deposit_amount,
-    inAppAmountCollected: row.in_app_amount_collected,
+    inAppAmountCollected: credited ?? row.in_app_amount_collected,
     cashBalanceDue: row.cash_balance_due,
     cashBalanceConfirmed: row.cash_balance_confirmed,
-    isEstimated: row.is_estimated,
+    isEstimated: credited === null ? row.is_estimated : false,
     createdAt: row.created_at,
-    warning: LEDGER_NOT_SETTLED_WARNING,
+    warning: credited === null ? LEDGER_NOT_SETTLED_WARNING : LEDGER_CREDITED_NOTE,
   };
 }
 
@@ -2680,8 +2685,10 @@ router.get("/rent-a-buddy/me/earnings/ledger", async (req, res) => {
     .range(offset, offset + limit - 1);
 
   if (error) return sendError(res, 'db_error', error.message);
+  const credited = await readCreditedBookings(svc, auth.user.id);
+  if (credited === null) return sendError(res, 'db_error', "Earnings could not be read. Please try again.");
 
-  const entries = (data ?? []).map(toLedgerEntryView);
+  const entries = (data ?? []).map((row: any) => toLedgerEntryView(row, credited.bookings.get(String(row.booking_id))));
 
   res.json({ ledger: entries, total: count ?? 0 });
 });
@@ -3231,3 +3238,29 @@ router.post("/rent-a-buddy/sources/bookings/:id/:event",async(req,res)=>{
   return res.json({ok:true});
 });
 
+// ── Offers open on more than one device ───────────────────────────────────────
+// At the foot of the file so the cited lines above keep their numbers.
+
+/**
+ * The status an offer has NOW. The sweeper writes `expired` on its own schedule
+ * (and only while the master flag is on), so a row can still say `pending` after
+ * its deadline. Checkout already refuses it there (rab_market_offer_terms:
+ * `expires_at > now`); the two lists use the same boundary and never write.
+ */
+function offerStatus(row: any): string {
+  return row.status === "pending" && row.expires_at && Date.parse(row.expires_at) <= Date.now() ? "expired" : row.status;
+}
+
+/**
+ * A decline or withdraw found the offer no longer pending. Re-read it: the row
+ * loaded before the write may be the state that just lost. When the answer asked
+ * for is already recorded this is a retry whose first reply was lost, so confirm
+ * it; otherwise refuse with the state that won.
+ */
+async function sendOfferSettled(svc: any, res: any, offerId: string, wanted: "declined" | "withdrawn") {
+  const { data, error } = await svc.from("rent_buddy_offers").select("status").eq("id", offerId).maybeSingle();
+  if (error) return sendError(res, "degraded_unavailable", "The offer could not be read.");
+  if (!data) return sendError(res, "not_found", "Offer not found.");
+  if (data.status === wanted) return res.json({ ok: true });
+  return res.status(409).json({ error: "invalid_transition", message: "Only a pending offer can be answered or withdrawn.", currentStatus: data.status });
+}

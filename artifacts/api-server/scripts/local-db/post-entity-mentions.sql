@@ -48,7 +48,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $test$;
 RESET ROLE;
-\ir ../rollback/4375_post_entity_mentions.sql
+\ir ../../../../db/rollback/2026-12-18-4375-post-entity-mentions-rollback.sql
 SET ROLE service_role;
 DO $test$
 BEGIN

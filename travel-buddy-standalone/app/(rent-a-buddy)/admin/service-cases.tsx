@@ -2,6 +2,7 @@ import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
 import { RabAdminScaffold, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
 import {
   updateFinanceFollowup,
@@ -96,6 +97,7 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
   const incomplete = !recorded && evidence?.acceptedTerms && (!tax || (tax.taxMinor>0 && (!/^\d+$/.test(taxCredit) ||
     Number(taxCredit)>tax.taxMinor || !taxReference.trim())));
   const [busy, setBusy] = useState(false);
+  const once = useOneAtATime();
   async function submit() {
     setBusy(true);
     try {
@@ -234,7 +236,7 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
             `${due} ${served.currency} minor units for the verified service. Any excess card payment eligible for a refund will be submitted to the processor.`,
             [
               { text: 'Cancel', style: 'cancel' },
-              { text: 'Apply decision', onPress: submit },
+              { text: 'Apply decision', onPress: () => void once(submit) },
             ],
           )
         }

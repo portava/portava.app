@@ -36,8 +36,9 @@
  * unresolvable through the API.
  *
  * Assertions are over REAL supabase clients with a recording fetch, so the
- * PostgREST query string is the evidence that the predicate really rides in the
- * write, and a canned `[]` is a genuine zero-row UPDATE.
+ * PostgREST query string pins direct writes. Accept and decline now use the
+ * locked answer RPC in 4374. Pin its arguments and refusal handling here.
+ * rabPlanWriteDeadline.db.test.ts exercises the actual database owner.
  *
  * Run: node --import tsx/esm --test src/test/rabLifecycleTransitions.test.ts
  */
@@ -83,6 +84,7 @@ function realClient(respond: Responder): any {
   });
 }
 
+const ANSWER_RPC = "/rest/v1/rpc/rab_answer_open_request";
 const bookingPatches = () => calls.filter((c) => c.path === "/rest/v1/rent_buddy_bookings" && c.method === "PATCH");
 const disputeDeletes = () => calls.filter((c) => c.path === "/rest/v1/rent_buddy_disputes" && c.method === "DELETE");
 const settle = () => new Promise((r) => setTimeout(r, 120));
@@ -154,6 +156,9 @@ function responder(bookingStatus: string, patchRows: unknown[], actor: string): 
       return { id: actor, aud: "authenticated", role: "authenticated", email: "x@t.test",
                app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
     }
+    if (c.path === ANSWER_RPC && c.method === "POST") {
+      return patchRows.length ? { outcome: "ok", fromStatus: bookingStatus } : { outcome: "invalid_transition", status: "expired" };
+    }
     if (c.path === "/rest/v1/feature_flags") return [{ flag: "rent_buddy_enabled", enabled: true }];
     if (c.path === "/rest/v1/rent_buddy_user_limits") return [];
     if (c.path === "/rest/v1/rent_buddy_bookings") {
@@ -198,11 +203,11 @@ const TRANSITIONS: Array<{
   path: string;
   actor: string;
   from: string;
-  predicate: RegExp;
+  predicate: RegExp | "lockedAnswer";
   body?: unknown;
 }> = [
-  { name: "accept",           path: "accept",           actor: BUDDY_USER,  from: "requested",                                  predicate: /status=in\.\(.*requested.*\)/ },
-  { name: "decline",          path: "decline",          actor: BUDDY_USER,  from: "requested",                                  predicate: /status=in\.\(.*requested.*\)/ },
+  { name: "accept",           path: "accept",           actor: BUDDY_USER,  from: "requested",                                  predicate: "lockedAnswer" },
+  { name: "decline",          path: "decline",          actor: BUDDY_USER,  from: "requested",                                  predicate: "lockedAnswer" },
   { name: "start",            path: "start",            actor: BUDDY_USER,  from: "scheduled",                                  predicate: /status=in\.\(.*scheduled.*\)/ },
   { name: "traveler-confirm", path: "traveler-confirm", actor: TRAVELER_ID, from: "completed_pending_traveler_confirmation",    predicate: /status=eq\.completed_pending_traveler_confirmation/ },
   { name: "no-show",          path: "no-show",          actor: TRAVELER_ID, from: "in_progress",                                predicate: /status=in\.\(.*in_progress.*\)/ },
@@ -211,12 +216,23 @@ const TRANSITIONS: Array<{
 
 describe("A: every transition rides its source status in the write", () => {
   for (const t of TRANSITIONS) {
-    it(`${t.name} — the UPDATE carries its source-status predicate and is RETURNING`, async () => {
+    it(`${t.name} — the write uses the locked answer RPC or a conditional UPDATE with RETURNING`, async () => {
       install(t.from, [{ id: BOOKING_ID }], t.actor);
       const res = await httpReq(`/api/rent-a-buddy/bookings/${BOOKING_ID}/${t.path}`, t.body ?? {}, t.actor);
       await settle();
 
       assert.equal(res.status, 200, `expected 200, got ${res.status}: ${JSON.stringify(res.body)}`);
+      if (t.predicate === "lockedAnswer") {
+        const answers = calls.filter(c => c.path === ANSWER_RPC);
+        assert.equal(answers.length, 1);
+        assert.equal(answers[0]!.method, "POST");
+        assert.deepEqual(answers[0]!.body, {
+          p_actor: BUDDY_USER, p_booking: BOOKING_ID, p_buddy: BUDDY_PROF,
+          p_traveler: TRAVELER_ID, p_action: t.name, p_decline_reason: null,
+        });
+        assert.ok(bookingPatches().every(c => !("status" in c.body)), "no second transition outside the lock");
+        return;
+      }
       const patches = bookingPatches();
       assert.ok(patches.length >= 1, `${t.name} must issue a booking UPDATE`);
       const q = patches[0]!.query;
@@ -254,7 +270,7 @@ describe("C: a failed transition is reported, not answered 200", () => {
       // database refused.
       const inner = responder(t.from, [], t.actor);
       const client = realClient((c) => {
-        if (c.path === "/rest/v1/rent_buddy_bookings" && c.method === "PATCH") {
+        if (c.path === ANSWER_RPC || (c.path === "/rest/v1/rent_buddy_bookings" && c.method === "PATCH")) {
           return new Response(JSON.stringify({ message: "deadlock detected" }), {
             status: 500, headers: { "content-type": "application/json" },
           });

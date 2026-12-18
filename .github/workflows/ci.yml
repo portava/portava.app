@@ -1114,7 +1114,7 @@ jobs:
 
   standalone-checks:
     name: standalone · check:all (guards + node:test + jest)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # PostgreSQL 16 for the disposable Telegraph observer.
     # jest.config.js pins maxWorkers: 1 (without it jest OOMs on this suite), so
     # 324 component files + 2 webrender files run strictly serially. This is a
     # long job by construction. Generous, for the same reason as api-server.
@@ -1164,6 +1164,20 @@ jobs:
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
+
+      # Uses the actual mobile hook, two API processes and an isolated Unix socket.
+      - name: Telegraph recovery after a missed withdrawal broadcast
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          export PG_BIN=/usr/lib/postgresql/16/bin
+          if [ ! -x "$PG_BIN/initdb" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-16
+          fi
+          python3 docs/qualification/telegraph/pair/replay.py --observer
 
       - name: 'check:all and report totals'
         shell: bash

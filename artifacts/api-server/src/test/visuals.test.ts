@@ -1396,23 +1396,29 @@ describe("visuals route — accept confirms the write before reporting success",
     };
     const updates: Array<{ patch: any; matched: number }> = [];
     const client: any = {
+      async rpc(name: string, args: Record<string, string>): Promise<Reply> {
+        assert.equal(name, "accept_generated_visual");
+        assert.equal(args.p_actor, ALICE_ID);
+        opts.beforeWrite?.(db);
+        const editor = db.profiles.some(p => p.id === args.p_actor && p.role === "admin")
+          || (args.p_entity_type === "event" && db.events.some(e => e.id === args.p_entity_id && e.host_id === args.p_actor));
+        if (!editor) return { data: { denied: true }, error: null };
+        const patch = { accepted_at: args.p_at, updated_at: args.p_at };
+        if (opts.writeReply) {
+          updates.push({ patch, matched: 0 });
+          return typeof opts.writeReply === "function" ? opts.writeReply(patch) : opts.writeReply;
+        }
+        const row = db.generated_visuals.find(r => r.id === args.p_visual &&
+          r.entity_id === args.p_entity_id && r.entity_type === args.p_entity_type && r.status === "ready");
+        updates.push({ patch, matched: row ? 1 : 0 });
+        if (!row) return { data: null, error: null };
+        Object.assign(row, patch);
+        return { data: { id: row.id, accepted_at: row.accepted_at }, error: null };
+      },
       from(table: string) {
         const filters: Array<[string, any]> = [];
-        let patch: any = null;
-        let returning = false;
         const run = async (): Promise<Reply> => {
-          if (patch && table === "generated_visuals") opts.beforeWrite?.(db);
           const rows = (db[table] ?? []).filter((r) => filters.every(([c, v]) => r[c] === v));
-          if (patch) {
-            if (opts.writeReply) {
-              updates.push({ patch, matched: 0 });
-              return typeof opts.writeReply === "function" ? opts.writeReply(patch) : opts.writeReply;
-            }
-            for (const r of rows) Object.assign(r, patch);
-            updates.push({ patch, matched: rows.length });
-            // PostgREST returns no rows unless the caller asked for them.
-            return { data: returning && rows[0] ? { ...rows[0] } : null, error: null };
-          }
           if (table === "generated_visuals") {
             if (opts.readReply) return opts.readReply;
             const data = rows[0] ? { ...rows[0] } : null;
@@ -1422,8 +1428,7 @@ describe("visuals route — accept confirms the write before reporting success",
           return { data: rows[0] ? { ...rows[0] } : null, error: null };
         };
         const b: any = {
-          select() { if (patch) returning = true; return b; },
-          update(p: any) { patch = p; return b; },
+          select() { return b; },
           eq(c: string, v: any) { filters.push([c, v]); return b; },
           maybeSingle: () => run(),
           then: (ok: any, no: any) => run().then(ok, no),
@@ -1515,6 +1520,14 @@ describe("visuals route — accept confirms the write before reporting success",
   test("a returned row that does not carry the acceptance is not a confirmation", async () => {
     acceptFixture({ writeReply: { data: { id: VISUAL_ID, accepted_at: null }, error: null } });
     assertRefused(await accept(), 409);
+  });
+
+  test("host handover at acceptance time refuses the former host", async () => {
+    const { visual } = acceptFixture({
+      beforeWrite: (db) => { db.events[0].host_id = BOB_ID; },
+    });
+    assertRefused(await accept(), 403);
+    assert.equal(visual.accepted_at, null);
   });
 
   test("a visual replaced between the read and the write is left untouched", async () => {

@@ -79,7 +79,7 @@ export function StampAdmirersSheet({ visible, admirers, onClose }: Props) {
         {/* Header */}
         <View style={s.header}>
           <Text style={s.title}>Admirers</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close stamp admirers" onPress={onClose} hitSlop={8} style={s.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

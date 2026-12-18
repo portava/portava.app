@@ -1094,6 +1094,20 @@ const EXEMPT = [
       'This exemption leaves it unguarded by the CI project allowlist. Reassess before any CI registration.',
   },
   {
+    file: 'src/test/recoverTrailChargebacksFrontDoor.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered refusal test for the guarded chargeback recovery shell, src/scripts/recoverTrailChargebacks.ts. ' +
+      'It names Supabase credential variables only to hand SYNTHETIC targets (refs "cifixture", "prodfixture", ' +
+      '"otherfixture" and the loopback URL the test script pins) to child processes running that shell; this ' +
+      'process constructs no client and reads none of those variables for itself. Every case is a refusal (the ' +
+      'shell\'s first import, src/lib/ciSupabaseGuard.mjs, or its --target check), no case is allowed to ' +
+      'proceed, and each child also gets a fetch that throws, so a regressed gate fails the test instead of ' +
+      'sending a request. Importing the guard here would refuse the loopback target the test script pins. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if a case is ever added that lets the shell proceed, or the ' +
+      'throwing fetch is removed, the exemption is void.',
+  },
+  {
     file: 'src/test/db/tripContinuity.http.db.test.ts',
     pinnedTestEnv: true,
     reason:
@@ -1562,6 +1576,12 @@ const EXEMPT = [
     file: 'src/test/helpers/acceptRecoveryWorker.ts',
     reason: 'The test child checks NODE_ENV, parent IPC, a loopback-only fixture URL and a synthetic api-N key ' +
       'before loading the server. Its parent builds a fresh environment. This exemption is limited to that fixture.',
+  },
+  {
+    file: 'src/test/helpers/accountDeletionInterruption.ts',
+    reason: 'createClient("http://deletion-worker.invalid", "synthetic") with an injected fetch that hands every ' +
+      'request to the disposable database client its caller opened; Auth and Storage are replaced in memory. It reads ' +
+      'no environment. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch is removed or the URL changes.',
   },
 
   // Registered (CI-run) unit tests with a REAL createClient that cannot dial —

@@ -125,6 +125,7 @@ beforeEach(() => {
     return { remove: () => { foreground.delete(listener); } };
   }) as never);
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  appState('active');
 });
 afterEach(() => {
   disposeObservedOwnerSession();
@@ -186,6 +187,15 @@ async function emit(type: TelegraphEvent['type']) {
 }
 async function comeToForeground() {
   await act(async () => { for (const listener of [...foreground]) listener('active'); });
+}
+
+/** AppState.currentState is what the poll reads; the listeners above are what a transition fires. */
+function appState(next: AppStateStatus) {
+  Object.defineProperty(AppState, 'currentState', { configurable: true, writable: true, value: next });
+}
+const POLL_MS = 7_000;
+async function pass(ms = POLL_MS) {
+  await act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 }
 
 async function withdrawnElsewhere(requestId: string) {
@@ -283,6 +293,95 @@ describe('sender withdrawal across sessions', () => {
     await fireEvent.press(view.getByText('Retry'));
     expect(banner(view)).toEqual(NO_BANNER);
     expect(mockCancel).not.toHaveBeenCalled();
+  });
+});
+
+describe('a committed withdrawal whose event was never sent', () => {
+  it('clears the banner while the stream stays open, then stops asking', async () => {
+    const view = await mount();
+    server.pending = null; // another session's writer commits and dies before publishing
+    await pass(POLL_MS - 1);
+    expect(banner(view)).toEqual(WAITING_WITH_CANCEL);
+    await pass(1);
+    expect(banner(view)).toEqual(NO_BANNER);
+    const reads = mockRead.mock.calls.length;
+    // The event turning up late, twice, finds nothing left to do.
+    await withdrawnElsewhere('req-7');
+    await withdrawnElsewhere('req-7');
+    await pass(POLL_MS * 3);
+    expect(mockRead).toHaveBeenCalledTimes(reads);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  it('an unchanged answer neither disables Cancel nor retires an open prompt', async () => {
+    const view = await mount();
+    await fireEvent.press(view.getByTestId('telegraph-cancel-request'));
+    const poll = holdRead();
+    await pass();
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    expect(banner(view)).toEqual(WAITING_WITH_CANCEL);
+    await release(poll);
+    await pressPrompt(0, 'Cancel request');
+    expect(mockCancel.mock.calls).toEqual([['req-7']]);
+    expect(titles()).toEqual(['Cancel request?']);
+    expect(banner(view)).toEqual(NO_BANNER);
+  });
+
+  it('a slow poll is not stacked, and cannot undo a newer read', async () => {
+    const view = await mount();
+    const old = hold();
+    const snapshot = status();
+    mockRead.mockReturnValueOnce(old.promise);
+    await pass(POLL_MS * 3);
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    server.pending = null;
+    await emit('stream.resumed');
+    expect(banner(view)).toEqual(NO_BANNER);
+    await release(old, snapshot);
+    expect(banner(view)).toEqual(NO_BANNER);
+  });
+
+  it('a failed poll keeps the last answer and the next one recovers', async () => {
+    const view = await mount();
+    server.pending = null;
+    mockRead.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable' });
+    await pass();
+    expect(banner(view)).toEqual(WAITING_WITH_CANCEL);
+    await pass();
+    expect(banner(view)).toEqual(NO_BANNER);
+  });
+
+  it.each(['unauthenticated', 'forbidden'])('a poll refused as %s withdraws the request and stops', async (errorKind) => {
+    const view = await mount();
+    mockRead.mockResolvedValue({ ok: false, data: null, errorKind });
+    await pass();
+    expect(banner(view)).toEqual({ waiting: false, checking: false, readFailed: true, retry: true, cancel: 'absent' });
+    await pass(POLL_MS * 3);
+    expect(mockRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('a revocation during a poll discards the old session’s answer', async () => {
+    const view = await mount();
+    const poll = holdRead();
+    await pass();
+    mockRead.mockResolvedValue({ ok: false, data: null, errorKind: 'unauthenticated' });
+    await emit('access.revoked');
+    await release(poll);
+    expect(view.queryByTestId('telegraph-cancel-request')).toBeNull();
+    expect(view.queryByText(WAITING)).toBeNull();
+  });
+
+  it('does not poll in the background or after the screen closes', async () => {
+    const view = await mount();
+    appState('background');
+    await pass(POLL_MS * 3);
+    expect(mockRead).toHaveBeenCalledTimes(1);
+    appState('active');
+    await pass();
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    await view.unmount();
+    await pass(POLL_MS * 3);
+    expect(mockRead).toHaveBeenCalledTimes(2);
   });
 });
 

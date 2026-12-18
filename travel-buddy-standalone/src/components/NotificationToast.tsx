@@ -108,18 +108,20 @@ function SingleToast({
         },
       ]}
     >
-      <Pressable style={styles.toastInner} onPress={handlePress}>
-        <Text style={styles.toastIcon}>{icon}</Text>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[styles.toastTitle, { color: style.titleColor }]} numberOfLines={1}>
-            {notification.title}
-          </Text>
-          <Text style={styles.toastBody} numberOfLines={2}>{notification.body}</Text>
-        </View>
-        <Pressable style={styles.closeBtn} onPress={dismiss} hitSlop={8}>
+      <View style={styles.toastInner}>
+        <Pressable accessible style={styles.content} accessibilityRole="button" onPress={handlePress}>
+          <Text style={styles.toastIcon}>{icon}</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.toastTitle, { color: style.titleColor }]} numberOfLines={1}>
+              {notification.title}
+            </Text>
+            <Text style={styles.toastBody} numberOfLines={2}>{notification.body}</Text>
+          </View>
+        </Pressable>
+        <Pressable accessible accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`} style={styles.closeBtn} onPress={dismiss} hitSlop={8}>
           <X size={14} color={color.mute} />
         </Pressable>
-      </Pressable>
+      </View>
     </Animated.View>
   );
 }
@@ -188,6 +190,7 @@ const styles = StyleSheet.create({
     gap: space.md,
     padding: space.md,
   },
+  content: { flex: 1, flexDirection: "row", alignItems: "flex-start", gap: space.md },
   toastIcon: {
     fontSize: 20,
     lineHeight: 24,

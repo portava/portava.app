@@ -16,7 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger";
 import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js";
-import type { SafeReturnStatus } from "./SafeReturnService";
+import type { SafeReturnStatus } from "./SafeReturnService"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { classifyPresence, type PresenceFreshnessClass } from "../../domain/trips/policies/tripPresenceFreshness.js";
 
 const logger = rootLogger.child({ service: "SafeReturnLiveShareService" });
 
@@ -57,7 +57,7 @@ export interface RecipientLiveShareView {
   status: LiveShareStatus;
   sharingUserName: string;
   approximateArea: string;
-  areaStatus: AreaStatus;
+  areaStatus: AreaStatus; areaObservedAt: string | null; areaFreshness: PresenceFreshnessClass; // Trips §10.2: an old area is labelled. A hand-picked city was never observed: null, OFFLINE
   expiresAt: string | null;
   /** Seconds remaining until expiry, null if no expiry. */
   secondsRemaining: number | null;
@@ -406,6 +406,15 @@ async function readCurrentGrant(
     return { error: "forbidden" };
   }
 
+  // lib/blocks.ts: a block in either direction hides each from the other. Read
+  // on both passes, so one made while the area was being read counts. Answered
+  // as any other refusal: the caller is not told that a block exists.
+  if (callerUserId !== share.userId) {
+    const blocked = await fetchBlockedSet(db, share.userId);
+    if (!blocked) return { error: "unavailable" };
+    if (blocked.has(callerUserId)) return { error: "forbidden" };
+  }
+
   return { share, nowMs };
 }
 
@@ -430,12 +439,16 @@ export async function getRecipientView(
     // Fetch approximate area from user_location_state (city/country — no raw GPS)
     const { data: locState, error: locErr } = await db
       .from("user_location_state")
-      .select("city, country")
+      .select("city, country, last_known_at, manual_city")
       .eq("user_id", sharerId)
       .maybeSingle();
 
     let approximateArea: string;
     let areaStatus: AreaStatus;
+    const observed = classifyPresence({
+      lastKnownAt: locErr || (locState as any)?.manual_city ? null : (locState as any)?.last_known_at ?? null,
+      updatedAt: null, expiresAt: null, source: null, accuracyMeters: null,
+    });
     if (locErr) {
       logger.error({ err: locErr, shareId, userId: sharerId }, "getRecipientView: location state unreadable");
       approximateArea = "location temporarily unavailable";
@@ -459,10 +472,12 @@ export async function getRecipientView(
     try {
       const { data: profile, error: profErr } = await db
         .from("profiles")
-        .select("id, handle, username, display_name, name")
+        .select("id, handle, username, display_name, name, account_status")
         .eq("id", sharerId)
         .maybeSingle();
       if (profErr) logger.warn({ err: profErr, shareId }, "getRecipientView: sharer name read failed");
+      // Deletion marks the profile before the sign-in record (and, by cascade, this share) goes; that last step can fail and wait.
+      if ((profile as any)?.account_status === "deleted") return { error: "not_found" };
       if (!profErr && profile) {
         const allowed = await nameVisibilitySet(db, [sharerId]);
         const handle = resolveHandle(profile as any);
@@ -491,7 +506,7 @@ export async function getRecipientView(
         status: share.status,
         sharingUserName,
         approximateArea,
-        areaStatus,
+        areaStatus, areaObservedAt: observed.observedAt, areaFreshness: observed.freshnessClass,
         expiresAt: share.expiresAt,
         secondsRemaining,
       },

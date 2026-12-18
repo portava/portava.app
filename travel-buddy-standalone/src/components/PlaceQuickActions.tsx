@@ -32,7 +32,7 @@ export interface PlaceQuickActionsProps {
    * ID used for PlanPicker / AddToEventSheet when place.id is absent.
    * Typically the post / item ID.
    */
-  sourceId?: string;
+  sourceId?: string; /** The served Discovery exposure of this card; absent when nothing served it. */ recommendationId?: string | null;
   /**
    * 'dark'  — white chips on semi-transparent dark bg (overlay surfaces)
    * 'light' — dark chips on light card bg
@@ -44,7 +44,7 @@ export interface PlaceQuickActionsProps {
 
 export function PlaceQuickActions({
   place,
-  sourceId,
+  sourceId, recommendationId,
   variant = 'dark',
 }: PlaceQuickActionsProps) {
   const { open: openPlanPicker } = usePlanPicker();
@@ -61,9 +61,9 @@ export function PlaceQuickActions({
       city: place.city ?? undefined,
       locationName: locationParts.join(', ') || undefined,
       lat: place.lat ?? null,
-      lng: place.lng ?? null,
+      lng: place.lng ?? null, rankSurface: recommendationId ? 'discovery' : null, rankRecommendationId: recommendationId,
     });
-  }, [place, resolvedSourceId, openPlanPicker]);
+  }, [place, resolvedSourceId, recommendationId, openPlanPicker]);
 
   const handleNavigate = useCallback(() => {
     openMapsNavigation(place);

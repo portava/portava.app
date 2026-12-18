@@ -4061,7 +4061,7 @@ router.post("/events/:id/attendance/:userId", async (req, res) => {
   // staff member, a retry, a duplicate delivery) returns it unchanged, as the
   // self check-in keeps its first arrival. supabase-js resolves rather than
   // throws, so each write's error is checked.
-  const kept = await keepFirstAttendanceReceipt(sc, id, userId, { confirmed_at: now, confirmed_by: user.id }, "confirmed_at");
+  const kept = await keepFirstAttendanceReceipt(sc, id, userId, now, user.id, "confirmed_at");
   if ("error" in kept) { sendAdmissionFailure(res, kept.error); return; }
   if (!kept.created) { res.json({ ok: true, confirmedAt: kept.at }); return; }
 
@@ -4120,7 +4120,7 @@ router.post("/events/:id/noshow/:userId", async (req, res) => {
   const now = new Date().toISOString();
   // The first mark is the receipt (see the confirmation above); supabase-js
   // resolves rather than throws, so each write's error is checked.
-  const kept = await keepFirstAttendanceReceipt(sc, id, userId, { no_show_at: now, no_show_by: user.id }, "no_show_at");
+  const kept = await keepFirstAttendanceReceipt(sc, id, userId, now, user.id, "no_show_at");
   if ("error" in kept) { sendAdmissionFailure(res, kept.error); return; }
   if (!kept.created) { res.json({ ok: true, noShowAt: kept.at }); return; }
 
@@ -4156,22 +4156,22 @@ router.post("/events/:id/noshow/:userId", async (req, res) => {
  */
 async function keepFirstAttendanceReceipt(
   sc: any, eventId: string, userId: string,
-  decision: Record<string, string>, column: "confirmed_at" | "no_show_at",
+  now: string, staffId: string, column: "confirmed_at" | "no_show_at",
 ): Promise<{ created: boolean; at: string } | { error: { code?: string } }> {
-  const now = decision[column];
+  const decision = column === "confirmed_at" ? { confirmed_at: now, confirmed_by: staffId } : { no_show_at: now, no_show_by: staffId };
   const { data: inserted, error: insertError } = await sc.from("event_attendee_states").upsert(
     { event_id: eventId, user_id: userId, ...decision, updated_at: now },
     { onConflict: "event_id,user_id", ignoreDuplicates: true },
-  ).select(column);
+  ).select("confirmed_at, no_show_at");
   if (insertError) return { error: insertError };
   // Answered in the ISO form these routes always sent (the value is the same instant).
   if (Array.isArray(inserted) && inserted.length === 1) return { created: true, at: new Date(inserted[0][column]).toISOString() };
   const { data: filled, error: fillError } = await sc.from("event_attendee_states")
     .update({ ...decision, updated_at: now })
-    .eq("event_id", eventId).eq("user_id", userId).is(column, null).select(column);
+    .eq("event_id", eventId).eq("user_id", userId).is(column, null).select("confirmed_at, no_show_at");
   if (fillError) return { error: fillError };
   if (Array.isArray(filled) && filled.length === 1) return { created: true, at: new Date(filled[0][column]).toISOString() };
-  const { data: prior, error: priorError } = await sc.from("event_attendee_states").select(column)
+  const { data: prior, error: priorError } = await sc.from("event_attendee_states").select("confirmed_at, no_show_at")
     .eq("event_id", eventId).eq("user_id", userId).maybeSingle();
   if (priorError) throw new EventAccessUnavailableError("event_attendee_states", priorError);
   if (typeof (prior as any)?.[column] !== "string") throw new EventAccessUnavailableError("event_attendee_states", { message: `${column} unconfirmed` });

@@ -401,12 +401,13 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
         {/* Location */}
         <View style={s.section}>
           <Text style={s.sectionLabel}>Location</Text>
-          <Pressable
-            style={s.locationRow}
-            onPress={() => setPlacePickerOpen(true)}
-            testID="memory-edit-location-row"
-          >
-            <View style={s.locationValue}>
+          <View style={s.locationRow}>
+            <Pressable style={s.locationValue}
+              onPress={() => setPlacePickerOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={place ? `Location: ${place.displayName}` : 'Add a location'}
+              testID="memory-edit-location-row"
+            >
               <MapPin size={16} color={place ? color.signal : color.mute} />
               <Text
                 style={[s.locationText, !place && s.locationPlaceholder]}
@@ -414,11 +415,11 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
               >
                 {place ? place.displayName : 'Add a location (optional)'}
               </Text>
-            </View>
-            {place ? (
-              <Pressable
-                onPress={(e) => {
-                  e.stopPropagation();
+              {!place && <ChevronDown size={16} color={color.mute} />}
+            </Pressable>
+            {place && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear location"
+                onPress={() => {
                   placeTouched.current = true; setPlace(null);
                 }}
                 hitSlop={10}
@@ -426,10 +427,8 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
               >
                 <X size={16} color={color.mute} />
               </Pressable>
-            ) : (
-              <ChevronDown size={16} color={color.mute} />
             )}
-          </Pressable>
+          </View>
         </View>
 
         {/* Visibility */}

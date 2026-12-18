@@ -164,7 +164,7 @@ export default function CountryStampsScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>

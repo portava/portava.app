@@ -122,7 +122,19 @@ const settle = () => new Promise((r) => setTimeout(r, 60));
 // Accepting a message request can reuse an EXISTING direct thread, and that
 // thread may be e2ee. The `is_e2ee` read is what stops the request's plaintext
 // preview_text from being written into it. The route responds before this runs,
-// so the assertion is on what reached the `messages` table.
+// pin the introduction RPC and forbid a direct messages write on every path.
+const introductions: Record<string, unknown>[] = [];
+function installAccept(isE2ee: boolean, failOn?: typeof failIsE2eeLookup) {
+  introductions.length = 0;
+  return install({
+    users: { [TOK]: ME }, rows: acceptRows(isE2ee),
+    ...(failOn ? { failOn } : {}),
+    rpc: { telegraph_request_introduction(args) {
+      introductions.push(args);
+      return { data: "written", error: null };
+    } },
+  });
+}
 
 const PREVIEW = "meet me at the harbour at six";
 
@@ -155,19 +167,14 @@ const failIsE2eeLookup = (ctx: FakeReadContext) =>
 
 describe("POST /message-requests/:requestId/accept — is_e2ee gates a plaintext write", () => {
   it("does NOT write the plaintext preview when is_e2ee cannot be read", async () => {
-    const spec = install({
-      users: { [TOK]: ME },
-      // The thread really IS e2ee. The route must not be able to see that — and
-      // must not write plaintext into it regardless.
-      rows: acceptRows(true),
-      failOn: failIsE2eeLookup,
-    });
+    const spec = installAccept(true, failIsE2eeLookup);
 
     const r = await req("POST", `/api/message-requests/${REQUEST}/accept`);
     assert.equal(r.status, 200);
     assert.equal(r.body.threadId, THREAD);
     await settle();
 
+    assert.equal(introductions.length, 0);
     assert.equal(
       spec.inserted?.messages, undefined,
       "plaintext preview was persisted into a thread whose e2ee flag could not be read",
@@ -175,26 +182,32 @@ describe("POST /message-requests/:requestId/accept — is_e2ee gates a plaintext
   });
 
   it("still refuses the preview for a thread known to be e2ee", async () => {
-    const spec = install({ users: { [TOK]: ME }, rows: acceptRows(true) });
+    const spec = installAccept(true);
 
     const r = await req("POST", `/api/message-requests/${REQUEST}/accept`);
     assert.equal(r.status, 200);
     await settle();
 
+    assert.equal(introductions.length, 0);
     assert.equal(spec.inserted?.messages, undefined);
   });
 
   it("still writes the preview for a plain, non-e2ee thread", async () => {
-    const spec = install({ users: { [TOK]: ME }, rows: acceptRows(false) });
+    const spec = installAccept(false);
 
     const r = await req("POST", `/api/message-requests/${REQUEST}/accept`);
     assert.equal(r.status, 200);
     await settle();
 
-    const written = spec.inserted?.messages?.[0];
-    assert.ok(written, "expected the preview message to be inserted on a non-e2ee thread");
-    assert.equal(written.body, PREVIEW);
-    assert.equal(written.thread_id, THREAD);
+    assert.equal(spec.inserted?.messages, undefined, "the route must never insert directly");
+    assert.equal(introductions.length, 1);
+    const written = introductions[0]!;
+    assert.equal(written.p_body, PREVIEW);
+    assert.equal(written.p_thread, THREAD);
+    assert.equal(written.p_request, REQUEST);
+    assert.equal(written.p_sender, SENDER);
+    assert.equal(written.p_recipient, ME);
+    assert.ok(written.p_message && written.p_decided);
   });
 });
 

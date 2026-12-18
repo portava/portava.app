@@ -250,7 +250,7 @@ function offerRow(id: string, buddyUserId: string) {
     included_services: [],
     addons_offered: [],
     payment_mode: "full_in_app",
-    expires_at: "2026-09-01T00:00:00.000Z",
+    expires_at: "2099-09-01T00:00:00.000Z",
     status: "pending",
     accepted_booking_id: null,
     created_at: "2026-08-01T00:00:00.000Z",

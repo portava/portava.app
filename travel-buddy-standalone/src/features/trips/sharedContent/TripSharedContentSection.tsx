@@ -219,7 +219,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
     <View>
       <View style={[s.form, s.formRow]}>
         <TextInput value={newList} onChangeText={setNewList} placeholder="New checklist (e.g. Packing)" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID="shared-checklist-title" />
-        <Pressable onPress={() => void addList()} style={[s.smallBtn, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={14} color="#fff" /></Pressable>
+        <Pressable accessibilityLabel="Add checklist" onPress={() => void addList()} style={[s.smallBtn, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={14} color="#fff" /></Pressable>
       </View>
       <WriteError w={err} />
       {read === undefined ? <Loading id="shared-checklists-loading" />
@@ -238,7 +238,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
             ))}
             <View style={s.formRow}>
               <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} placeholder="Add an item" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
-              <Pressable onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
+              <Pressable accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
             </View>
           </View>
         ))}

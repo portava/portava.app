@@ -89,7 +89,7 @@ function SelectedChips({
             {locked ? (
               <Check size={11} color={color.signal} />
             ) : (
-              <Pressable onPress={() => onRemove(u.id)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${u.name || u.handle || 'guest'} from invitees`} onPress={() => onRemove(u.id)} hitSlop={8}>
                 <X size={12} color={color.mute} />
               </Pressable>
             )}
@@ -139,7 +139,7 @@ function TimeSlotRow({
         <Text style={sub.slotNum}>Slot {index + 1}</Text>
         {isPast && <Text style={sub.slotPastWarning}>Date is in the past</Text>}
         {canRemove && (
-          <Pressable onPress={onRemove} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Remove time slot ${index + 1}`} onPress={onRemove} hitSlop={8}>
             <Trash2 size={14} color={color.mute} />
           </Pressable>
         )}
@@ -454,7 +454,7 @@ export function MeetupCreationSheet({
               </View>
             )}
             <View style={{ flex: 1 }} />
-            <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close meetup creator" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
           </View>
 
           <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">

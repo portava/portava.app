@@ -38,6 +38,10 @@ export interface StripeSimulator {
     requireActionNextConfirm(): void;
     /** The next request answers this HTTP status with no usable body (5xx, 429), or throws (status 0). */
     failNext(status: number): void;
+    /** The next POST whose path ends in `path` takes effect, and its answer never arrives. */
+    loseReplyTo(path: string): void;
+    /** A day passes: every idempotency key is forgotten, as Stripe documents. */
+    forgetKeys(): void;
     payPayout(payoutRef: string): void;
     openDispute(intentRef: string): void;
     /** Signed deliveries of every event not yet handed out, oldest first. */
@@ -53,6 +57,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   const intents = new Map<string, Obj & { _account: string }>();
   const charges = new Map<string, Obj>();
   const fees = new Map<string, Obj>();
+  const refunds: Array<Obj & { _account: string }> = [];
   const payouts = new Map<string, Obj & { _account: string }>();
   const idem = new Map<string, { signature: string; response: StripeResponse }>();
   const outbox: Array<{ id: string; type: string; account: string | null; object: Obj; created: number }> = [];
@@ -60,6 +65,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   let declineNext: string | null = null;
   let actionNext = false;
   let failNext: number | null = null;
+  let loseTo: string | null = null;
   const next = (p: string) => `${p}_sim${String(++seq).padStart(6, "0")}`;
   const now = () => Math.floor(opts.nowMs() / 1000);
   const ok = (body: Obj): StripeResponse => ({ status: 200, body: JSON.parse(JSON.stringify(body)) });
@@ -179,7 +185,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
           pi["status"] = "succeeded";
           pi["amount_received"] = pi["amount"];
           if (pi["application_fee_amount"]) {
-            const fee: Obj = { id: next("fee"), object: "application_fee", amount: pi["application_fee_amount"], amount_refunded: 0 };
+            const fee: Obj = { id: next("fee"), object: "application_fee", account: pi["_account"], charge: ch["id"], amount: pi["application_fee_amount"], amount_refunded: 0 };
             fees.set(String(fee["id"]), fee);
             ch["application_fee"] = fee["id"];
           }
@@ -196,7 +202,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
         pi["amount_capturable"] = 0;
         const feeAmount = f["application_fee_amount"] === undefined ? Number(pi["application_fee_amount"] ?? 0) : Number(f["application_fee_amount"]);
         if (feeAmount > 0) {
-          const fee: Obj = { id: next("fee"), object: "application_fee", amount: feeAmount, amount_refunded: 0 };
+          const fee: Obj = { id: next("fee"), object: "application_fee", account: pi["_account"], charge: pi["latest_charge"], amount: feeAmount, amount_refunded: 0 };
           fees.set(String(fee["id"]), fee);
           (charges.get(String(pi["latest_charge"])) as Obj)["application_fee"] = fee["id"];
         }
@@ -232,12 +238,35 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
         // The STUB's rounding for a partial refund (floor of the proportional share); Stripe documents "a proportional amount" only.
         const share = full ? Number(fee["amount"]) - Number(fee["amount_refunded"]) : Math.floor((Number(fee["amount"]) * amount) / Number(pi["amount_received"]));
         fee["amount_refunded"] = Number(fee["amount_refunded"]) + share;
+        if (share > 0) emit("application_fee.refunded", null, fee);
       }
       const re: Obj = { id: next("re"), object: "refund", amount, currency: pi["currency"], status: "succeeded", payment_intent: pi["id"], charge: ch["id"], metadata: {}, livemode: false };
       for (const [k, v] of Object.entries(f)) { const mm = k.match(/^metadata\[(.+)\]$/); if (mm) (re["metadata"] as Obj)[mm[1]!] = v; }
+      refunds.push({ ...re, _account: account as string });
       emit("refund.created", account, re);
       emit("charge.refunded", account, ch);
       return ok(re);
+    }
+    if (req.method === "GET" && p === "/v1/refunds") {
+      if (!account) violations.push("GET /v1/refunds without Stripe-Account");
+      const q = new Map(req.query);
+      return ok({ object: "list", has_more: false, data: refunds.filter((x) => x._account === account && x["payment_intent"] === q.get("payment_intent")).map(({ _account: _a, ...x }) => x) });
+    }
+    if (req.method === "GET" && (m = p.match(/^\/v1\/charges\/([^/]+)$/))) {
+      if (!account) violations.push("GET /v1/charges without Stripe-Account");
+      const ch = charges.get(decodeURIComponent(m[1]!));
+      return ch && intents.get(String(ch["payment_intent"]))?._account === account ? ok(ch) : err(404, "invalid_request_error", "resource_missing");
+    }
+    if (req.method === "POST" && (m = p.match(/^\/v1\/application_fees\/([^/]+)\/refunds$/))) {
+      if (account) violations.push("POST /v1/application_fees/:id/refunds carried Stripe-Account (fees live on the platform)");
+      const fee = fees.get(decodeURIComponent(m[1]!));
+      if (!fee) return err(404, "invalid_request_error", "resource_missing");
+      const amount = Number(f["amount"]);
+      if (!(Number.isInteger(amount) && amount > 0)) return err(400, "invalid_request_error", "parameter_invalid_integer");
+      if (amount > Number(fee["amount"]) - Number(fee["amount_refunded"])) return err(400, "invalid_request_error", "amount_too_large");
+      fee["amount_refunded"] = Number(fee["amount_refunded"]) + amount;
+      emit("application_fee.refunded", null, fee);
+      return ok({ id: next("fr"), object: "fee_refund", amount, fee: fee["id"], metadata: {} });
     }
     if (req.method === "GET" && (m = p.match(/^\/v1\/application_fees\/([^/]+)$/))) {
       if (account) violations.push("GET /v1/application_fees carried Stripe-Account (fees live on the platform)");
@@ -298,6 +327,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       if (seen) return seen.signature === signature ? seen.response : err(400, "idempotency_error", null);
       const response = handle(req, formMap);
       idem.set(scope, { signature, response });
+      if (loseTo !== null && req.path.endsWith(loseTo)) { loseTo = null; throw new Error("socket hang up after the request (stub)"); }
       return response;
     }
     return handle(req, formMap);
@@ -333,6 +363,8 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       declineNextConfirm(code = "insufficient_funds") { declineNext = code; },
       requireActionNextConfirm() { actionNext = true; },
       failNext(status) { failNext = status; },
+      loseReplyTo(path) { loseTo = path; },
+      forgetKeys() { idem.clear(); },
       payPayout(ref) {
         const po = payouts.get(ref) as Obj & { _account: string };
         po["status"] = "paid";

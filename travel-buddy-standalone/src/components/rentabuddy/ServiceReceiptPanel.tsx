@@ -1,5 +1,5 @@
 import { bookingErrorCopy } from '../../services/rentABuddyBookingErrors.ts';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Button, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import {
@@ -12,19 +12,24 @@ import {
   type SegmentStatement,
   type ServiceReviewReceipt,
 } from '../../services/rentABuddy.ts';
+import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { color, radius, space } from '../../theme/tokens.ts';
 
 function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; refresh: () => void }) {
   const [reason, setReason] = useState('');
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false); // a second tap can arrive before `busy` renders
   async function send() {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       const result = await appealServiceReview(receipt.id, reason.trim());
       if (result.ok) refresh();
       else Alert.alert('Appeal could not be filed', bookingErrorCopy(result.error));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -71,7 +76,10 @@ function CashEntry({
   const [code, setCode] = useState(transfer.mine?.currency ?? currency);
   const [direction, setDirection] = useState<CashReport['direction']>(transfer.mine?.direction ?? 'to_buddy');
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false); // a second tap can arrive before `busy` renders
   async function save() {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     try {
       const result = await reportSegmentCash(bookingId, transfer.transferId, {
@@ -83,6 +91,7 @@ function CashEntry({
       if (result.ok) refresh();
       else Alert.alert('Cash report could not be saved', bookingErrorCopy(result.error));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -122,7 +131,12 @@ function CashEntry({
   );
 }
 
+/** Only the two people on the booking may read this: another account on the same screen starts from nothing. */
 export function ServiceReceiptPanel({ bookingId }: { bookingId: string }) {
+  return <Receipts key={usePrivateSurfaceKey() + '/' + bookingId} bookingId={bookingId} />;
+}
+
+function Receipts({ bookingId }: { bookingId: string }) {
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((v) => v + 1);
   const [review, setReview] = useState<{ eligible: boolean; reviews: ServiceReviewReceipt[] } | null>(null);

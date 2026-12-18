@@ -82,31 +82,43 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 // ── Backend hooks ─────────────────────────────────────────────────────────────
 let mockTripRead: 'visible' | 'pending' | 'private' = 'visible';
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
+// The real useTrip delivers a new read as hook state. The compiled screen skips a
+// re-render with unchanged props, so tests must deliver it the same way.
+const mockTripReaders = new Set<() => void>();
+const deliverTripRead = () => act(async () => { mockTripReaders.forEach(notify => notify()); });
 // NOTE: intentional stub — fixed trip fixture; not under test here.
 jest.mock('../../../src/hooks/useBackend', () => ({
-  useTrip: () => ({
-    data: mockTripRead !== 'visible' ? null : {
-      id: 'trip-abc',
-      title: 'Remind Me Test Trip',
-      destinationCity: 'Lisbon',
-      destinationCountry: 'Portugal',
-      neighborhoods: [],
-      startDate: '2026-09-01',
-      endDate: '2026-09-10',
-      status: 'planning',
-      visibility: 'public',
-      travelStyle: 'balanced',
-      openToMeet: true,
-      ownerId: 'u1',
-      coverUrl: null,
-      coverMediaType: null,
-      progress: 0,
-      tripNotes: null,
-    },
-    loading: mockTripRead === 'pending',
-    error: null,
-    reload: mockReloadTrip,
-  }),
+  useTrip: () => {
+    const { useEffect, useReducer } = require('react');
+    const [, notify] = useReducer((n: number) => n + 1, 0);
+    useEffect(() => {
+      mockTripReaders.add(notify);
+      return () => { mockTripReaders.delete(notify); };
+    }, []);
+    return {
+      data: mockTripRead !== 'visible' ? null : {
+        id: 'trip-abc',
+        title: 'Remind Me Test Trip',
+        destinationCity: 'Lisbon',
+        destinationCountry: 'Portugal',
+        neighborhoods: [],
+        startDate: '2026-09-01',
+        endDate: '2026-09-10',
+        status: 'planning',
+        visibility: 'public',
+        travelStyle: 'balanced',
+        openToMeet: true,
+        ownerId: 'u1',
+        coverUrl: null,
+        coverMediaType: null,
+        progress: 0,
+        tripNotes: null,
+      },
+      loading: mockTripRead === 'pending',
+      error: null,
+      reload: mockReloadTrip,
+    };
+  },
   usePendingTripInvites: () => ({ invites: [] }),
 }));
 
@@ -263,18 +275,18 @@ describe('Trip Detail — WP-10 surfaces', () => {
   it('withholds a removed co-host’s controls during a recheck, in the private preview and after a member-only return', async () => {
     mockSessionValue = { isAuthed: true, configured: true, userId: 'someone-else' };
     mockGetTripMemberRole.mockResolvedValueOnce('co_host').mockResolvedValue('member');
-    const view = await render(<TripDetail />);
+    await render(<TripDetail />);
     expect(props('wp10-join').tripId).toBe('trip-abc');
     mockTripRead = 'pending';
-    await view.rerender(<TripDetail />);
+    await deliverTripRead();
     expect(screen.queryByTestId('wp10-join')).toBeNull();
     mockTripRead = 'private';
-    await view.rerender(<TripDetail />);
+    await deliverTripRead();
     expect(screen.getByLabelText('Request access to this trip')).toBeTruthy();
     expect(screen.queryByTestId('wp10-shared')).toBeNull();
     expect(screen.queryByTestId('wp10-join')).toBeNull();
     mockTripRead = 'visible';
-    await view.rerender(<TripDetail />);
+    await deliverTripRead();
     expect(screen.queryByTestId('wp10-join')).toBeNull();
     expect(props('wp10-geofence').isMember).toBe(true);
     expect(mockGetTripMemberRole).toHaveBeenCalledTimes(2);
@@ -285,11 +297,11 @@ describe('Trip Detail — WP-10 surfaces', () => {
     let finish!: (role: string) => void;
     const previous = new Promise<string>(resolve => { finish = resolve; });
     mockGetTripMemberRole.mockReturnValueOnce(previous).mockResolvedValue(null);
-    const view = await render(<TripDetail />);
+    await render(<TripDetail />);
     mockTripRead = 'pending';
-    await view.rerender(<TripDetail />);
+    await deliverTripRead();
     mockTripRead = 'visible';
-    await view.rerender(<TripDetail />);
+    await deliverTripRead();
     await act(async () => { finish('co_host'); });
     expect(mockGetTripMemberRole).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('wp10-join')).toBeNull();

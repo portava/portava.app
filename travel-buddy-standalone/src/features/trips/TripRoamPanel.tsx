@@ -17,6 +17,13 @@ import {
 } from "../../services/roamOutings.ts";
 import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx";
 
+// Match 4384. These request outcomes never created a party. Unknown receipts
+// and admitted parties (including a later withdrawal) keep their reservation.
+function refusedReview(link: TripPartyReview) {
+  return link.currentState == null && !link.wholePartyApproved &&
+    ["joining_closed", "party_unavailable", "full", "waitlist"].includes(link.receipt?.outcome ?? "");
+}
+
 // A submitted party can still approve a changed meeting while it is
 // active. Its receipt remains visible after the owner closes the request.
 function activeParty(link: TripPartyReview) {
@@ -87,7 +94,9 @@ export function TripRoamPanel({
       setSelected(previous => previous.filter(member => roster.has(member)));
       // Retry an uncertain proposal under its original ID. Only a complete
       // owner refresh can retire an already acknowledged review.
-      if (panel.links.includes(intent.current.id)) {
+      if (reviews.some(row => row.id === intent.current.id && refusedReview(row))) {
+        intent.current = { key: "", id: "", observed: false };
+      } else if (panel.links.includes(intent.current.id)) {
         intent.current.observed = true;
       } else if (intent.current.observed) {
         intent.current = { key: "", id: "", observed: false };
@@ -189,7 +198,7 @@ export function TripRoamPanel({
       {choices.map((c) => {
         const existing = links.find(
           (l) => l.booker === viewer && l.stop === c.stop &&
-            l.outing === c.outing && l.reviewedCheckpoint === c.checkpoint,
+            l.outing === c.outing && l.reviewedCheckpoint === c.checkpoint && !refusedReview(l),
         );
         const unchanged = existing && existing.attendees.length === selected.length &&
           existing.attendees.every((id) => selected.includes(id));
@@ -260,7 +269,12 @@ export function TripRoamPanel({
               .join(", ")}{" "}
             · {l.consentCount} of {l.attendees.length} confirmed.
           </Text>
-          {l.receipt && (
+          {refusedReview(l) ? (
+            <Text>
+              Request receipt: {l.receipt?.outcome}. No places were reserved.
+              A new proposal needs everyone’s confirmation.
+            </Text>
+          ) : l.receipt && (
             <Text>
               Request receipt: {l.receipt.outcome}. Current booking:{" "}
               {l.currentState ?? "unavailable"}.{" "}
@@ -338,7 +352,7 @@ export function TripRoamPanel({
                 }
               />
             )}
-          {viewer === l.booker && l.coordinatorState && (
+          {viewer === l.booker && l.coordinatorState && !refusedReview(l) && (
             <Text>
               {
                 {

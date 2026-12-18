@@ -1,0 +1,224 @@
+name: Android upload (device)
+
+# Builds the COMPLETE Expo Android app (prebuild, Expo Gradle plugin, C++ and
+# Rust) and runs the background upload module on an emulator:
+#   1. the module's six instrumentation tests,
+#   2. a launch of the real app entry,
+#   3. JavaScript → bridge → service → a real Supabase Storage server.
+# Storage runs inside the job. No repository secret or hosted project is used.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'travel-buddy-standalone/modules/portava-background-upload/**'
+      - 'travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts'
+      - 'travel-buddy-standalone/src/services/media/backgroundTransfer.ts'
+      - 'travel-buddy-standalone/src/services/media/uploadLifetime.ts'
+      - '.github/workflows/android-upload-device.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-upload-device-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+  APP: travel-buddy-standalone
+  DEVICE_TESTS: travel-buddy-standalone/modules/portava-background-upload/tests
+
+jobs:
+  build:
+    name: Full Expo app build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CI: '1'
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      # Placeholders: neither APK may talk to a hosted environment.
+      EXPO_PUBLIC_SUPABASE_URL: https://localhost:8443
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+      EXPO_PUBLIC_API_BASE_URL: https://localhost:8443
+      EXPO_PUBLIC_WEB_ORIGIN: https://localhost:8443
+      EXPO_PUBLIC_SENTRY_DSN: none
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Bound reuse to a week so the local harness certificate stays current.
+      - id: window
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      # Both APKs are a function of the app's sources. The host-side drivers are
+      # excluded, so changing only how a device is driven does not rebuild them.
+      - uses: actions/cache@v4
+        id: apks
+        with:
+          path: ${{ runner.temp }}/apks
+          key: android-upload-apks-${{ steps.window.outputs.week }}-${{ hashFiles('travel-buddy-standalone/**', '!travel-buddy-standalone/modules/portava-background-upload/tests/device/run-device.mjs', '!travel-buddy-standalone/modules/portava-background-upload/tests/device/smoke-app.sh', '!travel-buddy-standalone/modules/portava-background-upload/tests/run-android-fixtures.py') }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Free runner disk space
+        if: steps.apks.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/cache@v4
+        if: steps.apks.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.cargo/registry
+            travel-buddy-standalone/vendor/expo-openmls/target
+          key: android-full-${{ hashFiles('travel-buddy-standalone/pnpm-lock.yaml', 'travel-buddy-standalone/vendor/expo-openmls/Cargo.lock') }}
+          restore-keys: android-full-
+      - name: Install app dependencies and Rust targets
+        if: steps.apks.outputs.cache-hit != 'true'
+        working-directory: ${{ env.APP }}
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+          bash scripts/eas-install-rust.sh
+          node scripts/check-native-package-config.mjs
+      - name: Generate the Android project
+        if: steps.apks.outputs.cache-hit != 'true'
+        working-directory: ${{ env.APP }}
+        run: |
+          set -euo pipefail
+          npx expo prebuild --platform android --no-install
+          git status --short
+      - name: Build the app (production entry)
+        if: steps.apks.outputs.cache-hit != 'true'
+        working-directory: ${{ env.APP }}/android
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64,arm64-v8a -Dorg.gradle.jvmargs='-Xmx6g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/full-app-build.log"
+          mkdir -p "$RUNNER_TEMP/apks"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apks/app.apk"
+      - name: Require the bridge, service and native libraries in the app
+        run: |
+          set -euo pipefail
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          apk="$RUNNER_TEMP/apks/app.apk"
+          "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          grep -q 'com.portava.media.upload.UploadService' "$RUNNER_TEMP/manifest.txt"
+          mkdir -p "$RUNNER_TEMP/dex" && unzip -qo "$apk" 'classes*.dex' -d "$RUNNER_TEMP/dex"
+          grep -lq 'PortavaBackgroundUploadModule' "$RUNNER_TEMP"/dex/*.dex
+          for abi in x86_64 arm64-v8a; do for so in libexpo-modules-core.so libexpo_openmls.so libreactnative.so; do
+            unzip -l "$apk" | grep "lib/$abi/$so"; done; done
+          sha256sum "$apk"
+      - name: Build the device harness (same native app, test entry)
+        if: steps.apks.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          bash "$DEVICE_TESTS/device/prepare-harness-build.sh" "$RUNNER_TEMP/apks"
+          cd "$APP/android"
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64,arm64-v8a -Dorg.gradle.jvmargs='-Xmx6g -XX:MaxMetaspaceSize=1g' --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/harness-build.log"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apks/harness.apk"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-build-logs
+          path: ${{ runner.temp }}/*-build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: ${{ runner.temp }}/apks
+          retention-days: 3
+
+  device:
+    name: Emulator, bridge and Storage
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apks
+          path: apks
+      - name: Boot an Android 36 emulator
+        id: boot
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-36;google_apis;x86_64'
+          # Finite input avoids a broken pipe when sdkmanager finishes reading.
+          printf 'y\n%.0s' {1..32} > "$RUNNER_TEMP/sdk-answers"
+          "$tools/sdkmanager" --install emulator platform-tools 'platforms;android-36' "$image" < "$RUNNER_TEMP/sdk-answers" > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # Use one explicit registry for the Java SDK tools and the native emulator.
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p evidence "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd -n upload36 -k "$image" -d pixel_5 -p "$ANDROID_AVD_HOME/upload36.avd"
+          "$tools/avdmanager" list avd | tee evidence/avd-manager.txt
+          test -s "$ANDROID_AVD_HOME/upload36.avd/config.ini"
+          # Some command-line tools put the registry in their XDG config directory.
+          if [[ ! -s "$ANDROID_AVD_HOME/upload36.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-36\n' "$ANDROID_AVD_HOME/upload36.avd" > "$ANDROID_AVD_HOME/upload36.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee evidence/avds.txt
+          grep -Fx upload36 evidence/avds.txt
+          nohup "$ANDROID_HOME/emulator/emulator" -avd upload36 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 -cores 4 > evidence/emulator.log 2>&1 &
+          emulator_pid=$!
+          adb="$ANDROID_HOME/platform-tools/adb"
+          deadline=$((SECONDS + 420))
+          while :; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+              tail -80 evidence/emulator.log
+              exit 1
+            fi
+            if timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then break; fi
+            sleep 3
+          done
+          "$adb" -s emulator-5554 shell input keyevent 82
+      - name: Six instrumentation tests
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.13-bin.zip
+          echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          python3 "$DEVICE_TESTS/run-android-fixtures.py" --output "$RUNNER_TEMP/fixtures" --sdk "$ANDROID_HOME" \
+            --java-home "$JAVA_HOME" --gradle "$RUNNER_TEMP/gradle-8.13/bin/gradle" --gradle-cache "$HOME/.gradle" --serial emulator-5554
+          cp "$RUNNER_TEMP/fixtures/evidence.json" "$RUNNER_TEMP/fixtures/device-tests.log" evidence/
+      - name: Launch the real app entry
+        if: "!cancelled() && steps.boot.outcome == 'success'"
+        run: bash "$DEVICE_TESTS/device/smoke-app.sh" emulator-5554 apks/app.apk evidence
+      - name: Start Supabase Storage
+        if: "!cancelled() && steps.boot.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          npx --yes supabase@2 init --force < /dev/null
+          npx --yes supabase@2 start -x gotrue,realtime,imgproxy,edge-runtime,logflare,vector,studio,postgres-meta,mailpit,supavisor,postgrest > /dev/null
+          npx --yes supabase@2 status -o json > status.json
+          docker ps --format '{{.Image}}' | tee "$GITHUB_WORKSPACE/evidence/storage-images.txt"
+      - name: JavaScript to bridge to Storage
+        if: "!cancelled() && steps.boot.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          key="$(jq -er .SERVICE_ROLE_KEY "$RUNNER_TEMP/stack/status.json")"; echo "::add-mask::$key"
+          SERIAL=emulator-5554 APK=apks/harness.apk TLS_KEY=apks/server.key TLS_CERT=apks/server.pem OUT=evidence \
+            STORAGE_URL="$(jq -er .API_URL "$RUNNER_TEMP/stack/status.json")" SERVICE_ROLE_KEY="$key" \
+            node "$DEVICE_TESTS/device/run-device.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-device-evidence
+          path: evidence

@@ -45,7 +45,7 @@ import { DiscoveryEventPostsRail } from './DiscoveryEventPostsRail.tsx'; import 
 
 interface ForYouTabProps {
   destination: string;
-  onAddToPlan: (item: { id: string; name: string; category: string; address?: string | null }) => void;
+  onAddToPlan: (item: { id: string; name: string; category: string; address?: string | null; recommendationId?: string | null; rankSurface: RankSurface | null }) => void;
   onAddToRoute?: (draft: RouteStopDraft) => void;
   contextMode?: import('../../services/discovery.ts').DiscoveryContextMode | null;
   /**
@@ -131,9 +131,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     kind: 'compass' as const, item, place: compassItemToPlace(item),
   })), [page.items]);
   const rows = personalized.length ? personalized : baseline;
-  const [dismissed, setDismissed] = useState<Set<ForYouItem>>(new Set());
-  const [more, setMore] = useState<Set<ForYouItem>>(new Set());
-  const items = useMemo(() => rows.filter(row => !dismissed.has(row)), [rows, dismissed]);
+  const [dismissed, setDismissed] = useState<Set<ForYouItem | string>>(new Set());
+  const [more, setMore] = useState<Set<ForYouItem | string>>(new Set());
+  const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row))), [rows, dismissed]);
   const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
@@ -163,9 +163,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     if (item.kind === 'compass' && !page.current()) return;
     const write = action === 'more' ? setMore : setDismissed;
     write(previous => {
-      const next = new Set<ForYouItem>(rows.filter(row => previous.has(row)));
-      if (action === 'restore') next.delete(item);
-      else next.add(item);
+      const next = new Set([...previous].filter(key => typeof key === 'string' || rows.includes(key)));
+      if (action === 'restore') next.delete(markKey(item));
+      else next.add(markKey(item));
       return next;
     });
   };
@@ -248,7 +248,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   useEffect(() => {
     let previous = currentDiscoveryScope();
     return onDiscoveryScopeChange(() => {
-      const wasUnknown = previous.viewer === undefined;
+      const wasUnknown = previous.viewer === undefined; if (!wasUnknown && previous.viewer !== currentDiscoveryScope().viewer) { setDismissed(new Set()); setMore(new Set()); }
       previous = currentDiscoveryScope();
       // Concurrent requests on a cold screen establish the initial viewer once.
       if (wasUnknown && previous.viewer !== undefined) return;
@@ -360,7 +360,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           onClose={() => setDetail(null)}
           onAddToPlan={(p) => {
             setDetail(null);
-            onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address });
+            onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
           }}
           rankSurface={detailRankSurface}
         />
@@ -410,7 +410,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         )}
         {liveUnchecked && items.length > 0 && !items.some((i) => i.kind === 'compass') ? <View style={styles.notice} testID="for-you-live-unchecked"><Text style={styles.noticeText}>{LIVE_UNCHECKED_NOTICE}</Text></View> : null}{/* §91 (A07): only over the GET /discovery page it describes, never over the Compass feed */}
         {items.map((item) => {
-          const isShowMore = more.has(item);
+          const isShowMore = more.has(markKey(item));
           const canAct = () => item.kind === 'compass' ? page.current() : isCurrentDiscoveryScope(renderedScope);
           return (
             <VisibleRecommendation key={item.kind+':'+(item.kind === 'compass' ? item.item.recommendationToken ?? item.place.id : item.place.id)}
@@ -449,7 +449,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   id:       item.place.id,
                   name:     item.place.name,
                   category: item.place.category,
-                  address:  item.place.address,
+                  address:  item.place.address, recommendationId: item.place.recommendationId, rankSurface: rankSurfaceFor(item),
                 })}
                 onAddToRoute={onAddToRoute ? () => canAct() && onAddToRoute({
                   id:         `place-${item.place.id}`,
@@ -579,7 +579,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         onClose={() => setDetail(null)}
         onAddToPlan={(p) => {
           setDetail(null);
-          onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address });
+          onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
         }}
         rankSurface={detailRankSurface}
       />
@@ -630,7 +630,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                 onSubmitEditing={handleCompassCityConfirm}
               />
               {citySwitcherInput.length > 0 && (
-                <Pressable onPress={() => setCitySwitcherInput('')} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear city search" onPress={() => setCitySwitcherInput('')} hitSlop={8}>
                   <X size={14} color={color.mute} />
                 </Pressable>
               )}
@@ -826,3 +826,9 @@ const styles = StyleSheet.create({
 });
 
 export default ForYouTab;
+
+/** What a hide sticks to. A place row is rebuilt by every page, so it is hidden by
+ *  place; a corrected Compass item may reuse an ID, so it is hidden by response. */
+function markKey(row: ForYouItem): ForYouItem | string {
+  return row.kind === 'osm' ? row.place.id : row;
+}

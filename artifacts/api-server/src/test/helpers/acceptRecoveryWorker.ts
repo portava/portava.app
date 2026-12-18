@@ -45,11 +45,20 @@ process.on("unhandledRejection", (reason) => note({ kind: "unhandled", message: 
 const source = process.env["LAB_SOURCE_ROOT"]!;
 const load = (file: string) => import(pathToFileURL(path.join(source, file)).href);
 const { default: express } = await import("express");
-const { setBroadcastHook } = await load("lib/telegraphEvents.ts");
+const { setBroadcastHook, publishToUsersLocal, terminateUserConnectionsLocal } = await load("lib/telegraphEvents.ts");
 const { default: messagingRouter } = await load("routes/messaging.ts");
 const { default: blocksRouter } = await load("routes/blocks.ts");
+const { default: streamRouter } = await load("routes/telegraphStream.ts");
 
 setBroadcastHook((userIds: string[], event: any) => note({ kind: "event", type: event.type, to: userIds, threadId: event.threadId ?? null, payload: event.payload }));
+
+// What the hosted channel would hand this process: another worker's event, or a revocation.
+process.on("message", (m: any) => {
+  if (m?.deliver) publishToUsersLocal(m.deliver.to, m.deliver.event);
+  else if (typeof m?.terminate === "string") terminateUserConnectionsLocal(m.terminate);
+  else return;
+  process.send?.({ handled: true });
+});
 
 const app = express();
 app.use(express.json());
@@ -60,4 +69,5 @@ app.use((req: any, _res: any, next: () => void) => {
 });
 app.use("/api", messagingRouter);
 app.use("/api", blocksRouter);
+app.use("/api", streamRouter);
 const server = app.listen(0, "127.0.0.1", () => process.send?.({ port: (server.address() as AddressInfo).port }));

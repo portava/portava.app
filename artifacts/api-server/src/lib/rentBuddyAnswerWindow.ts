@@ -39,10 +39,6 @@
  */
 import { AWAITING_BUDDY_STATUSES, isOneOf } from "./rentBuddyBookingStatus.js";
 
-/** The booking columns the window reads. Select these wherever it is applied. */
-export const ANSWER_WINDOW_COLUMNS =
-  "status, expires_at, rab_starts_at, booking_date, rab_quote_version, rab_accepted_version, rab_quote_retired";
-
 export interface AnswerWindowRow {
   status?: string | null;
   expires_at?: string | null;

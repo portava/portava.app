@@ -61,7 +61,7 @@ describe("who may open a live share", () => {
     const r = await app.view();
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(Object.keys(r.body.share).sort(), [
-      "approximateArea", "areaStatus", "expiresAt", "secondsRemaining", "sharingUserName", "shareId", "status",
+      "approximateArea", "areaFreshness", "areaObservedAt", "areaStatus", "expiresAt", "secondsRemaining", "sharingUserName", "shareId", "status",
     ].sort());
     assert.equal(r.body.share.approximateArea, AREA);
     assert.equal(r.body.share.areaStatus, "known");

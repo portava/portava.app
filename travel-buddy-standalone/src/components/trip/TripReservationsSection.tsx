@@ -389,7 +389,7 @@ export function ImportSheet({
             <Text style={sh.title}>
               {step === 'paste' ? 'Paste a confirmation' : 'Review extracted reservations'}
             </Text>
-            <Pressable onPress={onDismiss} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close reservation import" onPress={onDismiss} hitSlop={8}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>

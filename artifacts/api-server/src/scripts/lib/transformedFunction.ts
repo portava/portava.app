@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { migrationContracts } from "../../lib/capability/v2MigrationContracts.js";
+
 /**
  * "Which function does this SQL statement AUTHOR, without a CREATE FUNCTION?"
  *
@@ -48,4 +51,21 @@ export function transformedFunctionName(stmt: string): string | null {
   if (!TRANSFORM_INSTALLS.test(stmt)) return null;
   const target = TRANSFORM_TARGET.exec(stmt);
   return target ? target[1]!.toLowerCase() : null;
+}
+
+/**
+ * 4349 installs two expressions through a VALUES loop. Only the replacement
+ * fields become live SQL. The old predicates and assertions are never callers.
+ * Pin the full transform to the same reviewed digest as the API contract.
+ */
+export function trailTitleReplacements(sql: string): Array<{ name: string; body: string }> {
+  const file = "4349_trail_title_history.sql";
+  const expected = migrationContracts.find(([name]) => name === file)?.[1];
+  if (createHash("sha256").update(sql).digest("hex") !== expected) {
+    throw new Error("Review the Trail title transform before counting its installed expressions");
+  }
+  const entries = sql.matchAll(/\('public\.([a-z_]+)\([^']+\)'::regprocedure,\s*'[a-f0-9]{64}',\s*\$old\$[\s\S]*?\$old\$,\s*\$new\$([\s\S]*?)\$new\$\)/g);
+  const bodies = Array.from(entries, ([, name, body]) => ({ name: name!, body: body! }));
+  if (bodies.length !== 2) throw new Error("Expected both installed Trail title expressions");
+  return bodies;
 }

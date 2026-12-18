@@ -492,7 +492,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                   signed-URL hydration is needed here. */}
               {mediaType.startsWith('video/') ? <SharedVideoPlayer uri={mediaUri} autoplay={visible} muted style={s.preview} />
                 : <Image source={{ uri: mediaUri }} style={s.preview} resizeMode="cover" />}
-              <Pressable disabled={locked} onPress={() => { stamp.select(null); setMediaUri(null); }} style={s.clearMedia}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove story media" disabled={locked} onPress={() => { stamp.select(null); setMediaUri(null); }} style={s.clearMedia}>
                 <X size={16} color="#fff" />
               </Pressable>
             </View>

@@ -171,7 +171,7 @@ export default function CompassMemoryScreen() {
       paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
     }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} testID="back-button">
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Memory Intelligence</Text>

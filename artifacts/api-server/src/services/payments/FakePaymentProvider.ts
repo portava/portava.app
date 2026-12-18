@@ -72,9 +72,11 @@ import {
   validateCreatePaymentIntent,
   validateCreateRecipient,
   validateRecipientOnboardingLink,
+  validateFeeReturnAgainstIntent,
   validateRefundAgainstIntent,
   validateRefundPayment,
   validateRequestPayout,
+  validateReturnPlatformFee,
   validateReverseOrHoldPayout,
   validateWebhookDelivery,
   platformFeeTotalMinor,
@@ -117,6 +119,7 @@ import {
   type RefundPaymentRequest,
   type RefundSnapshot,
   type RequestPayoutRequest,
+  type ReturnPlatformFeeRequest,
   type ReverseOrHoldPayoutRequest,
   type SettlementDetails,
   type WebhookDelivery,
@@ -165,6 +168,7 @@ export const FAKE_CAPABILITIES: PaymentProviderCapabilities = Object.freeze({
   partialCapture: true,
   partialRefund: true,
   platformFeeRefund: true,
+  exactPlatformFeeReturn: true,
   connectedAccounts: true,
   transfers: true,
   payouts: true,
@@ -261,6 +265,11 @@ export interface FakePaymentControl {
    */
   openDispute(intentRef: string, reasonCode?: string): DisputeSnapshot;
   resolveDispute(disputeRef: string, outcome: "won" | "lost"): DisputeSnapshot;
+  /**
+   * A refund of a direct charge that was accepted and did not arrive (a closed card, say): the money is back with the
+   * recipient and the charge's refunded total falls. A platform fee that went back with it STAYS back, the harder case.
+   */
+  failRefund(refundRef: string): RefundSnapshot;
   /** Add available funds to the platform's balance, so a transfer can be made. */
   fundPlatformBalance(money: Money): void;
   setRate(fromCurrency: string, toCurrency: string, rate: string | null): void;
@@ -921,6 +930,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
           refundRef: nextRef("re"),
           intentRef: r.intentRef,
           recipientRef: r.recipientRef,
+          requestKey: req.idempotencyKey,
           state: "succeeded" as const,
           amount: { amountMinor: refundMinor, currency },
           platformFeeRefundedMinor: feeRefundMinor,
@@ -935,6 +945,30 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
         emit("refund.succeeded", account, { kind: "refund", refund });
         emitIntent("refunded", r);
         return paymentOk(id, refund);
+      });
+    },
+
+    async returnPlatformFee(req: ReturnPlatformFeeRequest): Promise<PaymentResult<PaymentIntentSnapshot>> {
+      const refused = gate("returnPlatformFee") ?? validateReturnPlatformFee(id, req);
+      if (refused) return refused;
+      return once("returnPlatformFee", req.idempotencyKey, req, () => {
+        if (!capabilities.exactPlatformFeeReturn) return paymentUnavailable(id, "capability_not_supported", "this provider cannot return a stated platform fee");
+        const r = findIntent(req.intent);
+        if (isRefusal(r)) return r;
+        const invalid = validateFeeReturnAgainstIntent(id, r, req);
+        if (invalid) return invalid;
+        const missing = { amountMinor: req.totalReturnedMinor - r.platformFeeRefundedMinor, currency: r.amount.currency };
+        if (missing.amountMinor <= 0) return paymentOk(id, intentSnapshot(r));
+        const recipient = recipients.get(r.recipientRef as string) as RecipientRecord; // a fee was collected, so the charge has a recipient
+        const given = convert(missing, recipient.settlementCurrency), taken = onPlatform(missing);
+        if (!given.ok) return noRate(missing.currency, recipient.settlementCurrency);
+        if (!taken.ok) return noRate(missing.currency, platformCurrency ?? missing.currency);
+        credit(recipientBook(recipient.recipientRef), given.settled.currency, given.settled.amountMinor);
+        credit(platformBalance, taken.settled.currency, -taken.settled.amountMinor);
+        r.platformFeeRefundedMinor += missing.amountMinor;
+        r.updatedAt = tick();
+        emitIntent("fee_returned", r);
+        return paymentOk(id, intentSnapshot(r));
       });
     },
 
@@ -1260,6 +1294,20 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       return disputeSnapshot(d);
     },
 
+    failRefund(refundRef) {
+      const refund = refunds.get(refundRef), r = refund && intents.get(refund.intentRef);
+      if (!refund || !r || r.chargeModel !== "direct" || refund.state !== "succeeded") throw new Error(`fake payment provider: ${refundRef} is not a succeeded refund of a direct charge`);
+      const recipient = recipients.get(r.recipientRef as string) as RecipientRecord, back = convert(refund.amount, recipient.settlementCurrency);
+      if (!back.ok) throw new Error("fake payment provider: no rate to return a failed refund");
+      credit(recipientBook(recipient.recipientRef), back.settled.currency, back.settled.amountMinor);
+      r.amountRefundedMinor -= refund.amount.amountMinor;
+      r.updatedAt = tick();
+      const failed: RefundSnapshot = Object.freeze({ ...refund, state: "failed" as const, fullyRefunded: false, updatedAt: r.updatedAt });
+      refunds.set(refundRef, failed);
+      emit("refund.failed", r.recipientRef, { kind: "refund", refund: failed });
+      emitIntent("refund_failed", r);
+      return failed;
+    },
     resolveDispute(disputeRef, outcome) {
       const d = requireControl(disputes.get(disputeRef), `dispute ${disputeRef}`);
       if (d.state === "won" || d.state === "lost") throw new Error(`fake payment provider: ${disputeRef} is already ${d.state}`);

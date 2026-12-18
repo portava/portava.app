@@ -59,7 +59,7 @@ export function ProfileCompletionCard({
           <Text style={cc.title}>Complete your Passport</Text>
           <Text style={cc.sub}>{done}/{total} done</Text>
         </View>
-        <Pressable onPress={dismiss} hitSlop={8}><X size={16} color={color.mute} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss Passport completion reminder" onPress={dismiss} hitSlop={8}><X size={16} color={color.mute} /></Pressable>
       </View>
       <View style={cc.track}>
         <View style={[cc.fill, { width: `${(done / total) * 100}%` }]} />

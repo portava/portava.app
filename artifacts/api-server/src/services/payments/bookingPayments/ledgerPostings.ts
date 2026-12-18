@@ -70,8 +70,8 @@ export type LedgerPostResult =
   | { readonly ok: true; readonly replayed: boolean }
   | {
       readonly ok: false;
-      /** ledger_unavailable: no ledger that can record settled money is reachable (PR #598 not merged/applied). */
-      readonly reason: "ledger_unavailable" | "idempotency_conflict" | "unbalanced" | "rejected";
+      /** ledger_unavailable: no ledger that can record settled money is reachable (PR #598 not merged/applied). held: a lost trail fare dispute other evidence contradicts (4347). */
+      readonly reason: "ledger_unavailable" | "held" | "idempotency_conflict" | "unbalanced" | "rejected";
       readonly detail: string;
     };
 

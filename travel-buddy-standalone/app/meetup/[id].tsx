@@ -476,7 +476,7 @@ export default function MeetupScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-          <Pressable onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
           <Text style={s.headerTitle}>Meetup</Text>
         </View>
         <View style={s.center}>
@@ -493,7 +493,7 @@ export default function MeetupScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Cancel editing' : 'Back'} onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }} hitSlop={8}>
           {editing ? <X size={20} color={color.ink} /> : <ArrowLeft size={20} color={color.ink} />}
         </Pressable>
         <Text style={s.headerTitle} numberOfLines={1}>{editing ? 'Edit Meetup' : meetup.title}</Text>

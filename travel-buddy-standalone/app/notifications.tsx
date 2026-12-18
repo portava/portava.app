@@ -230,7 +230,7 @@ function ActivityCard({
         <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.permDoneText}>{permNote}</Text>
       )}
       {/* Dismiss button */}
-      <Pressable
+      <Pressable accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`}
         style={styles.dismissOverlay}
         onPress={() => { if (isCurrent(notification)) onDismiss(notification.id); }}
         hitSlop={8}
@@ -408,7 +408,7 @@ export default function ActivityCenter() {
             <Text style={styles.markAllBtnText}>Mark all read</Text>
           </Pressable>
         )}
-        <Pressable onPress={() => router.back()} hitSlop={8} style={{ marginLeft: space.md }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close notifications" onPress={() => router.back()} hitSlop={8} style={{ marginLeft: space.md }}>
           <X size={24} color={color.ink} />
         </Pressable>
       </View>

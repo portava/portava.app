@@ -365,7 +365,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
                   <Text style={s.mediaCaption}>{item.caption}</Text>
                 ) : null}
                 {isOwner && (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel="Delete memory item"
                     style={s.deleteItemBtn}
                     onPress={() => handleDeleteItem(item)}
                     hitSlop={4}

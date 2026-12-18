@@ -4,7 +4,9 @@
  * that passes here cannot rely on a laxer double:
  *
  *   store   unique idempotency key on payments, refunds and payouts (conflict),
- *           compare-and-swap payout transitions, webhook events recorded once
+ *           compare-and-swap payout transitions (state and dispatch marker), 4344's dispute CHECK (a state
+ *           the held dispute evidence forbids is refused for EVERY writer, as
+ *           the database refuses it), webhook events recorded once
  *           and marked processed separately, and any operation can be made to
  *           FAIL on demand (`failNext`) to prove the callers fail closed.
  *   ledger  every posting must sum to zero in one currency and carry no zero
@@ -15,6 +17,7 @@ import type {
   BookingForPayment,
   BookingPaymentRecord,
   BookingPaymentStore,
+  PaymentCasKey,
   MonthlyPayoutRecord,
   MonthlyPayoutState,
   RecipientRecord,
@@ -25,6 +28,7 @@ import type {
 } from "../../services/payments/bookingPayments/model.js";
 import type { LedgerPosting, LedgerPostResult, PaymentLedgerPort } from "../../services/payments/bookingPayments/ledgerPostings.js";
 import { canonicalJson } from "../../services/payments/paymentEventFold.js";
+import { evidenceAllowsState, stateMoveNeedsEvidence, type DisputeEvidence } from "../../services/payments/bookingPayments/disputeEvidence.js";
 import { createHash } from "node:crypto";
 
 /** A deterministic uuid-shaped payment party id for a profile (requireIdempotencyKey checks the shape). */
@@ -43,6 +47,8 @@ export interface MemoryStore extends BookingPaymentStore {
   readonly refunds: Map<string, RefundRecord>;
   readonly payouts: Map<string, MonthlyPayoutRecord>;
   readonly events: Map<string, { processed: WebhookEventOutcome | null }>;
+  /** payment id -> its 4344 dispute evidence (the `disputes` column); absent means `{}`. */
+  readonly disputeEvidence: Map<string, DisputeEvidence>;
   readonly bookingStatusWrites: Array<{ bookingId: string; status: string }>;
   /** profile id -> payment party id (3821's pseudonym); a removed identity maps to nothing. */
   readonly parties: Map<string, string>;
@@ -61,6 +67,7 @@ export function createMemoryStore(): MemoryStore {
   const refunds = new Map<string, RefundRecord>();
   const payouts = new Map<string, MonthlyPayoutRecord>();
   const events = new Map<string, { processed: WebhookEventOutcome | null }>();
+  const disputeEvidence = new Map<string, DisputeEvidence>();
   const bookingStatusWrites: Array<{ bookingId: string; status: string }> = [];
   const parties = new Map<string, string>();
   const failing = new Map<Op, number>();
@@ -74,9 +81,24 @@ export function createMemoryStore(): MemoryStore {
   const w = (op: Op, f: () => Write): Promise<Write> => Promise.resolve(fails(op) ? { ok: false, conflict: false, detail: `${op} failed (injected)` } : f());
   const ok: Write = { ok: true };
   const clone = <T>(v: T): T => (v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const casMatches = (p: BookingPaymentRecord, held: PaymentCasKey): boolean =>
+    p.updatedAt === held.updatedAt && p.state === held.state && p.intentState === held.intentState
+    && p.amountCapturedMinor === held.amountCapturedMinor && p.amountRefundedMinor === held.amountRefundedMinor;
+  /** 4344's rbbp_dispute_fence, for a write that names `state` and not the evidence. */
+  const fence = (p: BookingPaymentRecord, patch: Partial<BookingPaymentRecord>): Write | null => {
+    if (patch.state === undefined) return null;
+    const rest = (r: BookingPaymentRecord) => JSON.stringify({ ...r, state: null, updatedAt: null });
+    return stateMoveNeedsEvidence(p.state, patch.state, rest({ ...p, ...patch }) === rest(p))
+      ? { ok: false, conflict: false, detail: "refused by rbbp_dispute_fence (4344)" } : null;
+  };
+  /** 4344's rbbp_dispute_state CHECK, for whichever write would set `state`. */
+  const disputeCheck = (id: string, state: string | undefined, evidence?: DisputeEvidence): Write | null =>
+    state !== undefined && !evidenceAllowsState(state, evidence ?? disputeEvidence.get(id) ?? {})
+      ? { ok: false, conflict: false, detail: "violates rbbp_dispute_state (4344)" }
+      : null;
 
   const store: MemoryStore = {
-    bookings, recipients, payments, refunds, payouts, events, bookingStatusWrites, parties,
+    bookings, recipients, payments, refunds, payouts, events, disputeEvidence, bookingStatusWrites, parties,
     failNext(op, times = 1) { failing.set(op, times); },
     partyOf: (profileId) => partyIdFor(profileId),
     removeIdentity(profileId) { parties.delete(profileId); },
@@ -114,21 +136,37 @@ export function createMemoryStore(): MemoryStore {
     updatePayment: (id, patch) => w("updatePayment", () => {
       const p = payments.get(id);
       if (!p) return { ok: false, conflict: false, detail: "no payment" };
+      const refused = disputeCheck(id, patch.state) ?? fence(p, patch);
+      if (refused) return refused;
       payments.set(id, { ...p, ...clone(patch) });
       return ok;
     }),
     updatePaymentIfUnchanged: (id, held, patch) => w("updatePaymentIfUnchanged", () => {
       const p = payments.get(id);
       if (!p) return { ok: false, conflict: false, detail: "no payment" };
-      if (p.updatedAt !== held.updatedAt || p.state !== held.state || p.intentState !== held.intentState
-        || p.amountCapturedMinor !== held.amountCapturedMinor || p.amountRefundedMinor !== held.amountRefundedMinor) {
-        return { ok: false, conflict: true, detail: "payment changed since it was read" };
-      }
+      if (!casMatches(p, held)) return { ok: false, conflict: true, detail: "payment changed since it was read" };
+      const refused = disputeCheck(id, patch.state) ?? fence(p, patch);
+      if (refused) return refused;
       payments.set(id, { ...p, ...clone(patch) });
+      return ok;
+    }),
+    readDisputeEvidence: (id) => Promise.resolve(
+      fails("readDisputeEvidence") ? { ok: false, detail: "readDisputeEvidence failed (injected)" }
+        : payments.has(id) ? { ok: true, value: clone(disputeEvidence.get(id) ?? {}) }
+          : { ok: false, detail: "no payment" }),
+    recordDisputeEvidence: (id, held, patch) => w("recordDisputeEvidence", () => {
+      const p = payments.get(id);
+      if (!p) return { ok: false, conflict: false, detail: "no payment" };
+      if (!casMatches(p, held)) return { ok: false, conflict: true, detail: "payment changed since it was read" };
+      const refused = disputeCheck(id, patch.state, patch.disputes);
+      if (refused) return refused;
+      payments.set(id, { ...p, state: patch.state, updatedAt: patch.updatedAt });
+      disputeEvidence.set(id, clone(patch.disputes));
       return ok;
     }),
     listUnpaidSucceededPayments: (partyId) => r("listUnpaidSucceededPayments", () =>
       clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed")))),
+    listPaymentsForPayout: (payoutId) => r("listPaymentsForPayout", () => clone([...payments.values()].filter((p) => p.payoutId === payoutId))),
 
     insertRefund: (rec) => w("insertRefund", () => {
       if ([...refunds.values()].some((x) => x.idempotencyKey === rec.idempotencyKey)) return { ok: false, conflict: true, detail: "duplicate idempotency key" };
@@ -136,9 +174,10 @@ export function createMemoryStore(): MemoryStore {
       return ok;
     }),
     findRefundByRef: (provider, ref) => r("findRefundByRef", () => clone([...refunds.values()].find((x) => x.provider === provider && x.refundRef === ref) ?? null)),
-    updateRefund: (id, patch) => w("updateRefund", () => {
+    updateRefund: (id, patch, from) => w("updateRefund", () => {
       const x = refunds.get(id);
       if (!x) return { ok: false, conflict: false, detail: "no refund" };
+      if (from !== undefined && x.state !== from) return { ok: false, conflict: true, detail: "refund changed" };
       refunds.set(id, { ...x, ...clone(patch) });
       return ok;
     }),
@@ -152,10 +191,11 @@ export function createMemoryStore(): MemoryStore {
     getPayout: (id) => r("getPayout", () => clone(payouts.get(id) ?? null)),
     findPayoutByRef: (_provider, ref) => r("findPayoutByRef", () => clone([...payouts.values()].find((x) => x.payoutRef === ref) ?? null)),
     findPayoutByKey: (key) => r("findPayoutByKey", () => clone([...payouts.values()].find((x) => x.idempotencyKey === key) ?? null)),
-    transitionPayout: (id, from: readonly MonthlyPayoutState[], patch) => w("transitionPayout", () => {
+    transitionPayout: (id, from: readonly MonthlyPayoutState[], patch, expect) => w("transitionPayout", () => {
       const x = payouts.get(id);
       if (!x) return { ok: false, conflict: false, detail: "no payout" };
       if (!from.includes(x.state)) return { ok: false, conflict: true, detail: `state is ${x.state}` };
+      if (expect && x.failureCode !== expect.failureCode) return { ok: false, conflict: true, detail: `marker is ${x.failureCode}` };
       payouts.set(id, { ...x, ...clone(patch) });
       return ok;
     }),

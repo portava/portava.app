@@ -257,21 +257,18 @@ router.post(
       return sendError(res, "forbidden");
     }
     if (v.status !== "ready") return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
-    // Bound to the row that was just reviewed: the same entity (whose edit
-    // permission was checked above) and still ready. A regenerate can retire the
-    // visual between the read and this write, and supabase-js resolves a failed
-    // or empty update without throwing, so only the returned row is proof.
+    // The editor can change after canEditEntity. Recheck under the same
+    // transaction that binds acceptance to this entity and ready visual.
     const now = new Date().toISOString();
-    const { data: accepted, error: writeErr } = await sc
-      .from("generated_visuals")
-      .update({ accepted_at: now, updated_at: now })
-      .eq("id", req.params.id)
-      .eq("entity_type", v.entity_type)
-      .eq("entity_id", v.entity_id)
-      .eq("status", "ready")
-      .select("id, accepted_at")
-      .maybeSingle();
+    const { data: accepted, error: writeErr } = await sc.rpc("accept_generated_visual", {
+      p_actor: auth.user.id,
+      p_visual: req.params.id,
+      p_entity_type: v.entity_type,
+      p_entity_id: v.entity_id,
+      p_at: now,
+    });
     if (writeErr) return sendError(res, "db_error", writeErr.message);
+    if (accepted?.denied === true) return sendError(res, "forbidden");
     // PostgreSQL can serialize the same timestamptz using +00:00 instead of Z.
     if (!accepted || accepted.id !== req.params.id.toLowerCase() ||
         typeof accepted.accepted_at !== "string" ||

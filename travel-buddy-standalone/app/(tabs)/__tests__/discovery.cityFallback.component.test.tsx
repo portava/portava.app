@@ -35,6 +35,7 @@ import DiscoveryHub from '../discovery.tsx';
 const mockOpenPlan = jest.fn();
 let mockCity: unknown;
 let mockCompassPlace: string | undefined;
+let mockForYouAdd: (card: object) => void;
 jest.mock('../../../src/services/ownedApiRequest.ts', () => ({
   ...jest.requireActual('../../../src/services/ownedApiRequest.ts'),
   fetchOwnedApi: jest.fn(),
@@ -230,7 +231,8 @@ jest.mock('../../../src/components/discovery/ForYouTab', () => {
   const React = require('react');
   const { Text } = require('react-native');
   return {
-    ForYouTab: (props: { destination?: string; lat?: number | null; lng?: number | null }) => {
+    ForYouTab: (props: { destination?: string; lat?: number | null; lng?: number | null; onAddToPlan: (card: object) => void }) => {
+      mockForYouAdd = props.onAddToPlan;
       tabProps.push({ destination: props.destination, lat: props.lat, lng: props.lng });
       return (
         <Text testID="tab-coords">{`${props.destination ?? ''}|${props.lat ?? 'null'}|${props.lng ?? 'null'}`}</Text>
@@ -480,5 +482,22 @@ describe('Compass place opened inside Discovery', () => {
     await renderHub();
     expect(screen.queryByTestId('detail')).toBeNull();
     expect(screen.getByText(/Place unavailable/)).toBeTruthy();
+  });
+});
+
+describe('a For You card handed to the trip picker', () => {
+  const card = { id: 'noodles', name: 'Noodles', category: 'food' };
+  beforeEach(() => { mockCompassPlace = undefined; mockOpenPlan.mockClear(); });
+
+  it('keeps a Compass card out of Discovery attribution', async () => {
+    await renderHub();
+    await act(async () => mockForYouAdd({ ...card, rankSurface: null, recommendationId: null }));
+    expect(mockOpenPlan).toHaveBeenCalledWith(expect.objectContaining({ id: 'noodles', rankSurface: null, rankRecommendationId: null }));
+  });
+
+  it('control: a Discovery card keeps its surface and exposure', async () => {
+    await renderHub();
+    await act(async () => mockForYouAdd({ ...card, rankSurface: 'discovery', recommendationId: 'served-exposure' }));
+    expect(mockOpenPlan).toHaveBeenCalledWith(expect.objectContaining({ rankSurface: 'discovery', rankRecommendationId: 'served-exposure' }));
   });
 });

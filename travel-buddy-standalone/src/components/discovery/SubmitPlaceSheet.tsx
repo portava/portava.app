@@ -168,7 +168,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               <MapPin size={18} color={color.signal} />
               <Text style={styles.title}>Share a Place</Text>
             </View>
-            <Pressable onPress={handleClose} style={styles.closeBtn} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close place submission" onPress={handleClose} style={styles.closeBtn} hitSlop={12}>
               <X size={20} color={color.mute} />
             </Pressable>
           </View>

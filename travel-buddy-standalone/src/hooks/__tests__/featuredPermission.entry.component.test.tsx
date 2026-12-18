@@ -1,6 +1,7 @@
 import React from 'react';
-import { AppState } from 'react-native';
-import { act, cleanup, render, screen, within } from '@testing-library/react-native';
+import { Animated, AppState } from 'react-native';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { NotificationToastProvider, showNotificationToast } from '../../components/NotificationToast.tsx';
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
@@ -112,6 +113,31 @@ const panelButtons = () => panel().queryAllByLabelText(/(Accept|Decline) Feature
 const press = (label: string) => screen.getByTestId('featured-entry-panel') && panel().getByLabelText(label).props.onPress;
 
 describe('toast and activity center entry', () => {
+  it('dismisses the notification independently of opening the request', async () => {
+    // Jest has no native animation driver. Complete the transitions on JS.
+    const timing = Animated.timing;
+    jest.spyOn(Animated, 'spring').mockImplementation((value, config) => {
+      if (typeof config.toValue !== 'number') throw new Error('Expected a numeric toast position');
+      return timing(value, { toValue: config.toValue, duration: 0, useNativeDriver: false });
+    });
+    jest.spyOn(Animated, 'timing').mockImplementation((value, config) =>
+      timing(value, { ...config, duration: 0, useNativeDriver: false }));
+    jest.useFakeTimers();
+    try {
+      await render(<NotificationToastProvider>{null}</NotificationToastProvider>);
+      await act(async () => { showNotificationToast(featured('noteA') as never); });
+      await act(async () => { jest.advanceTimersByTime(500); });
+      const dismiss = screen.getByRole('button', { name: 'Dismiss notification: Selected as Featured' });
+      expectSeparateAction(dismiss);
+      expectSeparateAction(screen.getByRole('button', { name: /^(?!Dismiss).*Selected as Featured/ }));
+      await fireEvent.press(dismiss);
+      await act(async () => { jest.advanceTimersByTime(500); });
+      expect(screen.queryByText('Selected as Featured')).toBeNull();
+      expect(router.push).not.toHaveBeenCalled();
+      expect(posts()).toHaveLength(0);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('a Featured toast opens the decision entry by notice id and an ordinary toast still opens its post', async () => {
     await render(<NotificationToastProvider>{null}</NotificationToastProvider>);
     await act(async () => { showNotificationToast(featured('noteA') as never); });

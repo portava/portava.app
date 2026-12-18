@@ -185,7 +185,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             onSubmitEditing={applySearch}
           />
           {city.length > 0 && (
-            <TouchableOpacity onPress={() => { setCity(''); setApplied(''); }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear city filter" onPress={() => { setCity(''); setApplied(''); }}>
               <Ionicons name="close-circle" size={16} color="#8A9BB5" />
             </TouchableOpacity>
           )}
@@ -394,7 +394,7 @@ function GemsForViewer() {
     <SafeAreaView style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
           <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Hidden Gems</Text>

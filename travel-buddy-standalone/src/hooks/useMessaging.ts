@@ -76,7 +76,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
     const owner = captureObservedOwnerSnapshot();
     const state = {
       mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(),
-      reading: false, withdrawal: null as { id: string; read: Promise<void> } | null,
+      reading: false, polling: false, withdrawal: null as { id: string; read: Promise<void> } | null,
       current: (): boolean => state.mounted && !!owner && owner.ownerId === userId
         && owner.isCurrent() && currentSocialVersion() === social,
     };
@@ -137,7 +137,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
         || (target === 'inbox' && evt.type === 'request.created')) void reload();
     });
     return () => { unsubscribe(); listener.remove(); };
-  }, [auto, reload, scope, target, pendingId, recheckWithdrawal]);
+  }, [auto, reload, scope, target, pendingId, recheckWithdrawal]); useRequestPoll(scope, target, read, publish, pendingId);
   const current = page.scope === scope && scope.current();
   return { scope, publish, reload, recheckWithdrawal, data: current ? page.data : null, loading: current && page.loading,
     error: current ? page.error : target ? 'Message requests are unavailable.' : null };
@@ -832,4 +832,39 @@ export function useLanguageSettings() {
   const update = useCallback((patch: Partial<Omit<LanguageSettings, 'translation_updated_at'>>) => request(patch), [request]);
 
   return { data, loading, error, reload, update };
+}
+
+// ── Pending request poll ──────────────────────────────────────────────────────
+
+interface RequestPollScope<T> { current: () => boolean; generation: number; rows: T | null; reading: boolean; polling: boolean }
+
+/**
+ * useRequestPage's safety net. A worker can commit a change and die before
+ * announcing it; the stream stays open, so neither an event nor a reconnect
+ * follows. Reread a pending request quietly: an unchanged answer must not
+ * retire an open prompt, and any read that started later supersedes this one.
+ * At the foot because lines above are cited by line.
+ */
+function useRequestPoll<T>(scope: RequestPollScope<T>, target: string | null | undefined,
+  read: (id: string) => Promise<MsgResult<T>>, publish: (data: T | null, error?: string | null) => void,
+  pendingId?: (rows: T) => string | null) {
+  useEffect(() => {
+    if (!target || !pendingId) return;
+    const timer = setInterval(async () => {
+      if (AppState.currentState !== 'active' || !scope.current() || scope.reading || scope.polling) return;
+      const known = scope.rows && pendingId(scope.rows);
+      if (!known) return;
+      const gen = scope.generation;
+      scope.polling = true;
+      const result = await read(target).catch(() => uncertainRequest);
+      scope.polling = false;
+      if (!scope.current() || gen !== scope.generation) return;
+      if (result.ok && result.data) {
+        if (pendingId(result.data) !== known) publish(result.data);
+      } else if (isAccessLoss(result) || result.errorKind === 'unauthenticated') {
+        publish(null, 'Could not check message requests. Try again.');
+      }
+    }, INBOX_POLL_MS);
+    return () => clearInterval(timer);
+  }, [scope, target, read, publish, pendingId]);
 }
