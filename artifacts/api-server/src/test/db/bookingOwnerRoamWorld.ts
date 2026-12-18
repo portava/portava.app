@@ -6,13 +6,18 @@
  * This is the STANDALONE Roam owner: a Core job with no row in
  * trail_mixed_recoveries. The paired Buddy and Roam replacement and the P5
  * release cases have their own suites and are not repeated here.
+ *
+ * A worker that lives runs in this process. A worker that dies is a separate
+ * operating-system process ended with SIGKILL.
  */
 import assert from "node:assert/strict";
+import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 import { runRoamCoordinator } from "../../server/trips/roamCoordinator.ts";
 import { roamTripsOwner } from "../../services/roam/TripsCoordination.ts";
-import { WorkerDied, type World } from "./bookingOwnerWorld.ts";
+import type { World } from "./bookingOwnerWorld.ts";
 
 type Json = Record<string, any>;
 type Store = Parameters<typeof runRoamCoordinator>[0];
@@ -120,25 +125,60 @@ export async function roamWorld(w: World) {
   }
 
   /**
-   * A coordinator process: the production loop body, its own database session
-   * for Core, and the production transport to the owner. `die` names the call
-   * it stops at ("before": never sent; "after": took effect, never heard).
+   * A coordinator inside this process: the production loop body, its own
+   * database session for Core, and the production transport to the owner.
+   * Used where the worker lives. A worker that dies is `killed`, below.
    */
   async function worker(s: { principal: string }) {
     const core = await w.session();
-    let die: { fn: string; when: "before" | "after" } | null = null;
     const calls: Array<{ fn: string; args: Record<string, any>; data: any }> = [];
     const store = { rpc: async (fn: string, args: Record<string, unknown>) => {
-      if (die?.fn === fn && die.when === "before") { die = null; throw new WorkerDied(`died before ${fn}`); }
       const data = await core.rpc(fn, args);
       calls.push({ fn, args, data });
-      if (die?.fn === fn && die.when === "after") { die = null; throw new WorkerDied(`died after ${fn}`); }
       return { data, error: null };
     } };
     const owner = roamTripsOwner(endpoint.base, async () => s.principal);
-    return { calls, core,
-      dieAt(fn: string, when: "before" | "after") { die = { fn, when }; },
-      run: () => runRoamCoordinator(store as unknown as Store, s.principal, owner) };
+    return { calls, core, run: () => runRoamCoordinator(store as unknown as Store, s.principal, owner) };
+  }
+
+  type Call = { fn: string; args: Record<string, any>; data: any };
+  /** The same worker as a separate operating-system process (bookingOwnerRoamWorkerProcess.ts). */
+  function workerProcess(s: Stop, stop = "") {
+    const child = fork(fileURLToPath(new URL("./bookingOwnerRoamWorkerProcess.ts", import.meta.url)), [], { execArgv: ["--import", "tsx/esm"],
+      env: { ...process.env, BOOKING_OWNER_DB: w.url, BOOKING_OWNER_BASE: endpoint.base, BOOKING_OWNER_PRINCIPAL: s.principal, BOOKING_OWNER_STOP: stop } });
+    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => child.on("exit", (code, signal) => done({ code, signal })));
+    const told = new Promise<{ stopped?: string; result?: string; error?: string; calls: Call[] }>((done, fail) => {
+      child.once("message", (m) => done(m as any));
+      void exited.then((e) => fail(new Error(`the worker process ended without reporting: ${JSON.stringify(e)}`)));
+    });
+    told.catch(() => {});
+    return { told, exited,
+      /** SIGKILL: no handler runs, no reply is read, its database session is cut where it stands. */
+      async kill() { child.kill("SIGKILL"); assert.deepEqual(await exited, { code: null, signal: "SIGKILL" }); } };
+  }
+  /** A worker process killed at a Core call: `before` it was sent, or `after` it committed and before the next line ran. */
+  async function killedAt(s: Stop, fn: string, when: "before" | "after") {
+    const p = workerProcess(s, `${fn}:${when}`);
+    const at = await p.told;
+    assert.equal(at.stopped, `${when} ${fn}`, JSON.stringify(at));
+    await p.kill();
+    return at.calls;
+  }
+  /**
+   * A worker process killed while its call to the owner is in flight. The
+   * owner has the request and has not started it; it then runs to its commit
+   * and answers a socket nobody holds.
+   */
+  async function killedDuring(s: Stop, action: "reserve" | "execute") {
+    let open!: () => void;
+    const held = ownerFault(s.link, action, { hold: new Promise<void>((r) => { open = r; }) });
+    const before = ownerCalls(s.link, action).length;
+    const p = workerProcess(s);
+    await held.arrived();
+    await p.kill();
+    open();
+    for (let n = 0; ownerCalls(s.link, action).length === before; n++) { assert.ok(n < 400, `the owner never finished ${action}`); await new Promise((r) => setTimeout(r, 25)); }
+    return ownerCalls(s.link, action).at(-1)!;
   }
 
   /**
@@ -162,5 +202,5 @@ export async function roamWorld(w: World) {
     return assert.fail(`the owner never received ${n} ${action}`);
   };
 
-  return { service, endpoint, person, stop, worker, ownerFault, ownerCalls, ownerPids };
+  return { service, endpoint, person, stop, worker, workerProcess, killedAt, killedDuring, ownerFault, ownerCalls, ownerPids };
 }

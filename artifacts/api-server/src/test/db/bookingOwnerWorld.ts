@@ -12,7 +12,11 @@
  * (server/trips/roamCoordinator.ts, services/roam/TripsCoordination.ts).
  * What is simulated: the HTTP route in front of roam_coordinate (a loopback
  * server here makes the same single call routes/roamOutings.ts makes and maps
- * refusals the same way), the passage of a 30 second lease, and process death.
+ * refusals the same way) and the passage of a 30 second lease.
+ *
+ * Death is not simulated. A database session dies by pg_terminate_backend, a
+ * worker by SIGKILL of its process, and a lost reply is a connection ended
+ * after the commit and before the answer.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -25,9 +29,6 @@ import { LOCAL_DB_URL, exec, useDatabase } from "./localDb.ts";
 type Json = Record<string, any>;
 export type Session = Awaited<ReturnType<World["session"]>>;
 export type World = Awaited<ReturnType<typeof bookingOwnerWorld>>;
-
-/** A worker that stopped before it could act on, or hear, a reply. */
-export class WorkerDied extends Error {}
 
 export async function bookingOwnerWorld(label: string) {
   const name = `booking_owner_${label}_${process.pid}_${randomUUID().slice(0, 8)}`;
@@ -103,6 +104,26 @@ export async function bookingOwnerWorld(label: string) {
   }
 
   /**
+   * A reply lost to a dead connection. The statement runs to its commit on `s`,
+   * and that session is then ended before it can answer: its caller gets a
+   * broken connection, and whatever it wrote is durable. `s` is not usable afterwards.
+   */
+  async function replyLost(s: { client: pg.Client; pid: number }, sql: string, args: unknown[] = []) {
+    const literal = (v: unknown) => v === null || v === undefined ? "NULL" : typeof v === "number" ? String(v) : `'${(typeof v === "object" ? JSON.stringify(v) : String(v)).replace(/'/g, "''")}'`;
+    const text = sql.replace(/\$(\d+)/g, (_m, n) => literal(args[Number(n) - 1]));
+    let failed: unknown = null;
+    const run = s.client.query(`BEGIN; ${text}; COMMIT; SELECT pg_sleep(600)`);
+    run.catch((err) => { failed = err; });
+    for (let n = 0; ; n++) {
+      if (await watch.one("SELECT wait_event='PgSleep' FROM pg_stat_activity WHERE pid=$1", [s.pid])) break;
+      if (failed || n === 400) assert.fail(`the statement did not commit: ${String(failed ?? "timed out")}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    await kill(s.pid);
+    await assert.rejects(run, "the caller hears a broken connection, not an answer");
+  }
+
+  /**
    * A loopback owner endpoint. `handle` makes the owner's call and returns its
    * JSON; `{error}` becomes 403/404/409 exactly as routes/roamOutings.ts answers.
    * `fault` decides, per request, whether the reply is lost after the owner
@@ -139,7 +160,7 @@ export async function bookingOwnerWorld(label: string) {
   }
 
   return {
-    name, session, root, hold, waitingOnLock, kill, ownerEndpoint,
+    name, session, root, hold, waitingOnLock, kill, replyLost, ownerEndpoint, url: urlFor(name),
     /** End every session a test opened, and with them any lock a failed test still held. */
     async sweep() {
       const ended = open.filter((c) => !kept.has(c));

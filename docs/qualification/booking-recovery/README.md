@@ -1,77 +1,109 @@
 # Recovery of the remaining booking owners
 
-Roadmap item 167, with 162 and 165 as dependencies. Branch `claude/rc-booking-recovery`, based on `6b60c992b` of `rumazi/master-v2-upgrade`.
+Roadmap item 167, with 162 and 165 as dependencies. Branch `claude/rc-booking-recovery`, based on `6b60c992b` of `rumazi/master-v2-upgrade`. The pull request names the head commit and carries the CI run links; a file cannot name its own commit.
 
-This change adds tests and this evidence. It changes no migration, no route, no worker and no existing test.
+This change adds tests and this evidence. It changes no migration, no route, no worker and no existing test. Line numbers below are at the base commit.
 
 ## Result
 
-Two executable booking owners remain outside the P5 release and mixed replacement cases: the standalone Roam coordinator and the standalone Buddy coordinator. Both were driven through competing callers, withdrawal during a lock wait, a lost reply, a killed session and a stale approval, on real PostgreSQL sessions.
+Three owners can place a booking for someone else under an approval stored earlier, outside the P5 release and mixed replacement cases:
 
-- 35 new database tests pass locally with none skipped: 17 Roam, 13 Buddy, 5 on the 4363 cutover.
-- In every schedule there was at most one admission request per Roam link and one confirmation per Buddy appointment, and every later read returned the receipt first written.
-- No defect was found in either owner's recovery. Three behaviours need a decision and are listed under [Decisions](#decisions-not-taken-here).
-- Nothing here ran against a deployed or shared database. Target checks for 4350, 4351 and 4363 stay open.
+1. the standalone Roam coordinator,
+2. the standalone Buddy coordinator,
+3. the host's release of Roam assisted-offer tickets.
 
-## Inventory
+Each was driven through competing callers, withdrawal during a lock wait, a lost reply, a killed process or session, and a stale approval, on real PostgreSQL sessions against the installed functions.
 
-### Owners that can issue a booking effect
+- 55 database tests: 20 Roam coordinator, 18 Buddy coordinator, 12 assisted-offer release, 5 on the 4363 cutover. Locally all pass with none skipped.
+- In every schedule there was at most one admission request per Roam link, one confirmation per Buddy appointment and one party per traveler, and every later read returned the receipt first written.
+- No defect was found in the recovery of any of the three. Five behaviours need a decision or belong to another task; they are under [Decisions](#decisions-not-taken-here).
+- Nothing here ran against a deployed or shared database. Target checks for 4350, 4351 and 4363 stay open, and so does item 167 until they are done.
 
-| Owner | Effect it issues | Entry point | Background driver | Recovery evidence |
+## What counts as an owner here
+
+The assignment does not define "booking provider". Roadmap 167 sits in the Trips dispatch section and asks for late-execution fencing, so an owner is exercised here when it **issues a reservation, confirmation or seat for someone else, under an approval that person stored earlier**. That is where a late or repeated execution can act on consent that has since changed.
+
+The installed catalog closes the list. It was read from a database built from the full migration chain:
+
+- **Roam seats.** Only two functions write `roam_parties`: `roam_admission_command` and `roam_recovery_action`. `roam_admission_command` is called by the member routes as the acting member, by `roam_trip_action` and by `roam_recovery_action`. `roam_trip_action` is called by the booker's route and by `roam_coordinate`.
+- **Buddy confirmations.** Only two functions can set an appointment to `scheduled` or `confirmed`: `rab_quote_action` and `rab_answer_open_request`. `rab_quote_action` is called by the party routes as the acting party, and in SQL by `rab_owner_action`, `rab_plan_confirm_selection`, `rab_plan_accept` and `rab_apply_cash_response`.
+- None of these functions is executable by `authenticated`. Every call comes through the API's service client.
+
+### Exercised here
+
+| Owner | Acts for | Stored approval it relies on | Entry point | Background driver |
 | --- | --- | --- | --- | --- |
-| Roam standalone coordinator | One admission request for a reviewed party. The host's approval of it is the seat and the calendar entry. | `POST /roam/coordination/:id` → `roam_coordinate`; `POST /trips/roam/:id/dispatch` → `roam_core_enqueue` | `startRoamCoordinator` → `runRoamCoordinator` (`server/trips/roamCoordinator.ts`) | **This change** |
-| Buddy standalone coordinator | One confirmation of an accepted appointment for a traveler, against a payer's attested reservation. | `POST /rent-a-buddy/coordination/:bookingId` and `/payer-reservation` → `rab_owner_review`, `rab_owner_reserve`, `rab_owner_action`, `rab_attest_payer_reservation`, `rab_withdraw_unsubmitted` | None. The caller is the coordinator principal. | **This change** |
-| Paired Buddy and Roam replacement | Both effects under one reviewed plan. | `trail_enqueue_mixed`; `runMixedRecovery` | Same worker as Roam | Excluded by the assignment. Existing mixed recovery and P5 suites. |
-| Trail fare and party funding | Authorization, hold, capture, refund, void. | `services/payments/trailFareAuthority.ts` from the whole-Trail routes; `reservePartyFunding` from the mixed worker | None of its own | Task 1 and the existing `trailPaid*`, `trailWithdrawalFence`, `trailPartyFundingRace`, `trailFareReleaseRace` suites. Not changed here. |
-| Members acting for themselves | A booker's own submit, a host's approve or move, a traveler's own confirm, a buddy's accept, withdraw or release. | `roam_trip_action`, `roam_admission_command`, `rab_quote_action` | None | They write the same ledgers under the same keys as the coordinators. Their replays are part of the suites here. |
-| Buddy request sweeper | Offer expiry, rescue refunds, the traveler's trip entry for a confirmed appointment. | `startBuddyRequestSweeper` | Itself | Refunds belong to Payments (Task 1, existing refund suites). The trip entry is covered here: applied once, then idle. |
+| Roam coordinator | The booker and the party | Each member's consent on the link and the booker's delegation of one reviewed scope | `POST /roam/coordination/:id` (`routes/roamOutings.ts:757`) → `roam_coordinate` (`4240:11`, patched by 4245, 4323, 4343, 4363). Queued by `POST /trips/roam/:id/dispatch` (`:949`) → `roam_core_enqueue` (`4244:9`) | `startRoamCoordinator` (`index.ts:214`) → `runRoamCoordinator` (`server/trips/roamCoordinator.ts:12`) |
+| Buddy coordinator | The traveler | The buddy's acceptance, the traveler's coordinator contract and the central payer's attestation | `POST /rent-a-buddy/coordination/:bookingId` (`routes/rentABuddy.ts:2958`) and `/payer-reservation` (`:2930`) → `rab_owner_review`, `rab_owner_reserve`, `rab_owner_action` (`4218:24,43,70`, patched by `4374:162`), `rab_attest_payer_reservation` (`4232:21`), `rab_withdraw_unsubmitted` (`4287:12`) | None. The caller is the coordinator principal. |
+| Assisted-offer release | Each traveler who filed an early ticket | The traveler's lane consent and filed ticket | `POST /roam/assistance` with `release` (`routes/roamOutings.ts:673`) → `roam_recovery_action` (`4236:118`, patched by 4351) | None. The caller is the host. |
 
-### What was counted as a booking owner
+### Inventoried and not exercised, with the reason
 
-The assignment does not define "booking provider". Roadmap 167 sits in the Trips dispatch section, so an owner was exercised here when it issues a reservation, confirmation or seat **on someone's behalf under a stored approval**, where a late or repeated execution has to be fenced. Three neighbours were inventoried and left out on that rule:
-
-| Candidate | Counted | Why |
-| --- | --- | --- |
-| Event seats and waitlist offers (`startEventWaitlistSweeper`, `event_waitlist`) | Inventoried, not exercised | A seat owner in Events with no coordinator, delegation or Trips dispatch. It has its own `eventWaitlist*` and `eventsWaitlist*` suites. |
-| Layover booking links (`layover_buddy_create_booking`, `layover_buddy_booking_links`) | Inventoried, not exercised | The traveler's own Buddy request, created with its certified layover context in one call from an authenticated route. No worker or coordinator acts later on a stored approval. Its behaviour after a lost reply was not examined. |
-| Rescue refunds (`rab_claim_rescue_finance` in the Buddy request sweeper) | Inventoried, not exercised | A money movement, owned by Payments and Task 1, with existing refund suites. |
-
-No test here asserts anything about a paid booking: nothing reads or expects a Trail withdrawal, a capture or a capture-started marker. Those contracts belong to Task 1.
+| Writer | What it does | Why it is not exercised here | Existing evidence |
+| --- | --- | --- | --- |
+| Paired Buddy and Roam replacement (`trail_enqueue_mixed`, `runMixedRecovery`, `roamCoordinator.ts:53`) | Both effects under one reviewed plan | Excluded by the assignment | The mixed recovery and P5 suites |
+| Trail fare and party funding (`services/payments/trailFareAuthority.ts`, `reservePartyFunding`) | Authorization, hold, capture, refund, void | Payments, Task 1. No test here reads or expects a Trail withdrawal, a capture or a capture-started marker. | `trailPaid*`, `trailWithdrawalFence`, `trailPartyFundingRace`, `trailFareReleaseRace` |
+| A member's own Roam commands (`routes/roamOutings.ts:544` → `roam_admission_command`): request, withdraw, a host's approve or move | The acting member's own action, recorded under their own key | No stored approval of another person is executed later. They write the same ledger as the coordinator, and their replays are part of the suites here. | This change, as replays; the held-out Roam journeys |
+| The booker's own `submit` (`roam_trip_action`) | The booker requests for the party under the members' consents | It is the statement the coordinator's execute runs. Its withdrawal fencing is the one shown for execute. Only its replay is called directly here. | This change, indirectly |
+| A traveler's last-call ticket (`roam_recovery_action` `file`, lane `last`) | The traveler's own request through `roam_admission_command` | The traveler's own action | `docs/qualification/roam/exercise_assistance.mjs` (a local script) |
+| A party's own appointment actions (`rab_quote_action`: accept, withdraw, confirm, release) | The acting party's own action | Same ledger and keys as the coordinator. The traveler's confirm and the buddy's withdraw and release are raced against the coordinator here. | This change; `rabAppointmentBridge.db.test.ts` |
+| Service plan decisions (`routes/rentABuddy.ts:3058` → `rab_plan_confirm`, `rab_plan_confirm_selection`, `rab_plan_accept`, `rab_accept_team_role`) | The traveler confirms several appointments at once; an incoming or team buddy accepts | Each is the acting party's own decision in one transaction, replayed from its stored receipt. No other principal executes it later. | `rabPlanWriteDeadline.db.test.ts` P1–P10 (lock waits against the close, replay, partial selection, handoff); `rabAppointmentBridge.db.test.ts` |
+| A buddy's answer to an unquoted request (`rab_answer_open_request`, `routes/rentABuddy.ts:3311`) | The buddy accepts or declines; an accept schedules the request | The buddy's own action | `rabPlanWriteDeadline.db.test.ts`, `rabLifecycleTransitions.test.ts` |
+| Cash rescue response (`rab_apply_cash_response`, a trigger) | Applies a buddy's stored rescue response as that buddy's acceptance when the rescue offer is inserted | It records an acceptance, not a confirmation: the traveler must still confirm. It does act on a stored response, so it is the nearest neighbour left out. Its recovery was not examined. | `rabBookingTerms.native.test.ts`; no multi-session test found |
+| Request creation (five inserts of `rent_buddy_bookings`, including `routes/rentABuddy.ts:2442` and `layover_buddy_create_booking`) | The traveler's own new request, unanswered | No reservation, confirmation or charge is issued. Whether a retried create after a lost reply makes a second request was not examined. | `rentBuddyBookingWriters.test.ts` pins the five sites; `rentBuddyBookingsWriteBoundary.db.test.ts`; `layoverBuddySpecialist.db.test.ts` |
+| Event seats and waitlist offers (`event_manage_rsvp`, `claim_waitlist_seat`, `accept_waitlist_seat`, `event_withdraw_excess_offers`; `startEventWaitlistSweeper`, `index.ts:138`) | Seats at an event | A seat owner in Events with no coordinator, delegation or Trips dispatch | `eventWaitlistSeatLock.db.test.ts`, `eventsWaitlist*` |
+| Buddy request sweeper (`startBuddyRequestSweeper`, `index.ts:345`) | Offer expiry, rescue refunds, the traveler's trip entry | Refunds are Payments, Task 1. The trip entry is covered here: applied once, then idle. | This change for the trip entry; the refund suites |
 
 ### Readers that consume existing confirmations
 
-| Reader | What it does | Evidence that it issues nothing |
-| --- | --- | --- |
-| Carrier readers (`FareOwner.lookup`, `readRefundCredit`, `readCancellation`) | Read a carrier's invoice, credit or cancellation. | The interface has no write method. No production code builds a carrier map: `app.locals.trailFareOwners` is assigned only under `src/test`. |
-| `trail_service_evidence`, `trail_mixed_native`, `reviewed_trail_option_bookings`, `roam_compass_outings` | Report stored confirmations. | Declared `STABLE` in the installed catalog; a stable function cannot write. |
-| `trail_observe_service` | Records that a service confirmation was seen. | Its only write is `trail_service_observations`. |
-| `rab_reconcile_owner_operation`; `roam_coordinate` with `reconcile`, `review` or `proposal` | Report an operation and its receipt. | Covered by the suites: they return the stored receipt and change no row. |
-| Trip reservation import, confirm and cancel (`routes/tripReservations.ts`) | Keep the traveler's own record of a booking made elsewhere. | The route calls only `trip_*reservation*` functions: no Roam, Buddy or fare owner. |
+| Reader | Evidence that it issues nothing |
+| --- | --- |
+| Carrier readers (`FareOwner.lookup`, `readRefundCredit`, `readCancellation`) | The interface has no write method. No production code builds a carrier map: `app.locals.trailFareOwners` is assigned only under `src/test`. |
+| `trail_service_evidence`, `trail_mixed_native`, `reviewed_trail_option_bookings`, `roam_compass_outings` | Declared `STABLE` in the installed catalog; a stable function cannot write. |
+| `trail_observe_service` | Its only write is `trail_service_observations`. |
+| `rab_reconcile_owner_operation`; `roam_coordinate` with `reconcile`, `review` or `proposal`; `roam_recovery_action` with `status` | Covered by the suites: they return the stored receipt and change no row. |
+| Trip reservation import, confirm and cancel (`routes/tripReservations.ts`) | The route calls only `trip_*reservation*` functions: no Roam, Buddy or fare owner. |
 
 ### Registration
 
-- `src/index.ts` starts `startRoamCoordinator()` and `startBuddyRequestSweeper()`. No other started worker calls a booking owner.
-- `startRoamCoordinator` does nothing unless `ROAM_OWNER_API_BASE`, `ROAM_COORDINATOR_PRINCIPAL` and `ROAM_COORDINATOR_TOKEN_FILE` are all set.
-- `roam_trip_coordinators` and `rab_source_contracts` hold the grants that make either coordinator a caller. No application code and no migration writes a row to either. `service_role` has no privilege on the first and read-only access to the second. Both owners are therefore inert until a grant is provisioned outside this repository.
-- Before this change no test under `src/test` ran the installed `roam_coordinate`, `roam_core_enqueue`, `roam_core_claim` or `roam_core_finish_outcome`, or `runRoamCoordinator`. The mixed recovery fixture replaces the Roam owner with stub tables and functions, which is why it could not be reused as it stands; the suites here follow its two-worker shape and the throwaway-copy pattern of `paidChangeWorld.ts` instead. The earlier Roam coordinator evidence in `../roam/coordinator-recovery.md` came from local scripts.
+- `src/index.ts` starts `startRoamCoordinator()` (`:214`) and `startBuddyRequestSweeper()` (`:345`). No other started worker calls a booking owner.
+- `startRoamCoordinator` does nothing unless `ROAM_OWNER_API_BASE`, `ROAM_COORDINATOR_PRINCIPAL` and `ROAM_COORDINATOR_TOKEN_FILE` are all set (`roamCoordinator.ts:85–88`).
+- `roam_trip_coordinators` and `rab_source_contracts` hold the grants that make either coordinator a caller. No application code and no migration writes a row to either. `service_role` has no privilege on the first and read-only access to the second. Both coordinators are therefore inert until a grant is provisioned outside this repository.
+- The assisted-offer release is gated by the flag `roam_assisted_offers_enabled`.
+- Before this change no test under `src/test` ran the installed `roam_coordinate`, `roam_core_enqueue`, `roam_core_claim`, `roam_core_finish_outcome` or `roam_recovery_action`, or `runRoamCoordinator`. The mixed recovery fixture replaces the Roam owner with stub tables and functions, which is why it could not be reused as it stands; the suites here follow its two-worker shape and the throwaway-copy pattern of `paidChangeWorld.ts` instead.
 
 ### Relation to the held-out Roam journeys
 
-`../claude-roam-heldout-dec18.md` and `../roam/heldout-dec18/` arrived on the base branch while this work was in progress. Those journeys are scored against an independent model and run in their own workflow. Nine of them reach the coordinator: one request however often it is asked (H31), consent lost while queued (H32), two workers (H33, B17), a grant that ends (T07), a worker that dies after the commit or before reserving (T08, T09), and an outing that ends or moves while queued (B05, B06).
+`../claude-roam-heldout-dec18.md` and `../roam/heldout-dec18/` are scored against an independent model in their own workflow. Nine of those journeys reach the coordinator (H31, H32, H33, B17, T07, T08, T09, B05, B06). The Roam suite here agrees with those outcomes and does not replace them. It adds what a journey script cannot place: a withdrawal, a replacement or a second execute held behind a lock the first transaction owns, a killed session inside execute, a killed worker process, and the durable state at each interruption.
 
-The Roam suite here agrees with those outcomes and does not replace them. It adds what a journey script cannot place: a withdrawal, a replacement or a second execute held behind a lock the first transaction owns, a session killed inside execute, the durable state at each interruption, and the coordinator being replaced. The Buddy owner and the 4363 cutover are not in the held-out set.
+No test here required a change to `roam_admission_command`, `roam_coordinate`, `roam_recovery_action`, `trail_mixed_claim` or any other owner, so the Roam evaluation does not need to be rerun for this change.
 
-## The two owners
+## The three owners
 
-| | Roam coordinator | Buddy coordinator |
-| --- | --- | --- |
-| Who may act | The principal in `roam_trip_coordinators` for the trip, until `expires_at`, and only under a delegation the booker gave for the current review. | The principal of an enabled `coordinator` contract in `rab_source_contracts` for the traveler, market and service. The payer's side needs a `central_payer` contract. |
-| What is approved | A digest of the link, stop version, outing, checkpoint, party, meeting, times, the principal, the grant's expiry and the roster revision. Any change makes a new digest. | A digest of the appointment's terms (`rab_owner_review`) plus the payer's attestation of the same operation, amount and validity. |
-| Durable confirmation | `roam_admission_receipts` keyed by the link id. The same JSON is copied to `roam_trip_links.receipt`, `roam_coord_operations.receipt` and, on closure, `roam_core_jobs.receipt`. | `rab_action_receipts` keyed `coord/<operation>`. The same JSON is on `rab_owner_operations.receipt`. |
-| One per subject | `roam_parties` primary key (outing, booker); unique `roam_current_trip_review`; one job per (link, principal, review). | Unique `rab_one_owner_reservation` (one held operation per appointment) and `rab_one_owner_effect` (one confirmation per quote and generation). |
-| Expiry | The grant's `expires_at` is checked on entry, after the operation lock and after the last write; a late result rolls back. A worker's lease lasts 30 seconds. The outing's own request and meeting deadlines apply. A queued job has no expiry of its own. | The attestation's `valid_until`, the offer's `expires_at` and start time, and the inventory proof's validity are checked before and after the confirmation. A held operation has no expiry of its own. |
-| Retry | Always the same operation. The worker reads first (`reconcile`), reserves only if absent and executes only if reserved. Closing a job needs the current lease. `fenced` and `needs_review` are final: a new review makes a new operation. | Always the same operation id, chosen by the caller. Reserve with identical terms returns the state; different terms raise `operation_key_conflict`. The route reads first and executes only a held operation. `unknown` is never treated as absence; fencing an unseen operation records an absence, so its late reserve is `no_effect`. |
-| Transaction shape | Execute is one transaction: admission receipt, party, link receipt and operation state commit together or not at all. | Execute is one transaction: confirmation receipt, appointment status, notice, event and operation state commit together or not at all. |
+| | Roam coordinator | Buddy coordinator | Assisted-offer release |
+| --- | --- | --- | --- |
+| Who may act | The principal in `roam_trip_coordinators` for the trip, until `expires_at`, under the booker's delegation of the current review | The principal of an enabled `coordinator` contract for the traveler, market and service; the payer's side needs a `central_payer` contract | The outing's host, for a grant on the outing's current checkpoint |
+| What is approved | A digest of the link, stop version, outing, checkpoint, party, meeting, times, the principal, the grant's expiry and the roster revision | A digest of the appointment's terms plus the payer's attestation of the same operation, amount and validity | The set of filed tickets the host reviewed, and the subset the host accepted |
+| Durable confirmation | `roam_admission_receipts` keyed by the link id, copied to `roam_trip_links.receipt`, `roam_coord_operations.receipt` and, on closure, `roam_core_jobs.receipt` | `rab_action_receipts` keyed `coord/<operation>`, copied to `rab_owner_operations.receipt` | `roam_assistance_grants.release_result`, with each ticket's `state` and its party keyed by the ticket token |
+| One per subject | `roam_parties` primary key (outing, booker); unique `roam_current_trip_review`; one job per (link, principal, review) | Unique `rab_one_owner_reservation` and `rab_one_owner_effect` | `roam_parties` primary key (outing, booker); unique `roam_current_grant`; a recorded release is returned before any ticket is read |
+| Expiry | The grant's `expires_at`, checked on entry, after the operation lock and after the last write. A worker's lease lasts 30 seconds. A queued job has no expiry of its own. | The attestation's `valid_until`, the offer's `expires_at` and start, and the inventory proof. A held operation has no expiry of its own. | The grant's `release_at` to `release_until` |
+| Retry | Always the same operation. The worker reads first, reserves only if absent and executes only if reserved. `fenced` and `needs_review` are final. | Always the same operation id. Different terms raise `operation_key_conflict`. `unknown` is never treated as absence. | The same call. Once a release is recorded, any later call returns it, whatever selection it carries. |
+| Transaction shape | Execute is one transaction | Execute is one transaction | The release is one transaction over all tickets, in filing order |
+
+## How each fault is produced
+
+No death is simulated in process.
+
+| Fault | How |
+| --- | --- |
+| A caller waits behind another | A lock the first transaction holds. The waiter is observed in `pg_stat_activity` before the holder is released. |
+| A database session dies mid-transaction | `pg_terminate_backend` on the session while it waits inside the owner. Its transaction rolls back. |
+| A reply is lost after the commit | The statement commits on a session of its own, and the server then ends that session before it answers. The caller gets a broken connection. The retry runs on a new session. |
+| A worker dies | The worker is a separate operating-system process (`bookingOwnerRoamWorkerProcess.ts`, running the production loop body) ended with `SIGKILL`, either at a Core call or while its HTTP call to the owner is in flight. |
+| A request or reply is lost on the wire | The loopback owner endpoint destroys the socket before the owner runs, or after it commits. The worker lives and hears a failed request. |
+| Time passes | The only simulated element: a lease's due time, a grant's expiry or a release window is moved by an update. One Buddy case waits 1.7 real seconds for an attestation to lapse. |
+
+The Buddy owner has no late lock of its own, so its fixture adds two triggers, in the throwaway database only, that let a test stop execute after the confirmation is written and again after the operation row is marked confirmed.
 
 ## Last durable receipt at every interruption
 
@@ -80,42 +112,68 @@ The Roam suite here agrees with those outcomes and does not replace them. It add
 | | Interruption | Last durable receipt | Other durable state | Next worker |
 | --- | --- | --- | --- | --- |
 | A0 | Before the claim | None | Job queued, no lease | Claims and dispatches |
-| A1 | After the claim commits | None | Job queued and leased | Finds nothing until the lease is due, then dispatches |
+| A1 | Worker process killed after its claim commits | None | Job queued and leased | Finds nothing until the lease is due, then dispatches |
 | A2 | Reserve never delivered | None | As A1 | As A1 |
-| A3 | Reserve committed, reply lost | None | Operation `reserved` | Reads `reserved`, executes |
+| A3 | Reserve committed, reply lost on the wire | None | Operation `reserved` | Reads `reserved`, executes |
+| A3k | Worker process killed while reserve is in flight | None | As A3 | As A3 |
 | A4 | Execute never delivered | None | As A3 | As A3 |
 | A4k | Owner session killed inside execute, after the admission was written | None: the transaction rolled back | Operation `reserved`, no party, no link receipt | As A3 |
-| A5 | Execute committed, reply lost | The admission receipt, on the admission ledger, the link and the operation | Operation `submitted`; job still queued and leased | Reads `submitted` and closes the job on that receipt. It does not execute. |
-| A6 | Worker dies before recording the outcome | As A5 | As A5 | As A5 |
-| A7 | Worker dies after the outcome commits | The same receipt, now also on the job | Job `submitted` | Finds nothing |
-| A8 | Host approval committed, reply lost | The approval receipt under the host's action key | Party `approved`; seats counted | The same key returns the same receipt. A new key is answered `unavailable`. |
+| A5 | Execute committed, reply lost on the wire | The admission receipt, on the admission ledger, the link and the operation | Operation `submitted`; job still queued and leased | Reads `submitted` and closes the job on that receipt. It does not execute. |
+| A5k | Worker process killed while execute is in flight | As A5 | As A5 | As A5 |
+| A6 | Worker process killed before it records the outcome | As A5 | As A5 | As A5 |
+| A7 | Worker process killed after the outcome commits | The same receipt, now also on the job | Job `submitted` | Finds nothing |
+| A8 | Host approval committed, reply lost to a dead connection | The approval receipt under the host's action key | Party `approved`; seats counted | The same key returns the same receipt. A new key is answered `unavailable`. |
 
 ### Buddy coordinator
 
-| | Interruption | Last durable receipt | Other durable state | Caller's retry |
+| | Interruption | Last durable receipt | Other durable state | Caller's retry, on a new session |
 | --- | --- | --- | --- | --- |
 | B0 | Before the payer attests | None | Appointment `requested` and accepted | Starts from the attestation |
 | B1 | Attestation committed, reply lost | None. The attestation is evidence for a reservation, not a booking receipt. | One row in `rab_payer_reservations` | The same attestation is accepted again |
 | B2 | Reserve committed, reply lost | None | Operation `held` | Reserve returns `held`; execute confirms |
-| B3 | Session killed inside execute, after every write of the confirmation | None: the transaction rolled back | Operation `held`, never `executing`; appointment `requested` | Execute confirms |
+| B3a | Session killed inside execute, confirmation written, operation not yet marked | None: the transaction rolled back | Operation `held`, never `executing`; appointment `requested` | Execute confirms |
+| B3b | Session killed inside execute after its last write | None: the transaction rolled back | As B3a | Execute confirms |
 | B4 | Execute committed, reply lost | The confirmation receipt, on the action ledger and the operation | Appointment `scheduled`; one notice; projection pending | Read, reconcile and execute all return that receipt |
 | B5 | Trip entry applied, reply lost | As B4 | One trip entry | The sweep answers `idle` |
 
+### Assisted-offer release
+
+| | Interruption | Last durable receipt | Other durable state | Host's retry, on a new session |
+| --- | --- | --- | --- | --- |
+| R0 | Before the release is sent | None | Tickets `filed` | Releases |
+| R1 | Session killed inside the release, after the first traveler was seated | None: the transaction rolled back | Tickets `filed`, no party, no seat | Releases; each traveler is seated once |
+| R2 | Release committed, reply lost | `release_result` on the grant | Tickets `approved`, one party each, seats counted | Returns the recorded release |
+
+In the Roam table, A0, A4k and A8 each come from a test of their own; the other rows are printed by one table test.
+
+A recorded release is readable by the host only while the grant is active and the outing is on the same checkpoint. After the host revokes the grant or moves the meeting, the host's replay is answered `not_found` or `review_selection_again` and repeats nothing; the seats stand and each traveler still reads theirs through `status`.
+
 ## Schedules forced
 
-Each line is a test. `bookingOwnerRoam.db.test.ts` runs the production worker body and the production transport client against a loopback endpoint that makes the one call the route makes. `bookingOwnerBuddy.db.test.ts` calls the owners in the order the route does.
+Each cell names what a test does. Suites: `bookingOwnerRoam.db.test.ts`, `bookingOwnerBuddy.db.test.ts`, `bookingOwnerRelease.db.test.ts`.
 
-| Required case | Roam | Buddy |
-| --- | --- | --- |
-| Competing workers | Two workers claim at once. A worker loses its lease and cannot close the job. A stalled worker and its successor execute together, both blocked inside the owner, and get one receipt. | Two executes of one operation wait together and get one receipt. Two operations for one appointment race for the reservation; one wins. |
-| Delayed execution after consent withdrawal | A guest withdraws while execute waits for the link: no request, and re-approval does not revive the dispatch. A withdrawal that arrives behind a running execute leaves the one request; the host then cannot seat the party. | The buddy withdraws acceptance while execute waits: no confirmation. The buddy's withdrawal behind a running execute is refused. The coordinator's grant is switched off while execute waits. The payer withdraws an unsubmitted approval. The payer's reservation lapses. |
-| Loss of a successful response | Reply to execute lost. Reply lost and the grant then ends: the job still closes on the original receipt. | Covered by B1, B2, B4 and B5. |
-| Restart across transaction boundaries | A1 to A7, and a session killed inside execute. | B0 to B5, and a session killed inside execute. |
-| Stale approval after replacement | The booker replaces the draft before and after reserve. A replacement behind a running execute is refused. The host moves the meeting. The delegation is withdrawn and given again. The trip's coordinator is replaced. | After release and a replacement offer, the earlier operation, review and attestation are each refused against the replacement. |
-| Original confirmation preserved | Every replay returns the first receipt; the request row is compared before and after. | Every replay returns the first receipt, including after the buddy's release. |
-| No duplicate reservation, charge, seat or calendar entry | One request per link, one party per outing and booker, seats and calendar counted per attendee and for an outsider. A second link for the same stop cannot be proposed. | One confirmation, one notice, one event, one trip entry. The owner writes no row to `rent_buddy_booking_payments` in any schedule; collection is a Payments owner. |
+| Required case | Roam coordinator | Buddy coordinator | Assisted-offer release |
+| --- | --- | --- | --- |
+| Competing workers | Two workers claim at once. A killed worker's claim cannot close the job. A stalled worker and its successor execute together, both blocked inside the owner, and get one receipt. | Two executes of one operation wait together and get one receipt. Two operations for one appointment race for the reservation. A fence races an execute in both orders. | Two releases at once: one decides, the other waits and returns the same release. |
+| Delayed execution after consent withdrawal | A guest withdraws while execute waits for the link. A withdrawal behind a running execute. A member is removed from the trip while execute waits. Then, with execute held in transit: a member removed or leaving, the stop edited or removed, a block between members or by the host, the booker withdrawing approval or the delegation. In every case no request is made and undoing the change does not revive the operation. | The buddy withdraws acceptance while execute waits, and behind a running execute. The traveler cancels while execute waits, and behind a running execute. The coordinator's grant is switched off. The payer withdraws an unsubmitted approval. The payer's reservation lapses. | A traveler withdraws consent while the release waits for them: not seated, and a new consent does not seat them. A withdrawal behind a running release: the seat stands until the traveler withdraws it. |
+| Loss of a successful response | Reply to execute lost on the wire. Reply lost and the grant then ends. Host approval lost to a dead connection. | B1, B2, B4, B5 | R2 |
+| Restart across transaction boundaries | A1 to A7 with killed worker processes, and a session killed inside execute | B0 to B5, and sessions killed at both points inside execute | R0 to R2 |
+| Stale approval after replacement | The booker replaces the draft before and after reserve. A replacement behind a running execute is refused. The host moves the meeting. The delegation is withdrawn and given again. The trip's coordinator is replaced. The outing ends. | After release and a replacement offer, the earlier operation, review and attestation are each refused against the replacement. The replacement then confirms once under its own review, attestation and operation. | A moved meeting, a revoked grant or a closed window releases nobody. A ticket not reviewed, a reviewed ticket not filed and an accepted ticket not reviewed are refused. A ticket filed behind a running release is refused. A traveler's own later request supersedes their ticket and is not overwritten. |
+| Original confirmation preserved | Every replay returns the first receipt; the request row is compared before and after. | Every replay returns the first receipt, including after the buddy's release and after the traveler's cancellation. | A later call with another selection returns the recorded release. |
 
-Lock waits are real: the waiting session is observed in `pg_stat_activity` before the holder is released. Process death is `pg_terminate_backend` on the session that holds the open transaction. The Buddy owner has no late lock of its own, so the Buddy fixture adds one trigger, in the throwaway database only, that lets a test hold a confirmation after its last write.
+Refusals observed for a Roam dispatch held in transit: `review_selection_again` (409) when a member is removed or leaves, the stop is edited or removed, or a block appears; `forbidden` (403) when the booker withdraws approval or the delegation. The job closes `fenced` in each case.
+
+## No duplicate reservation, charge, seat or calendar entry
+
+- **Reservation.** One admission request per Roam link; a second link for the same stop cannot be proposed. One held Buddy operation per appointment and one confirmation per quote and generation. One party per traveler at an outing.
+- **Seat.** Seats are counted after every schedule: per attendee for the coordinator, and against capacity for the release. The early release keeps two places free and answers `unavailable` beyond that.
+- **Calendar entry.** Roam: counted for each attendee, the coordinator and an outsider. Buddy: one trip entry per request. After a buddy's release the same entry reads "Buddy replacement needed"; after the replacement confirms it is the replacement's appointment. A cancellation behind a confirmation leaves no entry.
+- **Charge.** The coordinator owner writes no row to `rent_buddy_booking_payments` in any schedule; collection belongs to Payments. What this owner's guards do when a charge is written is exercised:
+  - A charge on an appointment that is not confirmed is refused (`rab_check_appointment_charge`, `4204:4`, patched by `4317:187`), in either order against a reserve.
+  - A charge that arrives while execute runs waits for it. It is accepted after the confirmation and refused if execute dies.
+  - After the confirmation only the attested amount is accepted (`rab_check_coordinated_charge`, `4232:72`), once per idempotency key and once per attempt number.
+  - A replacement offer is refused while the original's charge is unreconciled.
+  - `rabAppointmentBridge.db.test.ts:1356–1364` covers the amount guard and reconciliation in one session. The races are new here.
 
 ## Grants that predate 4363
 
@@ -124,56 +182,67 @@ Before 4363 a member could withdraw approval and approve again, and the booker's
 `bookingOwnerLegacyGrants.db.test.ts` takes a throwaway database back with the reviewed 4363 rollback, writes grants as that owner wrote them, applies 4363 again and shows:
 
 - A grant revived by withdraw-then-reapprove is stored exactly like one whose approval never lapsed: same columns, same approval order. No table records when an approval or a delegation was written.
+- A roster revision does not settle it. 4343 already wrote one when a member left the trip. A link that has one, whose party then approved again and was delegated again, and where a member then withdrew and approved again before 4363, shows the same revision and the same grant as if nothing had happened.
 - The cutover fences the withdrawn link and the undelegated proposal, and leaves the made request and the queued dispatch exactly as they were. The queued dispatch runs once after the restart.
-- [`roam-pending-grants.sql`](roam-pending-grants.sql) classes every link by what is recorded and names the undecidable ones `consent_history_not_recorded`. It runs in a read-only transaction and infers no consent in either direction.
+- [`roam-pending-grants.sql`](roam-pending-grants.sql) classes every link by what is recorded and names every delegated, fully approved, unsubmitted link `consent_history_not_recorded`. It reports whether a revision is recorded but does not use it to class a row. It runs in a read-only transaction and infers no consent in either direction.
 
-That class also contains every grant given after 4363 with no withdrawal since, so the report is only a reconciliation list when it is run in the drained window of the cutover.
+That class also contains every grant given after 4363, because nothing dates a grant. The report is a reconciliation list only when it is run in the drained window of the cutover, before any new grant can be given.
 
 ## Decisions not taken here
 
 1. **Roam grants with no recorded history (roadmap 165).** Left alone, such a grant dispatches: the current owner accepts its stored review. Fenced with the statement 4363 already uses (`roam_coordinate(booker, link, 'undelegate', '{}')`), it waits for the booker to delegate again and keeps every member's approval. The test runs each course on its own link. Which course applies on the target, and whether bookers are told, is a product decision.
-2. **A Buddy reservation that can no longer execute still excludes the traveler.** A `held` operation whose payer attestation lapsed, or whose appointment the buddy declined, stays `held` until its coordinator fences it. While it is held the traveler's own confirmation is refused with `coordinator_reservation_active`. If the coordinator's contract is switched off, the coordinator cannot fence either. Nothing is duplicated; the offer is stranded until it expires. Whether a lapsed or orphaned hold should release itself is undecided.
-3. **Switching a Buddy coordinator contract back on revives its held operations.** With the contract off every coordinator call is refused. With it on again the same held operation executes. Roam closed the equivalent path in 4363. Whether switching a contract off should fence that coordinator's held operations is undecided.
-4. **A queued Roam job has no expiry.** It stays queued until a worker closes it, and closes as `needs_review` once the grant has ended. If the worker's environment is never configured it stays queued indefinitely. This is harmless to bookings; whether the booker should see it is undecided.
+2. **A Buddy reservation that can no longer execute still excludes the traveler.** A `held` operation whose payer attestation lapsed, whose appointment the buddy declined or which the traveler cancelled stays `held` until its coordinator fences it. While it is held the traveler's own confirmation is refused with `coordinator_reservation_active`. If the coordinator's contract is switched off, neither the coordinator nor the payer can clear it. Nothing is duplicated; the offer is stranded until it expires. The tests pin this behaviour so that a change is seen.
+3. **Switching a Buddy coordinator contract back on revives its held operations.** With the contract off every coordinator call is refused. With it on again the same held operation executes with no fresh review. Roam closed the equivalent path in 4363. Also pinned.
+4. **A queued Roam job has no expiry.** It closes as `needs_review` once the grant has ended, and stays queued indefinitely if the worker's environment is never configured. Harmless to bookings; whether the booker should see it is undecided.
+5. **For Task 1: a second captured attempt.** After a confirmation, the coordinated-charge guard accepts a second captured row of the attested amount under a new idempotency key and attempt number. The guard bounds each charge's amount, not the number of attempts that capture it. Whether Payments can produce that row is Task 1's to say. The test prints the outcome and does not assert it.
 
-Recorded for completeness, not a decision: a member who withdraws after the request was submitted leaves a pending request in the host's queue. The host's approval of it is refused with `party_review_required`, no seat is taken and no calendar entry appears.
+Recorded for completeness, not decisions:
+
+- A member who withdraws after the request was submitted leaves a pending request in the host's queue. The host's approval of it is refused with `party_review_required`; no seat is taken and no calendar entry appears.
+- When the outing ends while a dispatch is in transit, the late execute is answered with a refusal receipt (`outcome: ended`) and the job closes as `submitted` on that receipt. `submitted` means the owner answered, not that a request stands. No party and no seat exist.
+- A consent withdrawn behind a running release does not undo the seat that release gave. The traveler's own withdrawal does, and a replay does not seat them again.
+- The central payer can record two attestations for one appointment. Only one can be reserved.
 
 ## Reproduction
 
-The suites run with every other `src/test/db/*.db.test.ts` file in the CI job `api-server · kernel SQL on throwaway database` (`npm run test:db-local`). To run them alone against a database built by `scripts/local-db/up.sh`:
+The suites run with every other `src/test/db/*.db.test.ts` file in the CI job `api-server · kernel SQL executed on a throwaway database` (`npm run test:db-local`, four shards). To run them alone against a database built by `scripts/local-db/up.sh`:
 
 ```bash
 cd artifacts/api-server
 LOCAL_DB_URL=postgresql://postgres@127.0.0.1:<port>/portava_local SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
   node --import tsx/esm --test --test-concurrency=1 \
-  src/test/db/bookingOwnerRoam.db.test.ts src/test/db/bookingOwnerBuddy.db.test.ts src/test/db/bookingOwnerLegacyGrants.db.test.ts
+  src/test/db/bookingOwnerRoam.db.test.ts src/test/db/bookingOwnerBuddy.db.test.ts \
+  src/test/db/bookingOwnerRelease.db.test.ts src/test/db/bookingOwnerLegacyGrants.db.test.ts
 ```
 
-Each suite copies the migrated database, works in the copy and drops it. The interruption tables above are printed by the tests as `# roam interruption` and `# buddy interruption` lines.
+Each suite copies the migrated database, works in the copy and drops it. The interruption tables above are printed by the tests as `# roam interruption`, `# buddy interruption` and `# release interruption` lines.
 
 | | Before | After |
 | --- | --- | --- |
-| Tests under `src/test` that run the installed standalone Roam coordinator owner or its worker | 0 | 22 |
-| Database tests that drive the Buddy coordinator owner across sessions | 1 race test and single-session coverage in `rabAppointmentBridge.db.test.ts` | 13 more |
-| Local result | — | 35 passed, 0 failed, 0 skipped, on three consecutive runs of the committed files |
+| Tests under `src/test` that run the installed standalone Roam coordinator owner or its worker | 0 | 25 |
+| Tests that run the installed assisted-offer release | 0 | 12 |
+| Multi-session tests of the Buddy coordinator owner | 1 race test and single-session coverage in `rabAppointmentBridge.db.test.ts` | 18 more |
+| Local result | — | 55 passed, 0 failed, 0 skipped, on consecutive runs |
 | Owner, route or worker behaviour | — | Unchanged |
 
-The local database was PostgreSQL 17 without `pg_cron`, so one unrelated monitoring migration was left out of the local replay. CI builds the full chain on PostgreSQL 16 and is the reference run.
+The local database was PostgreSQL 17 without `pg_cron`, so one unrelated monitoring migration was left out of the local replay. CI builds the full chain and is the reference run. Until a hosted shard has run these files, the result is a local one.
 
 ## Rollback
 
-Revert the commit. It removes six files under `artifacts/api-server/src/test/db/` and this directory. There is no schema, data or configuration to undo.
+Revert the branch's commits. They add nine files under `artifacts/api-server/src/test/db/` and this directory. There is no schema, data or configuration to undo.
 
 ## Still open
 
 - **Target database.** 4350, 4351 and 4363 on the intended target: exact migration receipts, restricted grants, active jobs, paused-worker rollback. The 4363 rollback and reapply passed here on a disposable copy only.
 - **The grants report on real rows.** It has only seen synthetic links.
-- **A provisioned coordinator.** No environment has a row in `roam_trip_coordinators` or a coordinator contract, so neither owner has run end to end with real credentials, the real route, real HTTP or the real push delivery after a confirmation.
+- **A provisioned coordinator.** No environment has a row in `roam_trip_coordinators` or a coordinator contract, so neither coordinator has run end to end with real credentials, the real route, real HTTP or the real push delivery after a confirmation.
+- **The assisted-offer release on a device.** The host's review screen, a lost response and reopening the release.
 - **Devices.** Reopening a named link after a lost response or process death on a phone, and the booker's view of a fenced or `needs_review` dispatch.
-- **Outside this item.** Disputes, live payment behaviour and the combined migration chain remain with their owners. Event waitlist offers, Layover booking links and rescue refunds were inventoried, not exercised.
+- **Not examined.** The cash rescue response trigger, and whether a retried request creation makes a second request.
+- **Outside this item.** Disputes, live payment behaviour and the combined migration chain remain with their owners.
 
 ## For integration
 
-- No migration number was claimed and no shared Payments code was touched, so there is nothing to coordinate with Task 1 beyond the inventory row above.
-- `scripts/local-db/run-tests.sh`, its pins and the census acknowledgement file were left alone. The suite names, for Codex to register if they should be a named gate: `src/test/db/bookingOwnerRoam.db.test.ts`, `src/test/db/bookingOwnerBuddy.db.test.ts`, `src/test/db/bookingOwnerLegacyGrants.db.test.ts`.
-- No test required a change to `roam_admission_command`, `roam_coordinate`, `trail_mixed_claim` or any other owner. The Roam evaluation does not need to be rerun for this change.
+- No migration number was claimed and no shared Payments code was touched. Decision 5 is the one item for Task 1.
+- `scripts/local-db/run-tests.sh`, its pins and the census acknowledgement file were left alone. The suite names, for Codex to register if they should be a named gate: `src/test/db/bookingOwnerRoam.db.test.ts`, `src/test/db/bookingOwnerBuddy.db.test.ts`, `src/test/db/bookingOwnerRelease.db.test.ts`, `src/test/db/bookingOwnerLegacyGrants.db.test.ts`.
+- The Roam suite starts one short-lived Node process per killed worker, with `--import tsx/esm`.

@@ -6,6 +6,8 @@
  * Every test ends on the same facts: at most one confirmation per appointment,
  * the receipt first written is the one every later read returns, the owner
  * writes no charge, and the traveler's trip holds at most one entry.
+ * A lost reply is a connection ended after the commit; a dead caller is a
+ * session the server terminated. Retries run on a new session.
  * docs/qualification/booking-recovery/ holds the interruption table these
  * tests print.
  */
@@ -15,7 +17,7 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { AFTER_CONFIRM_WRITES, buddyWorld, type Appointment, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
+import { AFTER_CONFIRM_WRITES, AFTER_OPERATION_CONFIRMED, buddyWorld, type Appointment, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
 
 type Json = Record<string, any>;
 
@@ -201,13 +203,17 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await a.reserve(op), { raised: "source_not_authorized" });
     const d = await settled(a, null);
     assert.deepEqual([d.status, d.operations.map((o) => o.state)], ["requested", ["held"]]);
-    // Recorded, not asserted: what the held reservation still does with its coordinator's grant off, and after
-    // the grant is switched back on. Both are open decisions in docs/qualification/booking-recovery/README.md.
-    const own = await a.quote(r.service, a.traveler, "confirm", 0);
+    // Current behaviour, pinned so that a change is seen. Decisions 2 and 3 in
+    // docs/qualification/booking-recovery/README.md ask whether it should stay:
+    // with its coordinator's grant off, the held reservation still excludes the traveler and nobody can clear it.
+    assert.deepEqual(await a.quote(r.service, a.traveler, "confirm", 0), { raised: "coordinator_reservation_active" });
+    assert.deepEqual(await a.withdrawUnsubmitted(op), { raised: "source_not_authorized" });
+    assert.deepEqual((await settled(a, null)).operations.map((o) => o.state), ["held"]);
+    // Switched back on, the same held operation executes with no fresh review.
     await w.root.all("UPDATE public.rab_source_contracts SET enabled=true WHERE kind='coordinator' AND subject=$1", [a.traveler]);
     const restored = await a.execute(op);
-    console.log(`# buddy held reservation, coordinator grant off | traveler's own confirmation -> ${JSON.stringify(own.raised ?? own.receipt?.action)} | coordinator fence -> "source_not_authorized" | grant on again, same operation executes -> ${JSON.stringify(restored.raised ?? restored.state)}`);
-    await settled(a, restored.receipt ?? null);
+    assert.equal(restored.state, "confirmed", JSON.stringify(restored));
+    await settled(a, restored.receipt);
   });
 
   it("the payer's reservation lapses before execute: refused, with nothing written", async () => {
@@ -219,12 +225,15 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await a.execute(op), { raised: "fresh_payer_approval_required" });
     const d = await settled(a, null);
     assert.deepEqual([d.status, d.operations.map((o) => o.state)], ["requested", ["held"]]);
-    // Recorded, not asserted: the lapsed reservation stays held until its coordinator fences it.
+    // Current behaviour, pinned (decision 2 in the README): the lapsed reservation stays held and
+    // excludes the traveler's own confirmation until its coordinator fences it.
+    assert.deepEqual(await a.quote(r.service, a.traveler, "confirm", 0), { raised: "coordinator_reservation_active" });
+    assert.equal((await a.action(op, "fence")).state, "no_effect");
     const own = await a.quote(r.service, a.traveler, "confirm", 0);
-    const fenced = await a.action(op, "fence");
-    const after = await a.quote(r.service, a.traveler, "confirm", 0);
-    console.log(`# buddy held reservation, payer attestation lapsed | traveler's own confirmation -> ${JSON.stringify(own.raised ?? own.receipt?.action)} | coordinator fence -> ${JSON.stringify(fenced.raised ?? fenced.state)} | traveler's own confirmation after the fence -> ${JSON.stringify(after.raised ?? after.receipt?.action)}`);
-    assert.equal((await a.durable()).charges, 0);
+    assert.deepEqual([own.replayed, own.receipt?.action, own.receipt?.offerId], [false, "confirm", a.booking], JSON.stringify(own));
+    const end = await a.durable();
+    assert.deepEqual([end.status, end.confirmations, end.operations.map((o) => [o.state, o.receipt]), end.charges, end.notices, end.events],
+      ["scheduled", [own.receipt], [["no_effect", null]], 0, 1, 1]);
   });
 
   it("the payer withdraws an unsubmitted approval: a late reserve, execute or direct confirmation has no effect", async () => {
@@ -246,45 +255,59 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     await settled(b, done.receipt);
   });
 
-  it("the session is killed inside execute, after every write of the confirmation: nothing survives, and the retry confirms once", async () => {
-    const { a, op } = await held();
-    const x = await w.session();
-    const seam = await w.hold(AFTER_CONFIRM_WRITES);
+  /** The caller's session is ended by the server while execute waits at `seam`, with that much written and nothing committed. */
+  const killedInside = (seam: string) => async (a: Appointment, op: string) => {
+    const x = await w.session(), stop = await w.hold(seam);
     const execute = a.execute(op, x);
     await w.waitingOnLock(x.pid);
     await w.kill(x.pid);
-    await seam.release();
+    await stop.release();
     assert.match(String(((await execute) as Json).raised), /terminat|Connection/i);
-    const d = await settled(a, null);
-    assert.deepEqual([d.status, d.generation, d.operations.map((o) => [o.state, o.receipt])], ["requested", 0, [["held", null]]]);
-    const done = await a.execute(op);
-    assert.equal(done.state, "confirmed", JSON.stringify(done));
-    await settled(a, done.receipt);
+  };
+
+  it("the session is killed inside execute, before or after the operation row is marked confirmed: nothing survives, and the retry confirms once", async () => {
+    for (const [where, seam] of [["confirmation written, operation not yet marked", AFTER_CONFIRM_WRITES], ["after execute's last write", AFTER_OPERATION_CONFIRMED]] as const) {
+      const { a, op } = await held();
+      await killedInside(seam)(a, op);
+      const d = await settled(a, null);
+      assert.deepEqual([d.status, d.generation, d.operations.map((o) => [o.state, o.receipt])], ["requested", 0, [["held", null]]], where);
+      const done = await a.execute(op, await w.session());
+      assert.equal(done.state, "confirmed", `${where} ${JSON.stringify(done)}`);
+      await settled(a, done.receipt);
+    }
   });
 
   it("every interruption leaves a durable state the caller's retry finishes from", async () => {
     type Step = "attest" | "reserve" | "execute" | "project";
     const steps: Step[] = ["attest", "reserve", "execute", "project"];
-    const points: Array<{ at: string; done: Step[]; left: [status: string, operation: string | null, receipt: boolean, calendar: number] }> = [
-      { at: "B0 before the payer attests", done: [], left: ["requested", null, false, 0] },
-      { at: "B1 reply to the attestation lost", done: ["attest"], left: ["requested", null, false, 0] },
-      { at: "B2 reply to reserve lost", done: ["attest", "reserve"], left: ["requested", "held", false, 0] },
-      { at: "B4 reply to execute lost", done: ["attest", "reserve", "execute"], left: ["scheduled", "confirmed", true, 0] },
-      { at: "B5 projection applied, reply lost", done: ["attest", "reserve", "execute", "project"], left: ["scheduled", "confirmed", true, 1] },
+    /** The statement commits and the session that sent it is ended before it answers. */
+    const lost = async (statement: [string, unknown[]]) => w.replyLost(await w.session(), ...statement);
+    const points: Array<{ at: string; cut: (a: Appointment, op: string) => Promise<unknown>; left: [status: string, operation: string | null, receipt: boolean, calendar: number] }> = [
+      { at: "B0 before the payer attests", cut: async () => {}, left: ["requested", null, false, 0] },
+      { at: "B1 attestation committed, reply lost to a dead connection", cut: (a, op) => lost(a.statement.attest(op)), left: ["requested", null, false, 0] },
+      { at: "B2 reserve committed, reply lost to a dead connection", cut: async (a, op) => { await a.attest(op); await lost(a.statement.reserve(op)); }, left: ["requested", "held", false, 0] },
+      { at: "B3a session killed inside execute, confirmation written, operation not yet marked",
+        cut: async (a, op) => { await a.attest(op); await a.reserve(op); await killedInside(AFTER_CONFIRM_WRITES)(a, op); }, left: ["requested", "held", false, 0] },
+      { at: "B3b session killed inside execute after its last write",
+        cut: async (a, op) => { await a.attest(op); await a.reserve(op); await killedInside(AFTER_OPERATION_CONFIRMED)(a, op); }, left: ["requested", "held", false, 0] },
+      { at: "B4 execute committed, reply lost to a dead connection",
+        cut: async (a, op) => { await a.attest(op); await a.reserve(op); await lost(a.statement.action(op, "execute", await a.proof(r.service))); }, left: ["scheduled", "confirmed", true, 0] },
+      { at: "B5 trip entry applied, reply lost to a dead connection",
+        cut: async (a, op) => { await a.attest(op); await a.reserve(op); await a.execute(op); await lost(a.statement.project()); }, left: ["scheduled", "confirmed", true, 1] },
     ];
     for (const p of points) {
       const a = await r.appointment(), op = randomUUID();
-      const run = async (step: Step) => step === "attest" ? a.attest(op) : step === "reserve" ? a.reserve(op) : step === "execute" ? a.execute(op) : a.project();
-      // The caller made these calls and heard none of the answers.
-      for (const step of p.done) await run(step);
+      await p.cut(a, op);
       const d = await a.durable();
       const receipt = (d.operations[0]?.receipt ?? null) as Json | null;
       assert.deepEqual([d.status, d.operations[0]?.state ?? null, receipt !== null, d.calendar], p.left, p.at);
       await settled(a, receipt);
       console.log(`# buddy interruption | ${p.at} | appointment ${d.status} | payer attestation ${d.attestations ? "recorded" : "none"} | operation ${d.operations[0]?.state ?? "absent"} | receipt ${receipt ? "operation + confirmation" : "none"} | trip entry ${d.calendar}`);
 
-      // It reads first, then repeats every call from the top with the same operation.
-      const read = await a.reconcile(op);
+      // The caller comes back on a new session. It reads first, then repeats every call from the top with the same operation.
+      const retry = await w.session();
+      const run = async (step: Step) => step === "attest" ? a.attest(op, retry) : step === "reserve" ? a.reserve(op, retry) : step === "execute" ? a.execute(op, retry) : a.project(retry);
+      const read = await a.reconcile(op, retry);
       assert.equal(read.state, p.left[1] ?? "unknown", p.at);
       if (receipt) assert.deepEqual(read.receipt, receipt, p.at);
       const answers = {} as Record<Step, any>;
@@ -293,7 +316,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
       if (receipt) assert.deepEqual(answers.execute.receipt, receipt, p.at);
       const end = await settled(a, answers.execute.receipt);
       assert.deepEqual([end.status, end.generation, end.calendar, end.attestations], ["scheduled", 1, 1, 1], p.at);
-      assert.equal(await a.project(), "idle", p.at);
+      assert.equal(await a.project(retry), "idle", p.at);
     }
   });
 
@@ -304,6 +327,10 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.equal(await a.project(), "applied");
     const released = await a.quote(r.service, a.providers[0]!, "release", 1);
     assert.equal(released.receipt?.action, "release", JSON.stringify(released));
+    // The traveler's one trip entry is marked as needing a replacement. It is not removed and not doubled.
+    assert.equal(await a.project(), "applied");
+    assert.deepEqual((await a.durable()).entries, [{ title: "Buddy replacement needed", status: "tentative" }]);
+    assert.equal(await a.project(), "idle");
 
     // The original operation still reads as the confirmation it was, and as no longer current.
     for (const replay of [await a.execute(op), await a.action(op, "execute"), await a.action(op, "fence"), await a.reconcile(op)])
@@ -325,9 +352,136 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     ];
     assert.deepEqual(stale.map((v) => (v as Json).raised ?? (v as Json).state),
       ["unknown", "operation_key_conflict", "fresh_payer_approval_required", "payer_evidence_required", "operation_key_conflict"]);
-    const replacement = await a.durable(next);
+    let replacement = await a.durable(next);
     assert.deepEqual([replacement.status, replacement.operations, replacement.confirmations, replacement.charges], ["requested", [], [], 0]);
-    const original = await a.durable();
+    let original = await a.durable();
     assert.deepEqual([original.confirmations, original.operations.map((o) => o.state), original.charges], [[done.receipt], ["confirmed"], 0]);
+
+    // Only an approval given for the replacement confirms it: its own review, attestation and operation.
+    const again = randomUUID(), own = { booking: next, review: fresh.review, effect: `effect-${next}`, reservation: `hold-${next}`, approval: `approval-${next}` };
+    assert.equal(await a.attest(again, r.service, own), "recorded");
+    assert.equal(await a.reserve(again, r.service, own), "held");
+    const second = await a.execute(again, r.service, { booking: next, buddy: 1 });
+    assert.equal(second.state, "confirmed", JSON.stringify(second));
+    assert.deepEqual([second.receipt.offerId, second.receipt.action, second.receipt.buddyId], [next, "confirm", a.buddies[1]]);
+    assert.deepEqual(await a.execute(again, r.service, { booking: next, buddy: 1 }), second);
+    // The same trip entry becomes the replacement's appointment. One entry, one live confirmation per offer.
+    assert.equal(await a.project(), "applied");
+    assert.equal(await a.project(), "idle");
+    replacement = await a.durable(next);
+    original = await a.durable();
+    assert.deepEqual([replacement.status, replacement.confirmations, replacement.operations.map((o) => [o.state, o.receipt]), replacement.charges, replacement.entries],
+      ["scheduled", [second.receipt], [["confirmed", second.receipt]], 0, [{ title: "Buddy appointment", status: "confirmed" }]]);
+    assert.deepEqual([original.status, original.confirmations, original.operations.map((o) => o.state), original.charges, original.calendar],
+      ["cancelled_by_buddy", [done.receipt], ["confirmed"], 0, 1]);
   });
+
+  it("the traveler cancels while execute waits: nothing is confirmed, and the reservation can only be fenced", async () => {
+    const { a, op } = await held();
+    const traveler = await w.session(), x = await w.session();
+    await traveler.all("BEGIN");
+    assert.equal(await a.cancel(traveler), 1);
+    const execute = a.execute(op, x);
+    await w.waitingOnLock(x.pid);
+    await traveler.all("COMMIT");
+    assert.deepEqual(await execute, { raised: "fresh_payer_approval_required" });
+    assert.deepEqual(await a.execute(op), { raised: "fresh_payer_approval_required" });
+    let d = await settled(a, null);
+    assert.deepEqual([d.status, d.operations.map((o) => o.state)], ["cancelled_by_traveler", ["held"]]);
+    const fenced = await a.action(op, "fence");
+    assert.deepEqual([fenced.state, fenced.receipt, fenced.currentStatus], ["no_effect", null, "cancelled_by_traveler"]);
+    d = await settled(a, null);
+    assert.deepEqual(d.operations.map((o) => o.state), ["no_effect"]);
+  });
+
+  it("the traveler's cancellation arrives behind a running execute: the confirmation is recorded once, then cancelled, and no trip entry appears", async () => {
+    const { a, op } = await held();
+    const traveler = await w.session(), x = await w.session();
+    const stop = await w.hold(AFTER_OPERATION_CONFIRMED);
+    const execute = a.execute(op, x);
+    await w.waitingOnLock(x.pid);
+    const cancel = a.cancel(traveler);
+    await w.waitingOnLock(traveler.pid);
+    await stop.release();
+    const done = await execute;
+    assert.equal(done.state, "confirmed", JSON.stringify(done));
+    assert.equal(await cancel, 1, "the cancellation applies to the appointment as confirmed");
+    // The receipt is kept as the record of what happened. Every read says it is no longer current.
+    for (const replay of [await a.execute(op), await a.action(op, "read"), await a.action(op, "fence"), await a.reconcile(op)])
+      assert.deepEqual([replay.state, replay.receipt, replay.currentlyActive, replay.currentStatus], ["confirmed", done.receipt, false, "cancelled_by_traveler"]);
+    assert.equal(await a.project(), "released_before_projection");
+    const d = await a.durable();
+    assert.deepEqual([d.status, d.confirmations, d.entries, d.charges], ["cancelled_by_traveler", [done.receipt], [], 0]);
+  });
+
+  it("a charge cannot land on a held reservation; once confirmed, only the attested amount is accepted, once per key and attempt", async () => {
+    const { a, op } = await held();
+    assert.deepEqual(await a.charge(`early-${op}`), { raised: "appointment_payment_review_required" });
+    const done = await a.execute(op);
+    assert.equal(done.state, "confirmed", JSON.stringify(done));
+    assert.deepEqual(await a.charge(`more-${op}`, r.service, 500), { raised: "fresh_payer_approval_required" }, "an amount the payer did not attest");
+    assert.equal(await a.charge(`exact-${op}`), "charged");
+    assert.match(String(((await a.charge(`exact-${op}`)) as Json).raised), /rbbp_key_once/, "the same key again");
+    assert.match(String(((await a.charge(`other-${op}`)) as Json).raised), /rbbp_attempt_once/, "the same attempt again");
+    let d = await a.durable();
+    assert.deepEqual([d.charges, d.confirmations], [1, [done.receipt]]);
+    const read = await a.reconcile(op);
+    assert.deepEqual([read.receipt, read.attempts.map((x: Json) => [x.state, x.capturedMinor])], [done.receipt, [["succeeded", 4000]]]);
+    // Recorded for Task 1, not asserted: this owner's guard checks each charge's amount, not how many attempts capture it.
+    const next = await a.charge(`attempt2-${op}`, r.service, 0, 2);
+    console.log(`# buddy charge guard | a second captured attempt of the attested amount, new key and attempt number -> ${JSON.stringify(next)}`);
+    // A replacement cannot be offered over an unreconciled charge.
+    assert.equal((await a.quote(r.service, a.providers[0]!, "release", 1)).receipt?.action, "release");
+    await assert.rejects(a.offer(randomUUID(), 1, { booking: a.booking, quote: 1, generation: 2 }), /prior_payment_reconciliation_required/);
+    d = await a.durable();
+    assert.deepEqual(d.confirmations, [done.receipt]);
+  });
+
+  it("a charge racing the reservation is refused in either order: an appointment that is not confirmed takes no charge", async () => {
+    for (const first of ["reserve", "charge"] as const) {
+      const a = await r.appointment(), op = randomUUID();
+      assert.equal(await a.attest(op), "recorded");
+      const x = await w.session(), y = await w.session();
+      const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
+      let reserve: Promise<unknown>, charge: Promise<unknown>;
+      if (first === "reserve") { reserve = a.reserve(op, x); await w.waitingOnLock(x.pid); charge = a.charge(`race-${op}`, y); await w.waitingOnLock(y.pid); }
+      else { charge = a.charge(`race-${op}`, y); await w.waitingOnLock(y.pid); reserve = a.reserve(op, x); await w.waitingOnLock(x.pid); }
+      await row.release();
+      assert.deepEqual([await reserve, await charge], ["held", { raised: "appointment_payment_review_required" }], `${first} arrives first`);
+      const d = await settled(a, null);
+      assert.deepEqual([d.charges, d.operations.map((o) => o.state), d.status], [0, ["held"], "requested"], first);
+    }
+  });
+
+  it("a charge racing execute waits for it: accepted once after the confirmation, refused if execute dies", async () => {
+    const { a, op } = await held();
+    const x = await w.session(), y = await w.session();
+    let stop = await w.hold(AFTER_OPERATION_CONFIRMED);
+    const execute = a.execute(op, x);
+    await w.waitingOnLock(x.pid);
+    const charge = a.charge(`race-${op}`, y);
+    await w.waitingOnLock(y.pid);
+    assert.equal((await a.durable()).charges, 0, "nothing is visible while both wait");
+    await stop.release();
+    const done = await execute;
+    assert.equal(done.state, "confirmed", JSON.stringify(done));
+    assert.equal(await charge, "charged");
+    const d = await a.durable();
+    assert.deepEqual([d.charges, d.confirmations, d.operations.map((o) => o.state)], [1, [done.receipt], ["confirmed"]]);
+
+    const { a: b, op: other } = await held();
+    const dying = await w.session(), z = await w.session();
+    stop = await w.hold(AFTER_OPERATION_CONFIRMED);
+    const doomed = b.execute(other, dying);
+    await w.waitingOnLock(dying.pid);
+    const refused = b.charge(`race-${other}`, z);
+    await w.waitingOnLock(z.pid);
+    await w.kill(dying.pid);
+    await stop.release();
+    assert.match(String(((await doomed) as Json).raised), /terminat|Connection/i);
+    assert.deepEqual(await refused, { raised: "appointment_payment_review_required" });
+    const e = await settled(b, null);
+    assert.deepEqual([e.charges, e.operations.map((o) => o.state)], [0, ["held"]]);
+  });
+
 });

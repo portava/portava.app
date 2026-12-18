@@ -26,7 +26,8 @@ const REPORT = file("docs/qualification/booking-recovery/roam-pending-grants.sql
 
 describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld;
-  const s = {} as Record<"submitted" | "pending" | "continuous" | "revived" | "revivedToFence" | "withdrawn" | "proposal", Stop>;
+  const s = {} as Record<"submitted" | "pending" | "continuous" | "revived" | "revivedToFence" | "revisedThenRevived" | "withdrawn" | "proposal", Stop>;
+  let regranted: string;
   let before4363: Json, receipt: Json;
 
   const paused = async (sql: string) => {
@@ -62,6 +63,22 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
       assert.equal((await s[key].durable()).delegations, 1, "that owner left the grant in place at a withdrawal");
       assert.equal((await s[key].action(s[key].guest, "consent", { checkpoint: 1 })).consentCount, 2);
     }
+    // A member left the trip and rejoined (4343 recorded a roster revision and removed the grant), the party
+    // approved and the booker delegated again, and only then did a member withdraw and approve again.
+    const x = s.revisedThenRevived = await r.stop();
+    const membership = (status: string) => w.root.all("UPDATE public.trip_members SET status=$3 WHERE trip_id=$1 AND user_id=$2", [x.trip, x.guest, status]);
+    await membership("removed");
+    assert.deepEqual([(await stored(x)).no_revision, (await x.durable()).delegations], [false, 0], "4343 recorded the roster change");
+    await membership("accepted");
+    assert.equal((await x.action(x.guest, "consent", { checkpoint: 1 })).consentCount, 2);
+    regranted = (await x.enqueue()).operation;
+    assert.notEqual(regranted, x.operation);
+    const revision = await w.root.one("SELECT roster_revision FROM public.roam_trip_links WHERE id=$1", [x.link]);
+    assert.equal((await x.action(x.guest, "revoke")).myConsent, false);
+    assert.equal((await x.action(x.guest, "consent", { checkpoint: 1 })).consentCount, 2);
+    assert.deepEqual([await w.root.one("SELECT roster_revision FROM public.roam_trip_links WHERE id=$1", [x.link]), (await x.durable()).delegations], [revision, 1],
+      "that owner changed neither the revision nor the grant at the withdrawal");
+
     s.withdrawn = await r.stop();
     assert.equal((await s.withdrawn.action(s.withdrawn.guest, "revoke")).myConsent, false);
     s.proposal = await r.stop({ enqueue: false });
@@ -101,12 +118,16 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
     const rows = await report();
     const classes = Object.fromEntries(Object.entries(s).map(([name, x]) => [name, rows[x.link]?.class]));
     assert.deepEqual(classes, { submitted: "submitted", pending: "submitted", continuous: "consent_history_not_recorded", revived: "consent_history_not_recorded",
-      revivedToFence: "consent_history_not_recorded", withdrawn: "not_delegated", proposal: "not_delegated" });
-    assert.deepEqual([rows[s.revived.link]!.job, rows[s.revived.link]!.operation, rows[s.revived.link]!.grant_unexpired], ["queued", null, true]);
-    // A grant given under 4363 after a recorded withdrawal is not in doubt.
+      revivedToFence: "consent_history_not_recorded", revisedThenRevived: "consent_history_not_recorded", withdrawn: "not_delegated", proposal: "not_delegated" });
+    assert.deepEqual([rows[s.revived.link]!.job, rows[s.revived.link]!.operation, rows[s.revived.link]!.grant_unexpired, rows[s.revived.link]!.revision_recorded], ["queued", null, true, false]);
+    // A recorded revision settles nothing: this link has one from before 4363 and a withdrawal after it that left no trace.
+    assert.deepEqual([rows[s.revisedThenRevived.link]!.revision_recorded, rows[s.revisedThenRevived.link]!.grant_unexpired], [true, true]);
+    // A grant given under 4363 after a recorded withdrawal reads the same way, because nothing dates either.
+    // That is why the list is a reconciliation list only in the drained window of the cutover.
     assert.equal((await s.withdrawn.action(s.withdrawn.guest, "consent", { checkpoint: 1 })).consentCount, 2);
     assert.equal((await s.withdrawn.enqueue()).state, "queued");
-    assert.equal((await report())[s.withdrawn.link]!.class, "grant_follows_recorded_revision");
+    const later = (await report())[s.withdrawn.link]!;
+    assert.deepEqual([later.class, later.revision_recorded], ["consent_history_not_recorded", true]);
     console.log(`# roam legacy grants report | ${Object.entries(classes).map(([k, v]) => `${k}=${v}`).join(" | ")}`);
   });
 
@@ -128,6 +149,13 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
     assert.notEqual(fresh.operation, old);
     assert.equal(await (await r.worker(x)).run(), "submitted");
     assert.equal((await x.request())?.outcome.outcome, "pending");
+    // The grant with an earlier roster revision behaves as the other revived grant does: left alone, it dispatches.
+    const y = s.revisedThenRevived;
+    const results = [] as string[];
+    for (let n = 0; n < 2; n++) results.push(await (await r.worker(y)).run());
+    assert.deepEqual(results.sort(), ["needs_review", "submitted"], "the job from before the roster change is spent; the re-granted one dispatches");
+    assert.equal((await y.request())?.outcome.outcome, "pending");
+    assert.deepEqual((await y.durable()).jobs.find((j) => j.operation === regranted)!.state, "submitted");
     // Neither course touched the request made before the cutover.
     assert.deepEqual((await s.submitted.request())?.outcome, receipt);
   });
