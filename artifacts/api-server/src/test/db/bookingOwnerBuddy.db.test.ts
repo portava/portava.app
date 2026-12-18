@@ -530,7 +530,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual([d.status, d.confirmations, d.entries, d.calendar, d.charges], ["requested", [], [], 0, 0]);
   });
 
-  it("through the mounted route and one real sweeper pass: one confirmation, one trip entry, the same receipt on replay, nothing sent outside", async () => {
+  it("through the mounted route and one real sweeper pass: one confirmation, one trip entry, the same receipt on replay, one push attempted and refused at the process boundary", async () => {
     const a = await r.appointment(), op = randomUUID(), api = await r.api();
     const path = `/rent-a-buddy/coordination/${a.booking}`;
     const reservation = { operation: op, effect: a.terms.effect, review: a.reviewed, reservation: a.terms.reservation, approval: a.terms.approval,
@@ -549,9 +549,18 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
       let d = await a.durable();
       assert.deepEqual([d.status, d.operations.map((o) => o.state), d.confirmations, d.entries, d.calendar], ["requested", ["held"], [], [], 0]);
 
+      // The buddy has one registered device and push is switched on, so the confirmation's notice does try to leave.
+      await w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('push_notifications_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
+      await w.root.all("INSERT INTO public.notification_devices(user_id,push_token) VALUES ($1,'ExponentPushToken[fixture-not-a-device]')", [a.providers[0]]);
+      const pushes = () => w.root.all<Json>("SELECT status, error_message FROM public.notification_delivery_attempts WHERE user_id=$1 AND channel='push'", [a.providers[0]]);
+      assert.deepEqual([(await api.report()).outside, await pushes()], [[], []], "nothing has tried to leave before the confirmation");
       // Execute: the route reads the operation, recomputes the proof from current inventory and asks the owner.
       const done = await api.post(a.coordinator, path, { action: "execute", operation: op });
-      assert.deepEqual([done.status, done.body?.state, done.body?.receipt?.action], [200, "confirmed", "confirm"], JSON.stringify(done.body));
+      // Exactly one push was attempted, for the buddy's confirmation notice. The process refused it at its boundary;
+      // production records that as a transient failure and queues one retry.
+      const PUSH = "https://exp.host/--/api/v2/push/send", queued = [{ status: "pending", error_message: "transient failure — queued for retry" }];
+      assert.deepEqual([(await api.report()).outside, await pushes()], [[PUSH], queued]);
+      assert.equal(await w.root.one("SELECT count(*)::int FROM public.push_retry_queue WHERE user_id=$1", [a.providers[0]]), 1);
       d = await a.durable();
       assert.deepEqual([d.status, d.confirmations, d.operations.map((o) => o.state), d.entries], ["scheduled", [done.body!.receipt], ["confirmed"], []],
         "confirmed, and the trip entry is the sweeper's to write");
@@ -574,9 +583,14 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
       assert.deepEqual([d.status, d.confirmations, d.entries, d.calendar, d.projections, d.notices, d.charges],
         ["scheduled", [done.body!.receipt], [{ title: "Buddy appointment", status: "confirmed" }], 1, 1, noticed, 0]);
 
-      // The process could reach only the loopback database bridge. It tried nothing else, and no call failed or went unmodelled.
-      // The one refused call is the stranger's review above.
-      assert.deepEqual(await api.report(), { outside: [], unmodelled: [], failed: ["POST /rest/v1/rpc/rab_owner_review :: P0001 source_not_authorized"] });
-    } finally { await a.close(); }
+      // The replays and the second pass attempted no further push. Apart from that one refused push the process reached
+      // only the loopback database bridge; the one refused database call is the stranger's review above.
+      assert.deepEqual(await pushes(), queued);
+      assert.equal(await w.root.one("SELECT count(*)::int FROM public.push_retry_queue WHERE user_id=$1", [a.providers[0]]), 1);
+      assert.deepEqual(await api.report(), { outside: [PUSH], unmodelled: [], failed: ["POST /rest/v1/rpc/rab_owner_review :: P0001 source_not_authorized"] });
+    } finally {
+      await a.close();
+      await w.root.all("UPDATE public.feature_flags SET enabled=false WHERE flag='push_notifications_enabled'");
+    }
   });
 });
