@@ -29,7 +29,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { transformedFunctionName } from "../scripts/lib/transformedFunction.js";
+import { transformedFunctionName, trailTitleReplacements } from "../scripts/lib/transformedFunction.js";
 import { splitStatements, stripSqlComments } from "../scripts/lib/canonicalSchema.js";
 
 const read = (f: string) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), "utf8");
@@ -119,4 +119,15 @@ describe("the real migrations — the edge actually resolves", () => {
       assert.deepEqual(targets, ["trip_kernel_execute"], `${f} is not recognised as authoring the kernel`);
     }
   });
+});
+
+it("4349 attributes only installed expressions to the two Trail owners", () => {
+  const sql = read("4349_trail_title_history.sql");
+  const installed = trailTitleReplacements(sql);
+  assert.deepEqual(installed.map(x => x.name), ["trail_request_current", "open_trail_itinerary"]);
+  for (const { body } of installed) {
+    assert.match(body, /^public[.]trail_review_binding_matches[(]/);
+    assert.doesNotMatch(body, /pg_get_functiondef|prior.binding=material|RAISE EXCEPTION/);
+  }
+  assert.throws(() => trailTitleReplacements(sql.replace("EXECUTE replace", "PERFORM replace")), /Review/);
 });
