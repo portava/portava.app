@@ -7,7 +7,7 @@
  *
  * The real Stripe adapter, production store and routes, on the migrated schema in a database of this suite's own. Stripe
  * is the local simulator (helpers/stripeSimulator.ts), which is not Stripe: what Stripe itself answers is checked by
- * src/scripts/check-refund-reconciliation with a test key. Every case asserts the refund, the journal, the audit record
+ * src/test/smoke-stripe-refunds.ts with a test key. Every case asserts the refund, the journal, the audit record
  * and how many refunds Stripe was asked to make, read back from the database and the simulator, never from an answer.
  *
  * Synthetic people and integer minor units. Skips without LOCAL_DB_URL exactly as the other db tests do.
