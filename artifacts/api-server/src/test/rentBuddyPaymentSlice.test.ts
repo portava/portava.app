@@ -34,6 +34,7 @@ import { requestBookingRefund, settleReviewedSegment } from "../services/payment
 import { resolvePayout, planMonthlyPayouts, executePlannedPayouts, holdOrReleasePayout } from "../services/payments/bookingPayments/payouts.js";
 import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { createMemoryStore, createMemoryLedger, partyIdFor, type MemoryStore, type MemoryLedger } from "./helpers/memoryBookingPayments.js";
+import { paymentOutcome } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 import type { BookingForPayment } from "../services/payments/bookingPayments/model.js";
 import { STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV, createStripeConnectProvider, type StripeTransport } from "../services/payments/StripeConnectProvider.js";
 import { createStripeSimulator } from "./helpers/stripeSimulator.js";
@@ -3133,5 +3134,48 @@ describe("after a handoff, each Buddy's money is their own", () => {
     done("later", "2026-09");
     const [september] = await payOut("2026-09", "2026-10-03T00:00:00.000Z");
     assert.deepEqual([september!.amountMinor, september!.paymentCount], [2700, 1], "3000 less its own 300 commission, and nothing else");
+  });
+});
+
+// Owner decision, 2026-12-18. The routes and the scope are in buddyCancelledPayment.test.ts; here the attempts are the checkout's own.
+describe("a booking is cancelled while its payment is on its way", () => {
+  const told = () => paymentOutcome([...w.store.payments.values()]);
+  const endPayment = () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
+  const taken = () => [...w.store.payments.values()].reduce((sum, p) => sum + p.amountCapturedMinor, 0);
+  /** The payer's confirmation has left a worker and is not yet at the provider. The booking is cancelled now. */
+  async function cancelledDuringConfirm() {
+    seedBooking(w);
+    await onboardBuddy(w);
+    assert.equal((await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER })).httpStatus, 201);
+    let arrived!: () => void, release!: () => void;
+    const there = new Promise<void>((r) => { arrived = r; }), go = new Promise<void>((r) => { release = r; }), real = w.deps.provider;
+    const slowDeps = { ...w.deps, provider: { ...real, confirmPaymentIntent: async (r: Parameters<typeof real.confirmPaymentIntent>[0]) => { arrived(); await go; return real.confirmPaymentIntent(r); } } };
+    const slow = confirmBookingPayment(slowDeps, { bookingId: BOOKING, actorUserId: TRAVELER, paymentMethodRef: "fake_pm", returnUrl: null });
+    await Promise.race([there, slow.then((r) => assert.fail(JSON.stringify(r.body)))]);
+    seedBooking(w, { status: "cancelled_by_traveler", paymentStatus: "pending" });
+    return { slow, release };
+  }
+
+  it("the payer is told that it is pending until the late capture is on record, and then that it was taken", async () => {
+    const { slow, release } = await cancelledDuringConfirm();
+    assert.equal(told(), "pending");
+    release();
+    assert.equal((await slow).httpStatus, 200);
+    assert.equal(told(), "pending", "the provider's answer alone is not money");
+    await deliverAll(w, { duplicates: 2 });
+    assert.deepEqual([told(), taken() > 0], ["captured", true]);
+  });
+
+  it("once the provider has ended it, a confirmation that was still under way takes nothing", async () => {
+    const { slow, release } = await cancelledDuringConfirm();
+    w.fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
+    const lost = await endPayment();
+    assert.deepEqual([lost.httpStatus, lost.body["canceled"], told()], [503, undefined, "pending"], "no answer proves nothing");
+    const ended = await endPayment();
+    assert.deepEqual([ended.httpStatus, ended.body["canceled"], told()], [200, true, null]);
+    release();
+    assert.notEqual((await slow).httpStatus, 200);
+    await deliverAll(w);
+    assert.deepEqual([told(), taken()], [null, 0]);
   });
 });

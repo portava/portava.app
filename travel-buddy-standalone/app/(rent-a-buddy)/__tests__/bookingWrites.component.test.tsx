@@ -186,6 +186,40 @@ describe('booking page', () => {
     expect(alerts()).toEqual([expect.stringMatching(/^Booking cancelled/)]);
   });
 
+  it.each([
+    ['pending', /still pending and may still go through\. It was not cancelled or refunded/],
+    ['captured', /was taken and has not been fully refunded/],
+    ['unknown', /could not check the payment.*may still go through/],
+  ])('a cancelled booking whose payment is %s says so at once and on the page', async (payment, words) => {
+    await open();
+    on('cancelBooking').mockResolvedValue(ok({ ok: true, payment }));
+    await render(<BookingDetail />);
+    await fireEvent.press(await screen.findByText('Cancel booking'));
+    expect(screen.queryByText(words)).toBeNull();
+    on('getBooking').mockResolvedValue(booking({ status: 'cancelled_by_traveler', cancelledPayment: payment }));
+    await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);
+    await settle();
+    expect(alerts()).toEqual([expect.stringMatching(/^Booking cancelled/)]);
+    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toMatch(words);
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it('says nothing about a payment when the server does not, or uses a word this version does not know', async () => {
+    for (const payment of [undefined, 'settled', 'constructor']) {
+      (Alert.alert as jest.Mock).mockClear();
+      await open();
+      on('cancelBooking').mockResolvedValue(ok({ ok: true, payment }));
+      const view = await render(<BookingDetail />);
+      await fireEvent.press(await screen.findByText('Cancel booking'));
+      on('getBooking').mockResolvedValue(booking({ status: 'cancelled_by_traveler', cancelledPayment: payment }));
+      await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);
+      await settle();
+      expect((Alert.alert as jest.Mock).mock.calls).toEqual([['Booking cancelled', 'Your booking has been cancelled.']]);
+      expect(screen.queryByText(/payment for this booking/)).toBeNull();
+      await view.unmount();
+    }
+  });
+
   it('cancelling again after a lost reply shows the booking as it is', async () => {
     await open();
     on('cancelBooking').mockResolvedValueOnce(lost).mockResolvedValue({ ok: false, error: 'invalid_transition' });

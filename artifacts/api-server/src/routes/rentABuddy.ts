@@ -66,7 +66,7 @@ import {
 // The ONE place a booking's in-app / cash split is decided. The deposit rate is
 // zero (owner decision 2026-10-04) and that module's header says what was
 // deleted to make it so.
-import { splitBookingPayment } from "../services/rentBuddy/PricingService.js";
+import { splitBookingPayment } from "../services/rentBuddy/PricingService.js"; import { cancelledBookingPayment } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 import {
   NOTHING_COLLECTED_WARNING,
   readCreditedBookings,
@@ -2520,13 +2520,13 @@ router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   // Strip private fields: traveler details hidden from buddy until booking is confirmed;
   // buddy details stripped if not confirmed (first meetup/pending)
   const isConfirmed = ["confirmed", "scheduled", "in_progress", "completed"].includes((data as any).status);
-  let pilotFeedbackEligible=false;
+  let pilotFeedbackEligible=false; const cancelledPayment = party.isTraveler ? await cancelledBookingPayment(serviceClient, data) : null; // the payer's own
   if(party.isTraveler&&data.status==="completed"&&data.rab_quote_version){
     const pilot=await serviceClient.from("rab_trial_booking_outcomes").select("booking_id").eq("booking_id",data.id).eq("traveler_id",auth.user.id).limit(1);
     pilotFeedbackEligible=!pilot.error&&!!pilot.data?.length;
   }
   return res.json({
-    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler, meetingCardViewerId:auth.user.id,pilotFeedbackEligible },
+    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler, meetingCardViewerId:auth.user.id,pilotFeedbackEligible, ...(cancelledPayment ? { cancelledPayment } : {}) },
     buddyPrivateVisible: isConfirmed,
     policyText: POLICY_TEXT,
   });
@@ -2694,8 +2694,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
 
   // Invalidate compass cache before response so caller sees fresh active_booking state
   await invalidateCompassCache(sc2, auth.user.id, "booking_cancel");
-
-  return res.json({ ok: true });
+  const payment = isTravelerCancel ? await cancelledBookingPayment(serviceClient, { ...b, status: cancelStatus }) : null; // read after the cancellation; only the payer hears it
+  return res.json({ ok: true, ...(payment ? { payment } : {}) });
 });
 
 // ── Bookings — Buddy lifecycle (accept / decline / start / complete) ───────────

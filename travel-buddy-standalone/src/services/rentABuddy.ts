@@ -7,6 +7,7 @@
  */
 import { freshToken } from './adminApi.ts';
 import { cityCoordSpread } from '../lib/cityCoords.ts';
+import type { BuddyCancelledPayment } from '../lib/buddyCancelledPayment.ts';
 
 // Booking-refusal classification + copy. Defined in their own import-free module
 // so they are unit-testable without pulling in react-native, and re-exported
@@ -134,6 +135,8 @@ export interface BuddyBooking {
   meetingCardViewerId?:string;
   pilotFeedbackEligible?:boolean;experienceReceipt?:{edition:number;content:Record<string,unknown>};gapReceipt?:Record<string,unknown>;
   settlementHold?: boolean;
+  /** Only for the payer of a cancelled booking on a trip with a Trail. */
+  cancelledPayment?: BuddyCancelledPayment;
   cashBalanceUsd?: number;
   cashBalanceConfirmedByBuddy?: boolean;
   cashBalanceConfirmedByTraveler?: boolean;
@@ -518,7 +521,7 @@ export async function getBooking(bookingId: string): Promise<ApiResult<{ booking
 export async function cancelBooking(
   bookingId: string,
   reason?: string,
-): Promise<ApiResult<{ ok: boolean }>> {
+): Promise<ApiResult<{ ok: boolean; payment?: BuddyCancelledPayment }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/cancel`, {
     method: 'POST',
     body: JSON.stringify({ reason }),

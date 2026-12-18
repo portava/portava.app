@@ -22,6 +22,7 @@ import { Stamp } from '../../../src/components/ui';
 import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
 import { noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
+import { buddyCancelledPaymentText } from '../../../src/lib/buddyCancelledPayment';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
@@ -502,7 +503,7 @@ function BookingForViewer() {
     if (res.ok) {
       if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       await load();
-      Alert.alert('Booking cancelled', 'Your booking has been cancelled.');
+      Alert.alert('Booking cancelled', ['Your booking has been cancelled.', buddyCancelledPaymentText((res.data as { payment?: unknown } | undefined)?.payment)].filter(Boolean).join(' '));
     } else if (!await unanswered(res)) {
       Alert.alert('Error', bookingErrorCopy(res.error));
       if (res.error === 'invalid_transition') await load(); // it moved without us: an earlier reply may have been lost
@@ -540,6 +541,7 @@ function BookingForViewer() {
   const isActive = booking.status === 'in_progress';
   const isCompleted = booking.status === 'completed';
   const isCancellable = cancellable(booking);
+  const cancelledPayment = buddyCancelledPaymentText(booking.cancelledPayment);
   const cashBalance = booking.cashBalanceUsd ?? 0;
   const cashReminder = !booking.settlementHold && cashBalance > 0 && ['scheduled', 'confirmed', 'in_progress'].includes(booking.status)
     && !booking.cashBalanceConfirmedByBuddy && !booking.cashBalanceConfirmedByTraveler;
@@ -675,6 +677,7 @@ function BookingForViewer() {
               </View>
             )}
           </TravelCard>
+          {cancelledPayment && <Text accessibilityRole="alert" style={{ ...t.small, color: color.warn, marginTop: space.sm }}>{cancelledPayment}</Text>}
           <View style={styles.paymentDisclosure}>
             <Info size={12} color={color.deep} />
             <Text style={styles.paymentDisclosureText}>
