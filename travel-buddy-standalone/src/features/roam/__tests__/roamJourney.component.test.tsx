@@ -593,6 +593,39 @@ describe("Changing travelers on a Roam draft", () => {
     await tap("Review Roam outings for this trip");
     await tap("Include Sam");
   }
+  it.each(["joining_closed","party_unavailable","full","waitlist"])("keeps a %s receipt but requires a fresh proposal and fresh consent", async outcome => {
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:[]});
+    await open();
+    await tap("Propose for 2");
+    const [old, command] = jest.mocked(tripPartyAction).mock.calls.at(-1)!;
+    const refused = {...draft,id:old,attendees:["incoming","me"],coordinatorState:"submitted" as const,receipt:{outcome}};
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:[old]});
+    jest.mocked(tripPartyAction).mockResolvedValue(refused);
+    await tap("Review Roam outings for this trip");
+    expect(screen.getByText(new RegExp("Request receipt: " + outcome))).toBeTruthy();
+    expect(screen.queryByText("Roam recorded the party request.")).toBeNull();
+    expect(screen.queryByText("Request places for this party")).toBeNull();
+    jest.mocked(tripPartyAction).mockRejectedValueOnce(new Error("Reply lost"));
+    await tap("Propose for 2");
+    const [fresh, retry] = jest.mocked(tripPartyAction).mock.calls.at(-1)!;
+    expect(fresh).not.toBe(old);
+    expect(retry).toEqual(command);
+    await tap("Review Roam outings for this trip");
+    await tap("Include Sam");
+    const replacement = {...draft,id:fresh,attendees:["incoming","me"],myConsent:false,consentCount:0};
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:[old,fresh]});
+    jest.mocked(tripPartyAction).mockImplementation(async id => id === old ? refused : replacement);
+    await tap("Propose for 2");
+    expect(jest.mocked(tripPartyAction).mock.calls.at(-3)).toEqual([fresh,command]);
+    expect(screen.getByText(/0 of 2 confirmed/)).toBeTruthy();
+    expect(screen.getByText("Request places for this party")).toBeDisabled();
+    expect(screen.queryByText("Propose for 2")).toBeNull();
+  });
+  it.each(["pending","waitlisted","withdrawn","unknown",""])("keeps a review with outcome %s reserved",async outcome => {
+    jest.mocked(tripPartyAction).mockResolvedValue({...draft,receipt:{outcome}});
+    await open();
+    expect(screen.queryByText("Propose for 2")).toBeNull();
+  });
   it("names the new travelers, resets confirmation after edits and retries only the same change", async () => {
     await open();
     await tap("Change draft travelers");

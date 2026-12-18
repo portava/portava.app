@@ -1,6 +1,6 @@
 # A refused group request blocks the group from asking again
 
-Proposal only. The SQL is unnumbered and has not been applied to any shared database. It was exercised on disposable local copies on December 18.
+The adjacent up.sql and down.sql record the original proposal only. The SQL is unnumbered and has not been applied to any shared database. It was exercised on disposable local copies on December 18.
 
 ## Defect
 
@@ -28,10 +28,13 @@ The group cannot ask again at that meeting revision. Submitting returns the old 
 
 The table was read from the recorded replies. The harness prints all four as mismatches both times because its reference model counts a refusal receipt as no request and does not model the one-review rule. Both frozen batches gave identical verdicts with up, down and up applied first.
 
-## Needed with it
+## Release candidate
 
-- The [Trips panel](../../../../travel-buddy-standalone/src/features/trips/TripRoamPanel.tsx) hides "Propose" whenever any review exists for the same stop, outing and revision. From reading the code, it must ignore reviews with a refused receipt or the traveler still has no button. This was not changed or tested, because it would only lead to a 404 without the SQL.
-- A numbered migration, its ledger entries and a database regression test. A test added now would fail on every copy without the SQL.
+Migration 4384 releases the review slot only for joining_closed, party_unavailable, full and waitlist. The distinct waitlisted outcome, unknown receipts and ongoing drafts still hold their slots. The migration stops if a refused review already has an admission. Verify the migration on the target before releasing the client.
+
+Trips retains the receipt, starts a fresh proposal after a confirmed refusal and reuses that new ID after a lost reply. All 50 mounted Roam journey tests passed. A disposable PostgreSQL index fixture passed apply, rollback, reapply, retry and uniqueness checks. Once two reviews share a key, rollback fails atomically and retains the receipts. Pause submissions and reconcile those records before attempting rollback.
+
+The full database case in `roamRefusedReview.db.test.ts` exercises host pause, reopen, duplicate proposals, fresh consent and receipt replay. Its GitHub result and target rollout remain outstanding. The frozen scores are unchanged.
 
 ## Decision left open
 
