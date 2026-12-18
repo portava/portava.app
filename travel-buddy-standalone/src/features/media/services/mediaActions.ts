@@ -19,6 +19,7 @@
  * eligibility-gated server-side, §47) — it never invents or re-enables one.
  */
 import type { ProjectionResult, ProjectionErrorKind } from '../types/media.ts';
+import { errorAbortController } from '../../../lib/errorAbortController.ts';
 import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from '../../../services/observedOwnerSnapshot.ts';
 import type {
   MediaAction,
@@ -457,18 +458,18 @@ async function mediaRequest<T>(path: string, method: string, read: (response: Re
   signal?: AbortSignal, body?: unknown): Promise<T> {
   const owner = captureObservedOwnerSnapshot();
   const testToken = _testToken;
-  const controller = new AbortController();
+  const controller = errorAbortController();
   const cancel = () => controller.abort(new MediaRequestFailure('network', 'Media action cancelled'));
   if (signal?.aborted) cancel();
   else signal?.addEventListener('abort', cancel, { once: true });
   const timer = setTimeout(() => controller.abort(new MediaRequestFailure('network', 'Media action timed out')), 10_000);
   const active = () => {
-    if (controller.signal.aborted) throw controller.signal.reason;
+    if (controller.signal.aborted) throw controller.error();
     if (testToken === null && !owner?.isCurrent()) throw new MediaRequestFailure('auth', 'Your signed-in session changed. Reopen the media.');
   };
   let refuse = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
-    refuse = () => reject(controller.signal.reason);
+    refuse = () => reject(controller.error());
     if (controller.signal.aborted) refuse();
     else controller.signal.addEventListener('abort', refuse, { once: true });
   });
