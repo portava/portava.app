@@ -424,11 +424,11 @@ router.delete('/me/devices/:id', async (req, res) => {
   if (lookupError) return unavailable();
   if (!device) { res.json({ ok: true }); return; }
 
-  // Clear the matching legacy copy first. If either write loses its reply, a
-  // retry can still find the token, or the device is already gone and clean.
+  // Clear the matching legacy copies first: the profile, then the Buddy profile (RAB request pushes prefer it). If a write loses its reply, a
+  // retry can still find the token, or the device is already gone and clean. Only this owner's exact address; no Buddy profile matches nothing.
   const { error: legacyError } = await sc.from('profiles').update({ expo_push_token: null })
     .eq('id', user.id).in('expo_push_token', [device.push_token]);
-  if (legacyError) return unavailable();
+  if (legacyError) return unavailable(); const { error: buddyError } = await sc.from('rent_buddy_profiles').update({ expo_push_token: null }).eq('user_id', user.id).in('expo_push_token', [device.push_token]); if (buddyError) return unavailable(); // RAB-06: same line, cited by line
 
   // A registration renewed during this request belongs to a later sign-in.
   const { data: removed, error } = await sc.from('notification_devices')
