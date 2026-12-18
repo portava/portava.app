@@ -33,7 +33,7 @@ const BOOKING_BASE = {
   id: BOOKING_ID,
   buddy_id: BP_ID,
   traveler_id: TRAVELER_ID,
-  booking_date: "2026-08-01",
+  booking_date: "2099-08-01", // a date still ahead: once a booking's date has ended everywhere it can no longer be answered (lib/rentBuddyAnswerWindow.ts)
   start_time: "10:00",
   duration_h: 2,
   telegraph_thread_id: null,
@@ -91,6 +91,7 @@ function makeTrackingBuilder(singleData: any): any {
     in: (col: string, vals: any[]) => { hasIn = true; ins.push([col, vals]); return b; },
     not: () => b,
     is: () => b,
+    or: () => b, // not evaluated, like is/gt/lt: the accept and decline deadline predicate (the canned row has no deadline)
     gte: () => b,
     lte: () => b,
     gt: () => b,

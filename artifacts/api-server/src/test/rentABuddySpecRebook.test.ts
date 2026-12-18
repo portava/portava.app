@@ -293,6 +293,22 @@ describe("Rebook via /api/buddy-bookings alias — blocked-date enforcement", ()
     assert.equal(state.insertedBookings.length, 0, "no booking row should be created");
   });
 
+  it("gives the rebooked request the canonical 48 h answer window, so an unanswered one expires", async () => {
+    const before = Date.now();
+    const r = await req("POST", `/api/buddy-bookings/${BOOKING_ID}/rebook`, {
+      bookingDate: FUTURE_DATE,
+      startTime: "11:00",
+      durationH: 2,
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(state.insertedBookings.length, 1);
+    const row = state.insertedBookings[0] as { status: string; expires_at?: string | null };
+    assert.equal(row.status, "pending", "rebook still writes pending; the sweeper and both rails read both statuses");
+    assert.ok(row.expires_at, "no expires_at: rent-buddy-request-sweeper never expires the request");
+    const at = Date.parse(row.expires_at as string);
+    assert.ok(at >= before + 48 * 3600_000 - 60_000 && at <= Date.now() + 48 * 3600_000 + 60_000, String(row.expires_at));
+  });
+
   it("allows rebook when the buddy has no availability exceptions at all (201)", async () => {
     const r = await req("POST", `/api/buddy-bookings/${BOOKING_ID}/rebook`, {
       bookingDate: FUTURE_DATE,

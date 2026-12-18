@@ -346,7 +346,7 @@ describe("GET /api/pulse/live", () => {
   });
 
   for (const incoming of [false, true]) {
-    it(`shows only actionable current requests and preserves legacy detail access for the ${incoming ? "Buddy" : "traveler"}`, async () => {
+    it(`shows only actionable current requests, pending (rebook) ones with the same actions, for the ${incoming ? "Buddy" : "traveler"}`, async () => {
       const request = { status: "requested", buddy_id: "bp", booking_date: in2h, city: "Manila",
         traveler_id: incoming ? BOB_ID : ALICE_ID, rab_quote_version: 3, expires_at: in2h };
       _setTestClient(makeClient({
@@ -369,8 +369,8 @@ describe("GET /api/pulse/live", () => {
       assert.equal(current.secondary_action.type, incoming ? "decline_buddy_booking" : "cancel_buddy_booking");
       assert.equal(current.expires_at, in2h);
       const legacy = cards.find((c: any) => c.item_id === "legacy");
-      assert.equal(legacy.primary_action.type, "navigate_buddy_booking");
-      assert.equal(legacy.secondary_action, null);
+      assert.deepEqual(legacy.primary_action, { label: incoming ? "Respond" : "View Request", type: "navigate_buddy_booking" });
+      assert.deepEqual(legacy.secondary_action, incoming ? { label: "Decline", type: "decline_buddy_booking" } : { label: "Cancel", type: "cancel_buddy_booking" });
     });
 
     it(`withholds a blocked ${incoming ? "traveler's" : "Buddy's"} current request`, async () => {
