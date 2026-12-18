@@ -11,11 +11,11 @@ main="$app/android/app/src/main"
 [ -f "$main/AndroidManifest.xml" ] || { echo "run expo prebuild first" >&2; exit 1; }
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj '/CN=Upload harness CA' \
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj '/CN=Upload harness CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -keyout "$tmp/ca.key" -out "$tmp/ca.pem" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj '/CN=localhost' -keyout "$out/server.key" -out "$tmp/server.csr" 2>/dev/null
 printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n' > "$tmp/ext"
-openssl x509 -req -days 3 -in "$tmp/server.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAcreateserial \
+openssl x509 -req -days 30 -in "$tmp/server.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAcreateserial \
   -extfile "$tmp/ext" -out "$out/server.pem" 2>/dev/null
 
 mkdir -p "$main/res/raw" "$main/res/xml"
