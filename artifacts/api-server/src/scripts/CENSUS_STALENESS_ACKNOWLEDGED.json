@@ -1027,6 +1027,7 @@
     },
     {
       "census": "census-telegraph.md",
+      "review20261218Tray": "93b4049cb rechecks visible cards by GET after a minute, invalidates the outstanding picker and clears the scoped card IDs if the set is no longer authorized. No new generation or write path.",
       "review20261218CardActions": "98591bbb5 CompassTelegraphTray separates preview and share. The mounted tray test selects the card, shares once and checks the disabled receipt.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
       "review20261218ChatActions": "724e9f43 adds names and button roles to existing chat controls. Mounted cases open the sheets and invoke removal and navigation. Message input, meetup eligibility and trip membership are unchanged.",
@@ -1906,7 +1907,7 @@
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
         "docs/architecture/telegraph-phase0-inventory.md": "c3a3112f935e8b0a94fb1a03a99ea1e2688a7c3e",
         "travel-buddy-standalone/app/messages/[id].tsx": "5f2412810d2622436f05db6ae7f6d0c372cdcc52",
-        "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "7880f8e9eec4165fe51ac03271191b41267d917f",
+        "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "27d537f64b5e144c590dc97961437309941c7ced",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
         "artifacts/api-server/src/routes/notifications.ts": "0712d4f22f417033c891755308eaeae8d226edd4",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "dbe42a1adff06acb864f99a4466e1873e67864aa",

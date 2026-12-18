@@ -1,0 +1,40 @@
+# Claude integration on December 18
+
+At `daf40c02e` all 20 local Claude branch tips ending in 20261218 are ancestors of the integrated candidate. The table compares each reviewed tip with [the previous GitHub candidate](https://github.com/portava/portava.app/commit/e124fac18). Ancestry establishes integration history. Conflict resolution, CI, devices and deployment require separate evidence.
+
+| Claude branch | Reviewed tip | Already in e124fac18 |
+| --- | --- | --- |
+| `claude/android-upload-native-20261218` | [`aaf522e5e`](https://github.com/portava/portava.app/commit/aaf522e5e98931bb632b445421900c9caf074b26) | Yes |
+| `claude/country-guides-from-search-20261218` | [`d9748d91d`](https://github.com/portava/portava.app/commit/d9748d91d014cbb2abb2c5bf9b17fe0d0b9e5161) | Yes |
+| `claude/daily-brief-retire-stale-20261218` | [`09d94b692`](https://github.com/portava/portava.app/commit/09d94b692eef01a27531117970231c46d2865655) | Yes |
+| `claude/featured-permission-entry-20261218` | [`706038a1f`](https://github.com/portava/portava.app/commit/706038a1f235165463d0edcd30cf15ec67713a14) | Yes |
+| `claude/header-visual-binding-20261218` | [`06484dc82`](https://github.com/portava/portava.app/commit/06484dc8290f1c79b5fc43de92b94078dbdb714c) | Yes |
+| `claude/map-saved-place-slash-20261218` | [`5609bd41e`](https://github.com/portava/portava.app/commit/5609bd41e8c4c39ef86769adb93929d72fc3f07b) | Yes |
+| `claude/media-ask-compass-handoff-20261218` | [`a4f33afe5`](https://github.com/portava/portava.app/commit/a4f33afe54bf1f2ccf91723179ed4fda79f751ec) | Yes |
+| `claude/memory-place-scope-20261218` | [`274c56b4c`](https://github.com/portava/portava.app/commit/274c56b4c75267031140e26bc20f90ed37dfc223) | Yes |
+| `claude/q-account-deletion-recovery-20261218` | [`9e0d416b5`](https://github.com/portava/portava.app/commit/9e0d416b55eb67b6b7c42df4f5ae295c939d13a8) | Yes |
+| `claude/q-buddy-offers-20261218` | [`9e962fd7c`](https://github.com/portava/portava.app/commit/9e962fd7c91fa9549db9161e4b447585d02631b7) | Yes |
+| `claude/q-roam-qualification-20261218` | [`ec9135458`](https://github.com/portava/portava.app/commit/ec913545800495f71ff13b25f2695a8452b1c204) | Yes |
+| `claude/q-safe-return-access-20261218` | [`c28e167c5`](https://github.com/portava/portava.app/commit/c28e167c52e850e66875932e6c9c60d4f7df28e2) | Yes |
+| `claude/q-venue-schedules-20261218` | [`8a7e59441`](https://github.com/portava/portava.app/commit/8a7e59441b92ab8ebec53ec4563cfa9e59f610f4) | No |
+| `claude/recommendation-clients-20261218` | [`871973e8c`](https://github.com/portava/portava.app/commit/871973e8c5034f4b87f5f5e2cab229e090e8d68e) | Yes |
+| `claude/stamp-artwork-refresh-20261218` | [`8a6f0e06a`](https://github.com/portava/portava.app/commit/8a6f0e06a2979b1be9549945d86870184829ec02) | Yes |
+| `claude/telegraph-forward-destination-20261218` | [`e34421fc3`](https://github.com/portava/portava.app/commit/e34421fc3af55b44e694b0bc54a9249ced778674) | Yes |
+| `claude/telegraph-missed-withdrawal-20261218` | [`d4b2a2802`](https://github.com/portava/portava.app/commit/d4b2a2802058e55450f95fd725050fde9d950017) | Yes |
+| `claude/telegraph-recommendation-card-20261218` | [`928be93ee`](https://github.com/portava/portava.app/commit/928be93ee7788ef58c3cc3c9350a098ea32a6b1e) | Yes |
+| `claude/trip-dates-picker-controls-20261218` | [`d0771b07d`](https://github.com/portava/portava.app/commit/d0771b07d66cb92d4b168dce31794fcddab03e6a) | Yes |
+| `claude/trips-booking-tail-20261218` | [`641adafb1`](https://github.com/portava/portava.app/commit/641adafb1feefa43e688f5b1b8db3ff572b3c41a) | Yes |
+
+The final venue branch commit changed Safe Return logging. The merge retains the existing alert decision and records only a fixed reason for a failed, missing or throwing status lookup. It omits raw database errors and session IDs from these new warnings. All 197 local Safe Return tests passed, including six status fixtures covering safe, cancelled, missed, missing and both error paths. Device delivery is unverified.
+
+The separate local `claude/fix-ci-failures-dec18` tip at this check was `e124fac18` itself. No separate December 18 Discovery cache or waitlist branch was present in the fetched Claude references.
+
+## Telegraph observer
+
+The [PR workflow](https://github.com/portava/portava.app/actions/runs/50255174999/job/155000502362) saw the committed cancellation and HTTP 200 but zero journal events. The route sends the response before calling the synchronous broadcast hook. The other workflow and the isolated local case passed on the previous code. To remove the timing ambiguity, the observer now waits for the successful writer to acknowledge a zero-time clock adjustment before reading the journal. The killed-writer path has no acknowledgement. The test still requires exactly one original event, delivers that event five times and checks one status refresh.
+
+The command below passed all ten cases in 78.8 seconds with two API workers and disposable PostgreSQL 16. The local journal substitutes for hosted delivery. The Jest runner uses forced exit and this run does not prove clean handle shutdown.
+
+```sh
+PG_BIN=/opt/homebrew/opt/postgresql@16/bin python3 docs/qualification/telegraph/pair/replay.py --observer
+```

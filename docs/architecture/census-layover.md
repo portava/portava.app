@@ -8987,7 +8987,7 @@ flipped no flag.
   `artifacts/api-server/src/domain/trips/policies/privateAnchorAccess.ts:225#if (access.status !== "ok") return false;`
   now refuses before the grants map is consulted, so `{ status: "unread" }` carrying a grant no longer admits the
   grantee (probe P8b). Case:
-  `artifacts/api-server/src/test/safeReturnPrivatePlanItems.test.ts:269#an UNREAD access is owner-only even when its grants map holds the creator's grant`.
+  `artifacts/api-server/src/test/safeReturnPrivatePlanItems.test.ts:293#an UNREAD access is owner-only even when its grants map holds the creator's grant`.
   The mutant that deletes the line is killed. The seam is still lane C's to rebind; this guard travels with it.
 - **The presence `.neq("user_id")` is load-bearing.** A second, manual-city session of the viewer's in the same city
   is excluded only by that line, and

@@ -45,6 +45,10 @@ const actions: Record<string, (body: any) => Promise<unknown>> = {
     if (crash) { await held.reached; await writer.kill(); held.open(); }
     const { status, lost } = await reply;
     world!.gw.after = null;
+    // The route writes its HTTP response before synchronously publishing.
+    // An IPC acknowledgement on the same worker waits for that JS turn to
+    // finish without advancing the clock, manufacturing an event or retrying.
+    if (!crash && !lost && status === 200) await writer.advance(0);
     return { committedAt, status, lost: !!lost, stored: await stored(), notices: notices().length };
   },
   /** Hand the writer's actual event to the observer process, `times` over. */
