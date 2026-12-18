@@ -168,6 +168,15 @@ describe('Account deletions', () => {
     await screen.findByText(/Action not completed: Account deletion did not complete/);
     expect(screen.getByTestId('deletion-u-del')).toBeTruthy();
   });
+  it.each([[false, /Action not completed: Two copies are unsettled/], [true, /Outcome unconfirmed.*Two copies are unsettled/]])('a failed run shows each of its warnings once (uncertain: %s)', async (uncertain, message) => {
+    m.listDeletionRequests.mockResolvedValue({ ok: true, data: [REQ] });
+    m.executeDeletionRequest.mockResolvedValue({ ok: false, uncertain, error: 'Two copies are unsettled', warnings: ['Ask the provider about ref-1', 'Media cleanup unconfirmed', 'Ask the provider about ref-1'] });
+    await render(<AdminDeletionRequestsScreen />);
+    await fireEvent.changeText(await screen.findByTestId('deletion-reason-u-del'), 'Approved permanent deletion');
+    await fireEvent.press(screen.getByTestId('deletion-run-u-del'));
+    await screen.findByText(message);
+    expect(screen.getAllByText(/^Warning: /).map(node => [node.props.children].flat().join(''))).toEqual(['Warning: Ask the provider about ref-1', 'Warning: Media cleanup unconfirmed']);
+  });
   it('keeps an uncertain outcome visible when the refreshed queue no longer has the request', async () => {
     m.listDeletionRequests.mockResolvedValueOnce({ ok: true, data: [REQ] }).mockResolvedValue({ ok: true, data: [] });
     m.executeDeletionRequest.mockResolvedValue({ ok: false, uncertain: true, error: 'Receipt could not be verified.' });
