@@ -3,9 +3,9 @@
  * Owner sees visibility controls (Public / Friends only / Private)
  * and a display_on_passport toggle. Non-owner view is read-only.
  */
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  Modal, View, Text, Pressable, StyleSheet, ScrollView, Switch, ActivityIndicator, Image,
+  Modal, View, Text, Pressable, StyleSheet, ScrollView, Switch, ActivityIndicator,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
@@ -64,16 +64,11 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
   const { cardRef, share, sharing, onArtworkSettled } = useStampShare(stamp, username ?? null);
   const [copied, setCopied] = useState(false);
 
-  /* Prefetch the AI artwork as soon as the modal opens so the share capture
-     (which waits for the artwork to load) is nearly always instant. */
-  const artworkUrl = stamp?.definition?.universalArtworkUrl ?? null;
-  useEffect(() => {
-    if (visible && artworkUrl) {
-      Image.prefetch(artworkUrl).catch(() => {
-        /* best-effort warm-up; share flow has its own bounded wait + fallback */
-      });
-    }
-  }, [visible, artworkUrl]);
+  /* No separate artwork prefetch. The hero StampArtwork below and the
+     off-screen share card both draw `definition.universalArtworkUrl` through
+     expo-image's memory-disk cache, so opening the modal already loads it once
+     for the share capture. React Native's Image.prefetch filled a different
+     cache that neither reads: a second download of the full art on every open. */
 
   const copyLink = useCallback(async () => {
     if (!stamp) return;

@@ -435,6 +435,7 @@ export function StampsTab({
           >
             <UniversalStampArtwork
               activeArtworkUrl={featured.activeArtworkUrl}
+              thumbnailUrl={featured.thumbnailUrl}
               stamp={legacy}
               size={72}
               showPendingLabel={false}
