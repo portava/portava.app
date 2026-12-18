@@ -3,10 +3,12 @@
  * a Telegraph thread as an ai_activity_recommendation message.
  *
  * Shows: title, category badge, reason, location context, estimated time,
- * price level, and two action buttons (Add to Trip / Dismiss).
+ * price level, and the actions its host wires (Add to Trip, Save, Share,
+ * Not interested, Dismiss). Each action runs once per tap burst; a handler that
+ * throws or rejects leaves a message on the card and the action ready to retry.
  */
-import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { AccessibilityInfo, Platform, View, Text, Pressable, StyleSheet } from 'react-native';
 import { Zap, MapPin, Clock, DollarSign, X, CalendarPlus, Bookmark, ThumbsDown } from 'lucide-react-native';
 import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import type { TelegraphActivityRecommendation } from '../types/models.ts';
@@ -47,6 +49,20 @@ const PRICE_LABEL: Record<string, string> = {
   '$$$$': '$$$$',
 };
 
+type CardAction = 'add' | 'save' | 'share' | 'notInterested' | 'dismiss';
+
+const FAILURE_TEXT: Readonly<Record<CardAction, string>> = {
+  add:           'Couldn’t add this to a trip. Try again.',
+  save:          'Couldn’t save this. Try again.',
+  share:         'Couldn’t share this. Try again.',
+  notInterested: 'Couldn’t record that you’re not interested. Try again.',
+  dismiss:       'Couldn’t dismiss this. Try again.',
+};
+
+/** Taps of one action closer together than this are one tap, even when its handler returns at once. */
+const REPEAT_TAP_MS = 600;
+
+/** A handler may return a promise: its action is then busy until the promise settles. */
 interface Props {
   rec: TelegraphActivityRecommendation;
   onAddToTrip?: (rec: TelegraphActivityRecommendation) => void;
@@ -61,6 +77,64 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
   const hues = CATEGORY_COLOR[palette.scheme];
   const accent = hues[rec.category] ?? hues.default;
 
+  // Everything below is keyed by recommendation, so a card re-used for another
+  // one never shows, blocks or fails on behalf of the one it replaced.
+  const recKey = rec.id ?? rec.title;
+  // A ref, not state: the second tap of a burst arrives before any re-render.
+  const taps = useRef(new Map<string, { at: number; running: boolean }>());
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [failures, setFailures] = useState<Readonly<Record<string, CardAction | undefined>>>({});
+  const failure = failures[recKey];
+
+  const isBusy = (action: CardAction) => busy.has(`${action}:${recKey}`);
+
+  const run = (action: CardAction, handler: () => unknown) => {
+    const key = `${action}:${recKey}`;
+    const last = taps.current.get(key);
+    // abs: a device clock set backwards must not hold the action shut.
+    if (last && (last.running || Math.abs(Date.now() - last.at) < REPEAT_TAP_MS)) return;
+    const tap = { at: Date.now(), running: true };
+    taps.current.set(key, tap);
+    setFailures((prev) => (prev[recKey] ? { ...prev, [recKey]: undefined } : prev));
+
+    const fail = () => {
+      tap.running = false; // ready to retry once the burst that failed is over
+      setFailures((prev) => ({ ...prev, [recKey]: action }));
+      // Android reads the live region below; iOS has none.
+      if (Platform.OS === 'ios') {
+        try { AccessibilityInfo.announceForAccessibility(FAILURE_TEXT[action]); } catch { /* not available */ }
+      }
+    };
+
+    let result: unknown;
+    try {
+      result = handler();
+    } catch {
+      fail();
+      return;
+    }
+    if (typeof (result as PromiseLike<unknown> | undefined)?.then !== 'function') {
+      tap.running = false;
+      return;
+    }
+    setBusy((prev) => new Set(prev).add(key));
+    Promise.resolve(result).then(() => { tap.running = false; }, fail).then(() => {
+      setBusy((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    });
+  };
+
+  /** What every action button shares: its role, and disabled + busy while it runs. */
+  const buttonProps = (action: CardAction, handler: () => unknown) => ({
+    accessibilityRole: 'button' as const,
+    accessibilityState: { disabled: isBusy(action), busy: isBusy(action) },
+    disabled: isBusy(action),
+    onPress: () => run(action, handler),
+  });
+
   return (
     <View style={[styles.card, { borderLeftColor: accent }]}>
       {/* Header row */}
@@ -73,7 +147,12 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
           <Text style={styles.title} numberOfLines={2}>{rec.title}</Text>
         </View>
         {onDismiss && (
-          <Pressable style={styles.dismissBtn} onPress={() => onDismiss(rec.id)} hitSlop={8}>
+          <Pressable
+            style={[styles.dismissBtn, isBusy('dismiss') && styles.busy]}
+            hitSlop={8}
+            accessibilityLabel={`Dismiss ${rec.title}`}
+            {...buttonProps('dismiss', () => onDismiss(rec.id))}
+          >
             <X size={14} color={palette.mute} />
           </Pressable>
         )}
@@ -120,34 +199,53 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
       {(onAddToTrip || onSave || onShare || onNotInterested) && (
         <View style={styles.actions}>
           {onAddToTrip && (
-            <Pressable style={styles.addBtn} onPress={() => onAddToTrip(rec)}>
+            <Pressable
+              style={[styles.addBtn, isBusy('add') && styles.busy]}
+              accessibilityLabel="Add to Trip"
+              {...buttonProps('add', () => onAddToTrip(rec))}
+            >
               <CalendarPlus size={13} color={palette.operationalOn} />
               <Text style={styles.addBtnText}>Add to Trip</Text>
             </Pressable>
           )}
           {onSave && (
-            <Pressable style={styles.iconBtn} onPress={() => onSave(rec)} hitSlop={8}>
+            <Pressable
+              style={[styles.iconBtn, isBusy('save') && styles.busy]}
+              hitSlop={8}
+              accessibilityLabel={`Save ${rec.title}`}
+              {...buttonProps('save', () => onSave(rec))}
+            >
               <Bookmark size={15} color={palette.operational} />
             </Pressable>
           )}
           {onShare && (
             <Pressable
-              style={styles.iconBtn}
-              onPress={() => onShare(rec)}
+              style={[styles.iconBtn, isBusy('share') && styles.busy]}
               hitSlop={8}
-              accessibilityRole="button"
               accessibilityLabel="Share this recommendation"
+              {...buttonProps('share', () => onShare(rec))}
             >
               <PortavaShareIcon size={15} color={palette.mute} />
             </Pressable>
           )}
           {onNotInterested && (
-            <Pressable style={styles.iconBtn} onPress={() => onNotInterested(rec)} hitSlop={8}>
+            <Pressable
+              style={[styles.iconBtn, isBusy('notInterested') && styles.busy]}
+              hitSlop={8}
+              accessibilityLabel={`Not interested in ${rec.title}`}
+              {...buttonProps('notInterested', () => onNotInterested(rec))}
+            >
               <ThumbsDown size={15} color={palette.mute} />
             </Pressable>
           )}
         </View>
       )}
+
+      {failure ? (
+        <Text style={styles.failure} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {FAILURE_TEXT[failure]}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -245,6 +343,11 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     color: p.operationalOn,
     fontWeight: '700',
     fontSize: 12,
+  },
+  busy: { opacity: 0.5 },
+  failure: {
+    ...t.small,
+    color: p.recvText,
   },
   iconBtn: {
     width: 30,
