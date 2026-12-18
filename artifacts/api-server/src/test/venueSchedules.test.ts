@@ -203,10 +203,11 @@ describe("a schedule that changes between display and acceptance", () => {
     }
     install(override(makeClient(tables), REVIEWS, () => ({ data: null, error: { code: "42501" } })));
     assert.equal((await accept(shown.id)).status, 409);
-    assert.deepEqual(written, []);
+    assert.equal(written.length, 0);
     const closes = new Date(Date.parse(shown.arriveAt) + 40 * MIN).toISOString();
     tables[REVIEWS] = [review(schedule(T("08:00"), closes))]; install();
     assert.equal((await accept(shown.id)).status, 201);
+    assert.equal(written.length, 1);
     assert.equal(written[0]!.payload.ends_at, closes); assert.notEqual(written[0]!.payload.ends_at, shown.leaveBy);
   });
 
