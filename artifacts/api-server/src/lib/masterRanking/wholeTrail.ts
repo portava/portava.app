@@ -80,6 +80,8 @@ async function reply(res: Response, pending: ReturnType<typeof read>) {
   res.set('Cache-Control', 'private, no-store');
   const result = await pending;
   if (!result || result.error === 'forbidden') return sendError(res, 'forbidden', 'This itinerary is unavailable');
+  // 4385: the claimed capture may still land, so this withdrawal cannot be confirmed yet.
+  if (result.error === 'capture_started') return sendError(res, 'conflict', 'This payment is already being taken. Refresh it to see the outcome.');
   if (result.error) return sendError(res, 'conflict', 'The reviewed itinerary changed');
   res.json(result);
 }

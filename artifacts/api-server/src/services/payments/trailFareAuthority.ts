@@ -40,7 +40,8 @@ const fareDispute=z.object({state:z.enum(['needs_response','under_review','won',
 const instruction=z.object({id,created_at:z.string().datetime({offset:true}),request:id,version:id,quote:id,line:n,provider:name,amount,currency,until:n,
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),refund_credited_minor:n.optional(),last_verified:observation.nullable(),native_canceled:z.boolean(),
   binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement}),void_requested:z.boolean(),
-  withdrawn:z.boolean(),claimed:z.boolean(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
+  // 4385: a capture was claimed and the processor's answer to it is not on record yet.
+  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
 export const fareDecision=z.discriminatedUnion('action',[
   z.object({action:z.literal('authorize'),line:n,token:digest}).strict(),
   z.object({action:z.literal('withdraw'),instruction:id}).strict(),
@@ -183,7 +184,8 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     const refund = local && 'captured' in status && status.captured && !contested(row) ? await fareCredit(row,owners) : null;
     const previous=refund && await rpc('trail_fare_credit',{actor:row.binding.payer,target:row.binding.trip_id,request_id:row.request,
       p:{...refund,instruction:row.id,command_key:creditKey(row.id,refund.credit),mode:'read'}});
-    return {...summary,...status,can_void:canVoid,
+    // Asking for a release also ends the permission. It is not shown as withdrawn while the payment can still be taken.
+    return {...summary,...status,withdrawn:row.withdrawn && !row.capture_pending,can_void:canVoid,
       can_place_hold:local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
         !row.withdrawn && !row.native_canceled && row.until>Math.floor(Date.now()/1000),can_capture:local && 'fullHold' in status && status.fullHold && !row.withdrawn &&
       !row.native_canceled && row.until>Math.floor(Date.now()/1000),
@@ -747,7 +749,7 @@ async function decide(scope:FareScope,index:number,token:string,op:'authorize'|'
   if(!proof || proof.token!==token) return null;
   if(checkout && !isDeepStrictEqual(proof.p.settlement,{processor:(owners?.payments??getPaymentProvider()).id,
     chargeModel:checkout.chargeModel,recipientRef:checkout.recipientRef,recipientCountry:checkout.recipientCountry})) return null;
-  const p={...proof.p,instruction:instructionId,checkout_digest:checkout ? rankingDigest(checkout) : undefined};
+  const p={...proof.p,instruction:instructionId,checkout_digest:checkout ? rankingDigest(checkout) : undefined,...(op==='claim' ? {purpose:'hold'} : {})};
   const result=funding ? await rpc('trail_claim_funded_fare',{...scope,p,...funding})
     : await rpc('trail_fare_instruction',{...scope,op,p});
   return result && !result.error ? result : null;
@@ -768,13 +770,15 @@ async function fareCredit(row:History,owners?:TrailFareOwners) {
 
 function creditKey(instruction:string,credit:string) {return 'trail-fare-credit:'+rankingDigest([instruction,credit]);}
 
-async function claimCollection(scope:FareScope,row:History,owners?:TrailFareOwners) {
+// The claim says what it is for. A capture claim is marked before the processor is asked (4385):
+// from then on no withdrawal of this payment is confirmed until its outcome is on record.
+async function claimCollection(scope:FareScope,row:History,purpose:'hold'|'capture',owners?:TrailFareOwners) {
   const ctx=await current(scope), line=ctx?.lines.find(l=>l.line===row.line);
   if(!ctx || !line || ctx.quote!==row.quote || ctx.version!==row.version) return null;
   const funding=await reviewPartyFunding(scope,ctx,row.currency,owners);
   const proof=funding && await verified(ctx,line,owners);
   if(!proof) return null;
-  const claim=await rpc('trail_claim_fare_capture',{...scope,...funding,p:{...proof.p,instruction:row.id}});
+  const claim=await rpc('trail_claim_fare_capture',{...scope,...funding,p:{...proof.p,instruction:row.id,purpose}});
   return claim?.id===row.id;
 }
 
@@ -794,7 +798,7 @@ async function placeFareHold(scope:FareScope,instructionId:string,owners?:TrailF
   if(opened==='refused') return null;
   if(opened!=='linked') return {state:'reconciling'};
   const linked=(await history(scope.actor,scope.target,scope.request_id)).find(r=>r.id===row.id);
-  if(!linked?.intent || !await claimCollection(scope,linked,owners)) return null;
+  if(!linked?.intent || !await claimCollection(scope,linked,'hold',owners)) return null;
   try {
     await provider.confirmPaymentIntent({intent:linked.intent,idempotencyKey:'trail-fare-hold:'+row.id,
       paymentMethodRef:checkout.paymentMethodRef,returnUrl:null});
@@ -813,7 +817,7 @@ async function settleFare(scope:FareScope,command:Extract<z.infer<typeof fareDec
   if(command.action==='capture') {
     if('captured' in status && status.captured) return {state:status.state};
     if(!('fullHold' in status) || !status.fullHold || row.withdrawn || row.native_canceled || row.void_requested) return null;
-    if(!await claimCollection(scope,row,owners)) return null;
+    if(!await claimCollection(scope,row,'capture',owners)) return null;
     try {
       await provider.capturePaymentIntent({intent:row.intent,idempotencyKey:'trail-fare-capture:'+row.id,amountMinor:'full',partial:null});
     } catch { /* Re-read the original intent even when the processor reply was lost. */ }

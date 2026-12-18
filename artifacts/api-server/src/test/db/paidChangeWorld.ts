@@ -9,7 +9,8 @@
  *   worker     paidChangeWorker.ts in its own process. `stop()` or a lost reply
  *              kills it; `worker()` starts a fresh one with nothing in memory.
  *   processor  the local FakePaymentProvider, held HERE, so it outlives every
- *              worker the way a card processor does.
+ *              worker the way a card processor does. A suite may bring its own,
+ *              e.g. one kept on disk (helpers/persistentPaymentProcessor.ts).
  *   carrier    a booking desk, also held here. It confirms what the fixture
  *              told it, from the fixture's own numbers: it never reads back what
  *              the payment code expects.
@@ -55,6 +56,8 @@ async function priced(total: number, currency: string) {
 
 /** A worker process. `call` rejects with WorkerGone when it dies before answering. */
 export class WorkerGone extends Error {}
+/** What becomes of a request that was held up: it is answered, its worker dies before sending it, or after it took effect. */
+export type Release = "answer" | "never sent" | "reply lost";
 class Worker {
   private calls = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private n = 0;
@@ -68,8 +71,8 @@ class Worker {
       done();
     }));
   }
-  static async start(databaseUrl: string, answer: (target: string, method: string, args: any[], child: ChildProcess) => Promise<unknown>, script: string): Promise<Worker> {
-    const child = fork(script, [databaseUrl, DESK], { execArgv: ["--import", "tsx/esm"], stdio: ["ignore", "ignore", "pipe", "ipc"] });
+  static async start(databaseUrl: string, answer: (target: string, method: string, args: any[], child: ChildProcess) => Promise<unknown>, script: string, env: Record<string, string>): Promise<Worker> {
+    const child = fork(script, [databaseUrl, DESK], { execArgv: ["--import", "tsx/esm"], stdio: ["ignore", "ignore", "pipe", "ipc"], env: { ...process.env, ...env } });
     const w = new Worker(child);
     await new Promise<void>((ready, failed) => {
       void w.exited.then(() => failed(new WorkerGone(`the worker did not start\n${w.stderr}`)));
@@ -103,7 +106,7 @@ class Worker {
   async stop(): Promise<void> { this.child.kill("SIGKILL"); await this.exited; }
 }
 
-export async function paidChangeWorld() {
+export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } = {}) {
   const name = `paid_change_${process.pid}_${randomUUID().slice(0, 8)}`;
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
   const template = new URL(LOCAL_DB_URL).pathname.slice(1);
@@ -139,10 +142,15 @@ export async function paidChangeWorld() {
   const trips: string[] = [];
   const person = (uuid: string) => (Object.keys(id) as Array<keyof typeof id>).find((k) => id[k] === uuid) ?? uuid;
   await db.query("INSERT INTO public.feature_flags(flag,enabled) VALUES('external_places_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
-  const shared = await one<string>("INSERT INTO public.trips(owner_id,title,destination_city,status) VALUES($1,'Synthetic paid change','Lisbon','planning') RETURNING id", [id.ana]);
-  for (const who of ["ben", "cam"] as const) {
-    await db.query("INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES($1,$2,'member','accepted')", [shared, id[who]]);
-  }
+  /** A trip Ana owns, with Ben and Cam on it. */
+  const newTrip = async () => {
+    const made = await one<string>("INSERT INTO public.trips(owner_id,title,destination_city,status) VALUES($1,'Synthetic paid change','Lisbon','planning') RETURNING id", [id.ana]);
+    for (const who of ["ben", "cam"] as const) {
+      await db.query("INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES($1,$2,'member','accepted')", [made, id[who]]);
+    }
+    return made;
+  };
+  const shared = await newTrip();
   const place = async (title: string) => one<string>(
     "INSERT INTO public.places(name,normalized_name,city) VALUES($1,lower($1),'Lisbon') RETURNING id", [title]);
   const home = await place("Synthetic lodging");
@@ -150,12 +158,12 @@ export async function paidChangeWorld() {
   const clock = () => Math.floor(Date.now() / 1000);
 
   // ── the outside world ────────────────────────────────────────────────────
-  const processor: FakePaymentProvider = createFakePaymentProvider();
+  const processor: FakePaymentProvider = opts.processor ?? createFakePaymentProvider();
   /** Every operation that reached the processor and can move money, as it saw it. */
   const operations: Array<{ method: string; key: string; intent: string | null; outcome: string }> = [];
   const MONEY = new Set(["createPaymentIntent", "confirmPaymentIntent", "capturePaymentIntent", "cancelPaymentIntent", "refundPayment", "returnPlatformFee"]);
   /** The reply to the next `method` is lost: the worker is killed before the operation, or after it took effect. */
-  let stalled: { method: string; arrived: () => void; released: Promise<void> } | null = null;
+  let stalled: { method: string; arrived: () => void; released: Promise<Release> } | null = null;
   let distorted: ((method: string, real: any) => any) | null = null;
   let lost: { method: string; when: "before" | "after" } | null = null;
   const desk = { bookings: new Map<string, Json>(), credits: new Map<string, Json>(), cancellations: new Map<string, Json>() };
@@ -172,15 +180,16 @@ export async function paidChangeWorld() {
     const interrupt = lost?.method === method ? lost : null;
     if (interrupt) lost = null;
     const wait = stalled?.method === method ? stalled : null;
-    if (wait) { stalled = null; wait.arrived(); await wait.released; }
-    if (interrupt?.when === "before") { child.kill("SIGKILL"); return null; }
+    let how: Release = "answer";
+    if (wait) { stalled = null; wait.arrived(); how = await wait.released; }
+    if (interrupt?.when === "before" || how === "never sent") { child.kill("SIGKILL"); return null; }
     const real = await (processor as any)[method](...args), result = distorted ? distorted(method, real) : real;
     if (MONEY.has(method)) operations.push({ method, key: args[0].idempotencyKey, intent: args[0].intent?.intentRef ?? result.value?.intentRef ?? null, outcome: result.status === "ok" ? `ok:${result.value.state}` : `${result.status}:${result.reason ?? ""}` });
-    if (interrupt) { child.kill("SIGKILL"); return null; }
+    if (interrupt || how === "reply lost") { child.kill("SIGKILL"); return null; }
     return result;
   };
   const workers: Worker[] = [];
-  const worker = async (script = WORKER) => { const w = await Worker.start(urlFor(name), answer, script); workers.push(w); return w; };
+  const worker = async (script = WORKER, env: Record<string, string> = {}) => { const w = await Worker.start(urlFor(name), answer, script, env); workers.push(w); return w; };
 
   // ── itineraries ──────────────────────────────────────────────────────────
   /** One day: its own trail, places, route and device session. `offer` replaces whatever is current on it. */
@@ -422,12 +431,12 @@ export async function paidChangeWorld() {
    * same funds before any of them claims: the trip's claim lock is held until they all wait on it.
    * The lock is granted in the order it was asked for, so `calls[0]` claims first.
    */
-  async function race<T>(calls: Array<() => Promise<T>>, between?: () => Promise<unknown>): Promise<T[]> {
+  async function race<T>(calls: Array<() => Promise<T>>, between?: () => Promise<unknown>, target = shared): Promise<T[]> {
     const gate = new pg.Client({ connectionString: urlFor(name) });
     await gate.connect();
     try {
       const key = "hashtextextended($1::text,4104)";
-      await gate.query(`SELECT pg_advisory_lock(${key})`, [shared]);
+      await gate.query(`SELECT pg_advisory_lock(${key})`, [target]);
       const running: Array<Promise<T>> = [];
       for (const [i, start] of calls.entries()) {
         const run = start();
@@ -439,7 +448,7 @@ export async function paidChangeWorld() {
         }
       }
       await between?.();
-      await gate.query(`SELECT pg_advisory_unlock(${key})`, [shared]);
+      await gate.query(`SELECT pg_advisory_unlock(${key})`, [target]);
       return await Promise.all(running);
     } finally { await gate.end(); }
   }
@@ -530,15 +539,23 @@ export async function paidChangeWorld() {
     writeFileSync(`${dir}/${label}.json`, JSON.stringify(data, null, 2) + "\n");
   }
 
-  return { id, trip: shared, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
+  /** Another session on this world's own database. Whoever opens it ends it. */
+  const session = async () => { const c = new pg.Client({ connectionString: urlFor(name) }); await c.connect(); return c; };
+
+  return { id, trip: shared, newTrip, session, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
     distort: (f: typeof distorted) => { distorted = f; },
-    /** The next `method` leaves the worker but reaches the processor only after `release()`. `arrived` says it has left. */
+    /**
+     * The next `method` leaves the worker but reaches the processor only after `release()`. `arrived` says it has left.
+     * `release` may also end the worker: before the request reached the processor, or after it took effect. `cancel`
+     * gives up waiting for a request that never came.
+     */
     stall(method: string) {
-      let arrived!: () => void, release!: () => void;
+      let arrived!: () => void, release!: (how?: Release) => void;
       const left = new Promise<void>((r) => { arrived = r; });
-      stalled = { method, arrived, released: new Promise<void>((r) => { release = r; }) };
-      return { arrived: left, release };
+      const mine = { method, arrived, released: new Promise<Release>((r) => { release = (how = "answer") => r(how); }) };
+      stalled = mine;
+      return { arrived: left, release, cancel: () => { if (stalled === mine) stalled = null; } };
     },
     loseReply: (method: string, when: "before" | "after") => { lost = { method, when }; },
     async close() {
