@@ -177,6 +177,9 @@ describe("v2 migration checks on the service client", () => {
     ['4377', ['rpc/memory_public_feed_scoped']],
     ['4378', ['rpc/account_deletion_terminal_ready','rpc/erase_account_post','rpc/erase_account_post_comments','rpc/prepare_account_auth_deletion']],
     ['4379', ['rpc/accept_generated_visual']],
+    ['4386', ['rpc/rab_payout_balance','rpc/rab_payout_credits',
+      'rent_buddy_monthly_payouts?select=gross_minor', 'rent_buddy_monthly_payouts?select=adjustment_minor',
+      'rent_buddy_monthly_payouts?select=minimum_minor', 'rent_buddy_monthly_payouts?select=resolution']],
   ];
   for (const [prefix, paths] of reviewedRequests) {
     it(`checks the ${prefix} dependency before sending integrated requests`, async () => {
