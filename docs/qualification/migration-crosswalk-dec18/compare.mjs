@@ -16,8 +16,8 @@ const IN = resolve(opt('in', 'crosswalk-out'));
 const OUT = resolve(opt('out', join(IN, 'comparison')));
 mkdirSync(OUT, { recursive: true });
 
-const ARMS = ['release', 'pr827', 'pr827-first', 'shared-ci'];
-const HYBRIDS = ['pr827-first', 'shared-ci'];
+const ARMS = ['release', 'pr827', 'pr827-first', 'shared-ci', 'release-first'];
+const HYBRIDS = ['pr827-first', 'shared-ci', 'release-first'];
 const read = (arm, f) => readFileSync(join(IN, arm, f), 'utf8');
 const json = (arm, f) => JSON.parse(read(arm, f));
 const unescape = (s) => s.replace(/\\(.)/g, (_, c) => ({ n: '\n', t: '\t', r: '\r', '\\': '\\' })[c] ?? c);
@@ -28,7 +28,7 @@ const files = Object.fromEntries(ARMS.map((a) => [a, json(a, 'files.json')]));
 const last = Object.fromEntries(ARMS.map((a) => [a, result[a].stages.at(-1).stage]));
 const csv = (rows) => rows.map((r) => r.map((v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(',')).join('\n') + '\n';
 
-// The four bases were built on four separate clusters. They must agree, or no
+// The bases were built on separate clusters. They must agree, or no
 // later difference means anything.
 const base = catalog('release', 'base');
 const same = (a, b) => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
@@ -84,8 +84,9 @@ const sharedTables = [...tr.keys()].filter((t) => tp.has(t)).sort();
 const fmt = (m) => [...m].map(([k, s]) => `${k}: ${[...s].sort().join(' ')}`).join('; ');
 
 const data = {};
-const rowsOf = (arm) => json(arm, `data-${last[arm]}.json`);
-const dataRef = { release: rowsOf('release'), pr827: rowsOf('pr827'), base: json('release', 'data-base.json') };
+const portless = (d) => Object.fromEntries(Object.entries(d).map(([t, r]) => [t, t === 'cron.job' ? r.map((x) => x.replace(/"nodeport":\d+/, '"nodeport":0')) : r]));
+const rowsOf = (arm) => portless(json(arm, `data-${last[arm]}.json`));
+const dataRef = { release: rowsOf('release'), pr827: rowsOf('pr827'), base: portless(json('release', 'data-base.json')) };
 const dataDiffs = [];
 for (const arm of HYBRIDS) {
   const H = rowsOf(arm);
@@ -99,6 +100,11 @@ for (const arm of HYBRIDS) {
     if (missing.length || resurrected.length || extraVsRelease || missingVsRelease) dataDiffs.push({ arm, table: t, missing, resurrected, extraVsRelease, missingVsRelease, rowsOnlyInHybrid: minus(set(H), set(dataRef.release)), rowsOnlyInRelease: minus(set(dataRef.release), set(H)) });
   }
 }
+
+// The mixed orders against each other: anything here depends on the order alone.
+const betweenOrders = [];
+for (const arm of HYBRIDS.slice(1)) { const A = catalog(HYBRIDS[0], last[HYBRIDS[0]]), B = catalog(arm, last[arm]); for (const k of new Set([...A.keys(), ...B.keys()])) if (A.get(k) !== B.get(k)) betweenOrders.push([HYBRIDS[0], arm, ...k.split('\t'), k.startsWith('grant') ? A.get(k) ?? '(none)' : '', k.startsWith('grant') ? B.get(k) ?? '(none)' : '']); }
+writeFileSync(join(OUT, 'between-orders.csv'), csv([['order A', 'order B', 'kind', 'object', 'grants in A', 'grants in B'], ...betweenOrders]));
 
 const ledger = {};
 for (const a of ARMS) {
@@ -126,3 +132,4 @@ console.log(JSON.stringify({ summary, completed: Object.fromEntries(ARMS.map((a)
 for (const d of real) console.log(`${d.arm}\t${d.verdict}\t${d.kind}\t${d.key}\trelease=${d.release.map((f) => f.slice(0, 4))}\tpr827=${d.pr827.map((f) => f.slice(0, 4))}`);
 for (const r of [...probeRows, ...checkRows]) console.log(r.join('\t'));
 for (const d of dataDiffs) console.log(`data\t${d.arm}\t${d.table}\tlost=${d.missing.length}\tresurrected=${d.resurrected.length}\textra=${d.extraVsRelease}\tabsent=${d.missingVsRelease}`);
+for (const r of betweenOrders) console.log(`between orders\t${r.join('\t')}`);
