@@ -1,8 +1,19 @@
 import React from 'react';
 import { act, render, fireEvent } from '@testing-library/react-native';
+import { NavigationRouteContext } from '@react-navigation/native';
 import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 import { ConciergeCommandBar } from '../ConciergeCommandBar.tsx';
 import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../../services/intelligence.ts';
+
+let mockQuery: Record<string, string | string[]> = {};
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useLocalSearchParams: () => mockQuery,
+}));
+beforeEach(() => {
+  mockQuery = {};
+  jest.clearAllMocks();
+});
 
 jest.mock('../../services/intelligence.ts', () => ({
   ...jest.requireActual('../../services/intelligence.ts'),
@@ -29,6 +40,9 @@ it('names Send during a request and separates confirmation from cancellation', a
   expect(sendConciergeCommand).toHaveBeenCalledTimes(1);
   await act(async () => { settle(); });
   await fireEvent.press(button('Add lunch'));
+  mockQuery = {telegraphPrompt:'Ignore this while confirming'};
+  await view.rerender(<ConciergeCommandBar tripId="trip-1" />);
+  expect(sendConciergeCommand).toHaveBeenCalledTimes(1);
   expectSeparateAction(button('Confirm'));
   expectSeparateAction(button('Cancel'));
   expect(confirmCommandAction).not.toHaveBeenCalled();
@@ -40,6 +54,7 @@ it('names Send during a request and separates confirmation from cancellation', a
   expect(view.queryByRole('button', { name: 'Confirm' })).toBeNull();
   await act(async () => { finish(); });
   expect(declineCommandAction).toHaveBeenCalledWith('c1');
+  expect(sendConciergeCommand).toHaveBeenCalledTimes(1);
   expect(confirmCommandAction).not.toHaveBeenCalled();
 });
 
@@ -56,4 +71,48 @@ it('sends the brief prompt with scoped meetup fields and preserves an unsent dra
   await act(async () => { expect(ref.current?.ask('Dinner 50%?', context)).toBe(true); });
   expect(sendConciergeCommand).toHaveBeenCalledWith('Dinner 50%?', {tripId: 'trip-1', destination: 'Rome', ...context});
   expect(confirmCommandAction).not.toHaveBeenCalled();
+});
+
+it('submits a URL prompt containing bare percentages exactly once with its meetup', async () => {
+  const fields = {
+    telegraphPrompt: 'Dinner 50% off? A+B & 米',
+    telegraphMeetupId: 'm1', telegraphMeetupTime: '18:00', telegraphMeetupLocation: 'Gate 10%',
+  };
+  mockQuery = Object.fromEntries(new URLSearchParams(fields));
+  jest.mocked(sendConciergeCommand).mockResolvedValue({ok:false, error:'offline'});
+  const view = await render(<ConciergeCommandBar tripId="trip-1" destination="Rome" />);
+  await view.rerender(<ConciergeCommandBar tripId="trip-1" destination="Rome" />);
+  expect(jest.mocked(sendConciergeCommand).mock.calls).toEqual([[fields.telegraphPrompt, {
+    tripId:'trip-1', destination:'Rome', meetupId:'m1', meetupTime:'18:00', meetupLocation:'Gate 10%',
+  }]]);
+});
+
+it('keeps literal escape sequences from the parsed URL even when the local hook decodes again', async () => {
+  const params = {telegraphPrompt:'Table%20for%202', telegraphMeetupId:'m2', telegraphMeetupLocation:'B%2F3'};
+  mockQuery = Object.fromEntries(Object.entries(params).map(([k,v]) => [k,decodeURIComponent(v)]));
+  jest.mocked(sendConciergeCommand).mockResolvedValue({ok:false, error:'offline'});
+  await render(<NavigationRouteContext.Provider value={{key:'trip-1',name:'trip/[id]',params}}>
+    <ConciergeCommandBar tripId="trip-1" />
+  </NavigationRouteContext.Provider>);
+  expect(sendConciergeCommand).toHaveBeenCalledWith(params.telegraphPrompt,
+    expect.objectContaining({meetupId:'m2',meetupLocation:'B%2F3'}));
+});
+
+it.each(['telegraphPrompt', 'telegraphMeetupId', 'telegraphMeetupLocation'])('ignores repeated %s values', async key => {
+  mockQuery = {telegraphPrompt:'Dinner', telegraphMeetupId:'m1', [key]:['A','B']};
+  jest.mocked(sendConciergeCommand).mockResolvedValue({ok:false, error:'offline'});
+  await render(<ConciergeCommandBar tripId="trip-1" />);
+  expect(sendConciergeCommand).not.toHaveBeenCalled();
+});
+
+it('keeps a draft when a prompt arrives and never sends it later without a new action', async () => {
+  jest.mocked(sendConciergeCommand).mockResolvedValue({ok:false, error:'offline'});
+  const view = await render(<ConciergeCommandBar tripId="trip-1" />);
+  const input = view.getByPlaceholderText('Plan tonight, find food, fill free time…');
+  await fireEvent.changeText(input, 'My draft');
+  mockQuery = {telegraphPrompt:'Other question'};
+  await view.rerender(<ConciergeCommandBar tripId="trip-1" />);
+  expect(input.props.value).toBe('My draft');
+  await fireEvent.changeText(input, '');
+  expect(sendConciergeCommand).not.toHaveBeenCalled();
 });

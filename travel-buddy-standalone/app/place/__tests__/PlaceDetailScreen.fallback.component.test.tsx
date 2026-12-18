@@ -13,6 +13,7 @@
  */
 
 import React from 'react';
+import { NavigationRouteContext } from '@react-navigation/native';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { loadSavedPlaces } from '../../../src/services/savedPlaces.ts';
 jest.mock('../../../src/services/savedPlaces.ts', () => ({
@@ -30,7 +31,7 @@ import { getPlaceLiveStatus } from '../../../src/services/discovery.ts';
 const mockGetCanonicalPlace = jest.fn<Promise<CanonicalPlace | null>, [string]>();
 // The route params the screen receives; the discovery-fallback case swaps them.
 let mockViewer = 'user-test-1';
-let mockParams: Record<string, string> = { id: 'place-uuid-1' };
+let mockParams: Record<string, string | string[]> = { id: 'place-uuid-1' };
 const mockGetPlaceLiving    = jest.fn<Promise<PlaceLivingResponse | null>, [string]>();
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
@@ -336,6 +337,61 @@ describe('PlaceDetailScreen — discovery-place fallback (lead ruling D-67)', ()
     distanceKm: null, lat: 9.8063, lng: 123.3739, tags: [], address: null, website: null, phone: null,
     openingHours: null, rating: null, isOpenNow: null,
   };
+
+  beforeEach(() => {
+    mockGetCanonicalPlace.mockResolvedValue(null);
+    mockGetPlaceLiving.mockResolvedValue(null);
+    jest.mocked(getPlaceLiveStatus).mockClear();
+    jest.mocked(checkSaved).mockClear();
+  });
+
+  it.each(['parsed', 'legacy'])('preserves a bare percent sign in a %s map preview', async kind => {
+    const name = '100% vegan + 米';
+    const json = JSON.stringify({...discoveryPlace, name, description:'Dinner 50% off'});
+    const query = 'placeJson=' + encodeURIComponent(json);
+    mockParams = {id:discoveryPlace.id, placeJson:kind === 'parsed'
+      ? new URLSearchParams(query).get('placeJson')! : encodeURIComponent(json)};
+    const view = await render(<PlaceDetailScreen />);
+    expect(await view.findByText('Dinner 50% off')).toBeTruthy();
+    expect(getPlaceLiveStatus).toHaveBeenCalledWith(name,{lat:discoveryPlace.lat,lng:discoveryPlace.lng});
+  });
+
+  it('preserves literal escape text from Map when the local hook decodes it again', async () => {
+    const params = {id:discoveryPlace.id,placeJson:JSON.stringify({...discoveryPlace,description:'Gate%20A'})};
+    mockParams = {...params,placeJson:decodeURIComponent(params.placeJson)};
+    const view = await render(<NavigationRouteContext.Provider value={{key:'p1',name:'place/[id]',params}}>
+      <PlaceDetailScreen />
+    </NavigationRouteContext.Provider>);
+    expect(await view.findByText('Gate%20A')).toBeTruthy();
+  });
+
+  it.each(['repeated','mismatched','malformed','missing tags','invalid latitude','wrong canonical ID'])(
+    'withholds a %s map preview from display, live status and saves', async kind => {
+      const p: Record<string,unknown> = {...discoveryPlace};
+      if (kind === 'missing tags') delete p.tags;
+      if (kind === 'invalid latitude') p.lat = 'north';
+      if (kind === 'wrong canonical ID') p.canonicalPlaceId = 'another';
+      const json = JSON.stringify(p);
+      mockParams = {id:kind === 'mismatched' ? 'other' : discoveryPlace.id,
+        placeJson:kind === 'repeated' ? [json,json] : kind === 'malformed' ? '%broken' : json};
+      const view = await render(<PlaceDetailScreen />);
+      expect(await view.findByText('Place not available')).toBeTruthy();
+      expect(getPlaceLiveStatus).not.toHaveBeenCalled();
+      expect(checkSaved).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refreshes live status when Map corrects a name without changing the canonical ID', async () => {
+    const id = 'bbbbaaaa-1111-4444-8111-111111111111';
+    const preview = (name:string) => ({id, placeJson:JSON.stringify({...discoveryPlace,canonicalPlaceId:id,name})});
+    mockParams = preview('Old kiosk');
+    const view = await render(<PlaceDetailScreen />);
+    await waitFor(() => expect(getPlaceLiveStatus).toHaveBeenCalledWith('Old kiosk',expect.anything()));
+    mockParams = preview('New kiosk 100%');
+    await view.rerender(<PlaceDetailScreen />);
+    await waitFor(() => expect(getPlaceLiveStatus).toHaveBeenCalledWith('New kiosk 100%',expect.anything()));
+    expect(getPlaceLiveStatus).toHaveBeenCalledTimes(2);
+  });
 
   it('looks the place up live with its own coordinates', async () => {
     mockParams = { id: 'osm/node/1', placeJson: encodeURIComponent(JSON.stringify(discoveryPlace)) };

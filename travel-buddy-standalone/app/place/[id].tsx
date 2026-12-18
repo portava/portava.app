@@ -21,7 +21,8 @@ import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { loadSavedPlaces } from '../../src/services/savedPlaces.ts';
 import { savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
-import { firstParam } from '../../src/lib/routeParams.ts';
+import { NavigationRouteContext } from '@react-navigation/native';
+import { firstParam, singleQueryText } from '../../src/lib/routeParams.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Flag, MapPin, Globe, Phone, Tag, Bookmark, Navigation, Clock, Star, ListPlus, Bell } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, dot } from '../../src/theme/tokens';
@@ -74,12 +75,24 @@ function buildMapEntity(place: CanonicalPlace): MapEntity {
   };
 }
 
-/** Parse placeJson query param into a DiscoveryPlace, or return null. */
-function parsePlaceJson(raw: string | string[] | undefined): DiscoveryPlace | null {
-  const str = Array.isArray(raw) ? raw[0] : raw;
-  if (!str) return null;
+// Map sends either its public canonical ID or the discovery row ID. A link
+// cannot supply a different row for live lookups, saves or trip additions.
+function parsePlaceJson(id: string | null, raw: string | null | undefined): DiscoveryPlace | null {
+  if (!id || !raw) return null;
   try {
-    return JSON.parse(decodeURIComponent(str)) as DiscoveryPlace;
+    // Older links can still carry the entire encoded JSON object. Never
+    // decode the contents of already parsed query text.
+    const json = raw.trimStart().startsWith('{') ? raw : decodeURIComponent(raw);
+    const p: Partial<DiscoveryPlace> | null = JSON.parse(json);
+    if (!p || typeof p.id !== 'string' || !p.id.trim() || (p.canonicalPlaceId ?? p.id) !== id
+      || typeof p.name !== 'string' || !p.name.trim() || typeof p.category !== 'string'
+      || !Array.isArray(p.tags) || !p.tags.every(tag => typeof tag === 'string')) return null;
+    if ([p.type, p.address, p.description, p.openingHours, p.website, p.phone]
+      .some(v => v != null && typeof v !== 'string')) return null;
+    if ((p.lat != null && (!Number.isFinite(p.lat) || Math.abs(p.lat) > 90))
+      || (p.lng != null && (!Number.isFinite(p.lng) || Math.abs(p.lng) > 180))
+      || (p.rating != null && !Number.isFinite(p.rating))) return null;
+    return p as DiscoveryPlace;
   } catch {
     return null;
   }
@@ -112,7 +125,7 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
       .then((ls) => { if (!cancelled) setLiveStatus(ls); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place.id, place.lat, place.lng, savedPreview]);
+  }, [place.id, place.name, place.lat, place.lng, savedPreview]);
 
   const liveOpenNow: boolean | null =
     liveStatus?.available && typeof liveStatus.openNow === 'boolean'
@@ -363,7 +376,10 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
   const [reportOpen, setReportOpen] = useState(false);
 
   // Parse discovery-place fallback from URL param (set by map/index.tsx placeEntities).
-  const discoveryPlace = parsePlaceJson(params.placeJson);
+  const route = React.useContext(NavigationRouteContext)?.params;
+  const discoveryPlace = React.useMemo(() => parsePlaceJson(
+    typeof params.id === 'string' ? id : null, singleQueryText(route, 'placeJson', params.placeJson),
+  ), [route, id, params.id, params.placeJson]);
 
   useFocusEffect(useCallback(() => {
     // When external_places_enabled flag is off, skip the canonical fetch entirely
