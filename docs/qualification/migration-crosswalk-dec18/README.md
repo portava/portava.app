@@ -294,6 +294,14 @@ Release commit `787eb26f5` carries the original serve time through all three sha
 
 From `artifacts/api-server`, set `LOCAL_DB_URL` to a disposable database copy and run `node --import tsx/esm --test src/test/db/proposals/discoveryReportSources.test.ts`. On December 18 both tests passed on each of the release, merged and shared-ci-g copies through 4387. They checked both reports as the service role, seeded fresh and expired records, paused cleanup, and exercised a partial install. The release test applied byte-identical SQL from `6417cb3cc` within a transaction that rolled back. No grants or migration receipts changed on a shared target. The filtered reads do not resolve D1. The older release still has unclocked historical rows, and the raw grants in the merged order still fail the privilege checks.
 
+### Trail audit and trend access
+
+Commit `59b39c6f3` uses the authenticated administrator's Trail assignment on mixed installations. The database filters the audit before returning up to 200 rows. The trend route checks the assignment again after collecting its results. Neither route returns stored review evidence or caller-supplied replay keys.
+
+The legacy administrator path requires both procedures to be absent from PostgREST, the original 3486 checksum and no 4048, 4053 or 4066 receipts. It labels events as recorded and omits the original detail. Missing or ambiguous evidence returns unavailable. The replay runner clears synthetic receipts before the general suites, so a release copy without a receipt should refuse that path.
+
+On December 18, all 12 tests in `trailsModeration.db.test.ts` passed on each disposable PostgreSQL 16.15 copy of release, shared-ci-g and merged through 4387. The HTTP test checked a real 3486 receipt on release, simulated missing API functions, and exercised assignment expiry, a held event, release of the hold, a different administrator and a place sharing the Trail's identifier on the mixed copies. The merged copy still has the conflicting raw grant. These results verify the server behavior only. D1 and the separate creator-rate work remain open.
+
 | Proposal | What it does | Tested result |
 | --- | --- | --- |
 | [A](proposals/a-keep-pr827-boundaries.sql) | Removes the four privileges again, for a database where 4383 already ran. Changes nothing on a release-only database, and refuses where PR 827 is only partly applied | On `shared-ci` exactly the four privileges change, and release's admin console can no longer read Trail audit history |
