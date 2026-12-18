@@ -1,0 +1,32 @@
+{
+  "testPatterns": [
+    "(^|/)__(tests|mocks|fixtures|snapshots)__/",
+    "\\.(test|spec|stories|story)\\.[jt]sx?$",
+    "\\.webrender\\.",
+    "(^|/)src/(test|scripts|tasks)/",
+    "(^|/)jest[.-]",
+    "\\.d\\.ts$"
+  ],
+  "webSiblingPattern": "\\.web\\.tsx?$",
+  "excluded": [
+    { "reason": "RAB and Buddy workflows", "pattern": "(^|/)\\(rent-a-buddy\\)/|(^|/)\\(tabs\\)/rab\\.tsx$|/rent-?a?-?buddy/|/rentabuddy/|/rentBuddy/|/BuddyCard\\.tsx$|/CompassBuddyRow\\.tsx$|/LayoverBuddyAbortToggle\\.tsx$" },
+    { "reason": "Payments, checkout, money movement", "pattern": "/profile/earnings\\.tsx$|/TrailFarePayments\\.tsx$|[Cc]heckout|[Pp]ayout|[Rr]efund" },
+    { "reason": "Tab layout (owned by the navigation work)", "pattern": "^app/\\(tabs\\)/_layout\\.tsx$" }
+  ],
+  "areas": [
+    { "name": "App-wide", "routes": ["^app/_layout\\.tsx$", "^app/\\(tabs\\)/_layout\\.tsx$"] },
+    { "name": "Pulse", "routes": ["^app/\\(tabs\\)/(index|wall)\\.tsx$", "^app/create\\.tsx$", "^app/post/", "^app/postcard/", "^app/hashtag/", "^app/trending\\.tsx$", "^app/pending-posts\\.tsx$", "^app/stories\\.tsx$", "^app/story-archive\\.tsx$", "^app/highlights/"] },
+    { "name": "Discovery", "routes": ["^app/\\(tabs\\)/discovery\\.tsx$", "^app/discover\\.tsx$", "^app/search\\.tsx$", "^app/place/", "^app/destinations?/", "^app/gems/", "^app/explore-portava\\.tsx$", "^app/featured\\.tsx$", "^app/saved", "^app/review/"] },
+    { "name": "Roam", "routes": ["^app/\\(tabs\\)/media\\.tsx$", "^app/roam/", "^app/media(-[a-z]+)?/", "^app/meetups?/"] },
+    { "name": "Trips", "routes": ["^app/\\(tabs\\)/trips\\.tsx$", "^app/trip/", "^app/plan/"] },
+    { "name": "Events", "routes": ["^app/\\(tabs\\)/events\\.tsx$", "^app/events?/"] },
+    { "name": "Passport", "routes": ["^app/\\(tabs\\)/passport\\.tsx$", "^app/passport/", "^app/stamps?(/|\\.tsx$)", "^app/stamp-collections\\.tsx$", "^app/u/", "^app/profile/\\[handle\\]\\.tsx$", "^app/follow", "^app/mutual-connections/"] },
+    { "name": "Memory", "routes": ["^app/memory/", "^app/compass-memor(y|ies)\\.tsx$", "^app/recaps/", "^app/shared-moments/"] },
+    { "name": "Telegraph", "routes": ["^app/\\(tabs\\)/messages\\.tsx$", "^app/messages/", "^app/telegraph/"] },
+    { "name": "Account recovery", "routes": ["^app/\\(auth\\)/", "^app/appeals\\.tsx$", "^app/profile/change-password\\.tsx$"] },
+    { "name": "Settings", "routes": ["^app/settings/", "^app/profile/edit/", "^app/profile/(age-policy|verification|analytics|travel-history)\\.tsx$", "^app/(blocked|muted|restricted)-users\\.tsx$", "^app/compass-(settings|preferences)\\.tsx$", "^app/circle-context-settings\\.tsx$", "^app/close-friends\\.tsx$", "^app/notifications\\.tsx$", "^app/safety-(number|history)\\.tsx$"] }
+  ],
+  "minTouch": 44,
+  "minTouchSource": "src/components/ui/PortavaSheet.tsx MIN_TOUCH_TARGET and src/components/PostActionRow.tsx POST_ACTION_MIN_TOUCH",
+  "maxCallerDepth": 4
+}

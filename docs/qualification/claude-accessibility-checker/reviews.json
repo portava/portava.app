@@ -1,0 +1,2582 @@
+{
+ "note": "Verdicts from reading the source (Claude, with a second Claude reader). Quotes are exact source text with white space collapsed; \"nth\" picks one of several identical matches. The checker re-tests every entry.",
+ "revision": "216ba2797bc2e97f051ad1c509e95a6fc4f99c12",
+ "findings": [
+  {
+   "id": "A11Y-01",
+   "rank": 1,
+   "severity": "high",
+   "verdict": "confirmed",
+   "title": "Event RSVP choices cannot be reached",
+   "action": "Open an event and press RSVP. Choose Going or Maybe, or remove an RSVP. Or press RSVP on a card in the events list.",
+   "impact": "On iPhone a VoiceOver user cannot pick a reply here, and no other way to change or remove an RSVP was found. The map's Join button can still set \"Going\".",
+   "expected": "Each reply is its own button, and the menu has a named way to close.",
+   "observed": "The menu is drawn inside a full-screen Pressable that closes it. VoiceOver reads that layer as one item. The list card nests its RSVP button the same way.",
+   "targets": [
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "style={styles.rsvpMenuOverlay}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/EventDiscoveryCard.tsx",
+     "quote": "style={styles.card}",
+     "rule": "swallows-controls"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={() => handleRsvpWithMenu(o.key)}",
+     "says": "is the only caller of the function that sets a reply from this menu."
+    }
+   ],
+   "repair": "Event screen: make the overlay a View with accessibilityViewIsModal. Put a sibling Pressable behind the menu, labelled \"Close RSVP menu\" (the PortavaSheet pattern). Card: add accessible={false} to the outer Pressable and give the title its own onPress and button role.",
+   "regressionTest": "Open the menu with a current RSVP, then run the grouping test on every reply and on Remove RSVP. Repeat for the card's RSVP button.",
+   "reader": "Upheld. Wording narrowed: the map has another way to join."
+  },
+  {
+   "id": "A11Y-02",
+   "rank": 2,
+   "severity": "high",
+   "verdict": "confirmed",
+   "title": "Voice messages and shared cards are sealed inside the message bubble",
+   "action": "In a conversation, play a voice message, acknowledge an announcement, answer a meetup card or use a button on a shared card.",
+   "impact": "On iPhone these buttons cannot be focused, so a voice message cannot be played the normal way. A meetup can still be answered on its own screen.",
+   "expected": "Play, position, speed, Acknowledge, RSVP and card buttons are separate stops.",
+   "observed": "Each message type sits in a Pressable that only handles a long press. It is accessible by default and groups everything inside.",
+   "targets": [
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onLongPress={onLongPress}",
+     "rule": "swallows-controls",
+     "nth": 4,
+     "note": "voice, announcements and other typed messages"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onLongPress={onLongPress}",
+     "rule": "swallows-controls",
+     "nth": 3,
+     "note": "meetup card"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "style={[mc.card, mine && mc.cardMine, isConfirmed && mc.cardConfirmed]}",
+     "rule": "swallows-controls",
+     "note": "the meetup card's own wrapper; opens the meetup"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onLongPress={onLongPress}",
+     "rule": "swallows-controls",
+     "nth": 2,
+     "note": "linked media"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onLongPress={onLongPress}",
+     "rule": "swallows-controls",
+     "nth": 5,
+     "note": "shared objects"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onLongPress={onLongPress}",
+     "rule": "swallows-controls",
+     "nth": 6,
+     "note": "place cards"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onLongPress={onLongPress}",
+     "rule": "swallows-controls",
+     "nth": 7,
+     "note": "post cards"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onLongPress={onLongPress}",
+     "rule": "swallows-controls",
+     "nth": 10,
+     "note": "recommendation cards, which only the server can create"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "style={[ styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther, !groupEnd && (mine ? styles.bubbleMineMid : styles.bubbleOt",
+     "rule": "swallows-controls",
+     "note": "plain text; matters only for links, Show original and Retry translation"
+    },
+    {
+     "file": "src/components/GroupChatScreen.tsx",
+     "quote": "onLongPress={onLongPress}",
+     "rule": "swallows-controls",
+     "nth": 2,
+     "note": "plain text; same"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/features/telegraph/voice/VoiceMessagePlayer.tsx",
+     "quote": "accessibilityActions={[",
+     "says": "shows that the player itself is well built. Its tests draw it without the bubble."
+    }
+   ],
+   "repair": "Add accessible={false} to these wrappers. The meetup card's own wrapper also opens the meetup, so give its title that onPress and the button role. Add a \"Message actions\" button, because the long-press menu may no longer be reachable.",
+   "regressionTest": "Draw the whole message bubble, not the bare player, for a voice message, an announcement, a meetup and each card. Run the grouping test on every button.",
+   "reader": "Upheld. The two plain-text places matter less, and the recommendation card depends on the server."
+  },
+  {
+   "id": "A11Y-03",
+   "rank": 3,
+   "severity": "high",
+   "verdict": "confirmed",
+   "title": "Report, Block, Mute and Restrict menus cannot be used",
+   "action": "Open another person's profile, or a member's menu in Circle or a trip crew. Choose Report or Block.",
+   "impact": "On iPhone none of the choices can be focused, and no other way to Restrict was found. Report and Block also exist in chat settings, but that button has no name either.",
+   "expected": "A named \"More options\" button opens a menu of separate buttons.",
+   "observed": "The choices are inside the tap-to-close layer, and the follow-up sheets group them twice. Three menu buttons are bare icons, which affects Android too. The crew card is marked accessible as a whole, which hides its menu button.",
+   "targets": [
+    {
+     "file": "app/u/[username].tsx",
+     "quote": "style={st.menuOverlay}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => setMoreMenuOpen(false)}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => setReportPickerOpen(false)}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/UserOverflowMenu.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/UserOverflowMenu.tsx",
+     "quote": "style={styles.menu}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/BlockUserConfirmSheet.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/BlockUserConfirmSheet.tsx",
+     "quote": "style={styles.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/ReportUserSheet.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/ReportUserSheet.tsx",
+     "quote": "style={styles.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/MuteUserSheet.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/MuteUserSheet.tsx",
+     "quote": "style={styles.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/RestrictUserSheet.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/interaction/RestrictUserSheet.tsx",
+     "quote": "style={styles.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/features/trips/crew/CrewMemberCard.tsx",
+     "quote": "style={s.card}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "app/u/[username].tsx",
+     "quote": "onPress={() => setOpen(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/interaction/UserOverflowMenu.tsx",
+     "quote": "onPress={() => setMenuOpen(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onPress={() => setShowSafetySheet(true)}",
+     "rule": "unnamed"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "app/u/[username].tsx",
+     "quote": "onPress={handleBlock}",
+     "says": "is one of the nested choices."
+    }
+   ],
+   "repair": "Use a sibling backdrop, as PortavaSheet does, in the menu and in all four sheets. Label the three buttons \"More options\" (chat: \"Chat settings\"). On the crew card, remove accessible from the outer View and put it, with the label, on a View around the name only.",
+   "regressionTest": "Find each button by name, open its menu and run the grouping test on every choice, then on Cancel and Confirm in each sheet.",
+   "reader": "Upheld. The sheets open only from the member menu, so repair that menu in the same change."
+  },
+  {
+   "id": "A11Y-04",
+   "rank": 4,
+   "severity": "high",
+   "verdict": "confirmed",
+   "title": "Sheets whose options sit inside the tap-to-close layer",
+   "action": "Open one of these sheets and pick an option: location prompt, quiet hours, location sharing, memory visibility, availability, plan item, or the message plus menu.",
+   "impact": "On iPhone the options cannot be focused. Quiet hours, the location sharing options and the trip assistant's Confirm have no other route that was found.",
+   "expected": "Each option is its own stop, and there is a named way to close.",
+   "observed": "The sheet is drawn inside the Pressable that closes it. Several sheets add a second Pressable with an empty handler, which groups the content again.",
+   "targets": [
+    {
+     "file": "src/components/LocationPermissionPrompt.tsx",
+     "quote": "style={s.overlay}",
+     "rule": "swallows-controls",
+     "note": "app-wide location prompt"
+    },
+    {
+     "file": "src/components/LocationPermissionPrompt.tsx",
+     "quote": "style={s.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "app/profile/edit/notifications.tsx",
+     "quote": "style={pk.overlay}",
+     "rule": "swallows-controls",
+     "note": "quiet hours"
+    },
+    {
+     "file": "app/profile/edit/notifications.tsx",
+     "quote": "style={pk.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "app/profile/edit/location.tsx",
+     "quote": "style={sx.sheetOverlay}",
+     "rule": "swallows-controls",
+     "note": "location sharing options"
+    },
+    {
+     "file": "app/profile/edit/location.tsx",
+     "quote": "style={sx.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/ConciergeCommandBar.tsx",
+     "quote": "style={cs.overlay}",
+     "rule": "swallows-controls",
+     "note": "confirm a trip change"
+    },
+    {
+     "file": "src/components/MemoriesTab.tsx",
+     "quote": "style={mc.overlay}",
+     "rule": "swallows-controls",
+     "note": "memory visibility"
+    },
+    {
+     "file": "src/components/stamps/StampDetailModal.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls",
+     "note": "stamp visibility and Share"
+    },
+    {
+     "file": "src/components/stamps/StampDetailModal.tsx",
+     "quote": "style={styles.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "app/stamps.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls",
+     "note": "stamp visibility"
+    },
+    {
+     "file": "app/stamps.tsx",
+     "quote": "style={styles.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/itinerary/TimelineView.tsx",
+     "quote": "style={ic.menuOverlay}",
+     "rule": "swallows-controls",
+     "note": "plan item menu"
+    },
+    {
+     "file": "src/components/AvailabilityGrid.tsx",
+     "quote": "style={ds.overlay}",
+     "rule": "swallows-controls",
+     "note": "availability for a day"
+    },
+    {
+     "file": "src/components/AvailabilityGrid.tsx",
+     "quote": "style={ds.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/TripAvailabilitySection.tsx",
+     "quote": "style={ts.overlay}",
+     "rule": "swallows-controls",
+     "note": "trip availability"
+    },
+    {
+     "file": "src/components/TripAvailabilitySection.tsx",
+     "quote": "style={ts.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/ThreadPickerSheet.tsx",
+     "quote": "style={s.backdrop}",
+     "rule": "swallows-controls",
+     "note": "share to a chat"
+    },
+    {
+     "file": "src/components/ThreadPickerSheet.tsx",
+     "quote": "style={s.sheet}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/ProfilePreviewCard.tsx",
+     "quote": "style={s.backdrop}",
+     "rule": "swallows-controls",
+     "note": "profile preview"
+    },
+    {
+     "file": "src/components/ProfilePreviewCard.tsx",
+     "quote": "style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/TelegraphFeedbackMenu.tsx",
+     "quote": "style={s.overlay}",
+     "rule": "swallows-controls",
+     "note": "suggestion feedback"
+    },
+    {
+     "file": "src/components/compass/CompassFeedbackMenu.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls",
+     "note": "recommendation feedback"
+    },
+    {
+     "file": "src/features/telegraph/composer/ComposerPlusMenu.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls",
+     "note": "add to a message"
+    },
+    {
+     "file": "src/components/media/WatchRadialMenu.tsx",
+     "quote": "style={StyleSheet.absoluteFill}",
+     "rule": "swallows-controls",
+     "note": "video actions"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/ui/PortavaSheet.tsx",
+     "quote": "accessibilityLabel={closeAccessibilityLabel}",
+     "says": "is the shared sheet. It puts a labelled backdrop beside the content, not around it."
+    }
+   ],
+   "repair": "Move each to PortavaSheet, or put the backdrop beside the content. Adding accessible={false} to both layers also works, but then add a named Close button in ComposerPlusMenu, MemoriesTab, the location sharing sheet and WatchRadialMenu, which have none. WatchRadialMenu opens only on a long press and closes itself after 4 seconds, so it also needs an ordinary button.",
+   "regressionTest": "One shared helper: open the sheet, run the grouping test on every option, and find one control named \"Close\" or \"Cancel\".",
+   "reader": "Upheld for these. Two read-only sheets and one list card were moved out of this finding."
+  },
+  {
+   "id": "A11Y-05",
+   "rank": 5,
+   "severity": "high",
+   "verdict": "confirmed",
+   "title": "Post screen: one keyboard-closing wrapper hides the post's own controls",
+   "action": "Open a post. Open its author, play its video, view its photo full screen or translate it. In the full-screen version opened from a feed, stamp or save it.",
+   "impact": "On iPhone none of these can be focused. The header menu and the comments still work.",
+   "expected": "Each control on the post is its own stop.",
+   "observed": "The whole post is inside a Pressable whose only job is to close the keyboard. It is accessible by default.",
+   "targets": [
+    {
+     "file": "app/post/[id].tsx",
+     "quote": "onPress={Keyboard.dismiss}",
+     "rule": "swallows-controls"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "app/post/[id].tsx",
+     "quote": "<PostDetailCard post={post} commentCount={commentCount} takeover={!!onClose}",
+     "says": "is the only thing inside the wrapper."
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "<Pressable onPress={() => Keyboard.dismiss()} accessible={false}>",
+     "says": "does the same job correctly in the comments on this screen."
+    },
+    {
+     "file": "src/components/PostTakeover.tsx",
+     "quote": "PostDetailContent key={",
+     "says": "draws the same content full screen, with Stamp, Comment, Share and Save."
+    }
+   ],
+   "repair": "Add accessible={false} to that wrapper.",
+   "regressionTest": "Draw the post with a video and an author, once as a screen and once with onClose set. Run the grouping test on every button.",
+   "reader": "Upheld. Wording corrected: the header menu is outside the wrapper, and Stamp and Save are buttons only in the full-screen version."
+  },
+  {
+   "id": "A11Y-06",
+   "rank": 6,
+   "severity": "high",
+   "verdict": "confirmed",
+   "title": "Send buttons have no name",
+   "action": "Type a message or a comment, then look for Send.",
+   "impact": "VoiceOver and TalkBack users reach an item with no name in direct messages, group chat, comments and the trip assistant.",
+   "expected": "\"Send message\" or \"Post comment\", button, dimmed while the field is empty.",
+   "observed": "The button holds only an icon or a spinner. It has no label and no role.",
+   "targets": [
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "onPress={handleSubmit}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "onPress={handleSubmit}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onPress={handleSend}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ConciergeCommandBar.tsx",
+     "quote": "onPress={() => submit(text)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/GroupChatScreen.tsx",
+     "quote": "onPress={handleSend}",
+     "rule": "unnamed"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/StoryViewer.tsx",
+     "quote": "accessibilityLabel=\"Send reply\"",
+     "says": "shows the same button done correctly."
+    }
+   ],
+   "repair": "Add accessibilityRole=\"button\", a label, and accessibilityState with busy.",
+   "regressionTest": "getByRole(\"button\", { name: \"Send message\" }) in each composer. Check that it is disabled while the field is empty and keeps its name while sending.",
+   "reader": "Upheld. Low impact in the trip assistant, where the keyboard's Send key does the same job."
+  },
+  {
+   "id": "A11Y-07",
+   "rank": 7,
+   "severity": "high",
+   "verdict": "confirmed",
+   "title": "Switches do not say what they control",
+   "action": "In Settings, chat settings, Safe Return, event options, a new post or crew Ghost Mode, move to a switch.",
+   "impact": "The user hears the state but not the subject, including for location sharing, privacy and safety contacts.",
+   "expected": "For example \"Ghost Mode, switch, off\".",
+   "observed": "The title is a separate Text. The Switch has no label and is not grouped with the title. Two meetup toggles are plain Pressables with no name, role or state.",
+   "targets": [
+    {
+     "file": "src/components/settings/SettingsUI.tsx",
+     "quote": "testID={switchTestID}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/layover/LayoverModeSheet.tsx",
+     "quote": "onValueChange={set}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/DiscoveryCategoryTab.tsx",
+     "quote": "onValueChange={(v) => onChange({ ...filters, openNow: v })}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/compass/CompassOnboardingCard.tsx",
+     "quote": "onValueChange={setVerifiedOnly}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/stamps/StampDetailModal.tsx",
+     "quote": "onValueChange={handleDisplayToggle}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/circle-context-settings.tsx",
+     "quote": "onValueChange={handlePauseToggle}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/safeReturn/SafeReturnSetupSheet.tsx",
+     "quote": "onValueChange={setLiveShareEnabled}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/safeReturn/SafeReturnSetupSheet.tsx",
+     "quote": "onValueChange={setNotifyHostEnabled}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/safeReturn/SafeReturnSetupSheet.tsx",
+     "quote": "onValueChange={setNotifyTripCrewEnabled}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/compass-preferences.tsx",
+     "quote": "onValueChange={onChange}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PulseCreate.tsx",
+     "quote": "onValueChange={setAddToPassport}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/EventComposerSheet.tsx",
+     "quote": "onValueChange={setVerifiedOnly}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/EventComposerSheet.tsx",
+     "quote": "onValueChange={setChatEnabled}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/EventComposerSheet.tsx",
+     "quote": "onValueChange={setWaitlistEnabled}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/events/create/index.tsx",
+     "quote": "onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/events/create/index.tsx",
+     "quote": "onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/events/create/index.tsx",
+     "quote": "onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/gems/submit.tsx",
+     "quote": "onValueChange={(v) => update('layoverSafe', v)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/meetup/[id].tsx",
+     "quote": "onValueChange={setEditAgeLimitEnabled}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ThreadSafetySheet.tsx",
+     "quote": "onValueChange={onToggleHideAi}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ThreadSafetySheet.tsx",
+     "quote": "onValueChange={handleToggleMute}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/profile/edit/location.tsx",
+     "quote": "onValueChange={handlePauseToggle}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/profile/edit/notifications.tsx",
+     "quote": "onValueChange={(v) => onChannelToggle('inAppEnabled', v)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/profile/edit/notifications.tsx",
+     "quote": "onValueChange={(v) => onChannelToggle('pushEnabled', v)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/profile/edit/notifications.tsx",
+     "quote": "onValueChange={(v) => onChannelToggle('digestEnabled', v)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/profile/edit/passports.tsx",
+     "quote": "onValueChange={(v) => setForm((s) => ({ ...s, isPrimary: v }))}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/stamp/[stampId].tsx",
+     "quote": "onValueChange={handleDisplayToggle}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/crew/LiveShareSheet.tsx",
+     "quote": "onValueChange={(v) => { setShareWithAll(v); setError(null); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/crew/CrewMapSection.tsx",
+     "quote": "onValueChange={toggleGhostMode}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/compass/TripHeartbeatCard.tsx",
+     "quote": "testID={`autopilot-switch-${key}`}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/trip/TripReservationsSection.tsx",
+     "quote": "onValueChange={setAddToPlan}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/GeofenceSettingsSheet.tsx",
+     "quote": "onValueChange={setHostEnabled}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/GeofenceSettingsSheet.tsx",
+     "quote": "onValueChange={setCheckInRequired}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/GeofenceSettingsSheet.tsx",
+     "quote": "onValueChange={setArrivalStatusVisible}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/GeofenceSettingsSheet.tsx",
+     "quote": "onValueChange={setNoShowAffectsReliability}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/sharedContent/TripSharedContentSection.tsx",
+     "quote": "testID=\"shared-note-private\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/sharedContent/TripSharedContentSection.tsx",
+     "quote": "testID=\"shared-doc-private\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MeetupCreationSheet.tsx",
+     "quote": "onPress={() => setAgeLimitEnabled((v) => !v)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MeetupCreationSheet.tsx",
+     "quote": "onPress={() => setProposeMode((v) => !v)}",
+     "rule": "unnamed"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/settings/SettingsUI.tsx",
+     "quote": "title={title} subtitle={subtitle} right={ <Switch",
+     "says": "is the shared ToggleRow. It gives the title only to the row, so one repair covers every Settings toggle built with it."
+    }
+   ],
+   "repair": "In ToggleRow pass accessibilityLabel={title} to the Switch. Label each direct Switch by hand. Where the title changes with the state (\"Pause sharing\" / \"Resume sharing\", \"Mute\" / \"Unmute\"), use one fixed label such as \"Pause sharing\". In Notifications include the category, for example \"Trips, push\". Give the two meetup toggles role \"switch\", a label and a checked state.",
+   "regressionTest": "For ToggleRow: getByRole(\"switch\", { name: title }). Add a source check that fails on a Switch with no accessibilityLabel.",
+   "reader": "Upheld for all 38 places checked. The repair was corrected for titles that change with the state."
+  },
+  {
+   "id": "A11Y-08",
+   "rank": 8,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "Cards and form rows hide their own buttons",
+   "action": "On a place, person or search card press Follow, Save, Plan or Not interested. In a form, clear the chosen place.",
+   "impact": "On iPhone the inner buttons cannot be focused. Many exist again on the detail screen. No other route was found for Not interested, dismissing a suggested person, Compass tray sharing, renaming or deleting a collection, removing one recent search, deleting an event draft, or clearing a chosen place.",
+   "expected": "The card opens its detail, and each inner button is its own stop.",
+   "observed": "The whole card or row is one Pressable with other Pressables inside it.",
+   "targets": [
+    {
+     "file": "src/components/discovery/PlaceCard.tsx",
+     "quote": "style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}",
+     "rule": "swallows-controls",
+     "note": "Stamp, Plan, Route, Directions, Save, wishlist, Not interested"
+    },
+    {
+     "file": "src/components/search/SearchResultCard.tsx",
+     "quote": "style={styles.row}",
+     "rule": "swallows-controls",
+     "note": "Follow, RSVP, Save"
+    },
+    {
+     "file": "src/components/cards/ProfileCard.tsx",
+     "quote": "style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}",
+     "rule": "swallows-controls",
+     "note": "Follow"
+    },
+    {
+     "file": "src/components/PeopleYouMayKnow.tsx",
+     "quote": "style={styles.card}",
+     "rule": "swallows-controls",
+     "note": "Follow, dismiss"
+    },
+    {
+     "file": "src/components/compass/CompassTravelerRow.tsx",
+     "quote": "style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}",
+     "rule": "swallows-controls",
+     "note": "Follow, More options"
+    },
+    {
+     "file": "src/components/compass/CompassPicksSection.tsx",
+     "quote": "style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}",
+     "rule": "swallows-controls",
+     "note": "More options, Why"
+    },
+    {
+     "file": "src/components/LivePulseCard.tsx",
+     "quote": "style={styles.card}",
+     "rule": "swallows-controls",
+     "note": "dismiss, second action"
+    },
+    {
+     "file": "src/components/EngagementUserListSheet.tsx",
+     "quote": "style={s.row}",
+     "rule": "swallows-controls",
+     "note": "Follow"
+    },
+    {
+     "file": "src/components/CompassTelegraphTray.tsx",
+     "quote": "style={[cr.card, isSelected && cr.cardSelected]}",
+     "rule": "swallows-controls",
+     "note": "Share; the only way to share from the tray"
+    },
+    {
+     "file": "src/components/compass/CompassChatBlocks.tsx",
+     "quote": "onPress={() => openPlace(place)}",
+     "rule": "swallows-controls",
+     "note": "Plan, Directions, Why this"
+    },
+    {
+     "file": "src/features/media/components/ChangingNowCard.tsx",
+     "quote": "style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}",
+     "rule": "swallows-controls",
+     "note": "Why"
+    },
+    {
+     "file": "src/components/media/GridTile.tsx",
+     "quote": "style={[styles.cell, { width: cellWidth, height: cellHeight }]}",
+     "rule": "swallows-controls",
+     "note": "Stamp"
+    },
+    {
+     "file": "src/components/DailyBriefCard.tsx",
+     "quote": "style={s.header}",
+     "rule": "swallows-controls",
+     "note": "refresh"
+    },
+    {
+     "file": "app/saved.tsx",
+     "quote": "style={({ pressed }) => [s.colCard, pressed && { opacity: 0.8 }]}",
+     "rule": "swallows-controls",
+     "note": "Rename, Delete"
+    },
+    {
+     "file": "app/(tabs)/events.tsx",
+     "quote": "style={styles.draftCard}",
+     "rule": "swallows-controls",
+     "note": "delete draft"
+    },
+    {
+     "file": "app/hashtag/[slug].tsx",
+     "quote": "onPress={() => router.push(`/post/${item.id}` as any)}",
+     "rule": "swallows-controls",
+     "note": "author, links"
+    },
+    {
+     "file": "app/search.tsx",
+     "quote": "style={styles.historyRow}",
+     "rule": "swallows-controls",
+     "note": "remove one recent search"
+    },
+    {
+     "file": "app/memory/new.tsx",
+     "quote": "style={s.locationRow}",
+     "rule": "swallows-controls",
+     "note": "clear location"
+    },
+    {
+     "file": "app/memory/edit.tsx",
+     "quote": "style={s.locationRow}",
+     "rule": "swallows-controls",
+     "note": "clear location"
+    },
+    {
+     "file": "app/trip/new.tsx",
+     "quote": "onPress={() => setPlaceOpen(true)}",
+     "rule": "swallows-controls",
+     "note": "clear destination"
+    },
+    {
+     "file": "app/trip/edit.tsx",
+     "quote": "onPress={() => setPlaceOpen(true)}",
+     "rule": "swallows-controls",
+     "note": "clear destination"
+    },
+    {
+     "file": "src/components/media/AddGemForm.tsx",
+     "quote": "style={[ styles.placeBtn, selectedPlace && styles.placeBtnActive, ]}",
+     "rule": "swallows-controls",
+     "note": "clear place"
+    },
+    {
+     "file": "src/components/PostcardComposer.tsx",
+     "quote": "onPress={() => { if (!layover) setCityPickerOpen(true); }}",
+     "rule": "swallows-controls",
+     "note": "clear city"
+    },
+    {
+     "file": "src/components/HighlightComposer.tsx",
+     "quote": "style={[s.locPickerBtn, loc.source !== 'none' && s.locPickerBtnActive]}",
+     "rule": "swallows-controls",
+     "note": "clear location"
+    },
+    {
+     "file": "src/components/PulseCreate.tsx",
+     "quote": "style={uc.mediaPicker}",
+     "rule": "swallows-controls",
+     "note": "remove photo or video"
+    },
+    {
+     "file": "app/events/create/index.tsx",
+     "quote": "style={[styles.coverPicker, coverUri && styles.coverPickerFilled]}",
+     "rule": "swallows-controls",
+     "note": "remove cover photo"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "app/pending-posts.tsx",
+     "quote": "onPress={() => router.push(`/post/${post.id}` as any)} accessible={false}",
+     "says": "shows the same card shape handled correctly."
+    }
+   ],
+   "repair": "Cards with a title: add accessible={false} to the outer Pressable and give the title its own onPress and button role. Cards named only by their outer label (ProfileCard, GridTile, ChangingNowCard, CompassTelegraphTray): keep the card as it is and offer the inner buttons through accessibilityActions. Form rows: move the clear button beside the row.",
+   "regressionTest": "Run the grouping test on each inner button, or fire the matching accessibilityAction. Start with verifyA11yPlaceCard: its D7 check passes today although Save sits inside an accessible card.",
+   "reader": "Upheld for 23 places. The three composer rows were added after that review and read once only. One place was refuted and removed, and those with another route are in A11Y-17."
+  },
+  {
+   "id": "A11Y-09",
+   "rank": 9,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "Sign-in and password errors are not announced",
+   "action": "Sign in with a wrong password, or set a new password that is refused. Then ask for a reset email.",
+   "impact": "Nothing is spoken when it fails. The user has to search the screen to find out.",
+   "expected": "The error is spoken when it appears. The button keeps its name while busy.",
+   "observed": "The error is plain Text with no alert role or live region. The \"Password reset email sent\" notice is the same. The Send reset email / Create Account button swaps its only text for a spinner.",
+   "targets": [
+    {
+     "file": "app/(auth)/sign-in.tsx",
+     "quote": "style={s.errorText}",
+     "rule": "failure-not-announced"
+    },
+    {
+     "file": "app/(auth)/update-password.tsx",
+     "quote": "style={styles.errorText}",
+     "rule": "failure-not-announced"
+    },
+    {
+     "file": "app/(auth)/sign-in.tsx",
+     "quote": "onPress={ mode === 'forgot-password' ? sendPasswordReset : mode === 'forgot-username' ? lookupUsername : submit }",
+     "rule": "name-lost-while-busy"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "app/(auth)/sign-in.tsx",
+     "quote": "style={s.noticeText} accessibilityRole=\"alert\" testID=\"signup-gate-message\"",
+     "says": "is another message on the same screen that already has the alert role."
+    }
+   ],
+   "repair": "Add accessibilityRole=\"alert\" and accessibilityLiveRegion=\"assertive\" to the error and the notice. Live regions are Android only, so also call AccessibilityInfo.announceForAccessibility in the submit handler. An effect on the error text would miss the same error twice in a row. Give the button a label and a busy state.",
+   "regressionTest": "Reject the sign-in call twice and expect two announcements and role \"alert\". Hold the reset call and find the button by name.",
+   "reader": "Upheld. The main Sign In button is already labelled."
+  },
+  {
+   "id": "A11Y-10",
+   "rank": 10,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "The chosen option is shown only by colour",
+   "action": "In a new post choose who can see it and how exact its location is. Or pick a Safe Return timer or alert level, a report reason or a Discovery filter.",
+   "impact": "The user cannot hear which choice is on before posting or before relying on a safety check-in.",
+   "expected": "\"Private, selected\".",
+   "observed": "Only the style changes. There is no accessibilityState.",
+   "targets": [
+    {
+     "file": "src/components/PulseCreate.tsx",
+     "quote": "onPress={() => setLocationPrivacyMode(mode)}",
+     "rule": "state-visual-only",
+     "note": "exact or approximate location"
+    },
+    {
+     "file": "src/components/PulseCreate.tsx",
+     "quote": "onPress={() => setVis(v)}",
+     "rule": "state-visual-only",
+     "note": "who can see the post"
+    },
+    {
+     "file": "src/components/PulseCreate.tsx",
+     "quote": "onPress={() => { const cat = handleCategoryChipPress(value); setSelectedCategory(cat); saveLastCategory(AsyncStorage, selectedType",
+     "rule": "state-visual-only",
+     "note": "post category"
+    },
+    {
+     "file": "src/components/safeReturn/SafeReturnSetupSheet.tsx",
+     "quote": "onPress={() => setTimerMinutes(opt.minutes)}",
+     "rule": "state-visual-only",
+     "note": "timer"
+    },
+    {
+     "file": "src/components/safeReturn/SafeReturnSetupSheet.tsx",
+     "quote": "onPress={() => setTimerMinutes(planEndMinutes)}",
+     "rule": "state-visual-only",
+     "note": "timer until the plan ends"
+    },
+    {
+     "file": "src/components/safeReturn/SafeReturnSetupSheet.tsx",
+     "quote": "onPress={() => setEscalationLevel(opt.level)}",
+     "rule": "state-visual-only",
+     "note": "alert level"
+    },
+    {
+     "file": "src/components/interaction/ReportUserSheet.tsx",
+     "quote": "onPress={() => setSelected(value)}",
+     "rule": "state-visual-only",
+     "note": "report reason"
+    },
+    {
+     "file": "src/components/discovery/DiscoveryCategoryTab.tsx",
+     "quote": "onPress={() => onChange({ ...filters, radiusKm: opt.km })}",
+     "rule": "state-visual-only",
+     "note": "filters"
+    },
+    {
+     "file": "src/components/discovery/DiscoveryCategoryTab.tsx",
+     "quote": "onPress={() => onChange({ ...filters, minRating: opt.value })}",
+     "rule": "state-visual-only"
+    },
+    {
+     "file": "src/components/discovery/DiscoveryCategoryTab.tsx",
+     "quote": "onPress={() => { if (isNearest) { handleNearestChipPress(hasUserLocation, isActive, filters, onChange, onNearestUnavailable); retu",
+     "rule": "state-visual-only"
+    },
+    {
+     "file": "src/components/ui.tsx",
+     "quote": "onPress={onPress}",
+     "rule": "state-visual-only",
+     "note": "shared Chip"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onPress={() => handleRsvp(opt.key)}",
+     "rule": "state-visual-only",
+     "note": "meetup reply"
+    },
+    {
+     "file": "src/components/compass/CompassRemembers.tsx",
+     "quote": "testID={`teach-target-${c.ownerId}`}",
+     "rule": "state-visual-only",
+     "note": "who a taught memory is for"
+    },
+    {
+     "file": "src/components/compass/CompassRemembers.tsx",
+     "quote": "testID={`scope-filter-${f.key ?? 'all'}`}",
+     "rule": "state-visual-only",
+     "note": "memory filter"
+    }
+   ],
+   "evidence": [],
+   "repair": "Add accessibilityState={{ selected: active }} to chips, or role \"radio\" with checked where only one can be chosen.",
+   "regressionTest": "Press a choice and expect toBeSelected() or toBeChecked(). Start with post visibility and the Safe Return sheet.",
+   "reader": "Upheld for the nine places checked. The five in new posts and Compass memory were added afterwards and read once only."
+  },
+  {
+   "id": "A11Y-11",
+   "rank": 11,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "Back buttons have no name",
+   "action": "Go back from an event, a conversation, a passport, a trip, a memory, a meetup or a password screen.",
+   "impact": "VoiceOver and TalkBack users reach an item with no name at the top of the screen.",
+   "expected": "\"Back\", button.",
+   "observed": "A Pressable with only an arrow icon. No label and no role.",
+   "targets": [
+    {
+     "file": "app/(auth)/sign-in.tsx",
+     "quote": "onPress={() => switchMode('signin')}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/(auth)/sign-in.tsx",
+     "quote": "onPress={() => switchMode('signin')}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/PlanPickerController.tsx",
+     "quote": "onPress={() => setStep('pick_trip')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/circle-context-settings.tsx",
+     "quote": "onPress={() => { if (router.canGoBack()) { router.back(); } else { // Reached directly (e.g. deep link) with no stack to pop — // ",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/close-friends.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/compass-memories.tsx",
+     "quote": "testID=\"back-button\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/compass-memory.tsx",
+     "quote": "testID=\"back-button\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/compass-preferences.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/compass-preferences.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/destinations/[city].tsx",
+     "quote": "style={s.backButton}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 4
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 6
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 7
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 9
+    },
+    {
+     "file": "app/events/create/index.tsx",
+     "quote": "onPress={handleDiscard}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/events/invites.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/events/list.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/gems/[id].tsx",
+     "quote": "style={styles.backBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/gems/guide.tsx",
+     "quote": "style={styles.headerBack}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/gems/index.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/gems/submit.tsx",
+     "quote": "testID=\"gem-wizard-back\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/hashtag/[slug].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/hashtag/[slug].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/hashtag/[slug].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 3
+    },
+    {
+     "file": "app/meetup/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/meetup/[id].tsx",
+     "quote": "onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/meetups/index.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/memory/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/memory/location.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/notifications.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => router.replace('/(tabs)/' as any)}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}",
+     "rule": "unnamed",
+     "nth": 3
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}",
+     "rule": "unnamed",
+     "nth": 4
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}",
+     "rule": "unnamed",
+     "nth": 5
+    },
+    {
+     "file": "app/passport/country/[country].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/pending-posts.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/pending-posts.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/profile/change-password.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ScreenHeader.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/stamp/[stampId].tsx",
+     "quote": "hitSlop={8}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/trip/[id].tsx",
+     "quote": "style={{ padding: 4 }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/GroupChatScreen.tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/u/[username].tsx",
+     "quote": "onPress={() => router.back()}",
+     "rule": "unnamed"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/ui/AppHeader.tsx",
+     "quote": "accessibilityLabel",
+     "says": "is the shared header, which labels its buttons."
+    }
+   ],
+   "repair": "Add accessibilityRole=\"button\" and accessibilityLabel=\"Back\". In app/meetup/[id].tsx the button becomes an X that cancels editing, so switch the label with it. A shared BackButton would stop the pattern returning.",
+   "regressionTest": "getByRole(\"button\", { name: \"Back\" }) on each screen, or a source check for an arrow-only Pressable without a label.",
+   "reader": "A sample of 14 was upheld. Every place was read once and passed a separate text check for a missing label and missing text."
+  },
+  {
+   "id": "A11Y-12",
+   "rank": 12,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "Close and dismiss buttons have no name",
+   "action": "Close a sheet or dismiss a card, for example comments, report, share, invite, Safe Return or a notification.",
+   "impact": "The close button is an item with no name. In comments it is the only control offered to a screen reader for closing.",
+   "expected": "\"Close\", button.",
+   "observed": "A Pressable with only an X icon. No label and no role.",
+   "targets": [
+    {
+     "file": "src/components/selectors/GlobalPlacePicker.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/selectors/GlobalCalendarPicker.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/selectors/GlobalTimePicker.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ReportSheet.tsx",
+     "quote": "testID=\"report-sheet-close\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ReportSheet.tsx",
+     "quote": "testID=\"report-sheet-close-2\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ReportSheet.tsx",
+     "quote": "testID=\"report-sheet-done-close\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/location/MapLocationPicker.tsx",
+     "quote": "onPress={onCancel}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/compass/CompassWhySheet.tsx",
+     "quote": "hitSlop={8}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/NotificationToast.tsx",
+     "quote": "onPress={dismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/create/CreateHubSheet.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/create/CreateHubSheet.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed",
+     "nth": 4
+    },
+    {
+     "file": "src/components/LocationPermissionPrompt.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/visuals/AiRepresentationLabel.tsx",
+     "quote": "onPress={() => setOpen(false)}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/PlanPickerController.tsx",
+     "quote": "style={s.xBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/visuals/ImageReportSheet.tsx",
+     "quote": "testID=\"image-report-close\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/visuals/ImageSourceBadge.tsx",
+     "quote": "testID=\"image-info-close\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/RouteBuilderSheet.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/TripWishlistPicker.tsx",
+     "quote": "style={styles.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/TravelerPreviewCard.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/events/GenerateHeaderSheet.tsx",
+     "quote": "onPress={onDismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/PlaceDetailSheet.tsx",
+     "quote": "style={styles.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/DiscoveryShareSheet.tsx",
+     "quote": "onPress={handleClose}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/ProfilePreviewCard.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TagPreviewSheet.tsx",
+     "quote": "hitSlop={10}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/EngagementUserListSheet.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "hitSlop={10}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ShareSheet.tsx",
+     "quote": "onPress={handleClose}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "src/components/ShareSheet.tsx",
+     "quote": "onPress={handleClose}",
+     "rule": "unnamed",
+     "nth": 3
+    },
+    {
+     "file": "src/components/PostSaversSheet.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PostWrongPlaceSheet.tsx",
+     "quote": "testID=\"post-wrong-place-close\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightViewersSheet.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightViewer.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/AddToEventSheet.tsx",
+     "quote": "style={s.xBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/SubmitPlaceSheet.tsx",
+     "quote": "onPress={handleClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/LivePulseCard.tsx",
+     "quote": "onPress={() => onDismiss(item.id)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PeopleYouMayKnow.tsx",
+     "quote": "onPress={handleDismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/media/RouteItPlaceSheet.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/media/MediaQuickCreateSheet.tsx",
+     "quote": "style={styles.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightComposer.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/StampPickerSheet.tsx",
+     "quote": "hitSlop={10}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PostcardComposer.tsx",
+     "quote": "style={s.headerBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MemoriesTab.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MemoriesTab.tsx",
+     "quote": "onPress={handleClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MemoriesTab.tsx",
+     "quote": "onPress={() => setViewVideoMemory(null)}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "src/components/MemoriesTab.tsx",
+     "quote": "onPress={() => setViewVideoMemory(null)}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/SuggestedMemoryModal.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ProfileCompletionCard.tsx",
+     "quote": "onPress={dismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/stamps/StampAdmirersSheet.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/stamps/StampDetailModal.tsx",
+     "quote": "style={styles.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/passport/TrustScoreInfoSheet.tsx",
+     "quote": "testID=\"trust-sheet-close\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/stamps/StampEarnedToast.tsx",
+     "quote": "onPress={dismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/safeReturn/SafeReturnSetupSheet.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/AvailabilityGrid.tsx",
+     "quote": "style={ds.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MeetupCreationSheet.tsx",
+     "quote": "onPress={onDismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/compass/CompassRemembers.tsx",
+     "quote": "testID={`edit-cancel-${m.id}`}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PulseCreate.tsx",
+     "quote": "testID=\"post-composer-close-btn\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HostDashboardPanel.tsx",
+     "quote": "onPress={onDismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/EventComposerSheet.tsx",
+     "quote": "onPress={onDismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/EventComposerSheet.tsx",
+     "quote": "onPress={() => setHeaderUpdateDismissed(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/events/create/index.tsx",
+     "quote": "onPress={() => { setDismissedSuggestions((prev) => { const next = new Set(prev); next.add(s.category); return next; }); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/gems/[id].tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/gems/[id].tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed",
+     "nth": 3
+    },
+    {
+     "file": "src/components/safeReturn/EmergencyHelpSheet.tsx",
+     "quote": "hitSlop={12}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/safeReturn/ActiveSafeReturnCard.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/media/AddGemForm.tsx",
+     "quote": "style={styles.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/media-viewer/[id].tsx",
+     "quote": "onPress={handleClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TelegraphChatCard.tsx",
+     "quote": "onPress={() => onDismiss(suggestion.id)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ThreadSafetySheet.tsx",
+     "quote": "hitSlop={8}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TelegraphRecommendationCard.tsx",
+     "quote": "onPress={() => onDismiss(rec.id)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/CompassTelegraphTray.tsx",
+     "quote": "style={s.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/notifications.tsx",
+     "quote": "onPress={() => { if (isCurrent(notification)) onDismiss(notification.id); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "onPress={() => setAvailStatusSheetOpen(false)}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/PlaceReportSheet.tsx",
+     "quote": "testID=\"place-report-sheet-close\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PlaceReportSheet.tsx",
+     "quote": "testID=\"place-report-sheet-close-2\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PlaceReportSheet.tsx",
+     "quote": "testID=\"place-report-sheet-done-close\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/profile/edit/connected.tsx",
+     "quote": "onPress={() => setLangPickerVisible(false)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/stamps.tsx",
+     "quote": "style={styles.close}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/AddToPlanSheet.tsx",
+     "quote": "hitSlop={8}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/crew/LiveShareSheet.tsx",
+     "quote": "hitSlop={8}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/PlanItemSheet.tsx",
+     "quote": "onPress={onCancel}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/PlanItemSheet.tsx",
+     "quote": "style={sh.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/planning/TripPlanSettingsSheet.tsx",
+     "quote": "hitSlop={8}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/trip/NeighborhoodMatchSheet.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TripAvailabilitySection.tsx",
+     "quote": "style={ts.closeBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/trip/TripReservationsSection.tsx",
+     "quote": "hitSlop={8}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/GeofenceSettingsSheet.tsx",
+     "quote": "style={{ marginLeft: 'auto' }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/HostAttendanceDashboard.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TripInviteSheet.tsx",
+     "quote": "onPress={onDismiss}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/TripInviteLinksSheet.tsx",
+     "quote": "onPress={onDismiss}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TripMembersSheet.tsx",
+     "quote": "onPress={onDismiss}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/u/[username].tsx",
+     "quote": "onPress={() => setShowComposer(false)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/u/[username].tsx",
+     "quote": "onPress={onMilestoneDismiss}",
+     "rule": "unnamed"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "<Pressable style={StyleSheet.absoluteFillObject} onPress={doClose} accessible={false} />",
+     "says": "hides the comments backdrop from screen readers, so only the unnamed X is left."
+    }
+   ],
+   "repair": "Add accessibilityRole=\"button\" and accessibilityLabel=\"Close\", or \"Dismiss\" plus the item's name on cards. Some of these are also inside an A11Y-04 wrapper and need both repairs.",
+   "regressionTest": "getByRole(\"button\", { name: \"Close\" }) per sheet, or the source check from A11Y-11.",
+   "reader": "A sample of 14 was upheld. Every place was read once and passed the same text check."
+  },
+  {
+   "id": "A11Y-13",
+   "rank": 13,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "Other icon-only buttons have no name",
+   "action": "For example: approve or deny a join request, ban an attendee, open an event's chat, like or delete a comment, forget a memory, change month in the date picker, clear a search.",
+   "impact": "The user cannot tell these apart. Approve and Deny sit side by side with no names. Ban sits beside two more unnamed buttons.",
+   "expected": "Each says what it does and to whom, for example \"Approve Sam\".",
+   "observed": "Only an icon, with no label.",
+   "targets": [
+    {
+     "file": "src/components/selectors/GlobalPlacePicker.tsx",
+     "quote": "onPress={() => setQuery('')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ui/MediaAttachmentTray.tsx",
+     "quote": "testID={`remove-media-${item.id}`}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/selectors/GlobalCalendarPicker.tsx",
+     "quote": "onPress={prevMonth}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/selectors/GlobalCalendarPicker.tsx",
+     "quote": "onPress={nextMonth}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/layover/LayoverModeSheet.tsx",
+     "quote": "onPress={clearAirport}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/RouteBuilderSheet.tsx",
+     "quote": "onPress={() => removeStop(stop.id)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/DiscoveryMapView.tsx",
+     "quote": "testID=\"discovery-map-recenter\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/DiscoveryMapView.tsx",
+     "quote": "onPress={() => setLegendOpen((o) => !o)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/PlaceDetailSheet.tsx",
+     "quote": "testID=\"place-sheet-save\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/DiscoveryShareSheet.tsx",
+     "quote": "onPress={() => handleSearchChange('')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "onPress={handleLike}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "testID={`reply-edit-btn-${reply.id}`}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "onPress={() => Alert.alert('Delete reply?', 'This cannot be undone.', [ { text: 'Cancel', style: 'cancel' }, { text: 'Delete', sty",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "onPress={handleLike}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "onPress={() => Alert.alert('Delete comment?', 'This cannot be undone.', [ { text: 'Cancel', style: 'cancel' }, { text: 'Delete', s",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "onPress={() => setReplyingTo(null)}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "src/components/CommentsSheet.tsx",
+     "quote": "onPress={() => setReplyingTo(null)}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/ShareSheet.tsx",
+     "quote": "onPress={() => handleSearchChange('')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightViewer.tsx",
+     "quote": "onPress={onAddHighlight}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightViewer.tsx",
+     "quote": "style={s.tapLeft}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightViewer.tsx",
+     "quote": "style={s.tapRight}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightViewer.tsx",
+     "quote": "testID=\"highlight-like\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightViewer.tsx",
+     "quote": "onPress={() => setReplyOpen(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/DiscoveryWall.tsx",
+     "quote": "onPress={async () => { if (saved || saving) return; setSaving(true); const result = await saveCommunityPlace(gem.id); if (result.o",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/DiscoveryWall.tsx",
+     "quote": "onPress={() => setShareVisible(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/DiscoveryWall.tsx",
+     "quote": "onPress={() => showReportSheet(gem.id, () => setReported(true))}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/DiscoveryWall.tsx",
+     "quote": "onPress={() => showReportSheet(pick.id, () => setReported(true))}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/discovery/ForYouTab.tsx",
+     "quote": "onPress={() => setCitySwitcherInput('')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/(tabs)/discovery.tsx",
+     "quote": "testID=\"submit-place-btn\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/(tabs)/discovery.tsx",
+     "quote": "onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "src/components/PeopleYouMayKnow.tsx",
+     "quote": "style={styles.refreshBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightComposer.tsx",
+     "quote": "onPress={() => { setMediaUri(null); uploadReceipt.current = null; publishIntent.current = null; }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HighlightComposer.tsx",
+     "quote": "onPress={() => setLoc({ source: 'none' })}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PostcardComposer.tsx",
+     "quote": "onPress={(e) => { // RN-web bubbles nested presses to the parent Pressable — // without this, clearing would immediately reopen th",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PostcardComposer.tsx",
+     "quote": "onPress={() => resizeStamp(-1)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PostcardComposer.tsx",
+     "quote": "onPress={() => resizeStamp(1)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PostcardComposer.tsx",
+     "quote": "onPress={() => setStampOverlay({ ...stampOverlay, x: c.x, y: c.y })}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MemoriesTab.tsx",
+     "quote": "onPress={handleRemovePhoto}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MemoriesTab.tsx",
+     "quote": "style={mc.editBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MemoriesTab.tsx",
+     "quote": "onPress={removeMedia}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MeetupCreationSheet.tsx",
+     "quote": "onPress={() => onRemove(u.id)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/MeetupCreationSheet.tsx",
+     "quote": "onPress={onRemove}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/compass/CompassRemembers.tsx",
+     "quote": "testID={`edit-save-${m.id}`}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/compass/CompassRemembers.tsx",
+     "quote": "testID={`memory-edit-${m.id}`}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/compass/CompassRemembers.tsx",
+     "quote": "testID={`memory-forget-${m.id}`}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PulseCreate.tsx",
+     "quote": "onPress={() => { if (!stamp.pending) { stamp.select(null); setMedia(null); } }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/PulseCreate.tsx",
+     "quote": "onPress={() => setSelectedPlace(null)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/discover.tsx",
+     "quote": "onPress={handleClear}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/discover.tsx",
+     "quote": "onPress={handleRefreshSuggestions}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HostDashboardPanel.tsx",
+     "quote": "onPress={() => handleReview(r.userId, 'approve')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HostDashboardPanel.tsx",
+     "quote": "onPress={() => handleReview(r.userId, 'deny')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HostDashboardPanel.tsx",
+     "quote": "onPress={() => handlePromote(a.id, 'co_host')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HostDashboardPanel.tsx",
+     "quote": "onPress={() => handlePromote(a.id, 'moderator')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HostDashboardPanel.tsx",
+     "quote": "onPress={() => handleBan(a.id)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/HostDashboardPanel.tsx",
+     "quote": "onPress={() => handleBan(entry.userId)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/EventComposerSheet.tsx",
+     "quote": "onPress={handleRemoveCover}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={() => setShowDashboard(true)}",
+     "rule": "unnamed",
+     "nth": 1
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "onPress={handleOverflow}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/event/[id].tsx",
+     "quote": "style={styles.chatBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/events/create/index.tsx",
+     "quote": "disabled={drafting || !title.trim()}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/events/create/index.tsx",
+     "quote": "onPress={handleRemoveCoverPhoto}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/gems/index.tsx",
+     "quote": "onPress={() => { setCity(''); setApplied(''); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/gems/submit.tsx",
+     "quote": "onPress={removePhoto}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/hashtag/[slug].tsx",
+     "quote": "onPress={handleReport}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/media/AddGemForm.tsx",
+     "quote": "onPress={() => composer.removeItem(primaryItem.id)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/media/AddGemForm.tsx",
+     "quote": "onPress={(e) => { e.stopPropagation(); setSelectedPlace(null); setCanonicalPlaceId(null); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/memory/[id].tsx",
+     "quote": "onPress={() => handleDeleteItem(item)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/memory/edit.tsx",
+     "quote": "testID=\"memory-edit-location-clear\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TelegraphRecommendationCard.tsx",
+     "quote": "onPress={() => onSave(rec)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TelegraphRecommendationCard.tsx",
+     "quote": "onPress={() => onNotInterested(rec)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onPress={() => setShowTranslationSheet(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onPress={mediaPicker.clearMedia}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onPress={() => setReplyingTo(null)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/messages/[id].tsx",
+     "quote": "onPress={handlePlanMeetupButton}",
+     "rule": "unnamed",
+     "nth": 2
+    },
+    {
+     "file": "app/place/[id]/day.tsx",
+     "quote": "testID=\"place-day-previous\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/place/[id]/day.tsx",
+     "quote": "testID=\"place-day-next\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/place/[id].tsx",
+     "quote": "onPress={() => { const next = !saved; setSaved(next); toggleSave('place', place.id, !next) .then(setSaved) .catch(() => setSaved((",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/profile/change-password.tsx",
+     "quote": "onPress={() => setShowNew((v) => !v)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/profile/change-password.tsx",
+     "quote": "onPress={() => setShowConfirm((v) => !v)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/search/SearchResultCard.tsx",
+     "quote": "onPress={handleSaveToggle}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/search.tsx",
+     "quote": "onPress={clearQuery}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/search.tsx",
+     "quote": "onPress={() => handleClearOneHistory(item.id)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/StoryComposer.tsx",
+     "quote": "onPress={() => { stamp.select(null); setMediaUri(null); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/telegraph/new.tsx",
+     "quote": "onPress={() => setQuery('')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/crew/CrewMapSection.tsx",
+     "quote": "onPress={refresh}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/planning/TripPlanSection.tsx",
+     "quote": "onPress={load}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/planning/TripPlanSection.tsx",
+     "quote": "onPress={() => setSettingsOpen(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/DailyBriefCard.tsx",
+     "quote": "style={s.refreshBtn}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/HostAttendanceDashboard.tsx",
+     "quote": "onPress={() => setOverrideOpen(!overrideOpen)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/sharedContent/TripSharedContentSection.tsx",
+     "quote": "testID=\"shared-checklist-add\"",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/features/trips/sharedContent/TripSharedContentSection.tsx",
+     "quote": "testID={`shared-checklist-item-add-${c.id}`}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/ConciergeCommandBar.tsx",
+     "quote": "onPress={() => setExpanded((e) => !e)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TripInviteSheet.tsx",
+     "quote": "onPress={() => setSearch('')}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/TripInviteLinksSheet.tsx",
+     "quote": "onPress={() => onRevoke(link)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/GroupChatScreen.tsx",
+     "quote": "onPress={() => setShowTranslationSheet(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/GroupChatScreen.tsx",
+     "quote": "onPress={mediaPicker.clearMedia}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/GroupChatScreen.tsx",
+     "quote": "onPress={() => setReplyingTo(null)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/GroupChatScreen.tsx",
+     "quote": "onPress={() => setShowMediaPickerSheet(true)}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/trip/edit.tsx",
+     "quote": "onPress={() => { setPlace(null); setDestBinding(null); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/trip/edit.tsx",
+     "quote": "onPress={() => { setStartDate(null); setEndDate(null); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/trip/new.tsx",
+     "quote": "onPress={() => { setPlace(null); setDestBinding(null); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "app/trip/new.tsx",
+     "quote": "onPress={() => { setStartDate(null); setEndDate(null); }}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/itinerary/TimelineView.tsx",
+     "quote": "onPress={() => setMenuOpen(true)}",
+     "rule": "unnamed"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/HostDashboardPanel.tsx",
+     "quote": "onPress={() => handleReview(r.userId, 'approve')}",
+     "says": "is Approve, drawn as a tick."
+    }
+   ],
+   "repair": "Add a role and a specific label to each. Start with the host panel, comments, the event header and Compass memories.",
+   "regressionTest": "Find each button by role and name. Start with HostDashboardPanel.",
+   "reader": "A sample of 14 was upheld. Every place was read once and passed the same text check."
+  },
+  {
+   "id": "A11Y-14",
+   "rank": 14,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "Story viewer: unnamed Close, no buttons for previous, next or pause",
+   "action": "Open a story. Close it, go back one, or pause it.",
+   "impact": "Close has no name. Moving between photo stories depends on where the finger lands, and pausing on holding it. On iPhone the play and mute buttons of video stories are also hidden.",
+   "expected": "Named Close, Previous, Next and Pause buttons.",
+   "observed": "One touch area covers the media and compares the tap position with a fixed width of 390.",
+   "targets": [
+    {
+     "file": "src/components/StoryViewer.tsx",
+     "quote": "onPress={onClose}",
+     "rule": "unnamed"
+    },
+    {
+     "file": "src/components/StoryViewer.tsx",
+     "quote": "onPress={(e) => { const w = e.nativeEvent.locationX; const screenW = 390; if (w < screenW / 2) { setIdx((i) => Math.max(0, i - 1))",
+     "rule": "swallows-controls"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/StoryViewer.tsx",
+     "quote": "const screenW = 390;",
+     "says": "decides left or right from the tap position."
+    }
+   ],
+   "repair": "Label Close. Set accessible={false} on the touch area and add real Previous, Next and Pause buttons. accessibilityActions on the area would keep the video buttons hidden.",
+   "regressionTest": "Find the four buttons by name and check that each changes the story or the paused state.",
+   "reader": "Upheld. Wording split between photo and video stories."
+  },
+  {
+   "id": "A11Y-15",
+   "rank": 15,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "Star ratings do not say which star",
+   "action": "Write a review, or submit a place, and choose a rating.",
+   "impact": "In a review all five buttons are named \"★\". When submitting a place they have no name. The result is written nearby, but only after a choice.",
+   "expected": "\"4 stars, selected\".",
+   "observed": "Five separate buttons with a star glyph or icon and no label, role or selected state.",
+   "targets": [
+    {
+     "file": "app/review/[entityType]/[entityId].tsx",
+     "quote": "onPress={() => onChange(star)}",
+     "rule": "symbol-only-name"
+    },
+    {
+     "file": "src/components/discovery/SubmitPlaceSheet.tsx",
+     "quote": "onPress={() => setRating(rating === star ? null : star)}",
+     "rule": "unnamed"
+    }
+   ],
+   "evidence": [],
+   "repair": "Add a label such as \"4 stars\", accessibilityRole=\"button\" and accessibilityState={{ selected: star === rating }}. \"radio\" suits the review screen only, because pressing the chosen star again clears it when submitting a place.",
+   "regressionTest": "getByRole(\"button\", { name: \"4 stars\" }), press it and expect it to be selected.",
+   "reader": "Upheld. A claim that only colour shows the result was wrong and was removed."
+  },
+  {
+   "id": "A11Y-16",
+   "rank": 16,
+   "severity": "medium",
+   "verdict": "confirmed",
+   "title": "Passport sections can only be reordered by dragging",
+   "action": "In Passport choose to arrange your passport, or open Passport layout in Settings. Move a section.",
+   "impact": "VoiceOver, TalkBack and switch users have no way to do it.",
+   "expected": "Move up and Move down buttons.",
+   "observed": "The grip answers only to a drag. It has a label but no role, action or button.",
+   "targets": [
+    {
+     "file": "src/components/passport/PassportSectionReorderSheet.tsx",
+     "quote": "style={rs.grip}",
+     "rule": "gesture-without-equivalent"
+    },
+    {
+     "file": "app/profile/edit/passport-layout.tsx",
+     "quote": "style={sx.grip}",
+     "rule": "gesture-without-equivalent"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/passport/PassportTabReorderSheet.tsx",
+     "quote": "onPress={() => moveTab(key, -1)}",
+     "says": "is the sibling sheet, which has move buttons beside the grip."
+    }
+   ],
+   "repair": "Copy the two buttons from PassportTabReorderSheet into both screens. Use \"Move … up\" and \"Move … down\", and add accessibilityRole=\"button\", which the originals lack.",
+   "regressionTest": "Press \"Move Stamps down\" and expect the saved order to change.",
+   "reader": "Upheld."
+  },
+  {
+   "id": "A11Y-17",
+   "rank": 17,
+   "severity": "low",
+   "verdict": "confirmed",
+   "title": "Nested shortcuts that also exist elsewhere",
+   "action": "Press Mute or End call on the small call bar, clear trip dates, save from an event card, dismiss a notification banner or open a plan item's menu.",
+   "impact": "On iPhone the shortcut cannot be focused, but the same job can be done from the screen, picker or sheet it opens. The banner goes away by itself.",
+   "expected": "The shortcut is its own stop, or is offered as an action on the row.",
+   "observed": "Same nesting as A11Y-08.",
+   "targets": [
+    {
+     "file": "src/components/calls/ActiveCallPill.tsx",
+     "quote": "style={s.pill}",
+     "rule": "swallows-controls",
+     "note": "Mute, End call"
+    },
+    {
+     "file": "src/components/cards/EventCard.tsx",
+     "quote": "style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}",
+     "rule": "swallows-controls",
+     "note": "Save, RSVP"
+    },
+    {
+     "file": "app/trip/new.tsx",
+     "quote": "onPress={() => setCalOpen(true)}",
+     "rule": "swallows-controls",
+     "note": "clear dates"
+    },
+    {
+     "file": "app/trip/edit.tsx",
+     "quote": "onPress={() => setCalOpen(true)}",
+     "rule": "swallows-controls",
+     "note": "clear dates"
+    },
+    {
+     "file": "src/components/trip/DestinationListEditor.tsx",
+     "quote": "style={styles.datePicker}",
+     "rule": "swallows-controls",
+     "note": "clear dates"
+    },
+    {
+     "file": "src/components/NotificationToast.tsx",
+     "quote": "style={styles.toastInner}",
+     "rule": "swallows-controls",
+     "note": "dismiss"
+    },
+    {
+     "file": "src/components/itinerary/TimelineView.tsx",
+     "quote": "style={[ic.card, hasWarnings && ic.cardWarn, { flex: 1 }]}",
+     "rule": "swallows-controls",
+     "note": "plan item menu"
+    }
+   ],
+   "evidence": [
+    {
+     "file": "src/components/selectors/GlobalCalendarPicker.tsx",
+     "quote": "<Text style={s.clearText}>Clear</Text>",
+     "says": "is the other way to clear the dates."
+    }
+   ],
+   "repair": "As A11Y-08. For the call bar, accessibilityActions named \"Mute\" and \"End call\" fit best.",
+   "regressionTest": "As A11Y-08.",
+   "reader": "The nesting was upheld. The impact was overstated, so these were moved here."
+  },
+  {
+   "id": "FP-1",
+   "verdict": "false-positive",
+   "title": "The inner control repeats the row's own action, or does nothing",
+   "observed": "The inner button goes to the same place as the row, or the avatar ring has no handler here.",
+   "targets": [
+    {
+     "file": "src/components/StoriesStrip.tsx",
+     "quote": "onPress={onTapSelf}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/StoriesStrip.tsx",
+     "quote": "onPress={() => onTapUser(item)}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/FollowingHighlightsStrip.tsx",
+     "quote": "style={styles.item}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/MapTab.tsx",
+     "quote": "style={mp.chip}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/CircleCompassSuggestions.tsx",
+     "quote": "style={styles.row}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/cards/NotificationCard.tsx",
+     "quote": "style={({ pressed }) => [ styles.card, isUnread && styles.cardUnread, pressed && { opacity: layout.pressedOpacity }, ]}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/PulseFits.tsx",
+     "quote": "style={styles.card}",
+     "rule": "swallows-controls"
+    }
+   ]
+  },
+  {
+   "id": "FP-2",
+   "verdict": "false-positive",
+   "title": "Read-only sheets",
+   "observed": "The only buttons inside close the sheet, as the layer around them does.",
+   "targets": [
+    {
+     "file": "app/passport/[username].tsx",
+     "quote": "style={vs.sheetBackdrop}",
+     "rule": "swallows-controls"
+    },
+    {
+     "file": "src/components/compass/CompassWhySheet.tsx",
+     "quote": "style={styles.backdrop}",
+     "rule": "swallows-controls"
+    }
+   ]
+  },
+  {
+   "id": "DORMANT-1",
+   "verdict": "dormant",
+   "title": "AppHeader overflow menu",
+   "observed": "It has the A11Y-04 fault, but no caller passes overflowActions, so nobody can open it. Repair it before it is first used.",
+   "targets": [
+    {
+     "file": "src/components/ui/AppHeader.tsx",
+     "quote": "style={s.scrim}",
+     "rule": "swallows-controls"
+    }
+   ]
+  }
+ ]
+}
