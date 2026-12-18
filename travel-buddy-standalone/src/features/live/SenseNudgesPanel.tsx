@@ -11,12 +11,14 @@
  *   - A failed read or check says it failed, with Try again. Compass off
  *     renders nothing (the section around it is hidden too).
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Bell, RefreshCw } from 'lucide-react-native';
 
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { normalizeNotificationRoute } from '../../lib/notificationRoute.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { failureLine } from './liveApi.ts';
 import { fetchSenseNudges, runSenseCheck, checkSummary, partialLine, sourceNames, SUPPRESSION_WORDS, type SenseCheck, type SenseNudge, type SenseRead } from './senseNudges.ts';
 
@@ -35,34 +37,82 @@ function when(iso: string): string {
   return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 }
 
+interface Op { read: number; check: number; scope: DiscoveryScope }
+
 export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseCheck }: Props) {
-  const [list, setList] = useState<SenseRead<SenseNudge[]> | undefined>(undefined);
+  const [list, setList] = useState<{ read: SenseRead<SenseNudge[]>; scope: DiscoveryScope } | undefined>(undefined);
   const [last, setLast] = useState<SenseRead<SenseCheck> | null>(null);
   const [checking, setChecking] = useState(false);
 
-  const reload = useCallback(async () => {
-    setList(undefined);
-    setList(await load());
-  }, [load]);
+  // Request ownership. A result or tap is honoured only while the screen is
+  // focused, nothing newer has superseded it, and the signed-in viewer (and
+  // visibility epoch) it started under is still the viewer.
+  const active = useRef(false);
+  const readSeq = useRef(0);
+  const checkSeq = useRef(0);
+  const busy = useRef(false);
+  const loadRef = useRef(load); loadRef.current = load;
+  const checkRef = useRef(check); checkRef.current = check;
 
-  useEffect(() => { void reload(); }, [reload]);
+  const owns = (op: Op, kind: 'read' | 'check') =>
+    active.current && (kind === 'read' ? op.read === readSeq.current : op.check === checkSeq.current)
+    && isCurrentDiscoveryScope(op.scope);
+
+  /** Everything in flight is stale: reads, checks, and the busy latch. */
+  const retire = useCallback(() => {
+    readSeq.current++; checkSeq.current++; busy.current = false; setChecking(false);
+  }, []);
+
+  const reload = useCallback(async () => {
+    if (!active.current) return;
+    const op: Op = { read: ++readSeq.current, check: checkSeq.current, scope: currentDiscoveryScope() };
+    setList(undefined);
+    let read: SenseRead<SenseNudge[]>;
+    try { read = await loadRef.current(); } catch (e) {
+      read = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : 'Network error' } };
+    }
+    if (!owns(op, 'read')) return;
+    if (read.state === 'off') { retire(); setLast(null); }
+    setList({ read, scope: op.scope });
+  }, [retire]);
+
+  // Focus gives the fresh permitted read; blur, unmount, sign-out and account
+  // or visibility changes retire everything and (while focused) re-read for
+  // whoever is now the viewer. A retired check never starts that read.
+  useFocusEffect(useCallback(() => {
+    active.current = true;
+    void reload();
+    const unsubscribe = onDiscoveryScopeChange(() => {
+      retire(); setLast(null); setList(undefined);
+      if (active.current) void reload();
+    });
+    return () => { active.current = false; unsubscribe(); retire(); };
+  }, [reload, retire]));
 
   const checkNow = useCallback(async () => {
-    if (checking) return;
+    if (busy.current || !active.current) return;
+    busy.current = true;
     setChecking(true);
-    const r = await check();
-    setLast(r);
+    const op: Op = { read: readSeq.current, check: ++checkSeq.current, scope: currentDiscoveryScope() };
+    let r: SenseRead<SenseCheck>;
+    try { r = await checkRef.current(); } catch (e) {
+      r = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : 'Network error' } };
+    }
+    if (!owns(op, 'check')) return;
+    busy.current = false;
     setChecking(false);
+    if (r.state === 'off') { retire(); setLast(null); setList({ read: r, scope: op.scope }); return; }
+    setLast(r);
     if (r.state === 'ok') void reload();
-  }, [check, checking, reload]);
+  }, [reload, retire]);
 
-  if (list?.state === 'off' || last?.state === 'off') return null;
+  if (list?.read.state === 'off' || last?.state === 'off') return null;
 
   return (
     <View style={s.wrap} testID="sense-nudges-panel">
       <View style={s.headRow}>
         <Text style={s.label}>Recent nudges</Text>
-        <Pressable style={s.checkBtn} onPress={() => void checkNow()} disabled={checking} testID="sense-check-now" accessibilityRole="button">
+        <Pressable style={s.checkBtn} onPress={() => void checkNow()} disabled={checking} testID="sense-check-now" accessibilityRole="button" accessibilityState={{ disabled: checking, busy: checking }}>
           {checking ? <ActivityIndicator size="small" color={color.signal} /> : <RefreshCw size={12} color={color.signal} />}
           <Text style={s.checkText}>Check now</Text>
         </Pressable>
@@ -92,30 +142,44 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
 
       {list === undefined ? (
         <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.sm }} testID="sense-nudges-loading" />
-      ) : list.state === 'unavailable' ? (
+      ) : list.read.state === 'unavailable' ? (
         <View testID="sense-nudges-unavailable">
-          <Text style={s.error}>{failureLine(list.call, 'your nudges')}</Text>
-          <Pressable onPress={() => void reload()} testID="sense-nudges-retry"><Text style={s.checkText}>Try again</Text></Pressable>
+          <Text style={s.error}>{failureLine(list.read.call, 'your nudges')}</Text>
+          <Pressable onPress={() => void reload()} testID="sense-nudges-retry" accessibilityRole="button"><Text style={s.checkText}>Try again</Text></Pressable>
         </View>
-      ) : list.state === 'ok' && list.value.length === 0 ? (
+      ) : list.read.state === 'ok' && list.read.value.length === 0 ? (
         <Text style={s.sub} testID="sense-nudges-empty">Sense hasn't sent you a nudge in the last 7 days.</Text>
-      ) : list.state === 'ok' ? (
-        list.value.map((n) => (
-          <Pressable
-            key={n.id}
-            style={s.nudge}
-            testID={`sense-nudge-${n.id}`}
-            disabled={!n.actionUrl || !n.actionUrl.startsWith('/')}
-            onPress={() => { if (n.actionUrl && n.actionUrl.startsWith('/')) router.push(n.actionUrl as never); }}
-          >
-            <Bell size={12} color={color.deep} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.title}>{n.title}</Text>
-              <Text style={s.sub}>{n.body}</Text>
-              <Text style={s.meta}>{n.category.replace(/_/g, ' ')} · {when(n.createdAt)}</Text>
-            </View>
-          </Pressable>
-        ))
+      ) : list.read.state === 'ok' ? (
+        list.read.value.map((n) => {
+          const route = normalizeNotificationRoute(n.actionUrl);
+          const body = (
+            <>
+              <Bell size={12} color={color.deep} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.title}>{n.title}</Text>
+                <Text style={s.sub}>{n.body}</Text>
+                <Text style={s.meta}>{n.category.replace(/_/g, ' ')} · {when(n.createdAt)}</Text>
+                {route ? null : <Text style={s.meta} testID={`sense-nudge-${n.id}-inert`}>This nudge has no screen to open.</Text>}
+              </View>
+            </>
+          );
+          if (!route) return <View key={n.id} style={s.nudge} testID={`sense-nudge-${n.id}`}>{body}</View>;
+          return (
+            <Pressable
+              key={n.id}
+              style={s.nudge}
+              testID={`sense-nudge-${n.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${n.title}. ${n.body}`}
+              onPress={() => {
+                if (!active.current || !isCurrentDiscoveryScope(list.scope)) return;
+                router.push(route as never);
+              }}
+            >
+              {body}
+            </Pressable>
+          );
+        })
       ) : null}
     </View>
   );
