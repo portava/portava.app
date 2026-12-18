@@ -68,6 +68,19 @@ it('opens the Decline sheet for the named request, and declines it only after a 
   expect(alert).not.toHaveBeenCalled();
 });
 
+it('lists a rebooked (pending) request and opens its Decline sheet from the link', async () => {
+  jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [request('bk-1'), request('bk-3', { status: 'pending' })] } } as any);
+  mockParams = { decline: 'bk-3' };
+  await open();
+  expect(alert).not.toHaveBeenCalled();
+  expect(screen.getByText('Decline booking')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Select a reason'));
+  await fireEvent.press(screen.getByText('Unavailable on this date'));
+  jest.mocked(declineBooking).mockResolvedValue({ ok: true, data: { ok: true } } as any);
+  await fireEvent.press(screen.getByText('Decline request'));
+  expect(declineBooking).toHaveBeenCalledWith('bk-3', 'Unavailable on this date');
+});
+
 it('does not open the Decline sheet without a decline link', async () => {
   await open();
   expect(screen.queryByText('Decline booking')).toBeNull();

@@ -312,6 +312,17 @@ describe("Spec router booking request — blocked-date enforcement", () => {
     assert.equal(r.body.booking?.category, "city");
     assert.equal(state.insertedBookings.length, 1);
   });
+
+  it("gives the request the canonical 48 h answer window, so an unanswered one expires", async () => {
+    const before = Date.now();
+    const r = await req("POST", `/api/rent-a-buddy/buddies/${BUDDY_PROF}/request`, requestBody());
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const row = state.insertedBookings[0];
+    assert.equal(row.status, "pending");
+    const due = Date.parse(row.expires_at);
+    assert.ok(Number.isFinite(due), "expires_at must be set: the request sweeper only expires rows that have one");
+    assert.ok(Math.abs(due - (before + 48 * 3600 * 1000)) < 60_000, `expires_at ${row.expires_at} is not 48 h out`);
+  });
 });
 
 // The fifth creation path (/buddies/:buddyId/request) calls the same two-sided
