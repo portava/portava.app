@@ -1,0 +1,37 @@
+{
+  "appDir": "app",
+  "sourceRoots": ["app", "src"],
+  "aliases": { "@/*": ["*"] },
+  "supportDirs": ["__mocks__", "__fixtures__", "test-utils", "testing"],
+  "registryFile": "src/navigation/portavaRoutes.ts",
+  "registryRoutes": "PORTAVA_ROUTES",
+  "registryLayouts": "PORTAVA_LAYOUT_FILES",
+  "functionWrappers": ["useCallback", "memo", "forwardRef", "observer", "withErrorBoundary"],
+  "shareLinkBuilders": ["canonicalUrl"],
+  "shareLinkBuilderFile": "src/constants/canonicalUrl.ts",
+  "appSchemes": ["travelbuddy://"],
+  "entryRoutes": ["index"],
+  "documentationFields": ["screenRoute"],
+  "limits": { "alternatives": 120, "depth": 28, "literalUnion": 24 },
+  "excludedDestinations": [
+    { "pattern": "^\\(rent-a-buddy\\)(/|$)", "reason": "RAB internals are owned by another assignment" },
+    { "pattern": "^\\(tabs\\)/rab$", "reason": "RAB tab" },
+    { "pattern": "^profile/earnings$", "reason": "Payout screen" }
+  ],
+  "idKinds": {
+    "names": {
+      "event": ["event", "ev", "evt", "cityevent"], "trip": ["trip"], "gem": ["gem", "hiddengem"], "place": ["place", "canonicalplace", "venue"],
+      "user": ["user", "traveler", "traveller", "profile", "member", "otheruser", "other", "viewer", "author", "host", "owner", "creator", "sender", "person", "friend", "follower", "requester"],
+      "handle": ["handle", "username", "authorhandle", "userhandle"], "thread": ["thread", "conversation"], "post": ["post"], "memory": ["memory", "mem"],
+      "stamp": ["stamp"], "plan": ["plan"], "meetup": ["meetup"], "layover": ["layover", "layoversession"], "recap": ["recap"], "highlight": ["highlight"],
+      "trail": ["trail"], "reminder": ["reminder"], "route": ["route", "savedroute"], "media": ["media", "mediaasset", "asset"], "postcard": ["postcard"], "booking": ["booking"], "buddy": ["buddy"]
+    },
+    "accepts": {
+      "event/[id]#id": ["event"], "trip/[id]#id": ["trip"], "trip/[id]/recap#id": ["trip"], "gems/[id]#id": ["gem"], "place/[id]#id": ["place"], "place/[id]/day#id": ["place"], "place/[id]/moments#id": ["place"],
+      "u/[username]#username": ["handle", "user"], "passport/[username]#username": ["handle"], "profile/[handle]#handle": ["handle"], "mutual-connections/[userId]#userId": ["user"],
+      "messages/[id]#id": ["thread"], "post/[id]#id": ["post"], "post/edit/[id]#id": ["post"], "memory/[id]#id": ["memory"], "stamp/[stampId]#stampId": ["stamp"], "plan/[id]#id": ["plan", "trip"], "meetup/[id]#id": ["meetup"],
+      "layover/[id]#id": ["layover"], "recaps/[id]#id": ["recap"], "highlights/[id]#id": ["highlight"], "trails/[id]#id": ["trail"], "reminders/[id]#id": ["reminder"], "route/[id]#id": ["route", "plan"], "postcard/[id]#id": ["postcard"],
+      "(rent-a-buddy)/booking/[id]#id": ["booking"], "(rent-a-buddy)/buddy/[id]#id": ["buddy"]
+    }
+  }
+}
