@@ -86,3 +86,9 @@ The [credentialed checks on 6b60c992b](https://github.com/portava/portava.app/ac
 ### Independent Roam package (roadmap 388)
 
 Integrated e2b7985b1 unchanged at 8d040e8eb. Manifest SHA-256 d7248d08cf571f6c59743e7fb135c50b272a01a1a6cd47ed360444c3472044d0. Independent shasum verification matched 160 files. The package verifier regenerated 138 identical files. The self-test passed with the locked offline dependencies and detected a planted model defect. This verifies only the evaluation tools. No product results have been collected. Commit the adapter and mapping before first execution and preserve this package as frozen input.
+
+### Booking owners and payout recovery through db69441b7
+
+Integrated [booking recovery](booking-recovery/README.md) at 377d9f67b and [payout receipts](rc-dispute-receipts/README.md) at 7f78cb6aa. The booking branch reports 35 local database cases across three suites. Hosted verification of those suites and both new payout suites on the combined tree remains open. Registration currently accounts for 2,541 files, with 2,508 registered and 33 existing allowlisted omissions. All 13 census freshness checks, eight acknowledgement tests and the documentation citation check passed locally.
+
+Two additional payout cases failed before d31ff218a. A simulated worker paused during the dispatch marker write and made a provider call at the 23-hour cutoff or after a clock reversal. The worker now checks the original marker age immediately before dispatch and leaves an uncertain payout reserved for reconciliation. Both cases then made zero calls. All 218 focused payment checks passed using fake dependencies. No live provider, deployment or grant change was involved. The funding decision for an unbooked payout after dispute loss remains open.
