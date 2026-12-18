@@ -92,9 +92,13 @@ export function netForRecipientMinor(p: BookingPaymentRecord): number {
 }
 
 /**
- * Written to a payout's `failureCode` just before it is sent, and replaced by whatever the provider answers. A row that
- * still says it may have left: its worker died, or the answer was lost. The same key asks again without paying twice,
+ * Written to a payout's `failureCode` before it is sent, and replaced by whatever the provider answers. A row that still
+ * says it counts as possibly sent: no refund and no hold may cross it. The same key asks again without paying twice,
  * while the provider keeps it.
+ *
+ * `updatedAt` beside it says when the provider was first asked. A claim sets it to the row's own `createdAt`, which is
+ * before any asking, and only the write made right before the request starts the clock. So a claim that stopped, or whose
+ * worker died, before that write was never sent and can be sent at any later time.
  */
 const NO_ANSWER = "no_answer_recorded";
 
@@ -104,6 +108,7 @@ const NO_ANSWER = "no_answer_recorded";
  * would be a new one: it could pay again, and its refusal would say nothing about the first.
  */
 const KEY_KEPT_MS = 23 * 3_600_000;
+const WRITTEN = { ok: true } as const;
 
 /** This payout has left the Buddy's provider balance, is leaving it, or may have. */
 export function payoutMayHaveLeft(payout: Pick<MonthlyPayoutRecord, "state" | "payoutRef" | "failureCode">): boolean {
@@ -294,9 +299,11 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, result: `skipped_${payout.state}`, ...(unsettled ? { unresolved: payout.state === "paid" ? "payout_paid_not_booked" : "payout_not_settled" } : {}) });
       continue;
     }
-    // It was asked for before and nobody heard the answer, so a reason not to ask again leaves that open.
-    const asked = dispatchUncertain(payout);
-    const unknown = asked ? { unresolved: "payout_outcome_unknown" } : {};
+    // Asked for before, and nobody heard the answer: a reason not to ask again leaves that open.
+    const claimed = dispatchUncertain(payout);
+    const asked = claimed && Date.parse(payout.updatedAt) !== Date.parse(payout.createdAt);
+    const open = { unresolved: "payout_outcome_unknown" };
+    const unknown = asked ? open : {};
     const eligibilityRefusal = await payoutEligibilityRefusal(deps, payout);
     if (eligibilityRefusal) { results.push({ payoutId: id, result: eligibilityRefusal, ...unknown }); continue; }
     const changed = await payoutChangedSincePlan(deps, payout);
@@ -304,11 +311,16 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     if (asked && !(deps.now().getTime() - Date.parse(payout.updatedAt) < KEY_KEPT_MS)) { results.push({ payoutId: id, result: "outcome_unknown", ...unknown }); continue; }
     // Say it is leaving, then look again. A refund does the same the other way round, so one of the two always sees the other.
     // The marker is compared with the one read: a hold that landed first wins, and so does another worker's first claim.
-    // Asking again keeps the time of the first asking, which is when the provider's key began to age.
-    const leaving = await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, ...(asked ? {} : { updatedAt: deps.now().toISOString() }) }, { failureCode: payout.failureCode });
-    if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed", ...unknown }); continue; }
+    const before = claimed ? payout.updatedAt : payout.createdAt;
+    const leaving = claimed ? WRITTEN : await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: NO_ANSWER, updatedAt: before }, { failureCode: payout.failureCode });
+    if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed" }); continue; }
     const since = await payoutChangedSincePlan(deps, payout);
     if (since) { results.push({ payoutId: id, result: since, ...unknown }); continue; }
+    // Of the workers that got this far one goes on. Asking again moves the time by a millisecond only: the key is as old
+    // as the first asking, and whoever asked first can see that somebody asked after them.
+    const askedAt = new Date(asked ? Date.parse(before) + 1 : Math.max(deps.now().getTime(), Date.parse(before) + 1)).toISOString();
+    const going = await deps.store.transitionPayout(payout.id, ["planned"], { updatedAt: askedAt }, { failureCode: NO_ANSWER, updatedAt: before });
+    if (!going.ok) { results.push({ payoutId: id, result: going.conflict ? "changed_concurrently" : "write_failed", ...unknown }); continue; }
     const res = await deps.provider.requestPayout({
       idempotencyKey: payout.idempotencyKey,
       kind: "payout",
@@ -319,17 +331,23 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     const nowIso = deps.now().toISOString();
     if (res.status === "ok") {
       const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "requested", payoutRef: res.value.payoutRef, failureCode: null, updatedAt: nowIso });
-      results.push({ payoutId: id, result: w.ok ? "requested" : w.conflict ? "changed_concurrently" : "write_failed" });
+      // A conflict here means somebody else recorded this payout. A failed write leaves the marker.
+      results.push({ payoutId: id, ...(w.ok ? { result: "requested" } : w.conflict ? { result: "changed_concurrently" } : { result: "write_failed", ...open }) });
       continue;
     }
-    if ((res.status === "failed" && !res.retriable) || res.status === "declined") {
+    // A refusal of the first asking is the answer. Asked again, only the payout's own refusal is: one key has one answer.
+    // Anything else (a refused API key, changed terms) was said before the first request was looked up.
+    if (res.status === "declined" || (res.status === "failed" && !res.retriable && (asked ? res.reason === "payout_rejected" : res.reason !== "idempotency_conflict"))) {
       const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "failed", failureCode: res.reason, updatedAt: nowIso });
       const released = w.ok && (await deps.store.releasePayoutPayments(payout.id, nowIso)).ok;
       // A payout that failed but whose payments could not be released must be SEEN: they would otherwise never be paid.
       results.push({ payoutId: id, result: released ? `failed:${res.reason}` : `failed:${res.reason}:payments_not_released` });
       continue;
     }
-    results.push({ payoutId: id, result: `retry_later:${res.reason}` });
+    // Turned away at the door, and nobody has asked since: nothing was sent, so nothing is left open.
+    const unsent = !asked && res.status === "unavailable" && res.reason === "rate_limited" &&
+      (await deps.store.transitionPayout(payout.id, ["planned"], { failureCode: null, updatedAt: nowIso }, { failureCode: NO_ANSWER, updatedAt: askedAt })).ok;
+    results.push({ payoutId: id, result: `retry_later:${res.reason}`, ...(unsent ? {} : open) });
   }
   return outcome(200, { results });
 }

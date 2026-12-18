@@ -48,6 +48,9 @@ export async function settlePayout(deps: PaymentSliceDeps, payoutId: string): Pr
     if (payout.state === "paid") {
       const failure = await post(paid);
       if (failure) return `payout paid and not booked: ${failure}`;
+      // The journal answers a repeated key with what it holds, also when somebody has reversed that since.
+      const stands = await deps.ledger.booked?.(paid.key);
+      if (stands?.ok && !stands.value) return "payout paid and not booked: its booking was reversed";
     } else if (payoutEnded(payout.state)) {
       const booked = await deps.ledger.booked?.(paid.key);
       if (!booked?.ok) return "the journal could not say whether this payout was booked";

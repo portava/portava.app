@@ -77,7 +77,7 @@ export type LedgerPostResult =
 
 export interface PaymentLedgerPort {
   post(posting: LedgerPosting): Promise<LedgerPostResult>;
-  /** Whether a transaction is booked under this key. A port that cannot say leaves it out, and its callers stop. */
+  /** Whether a transaction is booked under this key and has not been reversed. A port that cannot say leaves it out, and its callers stop. */
   booked?(key: string): Promise<{ readonly ok: true; readonly value: boolean } | { readonly ok: false }>;
 }
 

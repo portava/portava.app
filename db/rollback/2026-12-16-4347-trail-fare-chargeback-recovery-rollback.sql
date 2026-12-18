@@ -20,7 +20,8 @@ BEGIN;
 --   another recorder        the installed recorder is neither 4347's nor 4320's, so a later change owns it and would
 --                           be lost without a word.
 -- A held loss (conflicting reports, beyond the fare, or not what the journal holds) does not stop it: its reports and
--- postings stay, and 4347 holds it again when it is back. It names how many there are.
+-- postings stay, and 4347 holds it again when it is back. Nor does a loss owed by an erased account: the recovery lists
+-- it as refused on every run, so waiting for it would refuse this script for good. It names how many there are of each.
 SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.trail_fare_disputes IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$
@@ -32,13 +33,14 @@ BEGIN
  END IF;
  -- Already rolled back: there is nothing left to ask, and running this again changes nothing.
  IF to_regprocedure('public.trail_fare_losses(uuid)') IS NULL THEN RETURN; END IF;
- SELECT count(*) FILTER (WHERE status='owed') INTO owed FROM public.trail_fare_losses(NULL);
+ SELECT count(*) INTO owed FROM public.trail_fare_losses(NULL) l WHERE l.status='owed' AND EXISTS (SELECT FROM public.profiles u WHERE u.id=l.payer);
  IF owed>0 THEN
   RAISE EXCEPTION 'ROLLBACK REFUSED (4347): % lost fare dispute(s) owed and not booked',owed
-   USING HINT='Run src/scripts/recoverTrailChargebacks.ts until it reports nothing owed.';
+   USING HINT='Run src/scripts/recoverTrailChargebacks.ts (it reaches the CI project only), or the same recovery as the owner, until none is owed.';
  END IF;
  SELECT string_agg(h.status||'='||h.n,', ' ORDER BY h.status) INTO held
-  FROM (SELECT status,count(*) AS n FROM public.trail_fare_losses(NULL) WHERE status NOT IN ('owed','posted') GROUP BY status) h;
+  FROM (SELECT CASE status WHEN 'owed' THEN 'owed_by_erased_account' ELSE status END AS status,count(*) AS n
+   FROM public.trail_fare_losses(NULL) l WHERE l.status<>'posted' GROUP BY 1) h;
  IF held IS NOT NULL THEN RAISE WARNING '4347 rollback: held for a person, and not listed again until 4347 is back: %',held; END IF;
 END $guard$;
 CREATE OR REPLACE FUNCTION public.trail_record_fare_dispute(provider text,p jsonb) RETURNS jsonb

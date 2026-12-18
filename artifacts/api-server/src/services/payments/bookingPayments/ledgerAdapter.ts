@@ -164,7 +164,11 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
     async booked(key: string): Promise<{ ok: true; value: boolean } | { ok: false }> {
       try {
         const { data, error } = await sc.from("payment_transactions").select("id").eq("scope", scope).eq("idempotency_key", key).maybeSingle();
-        return error ? { ok: false } : { ok: true, value: data !== null };
+        if (error) return { ok: false };
+        if (data === null) return { ok: true, value: false };
+        // A booking somebody has reversed no longer stands.
+        const undone = await sc.from("payment_transactions").select("id").eq("reverses_transaction_id", data.id).limit(1);
+        return undone.error ? { ok: false } : { ok: true, value: undone.data.length === 0 };
       } catch {
         return { ok: false };
       }

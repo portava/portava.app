@@ -19,7 +19,7 @@ BEGIN
   IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='rent_buddy_booking_payments' AND column_name='disputes') THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (rab_lost_dispute_receipt): 4344 is not applied'; END IF;
   IF coalesce((SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=to_regprocedure('public.rab_party_segment_balances(uuid)')),'')
-    <> ALL (ARRAY['4c265b9343c7a2d3dedba7f7c22118443175bf4a4d519eff01b206d2c42dc47b','7f82a46901a71a345370fbe9d10a477978cdaa1c95bb5c86459d814493717526']) THEN
+    <> ALL (ARRAY['4c265b9343c7a2d3dedba7f7c22118443175bf4a4d519eff01b206d2c42dc47b','c04723f6bec3b6c11e565485255f7709b15f50ad9c4f73226ff570c15b117623']) THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (rab_lost_dispute_receipt): rab_party_segment_balances is not the definition this replaces'; END IF;
 END $guard$;
 CREATE OR REPLACE FUNCTION public.rab_party_segment_balances(p_booking uuid)
@@ -36,8 +36,8 @@ BEGIN
   -- A lost dispute took the payer's money back through the issuer. The journal holds that movement; the payment row does
   -- not. `returned`: every dispute on the booking's charges is closed, none is held for a person, and each loss is booked.
   WITH paid AS (SELECT * FROM public.rent_buddy_booking_payments WHERE booking_id=p_booking), booked AS (
-    SELECT p.id,t.idempotency_key,t.original_amount_minor minor FROM paid p JOIN public.payment_transactions t ON t.scope='rab_payments'
-      AND t.kind='chargeback' AND t.currency=p.currency AND starts_with(t.idempotency_key,'rabpay:'||p.id::text||':dispute:')
+    SELECT p.id,t.idempotency_key,t.original_amount_minor minor FROM paid p JOIN public.payment_transactions t ON t.cause_kind='booking'
+      AND t.cause_id=p_booking::text AND t.scope='rab_payments' AND t.kind='chargeback' AND t.currency=p.currency AND starts_with(t.idempotency_key,'rabpay:'||p.id::text||':dispute:')
     WHERE NOT EXISTS(SELECT FROM public.payment_transactions r WHERE r.reverses_transaction_id=t.id)), told AS (
     SELECT p.id,d.key ref,d.value->'accepted' accepted,d.value->'reconcile' held FROM paid p CROSS JOIN LATERAL jsonb_each(p.disputes) d)
   SELECT coalesce(sum(amount_captured_minor-amount_refunded_minor),0)-coalesce((SELECT sum(minor) FROM booked),0) net,
