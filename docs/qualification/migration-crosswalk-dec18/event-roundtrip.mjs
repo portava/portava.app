@@ -53,11 +53,89 @@ function checkOwners() {
 const receipts = () => sql("SELECT filename,checksum FROM public.schema_migration_ledger ORDER BY filename COLLATE \"C\";");
 const history = () => ['event_rsvps','event_waitlist','event_attendee_states'].map(table =>
   sql(`SELECT to_jsonb(t) FROM public.${table} t WHERE event_id='${event}' ORDER BY user_id`));
+async function checkRetainedHistory() {
+  const [actor, call, joinId] = Array.from({length: 3}, () => randomUUID());
+  sql(`BEGIN;
+    SET LOCAL session_replication_role = replica;
+    INSERT INTO public.postcard_shell_receipts(author_id,request_key,fingerprint)
+      VALUES ('${actor}','replay_key',repeat('1',64));
+    INSERT INTO public.call_sessions(id,call_type,context_type,context_id,room_name,started_by,status,ended_at)
+      VALUES ('${call}','group_voice','event','${call}','${call}','${actor}','ended',now());
+    INSERT INTO public.call_participants(call_id,user_id,role,status,joined_at,join_id,join_id_required)
+      VALUES ('${call}','${actor}','host','left',now(),'${joinId}',true);
+    COMMIT;`);
+  const history = () => sql(`SELECT to_jsonb(t) FROM public.postcard_shell_receipts t WHERE author_id='${actor}';
+    SELECT to_jsonb(t) FROM public.call_sessions t WHERE id='${call}';
+    SELECT to_jsonb(t) FROM public.call_participants t WHERE call_id='${call}';`);
+  const prior = history(), ledger = receipts(), before = catalog();
+  assert.equal(prior.split('\n').length, 3);
+  for (const [id, flag, functions] of [
+    ['4338','postcard',['public.create_postcard_once(text,text,jsonb)']],
+    ['4339','group_call',['public.admit_group_call(uuid,uuid,uuid,text,text,text,uuid,boolean)',
+      'public.end_empty_group_call(uuid,timestamptz)']],
+  ]) {
+    const paused = 'SET rumazi.' + flag + "_writers_paused = 'on';\n";
+    const resume = readFileSync(new URL(file(readdirSync(rollback), new RegExp('-' + id + '-.*-resume.sql$')), rollback), 'utf8');
+    for (const [script, access] of [[undo(id), 'f'], [resume, 't']]) {
+      const changed = change => sql(paused + script.replace('BEGIN;', () => 'BEGIN;\n' + change));
+      assert.throws(() => sql(script), /Pause writers/);
+      assert.throws(() => changed(`DELETE FROM public.schema_migration_ledger WHERE filename LIKE '${id}%';`), /Missing or changed receipt/);
+      assert.throws(() => changed('GRANT EXECUTE ON FUNCTION ' + functions.at(-1) + ' TO anon;'), /Unexpected function or permissions/);
+      if (id === '4339') {
+        assert.throws(() => changed(`UPDATE public.call_sessions SET status='active',ended_at=NULL WHERE id='${call}';`), /Drain live group rooms/);
+      }
+      sql(paused + script);
+      for (const signature of functions) {
+        for (const role of ['service_role','anon','authenticated']) {
+          assert.equal(sql(`SELECT has_function_privilege('${role}','${signature}','EXECUTE')`),
+            role === 'service_role' ? access : 'f');
+        }
+      }
+      assert.equal(receipts(), ledger);
+      assert.equal(history(), prior);
+    }
+    assert.ok(catalog() === before, id + ' catalog changed after resume');
+    console.log(id, 'pause and resume preserved history, catalog and receipts');
+  }
+}
+async function checkMemoryRollbacks() {
+  const paused = "SET rumazi.memory_callers_paused = 'on';\n";
+  for (const [id, signature] of [
+    ['4367', 'public.compass_commit_memory(uuid,timestamptz,jsonb,uuid,jsonb,integer)'],
+    ['4377', 'public.memory_public_feed_scoped(uuid,integer,timestamptz,uuid,uuid,text,text)'],
+  ]) {
+    const name = file(listMigrationFiles(MIGRATIONS_DIR), new RegExp('^' + id + '_'));
+    const before = catalog(), ledger = receipts();
+    const receipt = "FROM public.schema_migration_ledger WHERE filename='" + name + "'";
+    const installed = () => sql("SELECT to_regprocedure('" + signature + "') IS NOT NULL");
+    assert.equal(installed(), 't');
+    assert.equal(sql('SELECT checksum ' + receipt), checksumOf(read(name)));
+    const altered = change => sql(paused + undo(id).replace('BEGIN;', () => 'BEGIN;\n' + change));
+    assert.throws(() => sql(undo(id)), /Pause memory callers/);
+    assert.throws(() => altered('DELETE ' + receipt + ';'), /Missing or changed receipt/);
+    assert.throws(() => altered('DROP FUNCTION ' + signature + ';'), /Missing or changed function/);
+    assert.throws(() => altered('ALTER FUNCTION ' + signature + ' SECURITY DEFINER;'), /Missing or changed function/);
+    assert.throws(() => altered('GRANT EXECUTE ON FUNCTION ' + signature + ' TO anon;'), /Missing or changed function/);
+    assert.equal(receipts(), ledger);
+    sql(paused + undo(id));
+    assert.equal(installed(), 'f');
+    assert.equal(sql('SELECT count(*) ' + receipt), '0');
+    const results = await runPlan([name], read, async (_, statement) => sql(statement),
+      { appliedBy: 'ci', notes: 'memory rollback rehearsal' });
+    assert.equal(results[0].status, 'applied', JSON.stringify(results));
+    assert.equal(installed(), 't');
+    assert.equal(receipts(), ledger);
+    assert.ok(catalog() === before, id + ' changed catalog after reapplication');
+    console.log(id, 'rollback and reapplication matched catalog and ledger');
+  }
+}
 const [event, host, guest, holder] = Array.from({length: 4}, () => randomUUID());
 assert.equal(sql("SELECT current_setting('cron.launch_active_jobs',true)", 'postgres'), 'off');
 assert.equal(sql("SELECT to_regclass('crosswalk.ddl') IS NOT NULL", 'crosswalk'), 't');
 sql('CREATE DATABASE ' + clone + ' TEMPLATE crosswalk', 'postgres');
 try {
+  await checkRetainedHistory();
+  await checkMemoryRollbacks();
   for (const name of files) assert.equal(sql(`SELECT checksum FROM public.schema_migration_ledger WHERE filename='${name}'`), checksumOf(read(name)), name);
   sql(`BEGIN;
     SET LOCAL session_replication_role = replica;

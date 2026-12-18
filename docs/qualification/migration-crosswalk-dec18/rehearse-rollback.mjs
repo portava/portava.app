@@ -23,9 +23,11 @@ const dir = resolve(HERE, '../../../db/rollback');
 const scripts = readdirSync(dir).filter((f) => f.endsWith('-rollback.sql'));
 const steps = [];
 // Several files refuse until their writers are paused. Pause them as an operator would:
-// the Roam flag off, and the Discovery confirmation set for the session.
+// the Roam flag off, then explicit session confirmations on this isolated replay.
 psql(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('shared_moments_enabled', false) ON CONFLICT (flag) DO UPDATE SET enabled = false;`);
-const PAUSED = "SET rumazi.discovery_writers_paused = 'on';\nSET rumazi.event_writers_paused = 'on';\n";
+const PAUSED = [
+  'discovery_writers', 'event_writers', 'memory_callers', 'postcard_writers', 'group_call_writers',
+].map(group => `SET rumazi.${group}_paused = 'on';\n`).join('');
 for (const file of [...pending].reverse()) {
   const rollback = scripts.find((s) => s.includes(`-${file.slice(0, 4)}-`)) ?? null;
   let outcome = null;

@@ -42,6 +42,21 @@ The [round trip](../event-roundtrip.mjs) runs on a new clone of the release plan
 
 The [4337 rollback](../../../../db/rollback/2026-12-18-4337-event-admission-rollback.sql) refused a missing writer pause, later event migrations, changed receipt and changed function. Stop admission, attendance and queue writers before setting `SET rumazi.event_writers_paused = 'on'` in the rollback session. Keep them paused until replacement guards are active. The setting records an operator assertion and does not itself stop clients.
 
-The fresh shared CI rehearsal applied 237 files. With 4337 included, 58 scripts ran, none refused and eight were missing. The [current report](rollback.csv) now shows zero residual facts for both 4337 and 4357. Overall 268 catalog differences and 47 receipts remained. Backup restoration matched 25,505 facts, 35 populated tables and 1,072 receipts. No shared database was changed.
+The fresh shared CI rehearsal applied 237 files. With 4337 included, 58 scripts ran, none refused and eight were missing. The [report](rollback.csv) shows zero residual facts for both 4337 and 4357. Overall 268 catalog differences and 47 receipts remained. Backup restoration matched 25,505 facts, 35 populated tables and 1,072 receipts. No shared database was changed.
 
 On the same checkout, all 391 API and documentation checks passed with zero skips using `node --import tsx/esm --test --test-concurrency=2 src/test/{docCitations,eventAdmissionAuthority,eventWaitlist*,eventsWaitlist*}.test.ts`. The local rehearsal of prepare-plan-copy.sh restored the function-dependent constraints after the event clone closed. Both the original database and its plan copy returned the original constraint definitions.
+## Memory, postcard and group call recovery
+
+On the PostgreSQL 16.15 release clone through 4385 the [rehearsal](../event-roundtrip.mjs) tested four more migrations before the seven event migrations. Each pause setting records an operator assertion. Stop callers and disable automated applies before setting it. Confirm the two memory signatures were absent before installation. The scripts cannot tell whether an identical function once existed outside the migration ledger.
+
+| Migration | Session setting after stopping traffic | Recovery verified locally |
+| --- | --- | --- |
+| [4367](../../../../db/rollback/2026-12-18-4367-compass-memory-commit-rollback.sql) | `SET rumazi.memory_callers_paused = 'on'` | Remove only the commit function and its receipt. Reapply 4367 with the planner. |
+| [4377](../../../../db/rollback/2026-12-18-4377-memory-public-feed-scoped-rollback.sql) | `SET rumazi.memory_callers_paused = 'on'` | Remove only the scoped feed and its receipt. Reapply 4377 with the planner. An installation that skipped function creation needs review. |
+| [4338](../../../../db/rollback/2026-12-18-4338-postcard-shell-receipts-rollback.sql) | `SET rumazi.postcard_writers_paused = 'on'` | Suspend service execution and preserve request tombstones. Use the [resume script](../../../../db/rollback/2026-12-18-4338-postcard-shell-receipts-resume.sql) before restoring callers. |
+| [4339](../../../../db/rollback/2026-12-18-4339-group-call-presence-rollback.sql) | `SET rumazi.group_call_writers_paused = 'on'` | Drain live rooms first. Suspend both group operations and preserve joins and membership policy. Use the [resume script](../../../../db/rollback/2026-12-18-4339-group-call-presence-resume.sql) before restoring callers. |
+
+Attempts without a pause, with an absent receipt or with an unexpected anonymous grant failed. The memory scripts also refused absent functions and changes to security mode. The group scripts refused an active room. The postcard tombstone, ended call and participant join ID survived both transitions. The full catalog and ledger checksums matched after each recovery. The separate PostgreSQL 17.11 check used minimal table definitions and disabled function body validation to test the script guards and grant changes. Full hosted replay remains open.
+
+
+The shared CI simulation used the 5771e157c migration set plus these four rollback scripts. All 62 available scripts ran, with four absent. The two memory functions left zero residual facts. Postcards retained 19 and group calls retained eight by design. Across all migrations, 259 catalog facts differed and 45 applied receipts remained. Backup restoration matched every one of 25,505 catalog facts, 35 populated tables and 1,072 receipts. See [the ordered results](rollback.csv).
