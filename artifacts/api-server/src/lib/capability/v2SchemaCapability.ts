@@ -40,11 +40,14 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
   if (path.startsWith("rpc/")) {
     if (path === "rpc/trip_kernel_execute" && outsideInvitations(body)) return files;
     need(path.slice(4) + "()");
-    // 4373 decides when an answer is too late. Ending an assignment, or reading or
-    // fencing a coordinator operation, must not wait for it.
+    // 4373 and 4374 decide when an answer is too late. Ending an assignment, or reading or
+    // fencing a coordinator operation, must not wait for them.
     if ((path === "rpc/rab_quote_action" || path === "rpc/rab_owner_action") && typeof body === "string") {
       try {
-        if (["release", "read", "fence"].includes(JSON.parse(body)?.p_action)) files.delete("4373_rab_quote_write_deadline.sql");
+        if (["release", "read", "fence"].includes(JSON.parse(body)?.p_action)) {
+          files.delete("4373_rab_quote_write_deadline.sql");
+          files.delete("4374_rab_outer_write_deadline.sql");
+        }
       } catch { /* Keep the full check for unrecognized commands. */ }
     }
     // The manager must always be authorized by 4358. Only a Going decision
