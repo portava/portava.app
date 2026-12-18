@@ -9,6 +9,7 @@
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -241,68 +242,62 @@ export interface ManualBudget {
   updatedAt: string | null;
 }
 
-export async function fetchManualBudget(tripId: string): Promise<ManualBudget | null> {
-  if (!isSupabaseConfigured || !apiBase()) return null;
+type BudgetUpdate = { currency?: string; totalBudget?: number | null; breakdown?: Record<string, number> };
+
+export type ManualBudgetRead =
+  | { state: 'ok'; budget: ManualBudget | null }
+  | { state: 'unavailable' };
+
+async function requestManualBudget(tripId: string, change?: BudgetUpdate): Promise<ManualBudgetRead> {
+  if (!isSupabaseConfigured || !apiBase()) return { state: 'unavailable' };
   try {
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/budget`);
-    if (!res.ok) return null;
-    const json = await res.json();
-    const b = json.budget;
-    if (!b) return null;
-    return {
-      tripId:      b.trip_id,
+    const res = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/budget`,
+      change ? { method: 'PUT', body: change } : {});
+    if (!res.ok) return { state: 'unavailable' };
+    const { budget: b } = await res.json();
+    if (b === null && !change) return { state: 'ok', budget: null };
+    if (!b || b.trip_id !== tripId) return { state: 'unavailable' };
+    // A delayed read or an unrelated upsert is not confirmation of this edit.
+    if (change?.totalBudget !== undefined && b.total_budget !== change.totalBudget) return { state: 'unavailable' };
+    if (change?.currency !== undefined && b.currency !== change.currency) return { state: 'unavailable' };
+    if (change?.breakdown !== undefined) {
+      const returned = b.breakdown;
+      if (!returned || typeof returned !== 'object' || Array.isArray(returned)
+        || Object.keys(returned).length !== Object.keys(change.breakdown).length
+        || Object.entries(change.breakdown).some(([key, value]) => returned[key] !== value)) return { state: 'unavailable' };
+    }
+    return { state: 'ok', budget: {
+      tripId,
       currency:    b.currency ?? null,
       totalBudget: b.total_budget ?? null,
       spent:       b.spent ?? null,
       breakdown:   b.breakdown ?? null,
       updatedAt:   b.updated_at ?? null,
-    };
+    } };
   } catch {
-    return null;
+    return { state: 'unavailable' };
   }
 }
 
-export async function updateManualBudget(
-  tripId: string,
-  data: { currency?: string; totalBudget?: number | null; breakdown?: Record<string, number> },
-): Promise<ManualBudget | null> {
-  if (!isSupabaseConfigured || !apiBase()) return null;
-  try {
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/budget`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const b = json.budget;
-    if (!b) return null;
-    return {
-      tripId:      b.trip_id,
-      currency:    b.currency ?? null,
-      totalBudget: b.total_budget ?? null,
-      spent:       b.spent ?? null,
-      breakdown:   b.breakdown ?? null,
-      updatedAt:   b.updated_at ?? null,
-    };
-  } catch {
-    return null;
-  }
+export function readManualBudget(tripId: string): Promise<ManualBudgetRead> {
+  return requestManualBudget(tripId);
+}
+
+// Existing callers that only need the amount may keep the nullable contract.
+export async function fetchManualBudget(tripId: string): Promise<ManualBudget | null> {
+  const result = await readManualBudget(tripId);
+  return result.state === 'ok' ? result.budget : null;
+}
+
+export async function updateManualBudget(tripId: string, data: BudgetUpdate): Promise<ManualBudget | null> {
+  const result = await requestManualBudget(tripId, data);
+  return result.state === 'ok' ? result.budget : null;
 }
 
 // ── Budget intelligence ──────────────────────────────────────────────────────
 
 export async function fetchCostEstimate(tripId: string, tier?: string): Promise<CostEstimate | null> {
-  if (!isSupabaseConfigured || !apiBase()) return null;
-  try {
-    const qs = tier ? `?tier=${encodeURIComponent(tier)}` : '';
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/cost-estimate${qs}`);
-    if (!res.ok) return null;
-    const json = await res.json();
-    // Backend returns { estimate: EstimateResult, partySize: number }
-    return (json.estimate ?? null) as CostEstimate | null;
-  } catch {
-    return null;
-  }
+  return (await fetchCostEstimateWithFx(tripId, undefined, tier))?.estimate ?? null;
 }
 
 /** FX-converted view of the estimate bands in the traveler's home currency. */
@@ -338,7 +333,7 @@ export async function fetchCostEstimateWithFx(
     if (tier) params.set('tier', tier);
     if (homeCurrency) params.set('home', homeCurrency);
     const qs = params.toString() ? `?${params.toString()}` : '';
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/cost-estimate${qs}`);
+    const res = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/cost-estimate${qs}`);
     if (!res.ok) return null;
     const json = await res.json();
     return {
@@ -361,9 +356,9 @@ export async function runBudgetSandbox(
 ): Promise<SandboxResult | SandboxResultAvailable | null> {
   if (!isSupabaseConfigured || !apiBase()) return null;
   try {
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/budget/sandbox`, {
+    const res = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/budget/sandbox`, {
       method: 'POST',
-      body: JSON.stringify(whatIf),
+      body: whatIf,
     });
     if (!res.ok) return null;
     const json = await res.json();
