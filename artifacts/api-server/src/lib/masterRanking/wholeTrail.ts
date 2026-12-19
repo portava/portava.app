@@ -85,6 +85,8 @@ async function reply(res: Response, pending: ReturnType<typeof read>) {
   if (result.error === 'capture_started') return captureStarted(res);
   // 4395: these fares had a payment that was withdrawn or cancelled. It cannot be started again, so approving it would lead nowhere.
   if (result.error === 'payment_ended') return sendError(res, 'conflict', 'Your payment for these fares has ended and cannot be started again. It takes new fares to pay for this review.', { reason: 'payment_ended' });
+  // The same through somebody else's payment, whose fares this payer shares.
+  if (result.error === 'share_ended') return sendError(res, 'conflict', 'Somebody else\'s payment for your fares has ended, so they cannot be booked any more. It takes new fares to pay for this review.', { reason: 'share_ended' });
   if (result.error) return sendError(res, 'conflict', 'The reviewed itinerary changed');
   res.json(result);
 }

@@ -198,7 +198,8 @@ describe('a held payment that cannot be taken', () => {
   const ENDS = ' Withdraw your permission below to release the hold.', ASK = ' You can ask to cancel this payment below.', WAIT = ' It stays pending until its outcome is confirmed.';
   const CHANGED = '. What was agreed has changed since you approved it.';
   const SHARE = "Somebody else's payment for this fare has ended, so it cannot be booked any more. It takes new fares.";
-  const NOT_NOW = " now. An approval may be missing, somebody's plans may have changed, or the plan may be closed.";
+  const NOT_NOW = " now. An approval may be missing, somebody's plans may have changed, the plan may be closed, or the carrier may not confirm this fare at the moment.";
+  const UNSETTLED = "Somebody else's payment for this fare is being cancelled, and its outcome is not known yet.", GO_ON = UNSETTLED + ' If it was taken after all, you can go on.';
 
   it('does not describe a refused new hold as money already held', async () => {
     await open({ ...held, state: 'authorized_by_payer', can_place_hold: false, can_capture: false, hold_blocked: 'terms_changed' });
@@ -212,6 +213,9 @@ describe('a held payment that cannot be taken', () => {
     ['expired', {}, 'You cannot pay this. The time for it has passed.' + ENDS],
     ['share_ended', {}, 'You cannot pay this. ' + SHARE + ENDS],
     ['share_ended', { capture_pending: true, can_request_cancel: true }, 'You cannot try this again. ' + SHARE + ASK],
+    ['share_unsettled', {}, 'You cannot pay this. ' + GO_ON + ' You can wait for that, or withdraw your permission below to release the hold.'],
+    ['share_unsettled', { capture_pending: true, can_request_cancel: true }, 'You cannot try this again. ' + GO_ON + ASK],
+    ['released', { can_void: true }, 'You cannot pay this. Test transit has released it. Ask for the release below to end the hold.'],
     ['not_now', {}, 'You cannot pay this' + NOT_NOW + ENDS],
     ['not_now', { hold: undefined }, 'You cannot pay this' + NOT_NOW + ' You can withdraw your permission below.'], // an older server, whose withdrawal releases nothing
     ['unavailable', {}, 'You cannot pay this right now. Payments are being updated. Try again later. Nothing was taken by this.'],
@@ -230,7 +234,13 @@ describe('a held payment that cannot be taken', () => {
     expect(!!screen.queryByRole('button', { name: /^Request release of fare hold/ })).toBe('can_void' in more);
   });
 
-  it.each([[{ share_ended: true }, SHARE], [{ terms_changed: true }, 'The terms are not the ones you gave permission for before. Paying for this takes new fares.'], [{}, 'Fare authorization unavailable for these terms.'],
+  it.each([['released', ' Test transit has released it.'], ['share_unsettled', ' ' + GO_ON]])('a hold that is not offered because of %s says so', async (hold_blocked, why) => {
+    await open({ ...held, state: 'authorized_by_payer', can_place_hold: false, can_capture: false, hold_blocked });
+    expect(await screen.findByText('You cannot place this hold.' + why)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Place fare hold/ })).toBeNull();
+  });
+
+  it.each([[{ share_ended: true }, SHARE], [{ share_unsettled: true }, UNSETTLED + ' You can give your permission if it was taken after all.'], [{ terms_changed: true }, 'The terms are not the ones you gave permission for before. Paying for this takes new fares.'], [{}, 'Fare authorization unavailable for these terms.'],
     [{ recorded: true }, 'Your recorded fare decision appears below.']])('%j: a fare that cannot be permitted has no button, and says why', async (more, text) => {
     const head = { request, version: uid(31), quote: uid(32), revision: 1, generation: 1 }, until = Math.floor(Date.now() / 1000) + 600;
     const offer = { kind: 'activity', line: 0, provider: 'Test transit', amount: 600, currency: 'USD', from_stop: uid(33), to_stop: uid(33), depart_from: until, depart_until: until, party: 2, recorded: false, booking: 'b-1', token: null, until, ...more };

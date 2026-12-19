@@ -23,14 +23,15 @@ const holds = {
 // Once a payment was sent, ending its permission ends it for good (4395).
 export const endsForGood=(step:string)=>step+' ends the payment you started for these fares. It cannot be started again for them.';
 const unsent: readonly string[] = ['authorized_by_payer','expired'];
-// Why a held payment is not offered. Only the first three are for good.
+// Why a held payment is not offered. Only the first four are for good, as far as anybody knows now.
 const blocked = {
   terms_changed:'. What was agreed has changed since you approved it.', expired:'. The time for it has passed.',
   share_ended:'. Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.',
-  not_now:' now. An approval may be missing, somebody\'s plans may have changed, or the plan may be closed.',
+  released:'.', share_unsettled:'. Somebody else\'s payment for this fare is being cancelled, and its outcome is not known yet. If it was taken after all, you can go on.',
+  not_now:' now. An approval may be missing, somebody\'s plans may have changed, the plan may be closed, or the carrier may not confirm this fare at the moment.',
   unavailable:' right now. Payments are being updated. Try again later.',
 };
-const blockedReason = z.enum(['terms_changed','expired','share_ended','not_now','unavailable']).optional().catch(undefined), NOTHING_TAKEN = ' Nothing was taken by this.'; // never said while a capture may still land
+const blockedReason = z.enum(['terms_changed','expired','share_ended','released','share_unsettled','not_now','unavailable']).optional().catch(undefined), NOTHING_TAKEN = ' Nothing was taken by this.'; // never said while a capture may still land
 const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),can_request_cancel:z.boolean().optional(),
   hold:z.enum(['none','held','releasing','released','unknown']).optional().catch(undefined),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),can_place_hold:z.boolean().optional(),can_capture:z.boolean().optional(),capture_blocked:blockedReason,hold_blocked:blockedReason,refund_offer:z.object({token:z.string().regex(/^[a-f0-9]{64}$/),amount_minor:n.positive()}).nullable().optional(),
@@ -40,7 +41,7 @@ const cursor=z.object({before:z.string().datetime({offset:true}),id});
 type Cursor=z.infer<typeof cursor>;
 const history = z.object({instructions:z.array(instruction),next:cursor.nullable().optional()});
 const offer = z.object({kind:z.string().optional(),line:n,provider:z.string(),amount:n,currency,from_stop:id,to_stop:id,depart_from:n,depart_until:n,
-  party:n,recorded:z.boolean().optional(),share_ended:z.boolean().optional(),terms_changed:z.boolean().optional(),booking:z.string().nullable(),token:z.string().regex(/^[a-f0-9]{64}$/).nullable(),until:n});
+  party:n,recorded:z.boolean().optional(),share_ended:z.boolean().optional(),share_unsettled:z.boolean().optional(),terms_changed:z.boolean().optional(),booking:z.string().nullable(),token:z.string().regex(/^[a-f0-9]{64}$/).nullable(),until:n});
 const review = history.extend({request:id,version:id,quote:id,revision:n,generation:n,offers:z.array(offer)});
 type Head = Pick<z.infer<typeof review>,'request'|'version'|'quote'|'revision'|'generation'>;
 type Result = {next?:Cursor|null;instructions:z.infer<typeof instruction>[];offers:z.infer<typeof offer>[]};
@@ -127,6 +128,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
         }}/>
         : <Text>{o.recorded ? 'Your recorded fare decision appears below.' :
           o.share_ended ? 'Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.' :
+          o.share_unsettled ? 'Somebody else\'s payment for this fare is being cancelled, and its outcome is not known yet. You can give your permission if it was taken after all.' :
           o.terms_changed ? 'The terms are not the ones you gave permission for before. Paying for this takes new fares.' : 'Fare authorization unavailable for these terms.'}</Text>}
     </View>)}
     {data?.instructions.map(row=><View key={row.id}>
@@ -140,11 +142,11 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       {row.captured!==undefined && <Text>Collected {money(row.captured,row.currency)} · Refunded {money(row.refunded??0,row.currency)}</Text>}
       {row.withdrawn && row.state!=='withdrawn' && <Text>Permission withdrawn</Text>}
       {(row.hold==='released' || row.hold==='releasing') && <Text>{holds[row.hold]}</Text>}
-      {row.hold_blocked && <Text>You cannot place this hold{blocked[row.hold_blocked]}{row.hold_blocked==='unavailable' && !row.capture_pending ? NOTHING_TAKEN : ''}</Text>}
+      {row.hold_blocked && <Text>You cannot place this hold{blocked[row.hold_blocked]}{row.hold_blocked==='released' ? ' '+row.provider+' has released it.' : ''}{row.hold_blocked==='unavailable' && !row.capture_pending ? NOTHING_TAKEN : ''}</Text>}
       {row.capture_blocked && <Text>You cannot {row.capture_pending?'try this again':'pay this'}{blocked[row.capture_blocked]} {row.can_void
         ? row.provider+' has released it. Ask for the release below to end the hold.'
         : row.capture_pending ? row.can_request_cancel ? 'You can ask to cancel this payment below.' : 'It stays pending until its outcome is confirmed.'
-        : row.capture_blocked==='unavailable' ? NOTHING_TAKEN.trim() : row.hold!==undefined ? 'Withdraw your permission below to release the hold.' : 'You can withdraw your permission below.'}</Text>}
+        : row.capture_blocked==='unavailable' ? NOTHING_TAKEN.trim() : row.capture_blocked==='share_unsettled' ? 'You can wait for that, or withdraw your permission below to release the hold.' : row.hold!==undefined ? 'Withdraw your permission below to release the hold.' : 'You can withdraw your permission below.'}</Text>}
       {row.void_requested && <Text>{(row.captured ?? row.last_verified?.captured) ? 'A release was requested, but the payment was taken.' : 'Release of the uncaptured payment requested'}</Text>}
       {!!row.refund_rejected_count && <Text>Declined fare refund requests: {row.refund_rejected_count}</Text>}
       {!!row.refund_pending_minor && <Text>Fare refund awaiting reconciliation {money(row.refund_pending_minor,row.currency)}</Text>}
