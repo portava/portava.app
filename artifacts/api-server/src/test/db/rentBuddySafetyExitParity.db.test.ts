@@ -569,7 +569,7 @@ describe("what the two people are told after an ending waits 15 minutes", { skip
       if (members !== undefined) assert.equal(inInbox(w), members);
       forget(w);
     };
-    const set = (sql: string) => (w: World) => exec(`SET LOCAL session_replication_role = replica; ${sql.replaceAll("$id", w.booking).replaceAll("$traveler", w.traveler).replaceAll("$buddy", w.buddy)}`, { single: true });
+    const set = (sql: string) => (w: World) => { exec(`SET LOCAL session_replication_role = replica; ${sql.replaceAll("$id", w.booking).replaceAll("$traveler", w.traveler).replaceAll("$buddy", w.buddy)}`, { single: true }); };
     const done = ["rent_buddy.booking_completed"], chat = ["booking_status_completed", "rent_buddy_completed"];
     // The traveller disputes. The Buddy hears of the dispute at once, as always, and of nothing else.
     await changed("buddy", (w) => press(w, "traveler", "dispute", { reason: "other", details: "words" }), { buddy: ["rent_buddy.dispute_opened"], chat: ["booking_status_disputed", "rent_buddy_disputed"] }, 2);

@@ -4674,7 +4674,7 @@
         "db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql": "1bf47c266b506418f8740f943006af147e141b72",
         "artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql": "3499cd5802f8438ddeccdd1f5813fbfe22d335de",
         "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "309ee3c0fc097590df827de1afda385890ab5a60",
-        "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "ee4dcb69109e6a9423fcb7fafd505c014414c17d",
+        "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "390d4b48a9c9dc249f4b2586bb5da8b641b0c5b6",
         "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts": "f4b49d94914713491e79f64d60862fafd1d88baf",
         "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "58d62298574ea8cd204c1a6651829db423c16c1d",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.roamWithdrawals.component.test.tsx": "0a059a3e43e546ca45a5bbcd5a174d0290531a6d",
@@ -4815,7 +4815,8 @@
       "review20261219CIRepairs": "Buddy booking fixtures isolate the local API child and reject pending requests on exit. The paid-change fixture holds a dedicated database connection for competing claims. Withdrawal and replacement tests cover both orders without changing booking ownership.",
       "review20261219ClientAndEndings": "Safe Return retains the validated trip reference. Trip detail distinguishes public preview and failed reads. Earlier policy suites restore their historical grants temporarily. Buddy safety parity exercises booking chat via 4405 and compares immediate and delayed outcomes for ordinary and safety endings with service plans.",
       "review20261219AccessFixtures": "VisitorTripView names the limited trip preview. Tests cover host switches, anonymous views, server-recorded Safe Return after leaving, the direct client access list and restoration of prior grants when exercising subgroup and transport policies.",
-      "review20261219WorkerProcess": "The notification cutover database fixtures exercise process shutdown before claims, missing migration receipts, and drain exit codes. No trip data model, route or decision changed."
+      "review20261219WorkerProcess": "The notification cutover database fixtures exercise process shutdown before claims, missing migration receipts, and drain exit codes. No trip data model, route or decision changed.",
+      "review20261219ParityCallback": "The fixture discards the SQL output after updating its synthetic booking. The assertion still waits for the change and compares all delayed notices."
     },
     {
       "census": "census-map.md",
