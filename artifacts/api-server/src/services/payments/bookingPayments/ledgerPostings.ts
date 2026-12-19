@@ -193,9 +193,9 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
   const moved = (c: CaptureCounters) => {
     const lost = (c.lostMinor ?? 0) > 0, adjustment = c.lossAdjustmentMinor ?? 0;
     const forRefunds = refundFeeMinor({ ...c, approvedFeeMinor: approved }), ordinary = refundFeeMinor({ ...c, approvedFeeMinor: null });
-    // Tax goes back only with a refund. A fee returned for anything else is Portava's own loss. One unit is the provider's
-    // rounding, and a refund asked for after a reviewed one returns the ordinary proportion. A loss does not take that back.
-    const most = !lost ? Math.max(forRefunds, ordinary) + 1 : Math.min(Math.max(forRefunds, ordinary), refundFeeInAllMinor({ ...c, approvedFeeMinor: approved, reviewedRefundMinor: credit?.refundMinor ?? null }));
+    // Tax goes back only with a refund. A fee returned for anything else is Portava's own loss. A refund beyond a reviewed one returns the
+    // ordinary proportion, of no more than that where the review's refund is known. A loss does not take that back. One unit is the provider's rounding.
+    const most = Math.min(Math.max(forRefunds, ordinary), lost || credit?.refundMinor !== undefined ? refundFeeInAllMinor({ ...c, approvedFeeMinor: approved, reviewedRefundMinor: credit?.refundMinor ?? null }) : Infinity) + (lost ? 0 : 1);
     const taxedFee = Math.min(c.feeRefundedMinor, c.refundedMinor <= 0 ? forRefunds : most);
     const tax = refundedTax(taxedFee);
     return { payable: c.refundedMinor - c.feeRefundedMinor - adjustment, revenue: c.feeRefundedMinor + adjustment - tax, tax };

@@ -26,8 +26,8 @@
 --     journal_differs_from_payment  what is booked for this payment is not what its row says (by this much)
 --     paid_twice                    two payouts paid this charge, and the Buddy still owes this much of it. Later earnings
 --                                   cover it, or Finance writes it off with write-off-debt and this charge's id.
---     write_off_exceeds_debt        more is written off for this party than the charges it was for still take. Take the rest back
---                                   with write-off-debt.
+--     write_off_exceeds_debt        more is written off for this party than the charges it was for still take, or a write-off for
+--                                   a second payment outlived one of the two payouts. Take the rest back with write-off-debt.
 --   trail_dispute   a lost fare dispute that is not booked: `owed` (the recovery books it), `owed_by_erased_account`
 --                   (it cannot: the payer's account is gone. Finance writes it off with write-off-fare-loss),
 --                   `booked_against_erased_account` (booked before the account was erased, and never repaid: the same
@@ -80,6 +80,9 @@
 --   event_not_processed         a provider event that arrived over an hour ago and was never finished. Only another delivery
 --                               of it clears the line: have the provider send it again. When it no longer can, compare
 --                               the event with what it was about, and leave the line.
+--   payee_balance_unexplained   this much is booked on a payee's account, and no payment, payout or write-off of theirs explains
+--                               it. What they owe by their payments is not what they owe by the journal: write-off-debt answers
+--                               journal_differs, or the next payout is refused. Find the booking, and reverse it if it is wrong.
 --   balance_differs             an account whose stored balance is not the sum of its entries
 --   currency_unbalanced         a currency whose entries do not add up to zero
 -- SECOND RESULT: what is waiting for somebody else, or has to be looked up once. It does not have to be empty.
@@ -105,6 +108,8 @@ WITH RECURSIVE chain AS (
   SELECT a.owner_id AS party, a.currency::text AS currency, coalesce(sum(e.amount_minor), 0)::bigint AS minor
     FROM public.payment_accounts a LEFT JOIN public.payment_ledger_entries e ON e.account_id = a.id
    WHERE a.account_type = 'user_payable' GROUP BY 1, 2
+), books AS MATERIALIZED (
+  SELECT p.recipient_party_id AS party, p.currency, k.payable_booked FROM public.rab_payment_books() k JOIN public.rent_buddy_booking_payments p ON p.id = k.payment_id
 )
 SELECT 'buddy_dispute' AS area, f.finding, f.payment_id::text AS record, f.dispute_ref AS provider_ref, p.currency,
        coalesce(p.disputes -> f.dispute_ref -> 'accepted' ->> 'amountMinor', p.disputes -> f.dispute_ref -> 'reconcile' ->> 'amountMinor')::bigint AS minor, p.updated_at AS since
@@ -189,6 +194,15 @@ SELECT 'refund', CASE WHEN o.owed > 0 AND o.last THEN 'refund_failed_not_repeate
 UNION ALL
 SELECT 'event', 'event_not_processed', e.event_type, e.provider_event_id, NULL, NULL, e.received_at
   FROM public.payment_webhook_events e WHERE e.processed_at IS NULL AND e.received_at < now() - interval '1 hour'
+UNION ALL
+SELECT 'journal', 'payee_balance_unexplained', x.party::text, NULL, x.currency, x.minor, NULL
+  FROM (SELECT b.party, b.currency, b.minor
+      -- What is booked for their payments, as journal_differs_from_payment compares it, for their payouts, and by Finance.
+      - coalesce((SELECT sum(k.payable_booked) FROM books k WHERE k.party = b.party AND k.currency = b.currency), 0)
+      - coalesce((SELECT sum(e.amount_minor) FROM chain c JOIN public.payment_ledger_entries e ON e.transaction_id = c.id JOIN public.payment_accounts a ON a.id = e.account_id
+                   WHERE c.scope = 'rab_payments' AND a.account_type = 'user_payable' AND a.owner_id = b.party AND a.currency::text = b.currency), 0)
+      - coalesce((SELECT sum(d.amount_minor) FROM public.rab_finance_decisions d WHERE d.party_id = b.party AND d.currency = b.currency), 0) AS minor FROM payable b) x
+ WHERE x.minor <> 0
 UNION ALL
 SELECT 'journal', 'balance_differs', a.id::text, a.account_type, a.currency::text, coalesce(b.balance_minor, 0) - coalesce(e.minor, 0), b.updated_at
   FROM public.payment_accounts a LEFT JOIN public.payment_account_balances b ON b.account_id = a.id

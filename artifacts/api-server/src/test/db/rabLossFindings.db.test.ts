@@ -16,6 +16,7 @@ import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { setTimeout as rest } from "node:timers/promises";
 import pg from "pg";
 
 import { _setTestServiceClient } from "../../lib/supabase.ts";
@@ -558,6 +559,17 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     assert.deepEqual([await owes(b), (await behind(b)).sort()], [[NET + 2700, 0], [[one.payment, 2700], [two.payment, NET]].sort()]);
   });
 
+  it("what was refunded and lost before its payout is behind no debt: only the loss of another charge since", async () => {
+    stopAt(0);
+    const b = await buddy("refunded_and_lost_first"), one = await booking(b), two = await booking(b);
+    await refund(one, 1100);
+    await lost(one, 1100);
+    assert.equal((await payOut(b)).amount, NET + 1800, "premise: 27.00 were left of the charge, and 9.00 of those were lost");
+    stopped! += 2000;
+    await lost(two);
+    assert.deepEqual([await owes(b), await behind(b), said(await writeOff(one, 900, NET))], [[NET, 0], [[two.payment, NET]], [409, "not_this_charge"]]);
+  });
+
   it("an open dispute is behind no debt, and brings back none that a later payout made good", async () => {
     stopAt(0);
     const b = await buddy("open_beside"), one = await booking(b);
@@ -667,6 +679,31 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     assert.deepEqual([await owes(b), await payable(b), await behind(b), await listed(b.party)], [[0, 0], 0, [], []]);
   });
 
+  it("18.00 of each of two charges refunded by hand after their payout, and both came off a third that is then lost: each stands for its own 18.00", async () => {
+    const b = await buddy("two_refunds"), one = await booking(b), two = await booking(b);
+    await payOut(b);
+    const three = await booking(b);
+    for (const c of [one, two]) { sim.control.refundByHand(c.intent, 1800); await hear(); }
+    await lost(three);
+    assert.deepEqual([await owes(b), (await behind(b)).sort()], [[NET, 0], [[one.payment, 1800], [two.payment, 1800]].sort()]);
+  });
+
+  it("22.00 refunded on one charge before its payout and on another after it: the debt is behind the second, whichever was made first", async () => {
+    // The two are told apart by nothing but the payout, so six Buddies: by chance alone all six would come out right once in 64 times.
+    for (let i = 0; i < 6; i++) {
+      const b = await buddy(`refund_before_after_${i}`), one = await booking(b);
+      await refund(one, HALF);
+      assert.equal((await payOut(b)).amount, 1800);
+      const two = await booking(b);
+      assert.equal((await payOut(b, 1)).amount, NET);
+      const three = await booking(b);
+      sim.control.refundByHand(two.intent, HALF);
+      await hear();
+      await lost(three);
+      assert.deepEqual([await owes(b), await behind(b)], [[HALF, 0], [[two.payment, HALF]]], `Buddy ${i}`);
+    }
+  });
+
   it("a fee that was given up was paid out as well, and then half is lost: all of that debt is behind the charge and can be written off", async () => {
     const b = await paid("paid_the_fee");
     assert.deepEqual(await settled(await lost(b, HALF), 400), [200, "won", 0, [0, 0], 4000]);
@@ -677,11 +714,117 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     assert.deepEqual([await owes(b), await payable(b), await listed(b.party)], [[0, 0], 0, []]);
   });
 
+  it("half was lost, 8.00 of the 18.00 written off and the rest repaid, and then it was only a quarter: the 8.00 end first, and only what is left is paid out", async () => {
+    const b = await paid("improved_one");
+    await payOut(b);
+    const c = await lost(b, HALF);
+    assert.equal((await writeOff(b, 800, 1800)).httpStatus, 200);
+    await booking(b);
+    assert.deepEqual([(await payOut(b, 1)).amount, await owes(b)], [2600, [0, 0]], "premise: the other 10.00 came off the next 36.00");
+    // The charge has 11.00 more for the Buddy: 9.00 of the loss, and 2.00 of fee that went back too much. 8.00 of it was forgiven.
+    assert.deepEqual(await settled(c, 200, "lost", 1100), [200, "lost", 800, [0, 0], 300]);
+    const next = await plan(b, 2);
+    assert.deepEqual([next?.amount, await next?.send(), await listed(b.party, b.payment)], [300, "requested", []]);
+  });
+
+  for (const [writtenOff, paidOut, left] of [[1800, 5400, 400], [0, NET, 2200]] as const) it(`both halves lost, ${writtenOff / 100}.00 of the 36.00 written off and the rest repaid, and the second was none: ${left / 100}.00 are left to pay out`, async () => {
+    const b = await bothHalves(`improved_half_${writtenOff}`, 0);
+    if (writtenOff) assert.equal((await writeOff(b, writtenOff, NET)).httpStatus, 200);
+    await booking(b);
+    await booking(b);
+    assert.deepEqual([(await payOut(b, 1)).amount, await owes(b)], [paidOut, [0, 0]], "premise: 72.00 earned, less what was still owed");
+    assert.deepEqual(await settled(b.two, 400), [200, "won", writtenOff, [0, 0], left]);
+    assert.equal((await plan(b, 2))?.amount, left);
+  });
+
+  for (const beside of [false, true]) it(`the fee given up for a loss that was none was paid out ${beside ? "with another charge's" : "by itself"}, and that payout comes back after the whole charge was lost and written off: what rested on it ends`, async () => {
+    const b = await buddy("credit_back"), one = await booking(b), other = beside ? await booking(b) : null;
+    await payOut(b);
+    for (const c of other ? [one, other] : [one]) assert.deepEqual((await settled(await lost(c, 1100), 200)).slice(0, 4), [200, "won", 0, [0, 0]]);
+    const credit = await payOut(b, 1);
+    assert.equal(credit.amount, beside ? 400 : 200, "premise: 2.00 of each charge's fee");
+    await lost(one);
+    assert.deepEqual([await owes(b), await behind(b)], [[3800, 0], [[one.payment, 3800]]], "premise: 36.00 and the 2.00");
+    assert.equal((await writeOff(one, 3800, 3800)).httpStatus, 200);
+    assert.deepEqual([await owes(b), await payable(b)], [[0, 0], 0]);
+    await credit.back();
+    // 36.00 were paid out for the charge in the end, and only those are forgiven.
+    const rest = beside ? 200 : 0;
+    assert.deepEqual([await owes(b), await listed(b.party), (await plan(b, 2))?.amount ?? 0], [[0, 200], [["write_off_exceeds_debt", 200]], rest], "the other charge's 2.00 are owed again, and nothing else");
+    const taken = await takeBack(b, 200);
+    assert.deepEqual([taken.httpStatus, taken.body["takenBackMinor"], await owes(b), await payable(b), await listed(b.party)], [200, 200, [0, 0], rest, []]);
+  });
+
+  it("a dispute that was settled as won is lost again: what was taken back with it is owed until a new decision writes it off", async () => {
+    const b = await bothHalves("lost_again");
+    assert.deepEqual(await settled(b.one, 400), [200, "won", 1800, [1400, 0], -1400], "premise: its write-off ended with it");
+    // All is lost again, and the 4.00 that were given up cover Portava's part of it.
+    assert.deepEqual(await settled(b.one, 0, "lost"), [200, "lost", 0, [NET, 0], -NET]);
+    assert.deepEqual([await behind(b), await listed(b.party)], [[[b.payment, NET]], [["payee_owes_platform", NET]]]);
+    assert.equal((await writeOff(b, 1800, NET)).httpStatus, 200);
+    assert.deepEqual([await owes(b), (await decisions(b)).filter((d) => d["party_id"]).map((d) => [d["kind"], d["amount"]])],
+      [[1800, 0], [["debt_written_off", 1800], ["write_off_taken_back", -1800], ["debt_written_off", 1800]]]);
+  });
+
+  for (const smaller of [false, true]) it(`both halves written off, the first won and lost again, and then the second was ${smaller ? "a quarter and then " : ""}none: the decisions know only the losses they were made for`, async () => {
+    const b = await bothHalves("knows_its_losses", 0);
+    assert.equal((await writeOff(b, NET, NET)).httpStatus, 200);
+    // The 22.00 are the first loss and its fee. What stands covers the second, and nothing covers the first when it is lost again.
+    assert.deepEqual((await settled(b.one, 400)).slice(0, 4), [200, "won", 2200, [0, 0]]);
+    assert.deepEqual((await settled(b.one, 0, "lost")).slice(0, 4), [200, "lost", 0, [2200, 0]]);
+    // 11.00 take 9.00, less the 2.00 of fee that went back too much: 7.00 stay forgiven, and the 18.00 of the first are owed.
+    if (smaller) assert.deepEqual((await settled(b.two, 200, "lost", 1100)).slice(0, 4), [200, "lost", 700, [1800, 0]]);
+    stopped = Date.now() + 5000;
+    assert.deepEqual((await settled(b.two, smaller ? 200 : 400)).slice(0, 4), [200, "won", smaller ? 700 : 1400, [1400, 0]]);
+    stopped = null;
+    const back = (await decisions(b)).filter((d) => d["kind"] === "write_off_taken_back").map((d) => [d["amount"], d["losses"]]), second = [b.two.dispute];
+    assert.deepEqual(back, smaller ? [[-2200, second], [-700, second], [-700, []]] : [[-2200, second], [-1400, []]]);
+    assert.deepEqual([(await debt(b))["writtenOffMinor"], await behind(b)], [0, [[b.payment, 1400]]]);
+  });
+
+  it("a second loss comes in while the first is written off: it waits, the decision knows the first alone, and the first was none", async () => {
+    const b = await paid("loss_meanwhile"), blocker = await pool.connect();
+    await payOut(b);
+    const one = await lost(b, HALF), two = await opened(b, HALF), seen = (await owes(b))[0] as number;
+    atStripe(two, "lost");
+    let off: ReturnType<typeof writeOff>, heard: Promise<number[]>;
+    try {
+      await blocker.query("BEGIN; LOCK TABLE public.rab_finance_decisions IN SHARE MODE");
+      off = writeOff(b, 1800, seen);
+      while (!await w.one<number>("SELECT count(*)::int FROM pg_locks WHERE NOT granted AND relation='public.rab_finance_decisions'::regclass")) await rest(20);
+      heard = answers([report(two, "lost")]);
+      assert.equal(await Promise.race([heard.then(() => "booked"), rest(1000).then(() => "waits")]), "waits", "everything the decision says was read, and the charge stays as it was read");
+    } finally { await blocker.query("COMMIT"); blocker.release(); }
+    assert.deepEqual([(await off).httpStatus, await heard], [200, [200]]);
+    assert.deepEqual((await decisions(b)).map((d) => [d["kind"], d["amount"], d["losses"], Number(d["charge_net_minor"])]), [["debt_written_off", 1800, [one.dispute], 1800]]);
+    assert.deepEqual([await owes(b), await settled(one, 400)], [[1800, 0], [200, "won", 1800, [1400, 0], -1400]]);
+  });
+
+  it("write-offs of several charges are taken back while one of those charges is being written: it waits for that before it holds any account", async () => {
+    const b = await buddy("order_of_locks"), charges = [await booking(b), await booking(b)], first = await payOut(b);
+    for (const c of charges) await lost(c);
+    for (const [i, c] of charges.entries()) assert.equal((await writeOff(c, NET, (2 - i) * NET)).httpStatus, 200);
+    await first.back();
+    assert.deepEqual(await owes(b), [0, 2 * NET], "premise");
+    // What rab_write_payment does: the charge first, and then the accounts. It is the last of the two that are taken back.
+    const writer = await pool.connect(), last = charges.map((c) => c.payment).sort()[1];
+    let taking: ReturnType<typeof takeBack>;
+    try {
+      await writer.query("BEGIN; SET LOCAL lock_timeout='2s'");
+      await writer.query("SELECT 1 FROM public.rent_buddy_booking_payments WHERE id=$1 FOR UPDATE", [last]);
+      taking = takeBack(b, 2 * NET);
+      while (!await w.one<number>("SELECT count(*)::int FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%rab_write_off_debt%' AND datname=current_database()")) await rest(20);
+      await writer.query("SELECT 1 FROM public.payment_accounts WHERE owner_id=$1 ORDER BY id FOR NO KEY UPDATE", [b.party]);
+    } finally { await writer.query("ROLLBACK"); writer.release(); }
+    const taken = await taking;
+    assert.deepEqual([taken.httpStatus, taken.body["takenBackMinor"], await owes(b), await payable(b)], [200, 2 * NET, [0, 0], 0]);
+  });
+
   it("nothing is booked as Finance's without its decision: the API's role can neither post one nor reverse one", async () => {
     const b = await inDebt("no_decision"), [c] = b.gone as [Disputed], other = await paid("somebody_else"), id = randomUUID();
     const [theirs, portava] = [await account("user_payable", b.party), await account("platform_revenue")];
     const tries = (over: Partial<Parameters<typeof post>[0]>, kind: string | null = "debt_written_off", minor = NET) => post({ scope: "rab_finance", kind: "fee", key: `decision:${id}`, debit: portava, credit: theirs, minor: NET, ...over }, false, async (s) => kind &&
-      s.query(`INSERT INTO public.rab_finance_decisions(id,kind,payment_id,charge_net_minor,charge_short_minor,losses,party_id,currency,amount_minor,operator_id,reason,evidence,previous) VALUES($1,$2,$3,0,0,'{}',$4,'USD',$5,$6,$7,'{}','{}')`, [id, kind, c.payment, b.party, minor, fin, WHY]));
+      s.query(`INSERT INTO public.rab_finance_decisions(id,kind,payment_id,losses,charge_net_minor,credit_payouts,party_id,currency,amount_minor,operator_id,reason,evidence,previous) VALUES($1,$2,$3,'{}',0,'{}',$4,'USD',$5,$6,$7,'{}','{}')`, [id, kind, c.payment, b.party, minor, fin, WHY]));
     assert.deepEqual([await tries({}), await tries({ debit: theirs, credit: portava }, "write_off_taken_back", -NET)], ["booked", "booked"], "premise: with its decision it is");
     for (const [what, over, kind] of [["no decision", {}, null], ["another one's id", { key: `decision:${randomUUID()}` }], ["no id", { key: "by hand" }], ["another amount", { minor: NET - 1 }], ["another Buddy", { credit: await account("user_payable", other.party) }],
       ["the other way round", { debit: theirs, credit: portava }], ["another kind", { kind: "capture" }]] as Array<[string, Json, null?]>) assert.equal(await tries(over, kind), "RB409", what);
@@ -696,6 +839,18 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
       }
     } finally { await api.query("ROLLBACK"); api.release(); }
     assert.deepEqual([(await decisions(b)).length, await payable(b), await owes(b)], [1, NET, [0, 0]]);
+  });
+
+  it("a debt that was taken out of the journal under another name: the owner's report has a line for it until it is reversed, and nothing is written off meanwhile", async () => {
+    const b = await inDebt("another_name"), [c] = b.gone as [Disputed], key = `by hand ${b.party}`, quiet = await paid("another_name_neighbour");
+    assert.deepEqual(await listed(b.party, c.payment), [["payee_owes_platform", NET]]);
+    assert.equal(await post({ scope: "anything", kind: "fee", key, debit: await account("platform_revenue"), credit: await account("user_payable", b.party), minor: NET }, true, async () => undefined), "booked", "premise: the API's own role can");
+    const d = await debt(b);
+    assert.deepEqual([d["debtMinor"], d["journalDebtMinor"], await listed(b.party, c.payment, quiet.party, quiet.payment)], [NET, 0, [["payee_balance_unexplained", NET]]]);
+    assert.deepEqual([said(await writeOff(c, NET, NET)), await decisions(b)], [[409, "journal_differs"], []]);
+    await booking(b); // the journal lets nobody but a chargeback take the account below zero
+    await w.db.query(reversalSql(lit(key), "anything"));
+    assert.deepEqual([await owes(b), await payable(b), await listed(b.party, c.payment)], [[NET, 0], 0, []]);
   });
 
   // ── D: an ordinary refund after a reviewed one ─────────────────────────────
@@ -731,6 +886,39 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     const asks = await settle(c);
     assert.deepEqual([said(asks), asks.body["feeGivenUpMinor"], said(await settle(c, portava))], [[409, "fee_given_up"], portava, [200, "won"]], "what went back for the loss, and nothing of the refunds' part");
     assert.deepEqual([await figures(b), await payable(b)], [["partially_refunded", had + portava, 0, 0, given + 200 + portava], had + portava]);
+  });
+
+  // What a review gives is known, so no more of a fee that was given up for a loss counts as the refund's than the ordinary refund took.
+  for (const [given, ordinary, fee, tax] of [[0, 0, 267, 400], [0, 1100, 300, 300], [100, 0, 234, 350], [200, 0, 200, 300]] as const) it(`11.00 refunded by a review with ${given / 100}.00 of the fee${ordinary ? ", 11.00 the ordinary way," : ""} and a loss of 11.00 that was none: the ${fee / 100} given up for it are Portava's own, and no tax moves`, async () => {
+    const b = await paid("reviewed_none");
+    await review(b, given / 2, given / 2, 1100);
+    assert.equal((await settleReviewedSegment(deps, { bookingId: b.booking, adminUserId: w.id.admin }, { state: "refund_due", refundDueMinor: 1100 }))?.httpStatus, 202);
+    await hear();
+    if (ordinary) await refund(b, ordinary);
+    const back = given + ordinary * 800 / WHOLE, had = NET - 1100 - ordinary + back, before = await books(b);
+    assert.deepEqual([await figures(b), before["tax_withheld"]], [["partially_refunded", had, 0, 0, back], tax], "premise");
+    const c = await lost(b, 1100);
+    assert.equal((await books(b))["tax_withheld"], tax);
+    assert.deepEqual(await settled(c, fee), [200, "won", 0, [0, 0], had + fee]);
+    assert.deepEqual([await figures(b), await books(b)], [["partially_refunded", had + fee, 0, 0, back + fee], { ...before, user_payable: had + fee, platform_revenue: before["platform_revenue"] - fee }]);
+  });
+
+  it("the review's refund cannot be read while a loss comes in: nothing is booked from half of it, and the next event books it once", async () => {
+    const b = await paid("review_unreadable"), store = deps.store;
+    await review(b, 0, 0, 1100);
+    assert.equal((await settleReviewedSegment(deps, { bookingId: b.booking, adminUserId: w.id.admin }, { state: "refund_due", refundDueMinor: 1100 }))?.httpStatus, 202);
+    await hear();
+    await refund(b, 1100);
+    const c = await opened(b, 1100), event = report(c, "lost"), before = [await figures(b), await journal(b), feesSent()];
+    atStripe(c, "lost");
+    let failed = 0;
+    const no: any = new Proxy({}, { get: (_t, k) => k === "then" ? (ok: never, bad: never) => { failed++; return Promise.resolve({ data: null, error: { message: "timeout (stub)" } }).then(ok, bad); } : () => no });
+    (deps as Json)["store"] = supabaseBookingPaymentStore(new Proxy(bridge.client as any, { get: (t, k) => k === "from" ? (name: string) => name === "rab_segment_decisions" ? no : t.from(name) : typeof t[k] === "function" ? t[k].bind(t) : t[k] }));
+    assert.deepEqual([await answers([event]), failed > 0], [[503], true]);
+    (deps as Json)["store"] = store;
+    assert.deepEqual([await figures(b), await journal(b), feesSent()], before);
+    // 16.00 of 22.00 were the Buddy's. 8.00 of the lost 11.00 are, and 3.00 Portava's.
+    assert.deepEqual([await answers([event]), await figures(b), await payable(b), feesSent(), await listed(b.payment)], [[200], ["reversed", 800, 0, 0, 500], 800, [...(before[2] as number[]), 300], []]);
   });
 
   // ── F: an account below zero because of one charge ─────────────────────────
@@ -796,8 +984,8 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const decide = async (kind: string, minor: number) => (await client.query(`INSERT INTO public.rab_finance_decisions(kind,payment_id,charge_net_minor,charge_short_minor,losses,party_id,currency,amount_minor,operator_id,reason,evidence,previous)
-          VALUES($1,$2,0,0,'{}',$3,'USD',$4,$5,$6,'{}','{}') RETURNING id`, [kind, c.payment, b.party, minor, fin, WHY])).rows[0].id as string;
+        const decide = async (kind: string, minor: number) => (await client.query(`INSERT INTO public.rab_finance_decisions(kind,payment_id,losses,charge_net_minor,credit_payouts,party_id,currency,amount_minor,operator_id,reason,evidence,previous)
+          VALUES($1,$2,'{}',0,'{}',$3,'USD',$4,$5,$6,'{}','{}') RETURNING id`, [kind, c.payment, b.party, minor, fin, WHY])).rows[0].id as string;
         const back = await decide("write_off_taken_back", -500), off = await decide("debt_written_off", 500);
         const ask = async (...args: unknown[]) => (await client.query("SELECT public.rab_may_owe($1,$2,$3,$4,$5,$6) AS may", args)).rows[0].may;
         assert.equal(await ask("rab_finance", "fee", `decision:${back}`, b.party, "USD", -500), true);

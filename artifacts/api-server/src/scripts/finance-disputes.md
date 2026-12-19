@@ -8,7 +8,7 @@ Three commands for a Finance operator. The owner report in [rab-dispute-payout-r
 | `loss_share_not_booked`, `loss_not_booked` | `settle-dispute` |
 | `payee_owes_platform`, `write_off_exceeds_debt`, `paid_twice` | `write-off-debt` |
 | `owed_by_erased_account`, `booked_against_erased_account` | `write-off-fare-loss` |
-| `loss_fee_not_returned`, `refund_fee_not_returned`, `loss_cover_not_funded`, `journal_differs_from_payment`, `disputed_unexplained`, `reversed_unexplained`, `booking_without_loss`, `booking_without_payment` | none: see [Lines without a command](#lines-without-a-command) |
+| `loss_fee_not_returned`, `refund_fee_not_returned`, `loss_cover_not_funded`, `journal_differs_from_payment`, `payee_balance_unexplained`, `disputed_unexplained`, `reversed_unexplained`, `booking_without_loss`, `booking_without_payment` | none: see [Lines without a command](#lines-without-a-command) |
 
 Most losses need none of this. A lost dispute is booked by itself: the Buddy bears their part of what they earned from the charge, and Portava gives its fee back for the rest. While a dispute is open, only the disputed amount is held. All of it is, also the part that is more than the Buddy earned from that charge, because Stripe takes the whole amount from their balance when the dispute opens.
 
@@ -67,11 +67,19 @@ While a dispute is open, its amount counts in `debtMinor`, and no charge is list
 src/scripts/write-off-debt <party-uuid> USD --payment <payment-uuid> --amount 3600 --seen 3600 --reason "Account erased. Case 131"
 ```
 
-A write-off covers what that one charge left, from the losses it had then. It never becomes money to pay out, and it never covers a later loss or a debt from another charge. When the debt goes away later, because a payout came back or a dispute was won, the report says `write_off_exceeds_debt`. Take that part back with the `unusedWriteOffMinor` you were shown:
+A write-off covers what that one charge left, from the losses it had then. It never becomes money to pay out, and it never covers a later loss or a debt from another charge. A write-off for a charge that two payouts paid covers that only while both payouts stand.
+
+When the charge has more for the Buddy again, because its dispute was won or became smaller, that comes off what was written off first. Only what is left after that is the Buddy's. `settle-dispute` takes that part of the write-off back by itself.
+
+When the debt goes away in another way, above all because a payout came back, the report says `write_off_exceeds_debt`. Take that part back with the `unusedWriteOffMinor` you were shown:
 
 ```sh
 src/scripts/write-off-debt <party-uuid> USD --take-back 3600 --reason "Payout was returned. Case 131"
 ```
+
+What was taken back stays taken back. When a dispute that was settled as won is lost again, look at the debt again. The Buddy then owes their part of that loss, also the part that had been written off before. If it is still to be forgiven, write it off again: that is a new decision.
+
+A write-off changes the records here and sends nothing. The amount is still missing from the Buddy's balance at Stripe, because the lost dispute, the refund or the second payout took it there. Finance adds it to that balance before the Buddy's next payout. Until then Stripe refuses the payout with `insufficient_balance`, every month, although it is planned in full here. No record here says whether the money was added, so look in Stripe for an earlier transfer first.
 
 ## Write an erased payer's lost fare off
 
@@ -89,6 +97,7 @@ Contradictory reports about a trail fare stay held. There is no command for them
 - `refund_fee_not_returned`: money went back on a charge and Portava's part of the fee did not, usually because somebody refunded it by hand. Return it the same way. Until then the Buddy pays for it.
 - `loss_cover_not_funded`: Portava bears more than the fee it collected on that charge. Nothing sends the difference by itself. Finance adds it to the Buddy's balance at Stripe. No record of that is kept here and the line stays, so look in Stripe for an earlier transfer first.
 - `journal_differs_from_payment`: the journal and the payment say different things. Do not pay this Buddy until it is explained. Compare the payment's entries with the charge in Stripe. If an event never arrived, have Stripe send it again. If something was booked twice, reverse the extra transaction in the journal.
+- `payee_balance_unexplained`: something is booked on this Buddy's account in the journal that is no payment, payout or write-off of theirs. The amount is what it added, and below zero what it took. Their debt by the payments is then not their debt by the journal, so `write-off-debt` answers `journal_differs`, or a payout is refused with `journal_does_not_cover_payout`. Find the transaction among the entries of that account. If it is wrong, reverse it in the journal. A reversal that takes more from the account than it has is refused until the Buddy has earned that much.
 - `disputed_unexplained`, `reversed_unexplained`: the charge is held, and no dispute on record says why. An older server left it like that. Look the charge up in Stripe. If a dispute is missing here, `settle-dispute` with its id takes it in.
 - `booking_without_loss`, `booking_without_payment`: the journal has a chargeback that no accepted loss, or no payment, explains. Find out where it came from. If it is wrong, reverse it in the journal.
 
