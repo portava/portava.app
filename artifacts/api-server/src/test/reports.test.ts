@@ -156,7 +156,7 @@ function makeFakeClient(
       eq(col: string, val: any)    { filters.push((r) => r[col] === val); return b; },
       neq(col: string, val: any)   { filters.push((r) => r[col] !== val); return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
-      is(col: string, val: any)    { filters.push((r) => val === null ? r[col] == null : r[col] === val); return b; },
+      is(col: string, val: any)    { filters.push((r) => val === null ? r[col] == null : r[col] === val); return b; }, gte(col: string, val: any)   { filters.push((r) => r[col] != null && r[col] >= val); return b; },
       or(_filter: string)          { return b; },
       order()                      { return b; },
       limit(_n: number)            { return b; },

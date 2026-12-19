@@ -41,6 +41,9 @@ let refuse: Set<string>;
 /** Tables whose reads fail, and tables whose writes never answer. */
 let unreadable: Set<string>;
 let hang: Set<string>;
+/** A read of exactly these columns is thrown out, as a broken connection does. */
+let explode: string | null = null;
+const errors: string[] = [];
 /** Every row and change written, in order. */
 let writes: Array<[string, string, Row]>;
 let serial = 0;
@@ -104,7 +107,7 @@ function from(table: string): any {
   };
 
   const answer = (one: boolean): Promise<any> =>
-    op !== "select" && hang.has(table) ? new Promise(() => {}) : Promise.resolve(settle(one));
+    op === "select" && explode !== null && columns === explode ? Promise.reject(new Error("connection lost")) : op !== "select" && hang.has(table) ? new Promise(() => {}) : Promise.resolve(settle(one));
   const b: any = {
     select: (c = "*") => { columns = c; return b; },
     insert: (p: any) => { op = "insert"; payload = p; return b; },
@@ -144,7 +147,7 @@ const client: any = {
 
 function seed(status = "in_progress"): void {
   serial = 0;
-  refuse = new Set(); unreadable = new Set(); hang = new Set();
+  refuse = new Set(); unreadable = new Set(); hang = new Set(); explode = null; errors.length = 0;
   writes = [];
   db = {
     feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
@@ -181,7 +184,7 @@ before(async () => {
   const { default: spec } = await import("../routes/rentABuddySpec.js");
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, error() {}, debug() {} }; next(); });
+  app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, error(_why: object, said: string) { errors.push(said); }, debug() {} }; next(); });
   app.use(specAliasRewrite);
   app.use("/api", canonical.default);
   app.use("/api", spec);
@@ -432,6 +435,14 @@ describe("after a safety exit the other person gets what an ordinary completion 
     assert.equal(booking().status, "completed_pending_traveler_confirmation");
   });
 
+  it("a notice that breaks off is logged and breaks nothing else", async () => {
+    explode = "user_id, completed_count"; // the first read of what follows a session
+    assert.equal((await post(TRAVELER, `${CANONICAL}/safety/end-early`, { reason: CONTENT })).status, 200);
+    await settled();
+    assert.ok(errors.includes("end-early: the notices of the completion were not all sent"), errors.join(" | "));
+    assert.equal(db.rent_buddy_safety_events!.length, 1);
+  });
+
   it("the notices go out also when the safety event could not be stored", async () => {
     refuse.add("rent_buddy_safety_events");
     const r = await post(TRAVELER, `${CANONICAL}/safety/end-early`, {});
@@ -481,6 +492,22 @@ describe("tagging after a safety exit", () => {
       unreadable.add("rent_buddy_safety_events");
       assert.equal((await post(left, `/api/rent-a-buddy/tag-consents/${exit.id}/approve`)).status, 503);
       assert.equal(kept.consent_status, "pending");
+    });
+
+    it(`the other way round, a request of the ${name} who left is answered as after any session`, async () => {
+      const approved = async (end: string) => {
+        seed();
+        assert.equal((await post(left, `${CANONICAL}${end}`)).status, 200);
+        await settled();
+        Object.assign(booking(), { status: "completed" });
+        const asked = await post(left, `${CANONICAL}/tag-consent`, { targetUserId: other });
+        assert.equal(asked.status, 201, asked.text);
+        const r = await post(other, `/api/rent-a-buddy/tag-consents/${asked.body.consent.id}/approve`);
+        return [r.status, r.text, db.rent_buddy_tag_consents![0]!.consent_status];
+      };
+      const ordinary = await approved("/complete");
+      assert.deepEqual([ordinary[0], ordinary[2]], [200, "approved"]);
+      assert.deepEqual(await approved("/safety/end-early"), ordinary);
     });
   }
 });
@@ -553,6 +580,12 @@ describe("POST /report", () => {
     }
   });
 
+  it("the same character does not keep the words of a report from being checked for a violation", async () => {
+    const r = await post(TRAVELER, `${CANONICAL}/report`, { reason: "harassment", details: "he said\0 pay outside \ud83d or else" });
+    assert.equal(r.status, 201, r.text);
+    assert.deepEqual(db.rent_buddy_policy_flags?.map((f) => [f.source_type, f.reporter_user_id, f.flagged_user_id]), [["report", TRAVELER, BUDDY]]);
+  });
+
   it("a report stored as a dispute by an earlier release is shown to its author only", async () => {
     db.rent_buddy_disputes = [{ id: "d1", booking_id: BOOKING, raised_by: TRAVELER, reason: "harassment", status: "open", created_at: LAST_WEEK }];
     for (const family of FAMILIES) {
@@ -615,6 +648,15 @@ describe("a formal dispute", () => {
       });
     }
   }
+
+  it("with no event left, each person reads their own row of the two, and never learns of the other's", async () => {
+    booking().status = "disputed";
+    db.rent_buddy_disputes = [{ ...DISPUTE, id: "of the traveller" }, { ...DISPUTE, id: "of the Buddy", raised_by: BUDDY, created_at: LATER }];
+    for (const rows of [db.rent_buddy_disputes, [...db.rent_buddy_disputes].reverse()]) {
+      db.rent_buddy_disputes = rows;
+      for (const [who, id] of [[TRAVELER, "of the traveller"], [BUDDY, "of the Buddy"]] as const) assert.equal((await get(who, `${CANONICAL}/dispute`)).body.dispute.id, id);
+    }
+  });
 
   it("a booking whose dispute cannot be read does not answer that there is none", async () => {
     for (const table of ["rent_buddy_disputes", "buddy_booking_events"]) {

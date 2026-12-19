@@ -18,7 +18,7 @@ import { mediaAccountAllowsAccess } from "../lib/mediaAccess.js";
 import { Router, type Request, type Response as ExpressResponse } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js';
+import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js'; import { isAdmin } from '../lib/requireAdmin.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { postcardDraftRouter, publishPostcardDraft } from './postcardDrafts.js';
 import { isFlagEnabled, isKillSwitchEngaged } from '../lib/featureFlags.js';
@@ -1302,12 +1302,12 @@ router.delete('/postcards/:id/media/:mediaId', async (req, res) => {
   // Owner or admin check
   const isOwner = (mediaRow as any).user_id === user.id;
   if (!isOwner) {
-    const { data: profile } = await sc
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle();
-    if ((profile as any)?.role !== 'admin') {
+    // The role and the state of the account, read together by the shared
+    // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+    // administrator is nobody but the owner of their own media, and so is one
+    // whose account cannot be read.
+    //
+    if (!(await isAdmin(sc, user.id))) {
       sendError(res, 'forbidden', 'Not your media');
       return;
     }

@@ -16,7 +16,7 @@
 
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js";
+import { requireUser, sendError } from "../lib/http.js"; import { isAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import {
@@ -102,12 +102,12 @@ router.get("/compass/value-delivered", asyncHandler(async (req, res) => {
   const { client, user } = auth;
 
   // Admin only — analytics surface
-  const { data, error } = await client
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (error || !data || (data as any).role !== "admin") {
+  // The role and the state of the account, read together by the shared
+  // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+  // administrator is refused, and so is one whose account cannot be read.
+  // It sends nothing itself.
+  //
+  if (!(await isAdmin(client, user.id))) {
     res.status(403).json({ error: "forbidden", message: "Admin role required" });
     return;
   }

@@ -101,7 +101,7 @@ export interface ContentOwnerResolution {
 }
 
 /** (table, column) pairs where the owner is a plain column lookup by id. */
-const SIMPLE_OWNER_COLUMNS: Readonly<Record<string, [table: string, column: string]>> = {
+export const SIMPLE_OWNER_COLUMNS: Readonly<Record<string, [table: string, column: string]>> = {
   post:        ["posts",           "author_id"],
   post_media:  ["post_media",      "user_id"],
   comment:     ["posts_comments",  "user_id"],

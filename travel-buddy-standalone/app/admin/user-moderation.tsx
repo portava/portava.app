@@ -376,9 +376,9 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
             </View>
 
             <View style={s.section}>
-              <Text style={s.sectionTitle}>Moderation action log</Text>
+              <Text style={s.sectionTitle}>Moderation action log</Text>{summary.ownAccount ? <Text style={s.emptyText}>This is your own account. Only measures are listed here. Their reasons, and how reports about you were answered, are only shown to other administrators.</Text> : null}
               {summary.moderationActions.length === 0 ? (
-                <Text style={s.emptyText}>No moderation actions recorded.</Text>
+                <Text style={s.emptyText}>{summary.ownAccount ? 'No measures on this account.' : 'No moderation actions recorded.'}</Text>
               ) : summary.moderationActions.map((a) => (
                 <View key={a.id} style={s.historyRow}>
                   <Text style={s.historyState}>{a.action_type.replace(/_/g, ' ')}</Text>
@@ -389,9 +389,9 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
             </View>
 
             <View style={s.section}>
-              <Text style={s.sectionTitle}>Reports about this user ({summary.reportsReceived.length})</Text>
+              <Text style={s.sectionTitle}>Reports about this user{summary.ownAccount ? '' : ` (${summary.reportsReceived.length})`}</Text>
               {summary.reportsReceived.length === 0 ? (
-                <Text style={s.emptyText}>None.</Text>
+                <Text style={s.emptyText}>{summary.ownAccount ? 'This is your own account. Whether there are reports about you is only shown to other administrators.' : 'None.'}</Text>
               ) : summary.reportsReceived.map((r) => (
                 <View key={r.id} style={s.historyRow}>
                   <Text style={s.historyState}>{r.reason_code.replace(/_/g, ' ')} · {r.status}</Text>

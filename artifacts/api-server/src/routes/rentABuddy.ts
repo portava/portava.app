@@ -106,7 +106,7 @@ import {
   stripBuddyPrivateFields,
 } from "../lib/buddyMapRead.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, ownBookingIds, ownCasesOr500 } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
@@ -2122,13 +2122,13 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
 
   // Test booking guard — only admins can create test bookings
   if (req.body?.is_test_booking) {
-    const { data: callerProfile } = await serviceClient
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .maybeSingle();
-    const callerRole = (callerProfile as any)?.role ?? "";
-    if (callerRole !== "admin" && callerRole !== "owner") {
+    // The role and the state of the account, read together by the shared
+    // predicate (lib/requireAdmin.ts): a deleted, deactivated or
+    // pending-deletion administrator is refused, and so is one whose account
+    // cannot be read.
+    //
+    const callerIsAdmin = await isAdmin(serviceClient, user.id, ["admin", "owner"]);
+    if (!callerIsAdmin) {
       return res.status(403).json({
         error: "forbidden",
         message: "Only admins can create test bookings.",
@@ -3720,12 +3720,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
   }); await settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting: !!isBuddyCompleting, disputeWindowH, finalStatus, nowMs }); return res.json({ ok: true, status: finalStatus }); });
 /** Everything that follows a session's end, for /complete and for the safety exit alike: one copy, so the other person cannot tell the two apart. */ async function settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting, disputeWindowH, finalStatus, nowMs }: EndedSession): Promise<void> {
   // Fetch buddy user_id and current canonical counter for badge threshold checks.
-  const { data: profRow } = await serviceClient
+  const { data: profRow, error: profRowError } = await serviceClient
     .from("rent_buddy_profiles")
     .select("user_id, completed_count")
     .eq("id", (booking as any).buddy_id)
     .maybeSingle();
-
+  if (profRowError) logger.error({ err: profRowError, bookingId }, "session ended: the Buddy's profile could not be read — no completion stamps, trust event or notice for the Buddy");
   const buddyUserId: string = (profRow as any)?.user_id ?? "";
   // Pre-increment value — used below to decide which stamps to award.
   const currentCount: number = (profRow as any)?.completed_count ?? 0;
@@ -5201,39 +5201,39 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/checkin", async (req, res)
     booking_id: bookingId,
     user_id: auth.user.id,
     checkin_type: checkinType,
-    response: checkinResponse ?? null,
+    response: storable(checkinResponse ?? null),
   }); if (checkinErr) { req.log?.error?.({ err: checkinErr, bookingId, checkinType }, "rent_buddy_safety_checkins insert failed"); return res.status(500).json({ error: "db_error", message: "Could not record the check-in." }); }  // never ok:true over a check-in that did not land
 
-  const distressResponses = ["uncomfortable", "end_early", "contact_support", "start_safe_return"];
-  if (distressResponses.includes(checkinResponse ?? "") || distressResponses.includes(checkinType)) {
-    // target_user_id is what the repeat-abuse scanner counts by
-    // (run-risk-scan skips every row whose target is falsy), so without it the
-    // `repeated_distress_checkins` threshold could never fire. The target is the
-    // COUNTER-PARTY: the person raising distress is not the subject of it.
-    //
-    // EXCEPT for an "end_early" signal, which stays untargeted for the same
-    // reason the end-early endpoint does — finishing early is ambiguous
-    // (illness, weather, a changed schedule) and naming the other party would
-    // manufacture an accusation out of a often-blameless event. Better an
-    // uncounted signal than a wrong one.
-    //
-    // buddyUserId is the EMPTY STRING when the buddy profile is missing, and the
-    // column is an FK to profiles.id, so it is coerced to null rather than "".
-    const ambiguousEndEarly =
-      checkinResponse === "end_early" || checkinType === "end_early";
-    const counterparty = party.isBuddy
-      ? ((booking as any).traveler_id as string | null)
-      : (party.buddyUserId || null);
-
-    await serviceClient.from("rent_buddy_safety_events").insert({
-      booking_id: bookingId,
-      actor_user_id: auth.user.id,
-      target_user_id: ambiguousEndEarly ? null : (counterparty ?? null),
-      event_type: "comfort_check_distress",
-      event_status: "open",
-      metadata: { checkin_type: checkinType, response: checkinResponse },
-    });
-  }
+  // Which check-ins mean distress, and the alert they make, is one list for this
+  // route and POST …/check-in (lib/rentBuddyDistress.ts).
+  //
+  // target_user_id is what the repeat-abuse scanner counts by
+  // (run-risk-scan skips every row whose target is falsy), so without it the
+  // `repeated_distress_checkins` threshold could never fire. The target is the
+  // COUNTER-PARTY: the person raising distress is not the subject of it.
+  //
+  // EXCEPT for an "end_early" signal, which stays untargeted for the same
+  // reason the end-early endpoint does — finishing early is ambiguous
+  // (illness, weather, a changed schedule) and naming the other party would
+  // manufacture an accusation out of a often-blameless event. Better an
+  // uncounted signal than a wrong one.
+  //
+  // The answer is about the check-in, which is stored. An alert that could not
+  // be stored does not change it: the server logs that loudly and tries again
+  // from memory every few seconds (storeSafetyAlert), because the person has no
+  // button that would send the alert alone.
+  //
+  // The other route made no alert at all until 2026-12-18, whatever the person
+  // had said there. Both keep the answer they always gave: this one ok:true, the
+  // other one the stored check-in. Neither waits longer than three seconds for
+  // the alert.
+  await alertOnDistress(serviceClient, req.log, {
+    bookingId,
+    booking,
+    actorId: auth.user.id, buddyUserId: party.buddyUserId,
+    type: checkinType,
+    response: checkinResponse,
+  });
 
   return res.json({ ok: true });
 });
@@ -5256,30 +5256,30 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe", async (req, 
   if (!party) return;
 
   // The safety event is written FIRST and its failure is fatal: this row is the
-  // only notification anyone gets. There is no push and no page — the sole
-  // consumer is the admin queue behind GET /admin/safety/events?status=open. If
+  // alert. Administrators read it in GET /admin/safety/events?status=open, and
+  // the notice that tells them to look is made from it (buddySafetyAlertNotifier). If
   // it does not land, nobody has been told, and answering {ok:true} would tell a
   // traveller who has just said they feel unsafe that the safety team is on it.
   //
   // supabase-js RESOLVES on a rejected write rather than throwing, so this has to
   // be an explicit error check; a try/catch around it would be dead code.
-  const { error: safetyEventError } = await serviceClient
+  const alertId = randomUUID(); const { error: safetyEventError } = await serviceClient
     .from("rent_buddy_safety_events")
-    .insert({
+    .insert({ id: alertId,
       booking_id: bookingId,
       actor_user_id: auth.user.id,
       event_type: "feel_unsafe",
       event_status: "open",
       metadata: storable(req.body ?? {}),
     });
-  if (safetyEventError) return sendError(res, "db_error", safetyEventError.message);
+  if (safetyEventError) return sendError(res, "db_error", safetyEventError.message); tellAdministratorsLater(serviceClient, req.log, alertId);
 
   // Secondary: flags the booking for the same admin queue. Also checked, because
   // a booking left un-flagged is one the queue cannot correlate.
   const { error: bookingFlagError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ safety_status: "uncomfortable" }) // not updated_at: both people can read it
-    .eq("id", bookingId);
+    .eq("id", bookingId).neq("safety_status", "emergency"); // the stronger flag stays
   if (bookingFlagError) return sendError(res, "db_error", bookingFlagError.message);
 
   return res.json({ ok: true });
@@ -5322,7 +5322,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
   //   disputed / no_show_pending — an adjudication is in flight and the admin
   //     route and the sweeper own the outcome.
   if ((booking as any).status !== "in_progress") {
-    return res.status(409).json({
+    const kept = await keptReasonAfterTheEnd({ serviceClient, bookingId, actorId: auth.user.id, status: (booking as any).status, words: req.body, log: req.log, res }); if (kept === "answered") return; return res.status(409).json({ ...kept,
       error: "invalid_transition",
       message: `Cannot end a booking in status '${(booking as any).status}'. Only an in-progress session can be ended early.`,
       currentStatus: (booking as any).status,
@@ -5361,12 +5361,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
     return res.status(500).json({ error: "update_failed" });
   }
   if (!updated || (updated as any[]).length === 0) {
-    // Lost the race — something else moved the booking after our read.
-    return res.status(409).json({
+    // Lost the race — something else moved the booking after our read. What the person says is kept all the same.
+    const kept = await keptReasonAfterTheEnd({ serviceClient, bookingId, actorId: auth.user.id, status: null, words: req.body, log: req.log, res }); if (kept === "answered") return; return res.status(409).json({ ...kept,
       error: "invalid_transition",
       message: "The booking changed state. Refresh and try again.",
     });
-  } recordSafetyExit({ serviceClient, booking, bookingId, auth, isBuddyCompleting: party.isBuddy, disputeWindowH, finalStatus, nowMs }, disputeWindowExpiresAt, req.log); // not awaited: the exit never waits for what the other person is told
+  } const alertId = exitAlertId(bookingId, auth.user.id); exitsBeingStored.add(alertId); recordSafetyExit({ serviceClient, booking, bookingId, auth, isBuddyCompleting: party.isBuddy, disputeWindowH, finalStatus, nowMs }, disputeWindowExpiresAt, req.log); // not awaited: the exit never waits for what the other person is told
 
   // The safety event is the point of this endpoint, so it is written even if the
   // audit row fails.
@@ -5381,16 +5381,16 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
   // never checked, so a failure of THIS row was silent too — the endpoint's whole
   // point vanishing while it answered {ok:true}. supabase-js resolves on a
   // rejected write, so the check has to be explicit.
-  const { error: endEarlyEventError } = await serviceClient
-    .from("rent_buddy_safety_events")
-    .insert({
-      booking_id: bookingId,
-      actor_user_id: auth.user.id,
-      event_type: "end_early",
-      event_status: "open",
-      metadata: storable(req.body ?? {}),
-    });
-  if (endEarlyEventError) return sendError(res, "db_error", endEarlyEventError.message);
+  // The session is over either way. An alert that is refused, or not stored within
+  // three seconds, is tried again from memory, and the person may press again:
+  // keptReasonAfterTheEnd (at the foot) then stores it.
+  const alert = await storeSafetyAlert(serviceClient, req.log, {
+    id: alertId,
+    booking_id: bookingId,
+    actor_user_id: auth.user.id,
+    event_type: "end_early", metadata: storable(req.body ?? {}),
+  }).finally(() => exitsBeingStored.delete(alertId));
+  if (alert === "kept") return exitReportNotStored(res, finalStatus);
 
   // The booking event, and the message, card, notification and counters that an
   // ordinary completion has, were started right after the status changed
@@ -5452,9 +5452,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", async (
   // record that a traveller used the duress phrase, and it is checked for the
   // same reason as feel-unsafe: a discarded error meant the phrase was triggered,
   // nothing was recorded, and the traveller still saw the reassuring prompt.
-  const { error: emergencyEventError } = await serviceClient
+  const alertId = randomUUID(); const { error: emergencyEventError } = await serviceClient
     .from("rent_buddy_safety_events")
-    .insert({
+    .insert({ id: alertId,
       booking_id: bookingId,
       actor_user_id: auth.user.id,
       target_user_id: emergencyTargetUserId,
@@ -5462,12 +5462,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", async (
       event_status: "open",
       metadata: { phrase: "I need to check my passport" },
     });
-  if (emergencyEventError) return sendError(res, "db_error", emergencyEventError.message);
+  if (emergencyEventError) return sendError(res, "db_error", emergencyEventError.message); tellAdministratorsLater(serviceClient, req.log, alertId);
 
   const { error: checkRequestedError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ safety_status: "check_requested" }) // not updated_at: both people can read it
-    .eq("id", bookingId);
+    .eq("id", bookingId).neq("safety_status", "emergency"); // the stronger flag stays
   if (checkRequestedError) return sendError(res, "db_error", checkRequestedError.message);
 
   // Private prompt — returned to traveler ONLY. Buddy is never informed.
@@ -6764,8 +6764,8 @@ router.get("/rent-a-buddy/admin/reviews", async (req, res) => {
     .order("created_at", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
 
-  if (error) return sendError(res, "db_error", error.message);
-  return res.json({ reviews: data ?? [], total: count ?? 0, page });
+  if (error) return sendError(res, "db_error", error.message); const notes = await readReviewNotes(serviceClient, data ?? [], admin.userId); if (!notes) return sendError(res, "db_error", "The private notes of these reviews could not be read.", { exposeDetail: true });
+  return res.json({ reviews: notes, total: count ?? 0, page });
 });
 
 router.get("/rent-a-buddy/admin/bookings", async (req, res) => {
@@ -6794,8 +6794,8 @@ router.get("/rent-a-buddy/admin/bookings", async (req, res) => {
   if (dateFrom) query = query.gte("booking_date", dateFrom);
   if (dateTo) query = query.lte("booking_date", dateTo);
 
-  const { data, count } = await query;
-  return res.json({ bookings: (data ?? []).map(mapAdminBooking), total: count ?? 0 });
+  const [{ data, count }, own] = await Promise.all([query, ownBookingIds(req, serviceClient, admin.userId)]);
+  return res.json({ bookings: (data ?? []).map((b: any) => mapAdminBooking(b, own)), total: count ?? 0 });
 });
 
 router.get("/rent-a-buddy/admin/analytics", async (req, res) => {
@@ -6818,9 +6818,9 @@ router.get("/rent-a-buddy/admin/analytics", async (req, res) => {
 
   const totalRevenueUsd = (revenueData ?? []).reduce((s: number, r: any) => s + Number(r.total_usd ?? 0), 0);
 
-  const [{ data: bookingsForBreakdown }, { count: openFlagsCount }] = await Promise.all([
+  const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_policy_flags"); if (!own) return; const [{ data: bookingsForBreakdown }, { count: openFlagsCount }] = await Promise.all([
     serviceClient.from("rent_buddy_bookings").select("status, city, category"),
-    serviceClient.from("rent_buddy_policy_flags").select("id", { count: "exact" }).eq("status", "open"),
+    leaveOutOwnCases(serviceClient.from("rent_buddy_policy_flags").select("id", { count: "exact" }).eq("status", "open"), own, FLAG_PEOPLE),
   ]);
 
   const statusMap: Record<string, number> = {};
@@ -6870,9 +6870,9 @@ router.get("/rent-a-buddy/admin/safety/flags", async (req, res) => {
     .range((page - 1) * limit, page * limit - 1);
 
   if (severity) query = query.eq("severity", severity);
-  if (status)   query = query.eq("status", status);
+  if (status)   query = query.eq("status", status); const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_policy_flags"); if (!own) return;
 
-  const { data, count } = await query;
+  const { data, count, error } = await leaveOutOwnCases(query, own, FLAG_PEOPLE); if (error) return sendError(res, "db_error", error.message); void logOwnCasesNobodyReads(req.log, serviceClient, own, "rent_buddy_policy_flags", "reporter_user_id", (q) => q.eq("status", "open"));
   return res.json({ flags: data ?? [], total: count ?? 0 });
 });
 
@@ -6884,10 +6884,10 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/dismiss", async (req, res)
   const { flagId } = req.params;
   const { data: flag } = await serviceClient
     .from("rent_buddy_policy_flags")
-    .select("id")
+    .select("id, booking_id, flagged_user_id, reporter_user_id")
     .eq("id", flagId)
-    .maybeSingle();
-  if (!flag) return res.status(404).json({ error: "not_found" });
+    .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
+  if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
   await serviceClient.from("rent_buddy_policy_flags").update({
     status: "dismissed",
@@ -6916,8 +6916,8 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
     .from("rent_buddy_policy_flags")
     .select("*")
     .eq("id", flagId)
-    .maybeSingle();
-  if (!flag) return res.status(404).json({ error: "not_found" });
+    .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
+  if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
   const f = flag as any;
 
@@ -7026,10 +7026,10 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res
   const { flagId } = req.params;
   const { data: flag } = await serviceClient
     .from("rent_buddy_policy_flags")
-    .select("id")
+    .select("id, booking_id, flagged_user_id, reporter_user_id")
     .eq("id", flagId)
-    .maybeSingle();
-  if (!flag) return res.status(404).json({ error: "not_found" });
+    .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
+  if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
   await serviceClient.from("rent_buddy_policy_flags").update({
     status: "escalated",
@@ -7053,19 +7053,17 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res
 router.get("/rent-a-buddy/admin/safety/events", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient } = admin;
+  const { sc: serviceClient, userId: adminId } = admin;
 
-  const page = Math.max(1, Number(req.query.page) || 1);
-  const limit = 50;
-  const status = (req.query.status as string) ?? "open";
-
-  let query = serviceClient
-    .from("rent_buddy_safety_events")
-    .select("*", { count: "exact" })
-    .order("created_at", { ascending: false })
-    .range((page - 1) * limit, page * limit - 1);
-
-  if (status) query = query.eq("event_status", status);
+  // The most urgent kind first, then the newest; a page goes on from the last
+  // alert shown (lib/rentBuddySafetyAlerts.ts). Taking and closing an alert, and
+  // the number of open ones, are in routes/rentABuddySafetyAlerts.ts.
+  const status = ((req.query.status as string) || "open") as SafetyAlertStatus;
+  const after = parseAlertCursor(req.query.after);
+  if (!SAFETY_ALERT_STATUSES.includes(status)) {
+    return sendError(res, "invalid_payload", `status must be one of: ${SAFETY_ALERT_STATUSES.join(", ")}.`);
+  }
+  if (req.query.after && !after) return sendError(res, "invalid_payload", "after must be a cursor this list gave.");
 
   // FAIL LOUD. This is the queue an admin works emergencies out of. With the
   // error unbound, an unreadable rent_buddy_safety_events resolved to
@@ -7073,15 +7071,17 @@ router.get("/rent-a-buddy/admin/safety/events", async (req, res) => {
   // is exactly what a healthy queue looks like, so nobody would go looking, and
   // triggered emergency phrases would sit unread behind a reassuring screen.
   // An empty list must mean the table was read and is empty.
-  const { data, count, error } = await query;
-  if (error) {
+  try {
+    const { own, ...page } = await listSafetyAlerts(serviceClient, { status, adminId, after }); void logOwnCasesNobodyReads(req.log, serviceClient, own, "rent_buddy_safety_events", "actor_user_id", (q) => q.neq("event_status", "resolved"));
+    await logSafetyAlertAccess(serviceClient, req.log, adminId, page.events.map((e) => e.id), "read");
+    return res.json(page);
+  } catch (err) {
     req.log?.error(
-      { err: error.message, status },
+      { err: (err as any)?.cause ?? err, status },
       "rent_buddy_safety_events queue read failed — refusing to render an empty queue",
     );
     return sendError(res, "db_error", "Safety event queue is unavailable", { exposeDetail: true });
   }
-  return res.json({ events: data ?? [], total: count ?? 0 });
 });
 
 // ── Admin — User limits ───────────────────────────────────────────────────────
@@ -7880,9 +7880,9 @@ router.get("/rent-a-buddy/admin/support/reports", async (req, res) => {
     .order("created_at", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
 
-  if (status) query = query.eq("status", status);
-  const { data, count, error } = await query;
-  if (error) return sendError(res, "db_error", error.message);
+  if (status) query = query.eq("status", status); const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_support_reports"); if (!own) return;
+  const { data, count, error } = await leaveOutOwnCases(query, own, SUPPORT_PEOPLE);
+  if (error) return sendError(res, "db_error", error.message); void logOwnCasesNobodyReads(req.log, serviceClient, own, "rent_buddy_support_reports", "reporter_id", (q) => q.in("status", ["open", "in_review"]));
   return res.json({ reports: data ?? [], total: count ?? 0 });
 });
 
@@ -7906,7 +7906,7 @@ router.patch("/rent-a-buddy/admin/support/reports/:reportId", async (req, res) =
   if (status) patch.status = status;
   if (adminNotes !== undefined) patch.admin_notes = adminNotes;
   if (status === "resolved" || status === "closed") patch.resolved_at = new Date().toISOString();
-
+  if (await isOwnSupportReport(req, res, serviceClient, admin.userId, reportId)) return;
   const { error: updateErr } = await serviceClient
     .from("rent_buddy_support_reports")
     .update(patch)
@@ -7942,7 +7942,7 @@ router.get("/rent-a-buddy/admin/risk-review", async (req, res) => {
   const { data, count, error } = await serviceClient
     .from("rent_buddy_profiles")
     .select("id, user_id, display_name, city, risk_review_status, risk_review_note, risk_reviewed_at", { count: "exact" })
-    .eq("risk_review_status", status)
+    .eq("risk_review_status", status).neq("user_id", admin.userId) // what other people's reports made of an administrator is a colleague's to judge
     .order("risk_reviewed_at", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
   if (error) return sendError(res, "db_error", error.message);
@@ -8039,8 +8039,8 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
         error:      "scan_incomplete",
         message:    `Risk scan aborted: safety events for "${pt.eventType}" could not be read. No clean result is implied.`,
         eventType:  pt.eventType,
-        flagged,
-        skipped,
+        flagged: flagged.filter((f) => f.userId !== admin.userId),
+        skipped: skipped.filter((s) => s.userId !== admin.userId),
         scannedAt:  now.toISOString(),
       });
     }
@@ -8096,7 +8096,7 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
           continue;
         }
 
-        if (newIdx > currentIdx) {
+        if (newIdx > currentIdx) { if (uid === admin.userId) { req.log?.error?.({ userId: uid, reason: pt.reason, events: cnt, wouldBe: pt.riskLevel }, "risk scan: the administrator who runs it has reached a threshold — nothing was changed; a COLLEAGUE has to run the scan or set the status"); continue; } // the raised status would tell them, and it is not theirs to decide
           const { error: updateErr } = await serviceClient.from("rent_buddy_profiles").update({
             risk_review_status: pt.riskLevel,
             risk_review_note: `Auto-elevated: ${pt.reason} (${cnt} events in ${windowDays}d)`,
@@ -8119,7 +8119,7 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
     }
   }
 
-  return res.json({ ok: true, flagged, skipped, scannedAt: now.toISOString() });
+  const others = (r: { userId: string }) => r.userId !== admin.userId; return res.json({ ok: true, flagged: flagged.filter(others), skipped: skipped.filter(others), scannedAt: now.toISOString() }); // never what was reported about oneself
 });
 
 // ── Training checklist ─────────────────────────────────────────────────────────
@@ -8293,7 +8293,7 @@ router.get("/rent-a-buddy/admin/bookings/:bookingId/sensitive", async (req, res)
     .eq("id", bookingId)
     .maybeSingle();
 
-  if (!booking) return res.status(404).json({ error: "not_found" });
+  if (!booking) return res.status(404).json({ error: "not_found" }); const own = await ownBookingIds(req, serviceClient, userId);
 
   await serviceClient.from("rent_buddy_admin_access_logs").insert({
     admin_id: userId,
@@ -8313,7 +8313,7 @@ router.get("/rent-a-buddy/admin/bookings/:bookingId/sensitive", async (req, res)
       bookingDate: b.booking_date,
       notes: b.notes,
       status: b.status,
-      safetyStatus: b.safety_status,
+      ...adminSafetyStatus(b, own),
       paymentMode: b.payment_mode,
       totalUsd: b.total_usd,
       cashBalanceUsd: b.cash_balance_usd,
@@ -9489,8 +9489,8 @@ import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLay
 // stays; everything else a party-facing answer says is built from an ALLOWLIST.
 
 /** The administrator's booking row: what a party sees, plus the safety flag. Only behind requireAdmin. */
-function mapAdminBooking(row: any) {
-  return { ...mapBooking(row), safetyStatus: row.safety_status };
+function mapAdminBooking(row: any, own: ReadonlySet<string> | null) {
+  return { ...mapBooking(row), ...adminSafetyStatus(row, own) };
 }
 
 /** The one sentence for a booking on which tagging is closed. */
@@ -9518,20 +9518,6 @@ function confidentialReportContent(reason: unknown, details: unknown, byTraveler
     ["no_show", byTraveler ? "buddy_no_show" : "traveler_no_show"],
   ]).get(said) ?? "other";
   return { category, details: text ? `[${said}] ${text}` : `[${said}]` };
-}
-
-/**
- * A person's own words as PostgreSQL can keep them. It refuses a NUL character,
- * and half of an emoji cut off by a length limit, in `text` and in `jsonb` alike,
- * and then the whole report is lost over one unreadable character.
- */
-function storable<T>(value: T): T {
-  const clean = (v: any): any =>
-    typeof v === "string" ? v.replaceAll("\0", "").replace(/\p{Surrogate}/gu, "\uFFFD")
-      : Array.isArray(v) ? v.map(clean)
-        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), clean(x)]))
-          : v;
-  return clean(value);
 }
 
 /** Dispute reasons the other person needs in order to answer. Any other reason is an allegation: it reads "other". */
@@ -9699,4 +9685,89 @@ async function refuseTagAfterSafetyExit(client: any, bookingId: string, targetId
   if (!data?.length) return false;
   res.status(403).json({ error: "consent_blocked", message: TAG_CONSENT_UNAVAILABLE });
   return true;
+}
+
+/** The safety exits of this process whose alert is being stored right now: a double tap is not a missing report. */
+const exitsBeingStored = new Set<string>();
+
+/** The session has ended, and only the report is missing. The app says both, and sends it again. */
+function exitReportNotStored(res: any, status: string | null): void {
+  res.status(500).json({
+    error: "report_not_stored", ...(status ? { status } : {}),
+    message: "The session has ended. Your report could not be stored yet. Please send it again.",
+  });
+}
+
+/** Sessions that took place and are over, or are being decided. */
+const OVER: readonly unknown[] = ["completed", "completed_pending_traveler_confirmation", "disputed", "no_show_pending"];
+
+/**
+ * "End the session" pressed when the session is no longer running: the person
+ * repeats a press whose report was not stored, or the session ended a moment
+ * before. What they say is stored, once for each person and booking.
+ *
+ * Only the person who used the safety exit and whose report was missing gets an
+ * answer of their own ("answered"). Everybody else gets the refusal the caller
+ * always gave, with `reportStored` about their OWN report, whether the other
+ * person completed the session normally or left through the safety exit: nothing
+ * here may tell them which. So the exit is recognised by the caller's OWN `ended_early` event, and
+ * never by the safety flag of the booking, which the other person can have caused.
+ */
+async function keptReasonAfterTheEnd(press: {
+  serviceClient: any; bookingId: string; actorId: string; status: string | null; words: unknown; log: RouteLog; res: any;
+}): Promise<"answered" | { reportStored?: boolean }> {
+  const { serviceClient, bookingId, actorId, words, log, res } = press;
+  if (press.status !== null && !OVER.includes(press.status)) return {};
+  const id = exitAlertId(bookingId, actorId);
+  if (exitsBeingStored.has(id)) return {};
+  const { data: before, error } = await serviceClient.from("rent_buddy_safety_events").select("id, event_status, metadata")
+    .eq("booking_id", bookingId).eq("actor_user_id", actorId).eq("event_type", "end_early").limit(1);
+  if (error) log?.error?.({ err: error, bookingId }, "end-early: it could not be read whether this person's report is stored — it is stored again under the same id");
+  else if (before?.length) return { reportStored: await addMissingWords(serviceClient, log, before[0], words) };
+
+  const alert = await storeSafetyAlert(serviceClient, log, {
+    id, booking_id: bookingId, actor_user_id: actorId, event_type: "end_early", metadata: storable((words as any) ?? {}),
+  });
+  const stored = { reportStored: alert !== "kept" };
+  if (alert === "already") return stored;
+  const { data: exits, error: exitError } = await serviceClient.from("buddy_booking_events").select("to_status")
+    .eq("booking_id", bookingId).eq("actor_user_id", actorId).eq("event", "ended_early").limit(1);
+  if (exitError) log?.error?.({ err: exitError, bookingId }, "end-early: it could not be read who ended the session — the person gets the ordinary refusal");
+  if (!exits?.length) return stored;
+  if (alert === "kept") exitReportNotStored(res, exits[0].to_status ?? null);
+  else res.json({ ok: true, status: exits[0].to_status });
+  return "answered";
+}
+
+/**
+ * The safety flag as this administrator may read it. On a booking of their own it
+ * would say that the other person pressed a safety button, so there it is always
+ * null, with a mark that depends on whose booking it is and on nothing else.
+ * `own` is null when their bookings could not be read: then every flag is left out.
+ */
+function adminSafetyStatus(row: any, own: ReadonlySet<string> | null): { safetyStatus: unknown; safetyStatusHidden?: true } {
+  return own && !own.has(row.id) ? { safetyStatus: row.safety_status } : { safetyStatus: null, safetyStatusHidden: true };
+}
+
+/** True after an answer: this administrator is on the booking of the report, so for them it does not exist; or that is unknown. */
+async function isOwnSupportReport(req: any, res: any, client: any, adminId: string, reportId: string): Promise<boolean> {
+  const own = await ownCasesOr500(req, res, client, adminId, "rent_buddy_support_reports");
+  if (!own) return true;
+  const { data, error } = await client.from("rent_buddy_support_reports").select("id, booking_id, reporter_id").eq("id", reportId).maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return true; }
+  if (data && !isOwnCase(data, own, SUPPORT_PEOPLE)) return false;
+  sendError(res, "not_found", "Report not found");
+  return true;
+}
+
+/** The first press stored no reason and this one brings it: it is added. What is stored already is never replaced. False when it could not be stored. */
+async function addMissingWords(serviceClient: any, log: RouteLog, event: any, words: unknown): Promise<boolean> {
+  const empty = (v: unknown) => v == null || (typeof v === "string" && v.trim() === "");
+  const stored = event.metadata ?? {};
+  const news = Object.entries(storable((words as any) ?? {})).filter(([key, value]) => !empty(value) && empty(stored[key]));
+  if (news.length === 0) return true;
+  const { error } = await serviceClient.from("rent_buddy_safety_events").update({ metadata: { ...stored, ...Object.fromEntries(news) } }).eq("id", event.id);
+  if (error) log?.error?.({ code: error.code, eventId: event.id }, "end-early: the reason given later was NOT STORED");
+  else if (event.event_status !== "open") log?.error?.({ eventId: event.id, eventStatus: event.event_status }, "end-early: a reason was added to an alert that is no longer in the open list");
+  return !error;
 }
