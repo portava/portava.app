@@ -264,9 +264,12 @@ export async function buddyWorld(w: World) {
   }
   async function stopApi() {
     if (!child) return;
-    const gone = new Promise((done) => child!.once("exit", done));
-    child.kill("SIGKILL");
-    await gone;
+    // A process that already ended sends no second "exit": waiting for one would hang the whole job.
+    if (child.exitCode === null && child.signalCode === null) {
+      const gone = new Promise((done) => child!.once("exit", done));
+      child.kill("SIGKILL");
+      await gone;
+    }
     child = undefined;
   }
 
