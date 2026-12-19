@@ -11,6 +11,8 @@
  *
  * `openAttempts.ts` does the ending, as it does for a refund request and for a refund.
  */
+import { randomUUID } from "node:crypto";
+
 import { logger } from "../../../lib/logger.js";
 import type { CancelReason } from "../PaymentProvider.js";
 import { CANCELLED_STATUSES } from "./cancelledBookingPayment.js";
@@ -138,8 +140,11 @@ export type CancelledPayments = (after: string | null) => Promise<Read<Cancelled
 
 const PAGE = 200, BOOKINGS_A_SWEEP = 50, SWEEP_FOR_MS = 120_000, TAKEN_WITHIN_MS = 30 * 24 * 3_600_000;
 
-/** Where the last sweep stopped, so that those which do not end never stand in front of the others. */
-let stoppedAt: string | null = null;
+/**
+ * Where the last sweep stopped, so that those which do not end never stand in front of the others. After a restart it starts
+ * at any place: a server that restarts often would otherwise ask for the same ones each time.
+ */
+let stoppedAt: string | null = randomUUID();
 
 /**
  * Ask again for every cancelled booking with something left to do, and for those that were cancelled without asking. Returns

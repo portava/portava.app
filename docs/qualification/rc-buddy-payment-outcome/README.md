@@ -59,7 +59,7 @@ way in which a payment is ended.
    changes nothing about the cancellation.
 3. The Buddy sweep (every 15 minutes by default) asks for everything that is left, after it has worked on the refund
    requests: up to 50 bookings or 2 minutes at a time. The next one goes on where it stopped, so payments that never end
-   do not stand in front of the others. It does not depend on the refund page, on a refund request, or on Rent a Buddy
+   do not stand in front of the others. After a restart it begins at a random place, for the same reason. It does not depend on the refund page, on a refund request, or on Rent a Buddy
    being switched on.
 4. An attempt that did not end is marked `provider_cancel_owed`, which the Finance branch's report names
    `payment_end_not_confirmed`.
@@ -116,6 +116,16 @@ Whether money that was paid **before** the Buddy cancelled should also go back w
 A payment is looked at for 30 days after it was last written. A refund that the provider gave up on is not sent again by
 itself: the sweep does not ask after **any** refund of the payment failed, also one by support. It passes `worker: true`, so the
 Finance branch refuses it too (`refund_failed_before`).
+
+### The times that the rules use cannot move afterwards
+
+- A change request can no longer be accepted once the booking is over or has started. The condition is on the write too. A
+  new date on a cancelled booking would otherwise have changed whether it was cancelled in time. Declining still works.
+- A dispute that support decides for the traveller now stores the time of the cancellation. Before, it was missing.
+- **Open:** closing a late booking (`rab_end_unserved`, 4207) writes `cancelled` and a new time over an earlier
+  cancellation, also over `cancelled_by_buddy`. For the traveller who then asks, an early cancellation by the Buddy looks like a
+  late one by the system, and support has to decide. The closing has its own worker, which asks for the full refund
+  (`service_unavailable`), so the money does not depend on it. Keeping the first time and status needs a migration.
 
 ### Who asked for the refund
 

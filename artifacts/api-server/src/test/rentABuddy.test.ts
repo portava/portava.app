@@ -358,6 +358,10 @@ function makeClient(userId: string, role = "user") {
               ((state as any).availabilityExceptions ?? []).filter((r: any) => !rows.includes(r));
             return { data: null, error: null };
           }
+          if (t === "buddy_booking_change_requests") {
+            for (const r of (state as any).bookingChangeRequests ?? []) if (this._filters.every(([op, col, val]: [string, string, any]) => op !== "eq" || r[col] === val)) Object.assign(r, this._updateData);
+            return { data: null, error: null };
+          }
           if (t === "rent_buddy_bookings") {
             // EVERY filter is applied, not just the id ones. The sweeper now
             // repeats its status guard on the write (`.in("id", ids)` AND
@@ -3114,6 +3118,40 @@ describe("Rent a Buddy — dashboard availability settings & blocked dates", () 
     // Booking date must be unchanged
     assert.equal((state as any).bookings["bk-suggest-1"].booking_date, TODAY);
   });
+
+  it("an accepted date change is written to the booking, and answered", async () => {
+    setupBuddy();
+    seedRequestedBooking();
+    (state as any).bookings["bk-suggest-1"].status = "scheduled"; (state as any).availabilityExceptions = [];
+    const raise = await req("POST", "/api/buddy-bookings/bk-suggest-1/change-request", { changeField: "date", proposedValue: { date: IN_7 } }, BUDDY_TOKEN);
+    const r = await req("POST", "/api/buddy-bookings/bk-suggest-1/respond-change-request", { changeRequestId: raise.body.changeRequest.id, decision: "accept" }, FAKE_TOKEN);
+    const request = (state as any).bookingChangeRequests.find((c: any) => c.id === raise.body.changeRequest.id);
+    assert.deepEqual([r.status, (state as any).bookings["bk-suggest-1"].booking_date, request.status, request.responded_by], [200, IN_7, "approved", USER_ID]);
+  });
+
+  for (const [when, status] of [["before the answer", "cancelled_by_traveler"], ["while it is being accepted", "cancelled_by_buddy"]] as const) {
+    it(`a booking that was cancelled ${when} is not changed any more (${status})`, async () => {
+      setupBuddy();
+      seedRequestedBooking();
+      const booking = (state as any).bookings["bk-suggest-1"];
+      booking.status = "scheduled";
+      const raise = await req("POST", "/api/buddy-bookings/bk-suggest-1/change-request", { changeField: "date", proposedValue: { date: IN_7 } }, BUDDY_TOKEN);
+      assert.equal(raise.status, 201, JSON.stringify(raise.body));
+      const changeRequestId = raise.body.changeRequest.id, answer = (decision: string) => req("POST", "/api/buddy-bookings/bk-suggest-1/respond-change-request", { changeRequestId, decision }, FAKE_TOKEN);
+      const open = () => (state as any).bookingChangeRequests.find((c: any) => c.id === changeRequestId).status;
+      if (when === "before the answer") booking.status = status;
+      // The blocked dates are read after the booking, and before it is written.
+      else Object.defineProperty(state, "availabilityExceptions", { configurable: true, enumerable: true, get: () => { booking.status = status; return []; }, set() {} });
+      try {
+        const r = await answer("accept");
+        assert.deepEqual([r.status, r.body.error, r.body.currentStatus], [409, "invalid_transition", when === "before the answer" ? status : undefined], JSON.stringify(r.body));
+        assert.deepEqual([booking.status, booking.booking_date, open()], [status, TODAY, "pending"], "nothing is written");
+      } finally {
+        Object.defineProperty(state, "availabilityExceptions", { configurable: true, enumerable: true, writable: true, value: [] });
+      }
+      assert.deepEqual([(await answer("decline")).status, open()], [200, "declined"], "it can still be declined");
+    });
+  }
 });
 
 // ── Grace-period sweep ────────────────────────────────────────────────────────

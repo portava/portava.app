@@ -1002,6 +1002,22 @@ describe("cancelling the booking ends its payment, without a refund request", ()
       return async () => (await fake.getPaymentIntent({ intentRef: p.intentRef!, chargeModel: p.chargeModel, recipientRef: p.recipientRef }) as any).value.state;
     }
 
+    it("a server that has just started begins at any place, and still has all of them in one round", async () => {
+      const ids = Array.from({ length: 16 }, (_, i) => `${i.toString(16)}0000000-0000-4000-8000-000000000000`), starts = new Set<string | null>();
+      for (let server = 0; server < 4; server++) {
+        const started = await import(`../services/payments/bookingPayments/cancelledBookingStop.ts?server=${server}`) as typeof import("../services/payments/bookingPayments/cancelledBookingStop.js");
+        const seen: string[] = [], reads: Array<string | null> = [];
+        await started.stopCancelledPayments({ ...deps, store: { ...store, listPaymentsForBooking: async (id) => { seen.push(id); return { ok: true, value: [] }; } } }, async (after) => {
+          reads.push(after);
+          const rest = ids.filter((id) => after === null || id > after);
+          return { ok: true, value: { last: rest.length <= 5, rows: rest.slice(0, 5).map((id) => ({ paymentId: id, bookingId: id, due: true })) } };
+        }, toSupport);
+        assert.deepEqual([...seen].sort(), ids, "each once");
+        starts.add(reads[0]!);
+      }
+      assert.deepEqual([starts.size, starts.has(null)], [4, false]);
+    });
+
     it("payments that never end do not stand in front of the others, and each has its turn before any has a second", async () => {
       const state = await crowd(230), real = deps.provider.cancelPaymentIntent, turns: string[] = [];
       deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: async (r) => { turns.push(r.intent.intentRef); return real(r); } } };

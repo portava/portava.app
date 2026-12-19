@@ -1959,7 +1959,7 @@ router.post("/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute", asyncHand
   const newBookingStatus = favorTraveler === true ? "cancelled" : "completed";
   const { data: movedBooking, error: bookingUpdErr } = await serviceClient
     .from("rent_buddy_bookings")
-    .update({ status: newBookingStatus, updated_at: new Date().toISOString() })
+    .update({ status: newBookingStatus, updated_at: new Date().toISOString(), ...(newBookingStatus === "cancelled" ? { cancelled_at: new Date().toISOString() } : {}) })
     .eq("id", bookingId)
     .eq("status", "disputed")
     .select("id");
