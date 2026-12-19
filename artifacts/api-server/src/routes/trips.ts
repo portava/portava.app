@@ -41,7 +41,7 @@ import { placelessAward, TRIP_CREATION_STAMP_LOCATION_TEXT } from "../services/p
 import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publicIdentity";
 import { truncateDisplayName } from "../lib/displayName.js";
-import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
+import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import {tripContinuity} from './tripContinuity.js';
 import { tripGroupReviews } from "../lib/masterRanking/groupReview.js";
 import { publishSession, readSessionEditor } from "../lib/masterRanking/publish.js";
@@ -322,7 +322,7 @@ router.post("/trips", async (req, res) => {
     sendError(res, "invalid_payload", parsedBody.error.issues[0]?.message ?? "Invalid trip payload");
     return;
   }
-  const { title, destinationCity, destinationCountry, startDate, endDate, visibility, coverUrl, coverMediaType, coverImageWidth, coverImageHeight, tripNotes, showHeaderPublicly } = parsedBody.data;
+  const { title, destinationCity, destinationCountry, startDate, endDate, visibility, coverUrl, coverMediaType, coverImageWidth, coverImageHeight, tripNotes, showHeaderPublicly } = parsedBody.data; if (namesAnotherPersonsFile(coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // a cover is the caller's own upload, an https image or a file that names nobody
 
   // Date conflict check — applies even when title/city are absent (draft support)
   if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
@@ -893,7 +893,7 @@ router.patch("/trips/:tripId", async (req, res) => {
   // told "Trip not found" — a confident, non-retryable claim assembled out of a
   // query that never answered. A trip that could not be read is unknown, not
   // absent (lib/http.ts TripAccessUnavailableError records the same rule).
-  const { data: trip, error: tripErr } = await sc.from("trips").select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, plan_edit_permission").eq("id", tripId).maybeSingle();
+  const { data: trip, error: tripErr } = await sc.from("trips").select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, plan_edit_permission, cover_url").eq("id", tripId).maybeSingle();
   if (tripErr) {
     req.log.error({ err: tripErr }, "update trip settings: trip unreadable");
     sendError(res, "degraded_unavailable", "We could not read this trip right now. Please try again shortly.");
@@ -904,7 +904,7 @@ router.patch("/trips/:tripId", async (req, res) => {
   // §6.1 canEditTrip. The row is already in hand, so it is passed rather than
   // re-read; the RULE (owner only) is the policy module's, tested as a rule.
   const edit = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: t.owner_id } });
-  if (!edit.allowed) { sendTripRefusal(res, "forbidden", edit.reason, edit.message); return; }
+  if (!edit.allowed) { sendTripRefusal(res, "forbidden", edit.reason, edit.message); return; } if (namesAnotherPersonsFile(b.coverUrl, user.id, t.cover_url, { type: "trip", id: tripId })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the edit screen sends the stored cover back with every edit, so that one is accepted
 
   // Date conflict check across current + incoming values
   const newStart = b.startDate !== undefined ? b.startDate : (t.start_date ?? null);

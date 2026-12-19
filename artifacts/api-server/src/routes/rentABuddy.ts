@@ -107,7 +107,7 @@ import {
 } from "../lib/buddyMapRead.js";
 
 import { requireAdmin } from "../lib/requireAdmin.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
 // lib/telegraphEvents.ts reaches for the same one for the same reason.
@@ -5526,7 +5526,7 @@ router.post("/rent-a-buddy/apply", async (req, res) => {
     city, country, categories = [], languages = [], motivation, socialLinks = {},
     displayName, bio, hourlyRateUsd, availability, zones, photos,
   } = req.body ?? {};
-  if (!city) return res.status(400).json({ error: "invalid_payload", message: "city required." }); if(!await requireLayoverSpecialistDeclaration(serviceClient,res,auth.user.id,categories))return;
+  if (!city) return res.status(400).json({ error: "invalid_payload", message: "city required." }); if(!await requireLayoverSpecialistDeclaration(serviceClient,res,auth.user.id,categories))return; if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [photos])) return;
 
   if (motivation) {
     const matches = await scanForPolicyViolations({
@@ -5623,7 +5623,7 @@ router.patch("/rent-a-buddy/me/profile", async (req, res) => {
   const meProfileRollout = await checkRentBuddyAccess({ sc: serviceClient, userId: auth.user.id, action: "read" });
   if (!meProfileRollout.allowed) return res.status(meProfileRollout.httpStatus).json({ error: meProfileRollout.code, message: meProfileRollout.message });
 
-  const body = req.body ?? {};
+  const body = req.body ?? {}; if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [body.introVideoUrl, body.coverPhotoUrl, body.galleryUrls])) return;
   const patch: Record<string, any> = { updated_at: new Date().toISOString() };
   if (body.displayName !== undefined)  patch.display_name   = body.displayName;
   if (body.tagline !== undefined)       patch.tagline        = body.tagline;

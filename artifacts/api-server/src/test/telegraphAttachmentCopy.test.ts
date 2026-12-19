@@ -48,6 +48,20 @@ describe('real attachment sanitization with Storage boundary fixture',()=>{
  it('never downloads external or foreign unowned storage paths',async()=>{
   for(const media_url of ['https://external.invalid/image.jpg','post-media/dddddddd-0000-4000-8000-000000000001/private.jpg']){const f=await fixture();await assert.rejects(run(f,{...source,media_url}),/attachment_unavailable/);assert.equal(f.stats().downloads,0);assert.equal(f.stats().prepared,0);}
  });
+ it('never downloads for an address that does not name exactly one file',async()=>{
+  const other='dddddddd-0000-4000-8000-000000000001/private.jpg';
+  for(const path of [`${A}/../${other}`,`${A}/%2e%2e/${other}`,`${A}/%252e%252e/${other}`,`${A}/.\t./${other}`,`${A}/..\n/${other}`,`${A}\\..\\${other}`,`${A}//${other}`,`%64${other.slice(1)}`]){
+   for(const media_url of [`post-media/${path}`,`https://x.supabase.co/storage/v1/object/public/post-media/${path}`]){
+    const f=await fixture();await assert.rejects(run(f,{...source,media_url}),/attachment_unavailable/,JSON.stringify(media_url));
+    assert.equal(f.stats().downloads,0,JSON.stringify(media_url));assert.equal(f.stats().prepared,0);
+   }
+  }
+ });
+ it('copies a file whose name has spaces, a plus sign, parentheses or letters of another script',async()=>{
+  for(const name of ['my photo (1).jpg','a+b.jpg','\u1ea3nh \u0111\u1eb9p.jpg']){
+   const f=await fixture();assert.equal((await run(f,{...source,media_url:`post-media/${A}/${name}`})).outcome,'forwarded',name);assert.equal(f.stats().downloads,1);
+  }
+ });
  it('an inactive source author is refused before storage work',async()=>{const f=await fixture({unknownAuthor:true});await assert.rejects(run(f),/attachment_unavailable/);assert.equal(f.stats().downloads,0);});
  it('uncertain uploads retain their journaled paths for delayed cleanup and never commit a message',async()=>{const f=await fixture({uploadFail:true});await assert.rejects(run(f),/attachment_upload_failed/);assert.equal(f.stats().finishes,0);assert.equal(f.removed.length,0);assert.equal(f.store.telegraph_forward_media_jobs.length,1);});
  it('an explicit transaction rollback cleans copies; an unknown commit retains them for safe retry',async()=>{

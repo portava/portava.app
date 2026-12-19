@@ -48,7 +48,7 @@ import {
   resolveOgImageBytes,
   renderOgImagePng,
 } from "../lib/ogImage.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { shareableCover, type CoverHolder } from "../lib/sharedCover.js";
 
 const router = Router();
 
@@ -244,7 +244,7 @@ interface ResolvedEntity {
      * image route. See lib/ogImage.ts for why a raw reference is useless to a
      * scraper.
      */
-    imageRef: string | null;
+    imageRef: string | null; /** Whose cover it must be for the image route to show it. Null for a profile, which has no image here. */ coverOf: CoverHolder | null;
     /** Profile handle, so the card can point at the passport OG image. */
     handle: string | null;
   } | null;
@@ -285,7 +285,7 @@ async function resolveEntity(
       publicCard: {
         title: `${handle} on Portava`,
         description: bio.slice(0, 200) || `Check out ${handle}'s travel passport on Portava.`,
-        imageRef: ((profile as any).avatar_url ?? null) as string | null,
+        imageRef: ((profile as any).avatar_url ?? null) as string | null, coverOf: null,
         handle: ((profile as any).handle ?? null) as string | null,
       },
     };
@@ -320,7 +320,7 @@ async function resolveEntity(
       publicCard: {
         title: `${(ev as any).title} · Portava`,
         description: rawDesc.slice(0, 200) || `A public event${loc ? ` in ${loc}` : ""} on Portava.`,
-        imageRef: ((ev as any).cover_url ?? null) as string | null,
+        imageRef: ((ev as any).cover_url ?? null) as string | null, coverOf: { type: "event", id: (ev as any).id, ownerId: (ev as any).host_id },
         handle: null,
       },
     };
@@ -357,7 +357,7 @@ async function resolveEntity(
       publicCard: {
         title: `${(trip as any).title} · Portava`,
         description: loc ? `A trip to ${loc} on Portava.` : "A trip shared on Portava.",
-        imageRef: ((trip as any).cover_url ?? null) as string | null,
+        imageRef: ((trip as any).cover_url ?? null) as string | null, coverOf: { type: "trip", id: (trip as any).id, ownerId: (trip as any).owner_id },
         handle: null,
       },
     };
@@ -490,7 +490,7 @@ router.get("/og/:type/:id/image.png", asyncHandler(async (req, res) => {
     const resolved = await resolveEntity(sc, type, idSafe, viewerId);
     if (!resolved.publicCard) { await sendPng(null); return; }
 
-    await sendPng(await resolveOgImageBytes(sc, resolved.publicCard.imageRef));
+    const { imageRef, coverOf } = resolved.publicCard; await sendPng(await resolveOgImageBytes(sc, coverOf && await shareableCover(sc, coverOf, imageRef))); // only a file that belongs to this event or trip (lib/sharedCover.ts)
   } catch (e: any) { rethrowAccountGateRefusal(e); // a banned / suspended viewer or an unreadable account state is refused (403 / 503, global handler), never answered with the generic card as if nobody had asked
     req.log?.warn?.({ err: e }, "og-image: lookup failed, serving generic card");
     await sendPng(null);

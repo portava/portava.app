@@ -195,6 +195,7 @@
     },
     {
       "census": "census-discovery.md",
+      "review20261218MediaOwnership": "The only package change registers mediaFileOwnership.test.ts and storageAddressGuard.test.ts in the API test list. Discovery entry points, ranking and commands are unchanged.",
       "review20261218CaptureFence": "8dda17b4c The only package change adds fast-check 4.10.2 for generated payment schedules. Discovery entry points are unchanged.",
       "review20261218ReplacementTests": "Three replacement suites and the notification cutover suite now run exclusively in mandatory PostgreSQL CI. Only test registration changed in package.json. Discovery behavior is unchanged.",
       "review20261218ErasureTests": "The API test list adds accountDeletionReconciliation.test.ts while preserving the candidate inventory. No discovery command or verdict changed.",
@@ -965,7 +966,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "2f8e4cd32c706c42d56c1a0135ae5b885cd67661",
+        "artifacts/api-server/package.json": "83dd3a282e363b1f0e0a59819eca51cf19220c4d",
         "travel-buddy-standalone/app/search.tsx": "4719f0b9a8947fcb1e0c3f8869b095f94b5d62f1",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
@@ -1048,6 +1049,7 @@
     },
     {
       "census": "census-telegraph.md",
+      "review20261218CoverOwnership": "events.ts takes a stored cover only from the caller, from the event's own generated image or as the value already stored, and logs a co-host's cover. Outside images are still accepted, so the open question about cover addresses stands. Message reads are unchanged.",
       "review20261218NotificationOwners": "The service requires the guarded writer and protects offset positions for five minutes. Registration keeps independent phones. Device linking and the token ownership checks still run, and event review prompts remain in-app only.",
       "review20261218CaptureWithdrawal": "The inventory now counts 1085 migration files including 4385. No additional file references a messaging table.",
       "review20261218NotificationReadiness": "9099147d0 NotificationService only documents the residual offset paging gap when retired rows age out. Cursor and dispatch behavior are unchanged.",
@@ -1936,7 +1938,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "aafcbd0eb314df8fa03211c06cda4c8099c57003",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "7c57b56d7f580f14bb7c9044cfbced47818ac553",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
-        "artifacts/api-server/src/routes/events.ts": "47b8c9ccef7de3044efebdc7387f4118d7ee353d",
+        "artifacts/api-server/src/routes/events.ts": "fe71661042e94ca06fb678fc91077d78a569cdd9",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f42dd44cd4954872fcc98303a298ab28e89c43be",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "0c104076dfd5fbec17c698f20b9326d28231305e",
@@ -2279,6 +2281,7 @@
     },
     {
       "census": "census-media.md",
+      "review20261218StorageAddress": "storageAddressGuard.ts is new. The one service client passes a storage path on only when it names exactly one file, and every caller handles the refusal as a storage error. A cover, a photo or a voice note is saved only as the sender's own file or the one already stored. No verdict is raised.",
       "review20261218CardActions": "98591bbb5 GridTile now renders the stamp disc beside the media button. The same disc width, view count and poster loading conditions remain in force.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
       "review20261217PerspectiveDestinations": "The added tests verify that a hidden place stays hidden and that a non-place entry ID cannot become a place. They do not alter the media release or sharing model.",
@@ -2293,6 +2296,7 @@
       "acknowledgedAt": "2026-09-29",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 248 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
       "files": [
+        "artifacts/api-server/src/lib/media/storageAddressGuard.ts",
         "travel-buddy-standalone/app/destinations/[city].tsx",
         "artifacts/api-server/src/compass/CompassMediaContext.ts",
         "artifacts/api-server/src/lib/crowdFlowProducer.ts",
@@ -5395,6 +5399,7 @@
     },
     {
       "census": "census-trust.md",
+      "review20261218CoverOwnership": "events.ts checks whose stored file a cover is before it saves one, and logs a co-host's cover in the event activity. Eligibility, capacity, moderation holds and review rules are unchanged.",
       "review20261218NotificationOwners": "Event review prompts use the guarded in-app writer without dispatch. The event audience, review eligibility and moderation rules are unchanged.",
       "review20261218CaptureFence": "8dda17b4c The event read fixture checks installation, duplicate refusal, rollback and reinstallation of 4385 on Trail fare and review functions. Trust read behavior is unchanged.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -5672,7 +5677,7 @@
         "travel-buddy-standalone/app/settings/index.tsx": "feafaa934f800c20a1f5d02c48facee278afa2fd",
         "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76",
-        "artifacts/api-server/src/routes/events.ts": "47b8c9ccef7de3044efebdc7387f4118d7ee353d",
+        "artifacts/api-server/src/routes/events.ts": "fe71661042e94ca06fb678fc91077d78a569cdd9",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "8a42f76a010e3dc3c6132fdc5e3c8811af6afc05",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "646ee9c0967b33fa2b7c28d109de86121966042e",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "5956c3d69aab6a746b6e77efe1ec9b5261ec70bf",

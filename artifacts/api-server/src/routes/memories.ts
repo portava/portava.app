@@ -99,7 +99,7 @@ import {
   audienceChanged,
   mergedAudience,
   revokeMemoryAudienceCaches,
-} from "../services/memory/memoryAudienceRevocation.js";
+} from "../services/memory/memoryAudienceRevocation.js"; import { namesAnotherPersonsFile, storedFileAddress } from "../lib/mediaPathOwnership.js";
 import { runMemoryDeletionLifecycle } from "../services/memory/memoryDeletionLifecycle.js"; import { reprojectDerivativesAfterNarrowing } from "../services/memoryProjections/narrowingReprojection.js"; import { refuseWideningKeptPrivate, readRecapControls } from "../services/memory/memoryResurfacingControls.js"; import { hiddenItemKeys, itemKey } from "../services/memory/memoryItemVisibility.js"; import { clearsCanonicalOnPatch, correctPlaceHistory, placeCorrectionsForPatch, placesForViewer, recordPlaceCorrections } from "../services/memory/memoryCorrections.js"; import { memoryGraphLinkPath } from "../services/memory/memoryGraphShadow.js"; import { followMemoryRedirect } from "../services/memory/memoryIdRedirects.js"; import { withMemoryItemRenditions, withMemoryCoverRenditions, enqueueMemoryItemRenditions } from "../services/memory/memoryItemRenditions.js"; // one line: this file is cited by line
 import {
   classifyMemoryMediaUrl, memoryItemMediaUrlAccepted, MEMORY_MEDIA_URL_REFUSAL,
@@ -2216,7 +2216,7 @@ router.post("/memories/:id/items", async (req, res) => {
   // is refused. An `external` URL is untouched — this route has always accepted
   // those and whether it should is a product decision, not a defect. See
   // services/memory/memoryMediaOrigin.ts.
-  const origin = classifyMemoryMediaUrl(parsed.data.mediaUrl, user.id);
+  const origin = classifyMemoryMediaUrl(storedFileAddress(parsed.data.mediaUrl), user.id); if (origin.verdict !== "foreign_storage" && namesAnotherPersonsFile(parsed.data.mediaUrl, user.id)) { sendError(res, "invalid_payload", FOREIGN_MEDIA_REFUSAL, { exposeDetail: true }); return; } // every address form of our storage, as one path; also refused: an image the server made for a trip, event or place
   if (origin.verdict === "foreign_storage") {
     req.log.error(
       { memoryId: id, actorUserId: user.id, bucket: origin.bucket, path: origin.path },
@@ -2375,7 +2375,7 @@ router.delete("/memories/:id/items/:itemId", async (req, res) => {
     const marker = "/object/public/post-media/";
     const markerIdx = mediaUrl.indexOf(marker);
     if (markerIdx !== -1) {
-      const storagePath = mediaUrl.slice(markerIdx + marker.length);
+      const storagePath = canonicalStorageObject("post-media", mediaUrl.slice(markerIdx + marker.length))?.path;
       const ownerPrefix = `memories/${user.id}/`;
       if (storagePath && storagePath.startsWith(ownerPrefix)) {
         const { error: storageErr } = await sc.storage.from("post-media").remove([storagePath]);
@@ -3997,3 +3997,5 @@ async function profileMemoryPage(
   // Do not describe an incomplete visibility scan as the end of the collection.
   return unavailable;
 }
+
+import { canonicalStorageObject } from "../lib/mediaUrl.js";

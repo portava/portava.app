@@ -3,17 +3,17 @@
  * (migration 0189) from the legacy bare-URL columns (media Phase 0 audit §59).
  *
  * For each known legacy source it parses the public URL back to bucket+path,
- * upserts a media_assets row (unique on bucket+path → safe to re-run), and
+ * inserts a media_assets row if there is none (an existing one is never changed), and
  * links a media_attachments row (unique on asset+entity → safe to re-run).
  * Rows whose URL is not our storage (external/injected URLs) are counted and
- * reported as UNRESOLVED, never guessed at.
+ * reported as UNRESOLVED, never guessed at; a path naming another person is skipped as NOT OWN, one naming nobody as NAMES NOBODY.
  *
  * Usage (requires media_canonical_enabled — the script checks and refuses):
  *   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
  *     node --import tsx/esm src/scripts/backfill-media-assets.ts
  */
 import { createClient } from "@supabase/supabase-js";
-import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { MEDIA_SOURCE_UNDECLARED, type MediaSourceType } from "../lib/media/mediaEvidenceEligibility.js";
+import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile } from "../lib/mediaPathOwnership.js"; import { ownerSegmentOf } from "../services/memory/memoryMediaOrigin.js"; import { MEDIA_SOURCE_UNDECLARED, type MediaSourceType } from "../lib/media/mediaEvidenceEligibility.js";
 
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -24,7 +24,7 @@ if (!url || !key) {
 const sc = createClient(url, key, { auth: { persistSession: false } });
 
 const PAGE = 500;
-const stats = { assets: 0, attachments: 0, unresolved: 0, errors: 0 };
+const stats = { assets: 0, attachments: 0, unresolved: 0, notOwn: 0, namesNobody: 0, errors: 0 };
 
 function guessType(u: string): "image" | "video" {
   return /\.(mp4|mov|m4v|webm)(\?|$)/i.test(u) ? "video" : "image";
@@ -32,7 +32,7 @@ function guessType(u: string): "image" | "video" {
 
 async function upsertAsset(owner: string, publicUrl: string, sourceType: MediaSourceType): Promise<string | null> { // every call states its §6 source (census-media §35, MD37)
   const ref = appStorageUrlInfo(publicUrl);
-  if (!ref) { stats.unresolved++; return null; }
+  if (!ref) { stats.unresolved++; return null; } if (!ownerSegmentOf(ref.path)) { stats.namesNobody++; return null; } if (namesAnotherPersonsFile(publicUrl, owner)) { stats.notOwn++; return null; }
   const mediaType = guessType(publicUrl);
   const { data, error } = await sc
     .from("media_assets")
@@ -63,13 +63,22 @@ async function upsertAsset(owner: string, publicUrl: string, sourceType: MediaSo
         // (lib/mediaEligibility) recognizes both 'active' and legacy 'approved'.
         moderation_status: "active",
       },
-      { onConflict: "storage_bucket,storage_path" },
+      { onConflict: "storage_bucket,storage_path", ignoreDuplicates: true }, // insert only
     )
     .select("id")
-    .single();
+    .maybeSingle();
   if (error) { stats.errors++; return null; }
-  stats.assets++;
-  return (data as any).id;
+  if (data) { stats.assets++; return (data as any).id; }
+  // A record is already there. Link to it when it is the same person's; change nothing on it.
+  const { data: existing, error: readError } = await sc
+    .from("media_assets")
+    .select("id, owner_user_id")
+    .eq("storage_bucket", ref.bucket)
+    .eq("storage_path", ref.path)
+    .maybeSingle();
+  if (readError || !existing) { stats.errors++; return null; }
+  if ((existing as any).owner_user_id !== owner) { stats.notOwn++; return null; }
+  return (existing as any).id;
 }
 
 async function attach(assetId: string, entityType: string, entityId: string, position = 0, isCover = false) {
@@ -189,6 +198,8 @@ async function main() {
 
   console.log("\nDone.", stats);
   console.log("UNRESOLVED = URLs not in our storage (external/injected) — listed for manual review, never guessed.");
+  console.log("NOT OWN = the path or the existing record names another person, so nothing was written for that row.");
+  console.log("NAMES NOBODY = the path does not say whose file it is (a generated image, an old cover), and a row that mentions it does not either, so nothing was written for that row.");
 }
 
 main().catch((e) => { console.error("Fatal:", e); process.exit(1); });

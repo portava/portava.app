@@ -25,7 +25,7 @@ import {
   canViewTrip, canManageJoinRequests, canEditTrip, canHostTrip, canAccessTripContent, canContributeToTrip,
   canEditOwnOrAsOwner, canSeePrivateContributions, isTripOwner,
 } from "../domain/trips/policies/tripPolicy.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
@@ -486,7 +486,7 @@ router.patch("/trips/:tripId/settings", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const t = trip as any;
   const editTrip = await canEditTrip(sc, { userId: user.id }, tripId, { trip: t });
-  if (!editTrip.allowed) { sendTripRefusal(res, "forbidden", editTrip.reason, "Only the trip owner can update this trip"); return; }
+  if (!editTrip.allowed) { sendTripRefusal(res, "forbidden", editTrip.reason, "Only the trip owner can update this trip"); return; } if (namesAnotherPersonsFile(b.coverUrl, user.id, t.cover_url, { type: "trip", id: tripId })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // same rule as PATCH /trips/:tripId
 
   // Date conflict check
   const newStart = b.startDate !== undefined ? b.startDate : t.start_date;

@@ -84,7 +84,7 @@ export function postcardDraftRouter(onPublished: (sc: Client, postId: string, us
             return;
         }
         const candidates = (media.data ?? []).flatMap(row => [row.storage_path, row.thumbnail_storage_path, row.feed_storage_path]).filter((path): path is string => typeof path === 'string' && !!path);
-        if (candidates.some(path => !path.startsWith(`${auth.user.id}/`) || path.includes('..'))) {
+        if (candidates.some(path => !path.startsWith(`${auth.user.id}/`) || !isExactObjectPath('post-media', path))) {
             res.status(503).json({ error: 'cleanup_pending' });
             return;
         }
@@ -99,3 +99,5 @@ export function postcardDraftRouter(onPublished: (sc: Client, postId: string, us
     }));
     return router;
 }
+
+import { isExactObjectPath } from '../lib/mediaUrl.js';
