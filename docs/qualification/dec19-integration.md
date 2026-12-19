@@ -82,3 +82,13 @@ The release through `a47eb7ca9` includes Claude's commits `614e1648a`, `18834f0b
 * The [layover comparison](https://github.com/portava/portava.app/actions/runs/50474684421/job/155743841529) used a new departure for every question. The test now holds time and departure constant and compares the entire response. All 67 tests in that file passed.
 * Local checks passed for the migration planner and bootstrap (163), crosswalk units (56), and worker, retry and census format (216). The combined API built and the test type check returned to 852 diagnostics in 111 files without increasing its baseline. These runs cover different integration points and overlap.
 * The [earlier crosswalk](https://github.com/portava/portava.app/actions/runs/50474684428), [native account media setup](https://github.com/portava/portava.app/actions/runs/50474684421/job/155743841576) and [live target checks](https://github.com/portava/portava.app/actions/runs/50474689049) remain unverified on the combined release. Local target guards refused live suites. Require fresh hosted evidence before sign-off.
+
+### Shared fares and historical client permissions
+
+The [run on cd57ccb81](https://github.com/portava/portava.app/actions/runs/50482096256) failed the documentation check in both the API suite and the static job. The affected layover and stamp references now resolve. The generated messaging inventory now matches the delayed session notice implementation.
+
+Three disposable database fixtures now restore the client permissions needed for historical assertions. They cover post edits during account deletion, message visibility across membership gaps and the 3873 snapshot rollback. The deployed permissions are unchanged. The hosted rerun must confirm the results. Delayed Buddy chat archiving and orphaned notice rows remain separate failures.
+
+The merge at `39d3b8b3c` includes the owner's two fare decisions from `4da7523e4`. Every share must be held before charging. A replacement activity payment waits for resolution of the original, including a full refund if captured. The 4395 checksum matched the migration. The focused API selection passed 725 tests and the two mobile suites passed 134 tests. The database orders still require hosted verification.
+
+The [previous replay](https://github.com/portava/portava.app/actions/runs/50481827125) restored both backups exactly. SQL rollback alone left 1,532 catalog differences on PostgreSQL 16 and 1,530 on 17. Those counts predate the new 4395. Keep the release hold until fresh replay, verification and target review are complete.
