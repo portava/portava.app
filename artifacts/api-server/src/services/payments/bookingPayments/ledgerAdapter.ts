@@ -39,6 +39,7 @@
  * applied here) stays `ledger_unavailable`, so the webhook answers 503 and the
  * provider retries — this tree still never acknowledges money it did not book.
  */
+import { captureKeys, type FirstCapture } from "./ledgerPostings.js";
 import {
   ensurePaymentAccount,
   postPaymentTransaction,
@@ -47,7 +48,6 @@ import {
   type PaymentEntryReason,
   type PaymentTransactionKind,
 } from "../PaymentLedger.js";
-import { captureKeys, type FirstCapture } from "./ledgerPostings.js";
 import type { LedgerEntry, LedgerPostResult, LedgerPosting, PaymentLedgerPort } from "./ledgerPostings.js";
 
 export const PLATFORM_PARTY_LABEL = "portava";
@@ -181,17 +181,6 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
         return { ok: false };
       }
     },
-    async firstCapture(payment: { readonly id: string; readonly bookingId: string }): Promise<{ ok: true; value: FirstCapture | null } | { ok: false }> {
-      try {
-        const { data, error } = await sc.from("payment_transactions").select("idempotency_key, occurred_at, created_at")
-          .eq("cause_kind", "booking").eq("cause_id", payment.bookingId).eq("scope", scope).eq("kind", KIND.capture).order("occurred_at", { ascending: true });
-        if (error || !Array.isArray(data)) return { ok: false };
-        const first = data.find((r: { idempotency_key: string }) => r.idempotency_key.startsWith(captureKeys(payment.id)));
-        return { ok: true, value: first ? { takenAt: first.occurred_at, bookedAt: first.created_at } : null };
-      } catch {
-        return { ok: false };
-      }
-    },
     async post(posting: LedgerPosting): Promise<LedgerPostResult> {
       const entries: Array<{ accountId: string; amountMinor: number; entryReason: PaymentEntryReason }> = [];
       const netByAccount = new Map<string, number>();
@@ -240,6 +229,17 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
           // insufficient_balance (a refund or payout larger than what is payable — #598 owner question 2),
           // invalid_request, live_mode_refused, …: kept by name in the detail.
           return { ok: false, reason: "rejected", detail: `${r.reason}: ${r.detail}` };
+      }
+    },
+    async firstCapture(payment: { readonly id: string; readonly bookingId: string }): Promise<{ ok: true; value: FirstCapture | null } | { ok: false }> {
+      try {
+        const { data, error } = await sc.from("payment_transactions").select("idempotency_key, occurred_at, created_at")
+          .eq("cause_kind", "booking").eq("cause_id", payment.bookingId).eq("scope", scope).eq("kind", KIND.capture).order("occurred_at", { ascending: true });
+        if (error || !Array.isArray(data)) return { ok: false };
+        const first = data.find((r: { idempotency_key: string }) => r.idempotency_key.startsWith(captureKeys(payment.id)));
+        return { ok: true, value: first ? { takenAt: first.occurred_at, bookedAt: first.created_at } : null };
+      } catch {
+        return { ok: false };
       }
     },
   });

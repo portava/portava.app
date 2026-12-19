@@ -27,10 +27,11 @@ import type {
   Write,
   Read,
 } from "../../services/payments/bookingPayments/model.js";
-import { captureKeys, type LedgerPosting, type LedgerPostResult, type PaymentLedgerPort } from "../../services/payments/bookingPayments/ledgerPostings.js";
+import type { LedgerPosting, LedgerPostResult, PaymentLedgerPort } from "../../services/payments/bookingPayments/ledgerPostings.js";
 import { canonicalJson } from "../../services/payments/paymentEventFold.js";
 import { evidenceAllowsState, stateMoveNeedsEvidence, type DisputeEvidence } from "../../services/payments/bookingPayments/disputeEvidence.js";
 import { createHash } from "node:crypto";
+import { captureKeys } from "../../services/payments/bookingPayments/ledgerPostings.js";
 
 /** A deterministic uuid-shaped payment party id for a profile (requireIdempotencyKey checks the shape). */
 export function partyIdFor(profileId: string): string {
@@ -247,9 +248,8 @@ export interface MemoryLedger extends PaymentLedgerPort {
   balance(account: string, partyId: string | null, currency: string): number;
 }
 
-/** `now` is the time of the books, for what asks when something was booked. */
-export function createMemoryLedger(now: () => Date = () => new Date()): MemoryLedger {
-  const postings = new Map<string, LedgerPosting>(), bookedAt = new Map<string, string>();
+export function createMemoryLedger(): MemoryLedger {
+  const postings = new Map<string, LedgerPosting>();
   let available = true;
   let replays = 0;
   return {
@@ -265,11 +265,6 @@ export function createMemoryLedger(now: () => Date = () => new Date()): MemoryLe
       return n;
     },
     booked: async (key) => available ? { ok: true, value: postings.has(key) } : { ok: false },
-    async firstCapture(p) {
-      if (!available) return { ok: false };
-      const first = [...postings.values()].filter((x) => x.key.startsWith(captureKeys(p.id))).sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))[0];
-      return { ok: true, value: first ? { takenAt: first.occurredAt, bookedAt: bookedAt.get(first.key)! } : null };
-    },
     async post(p): Promise<LedgerPostResult> {
       if (!available) return { ok: false, reason: "ledger_unavailable", detail: "ledger off (test)" };
       if (p.entries.length < 2 || p.entries.some((e) => e.amountMinor === 0 || !Number.isSafeInteger(e.amountMinor))) return { ok: false, reason: "rejected", detail: "a posting needs ≥2 non-zero integer entries" };
@@ -280,8 +275,21 @@ export function createMemoryLedger(now: () => Date = () => new Date()): MemoryLe
         return { ok: false, reason: "idempotency_conflict", detail: "same key, different content" };
       }
       postings.set(p.key, JSON.parse(JSON.stringify(p)));
-      bookedAt.set(p.key, now().toISOString());
       return { ok: true, replayed: false };
+    },
+  };
+}
+
+/** The same books, which also know when each entry was booked (`now`), so that they can say when a payment was first taken. */
+export function withCaptureTimes(ledger: MemoryLedger, now: () => Date): MemoryLedger {
+  const bookedAt = new Map<string, string>(), set = ledger.postings.set.bind(ledger.postings);
+  ledger.postings.set = (key, posting) => { bookedAt.set(key, now().toISOString()); return set(key, posting); };
+  return {
+    ...ledger,
+    async firstCapture(p) {
+      if (!(await ledger.booked!("any")).ok) return { ok: false };
+      const first = [...ledger.postings.values()].filter((x) => x.key.startsWith(captureKeys(p.id))).sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))[0];
+      return { ok: true, value: first ? { takenAt: first.occurredAt, bookedAt: bookedAt.get(first.key)! } : null };
     },
   };
 }

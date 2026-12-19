@@ -76,11 +76,11 @@ export type LedgerPostResult =
     };
 
 export interface PaymentLedgerPort {
+  /** When this payment was first taken, or null when no capture of it is booked. A port that cannot say leaves it out, and its callers stop. */
+  firstCapture?(payment: Pick<BookingPaymentRecord, "id" | "bookingId">): Promise<{ readonly ok: true; readonly value: FirstCapture | null } | { readonly ok: false }>;
   post(posting: LedgerPosting): Promise<LedgerPostResult>;
   /** Whether a transaction is booked under this key and has not been reversed. A port that cannot say leaves it out, and its callers stop. */
   booked?(key: string): Promise<{ readonly ok: true; readonly value: boolean } | { readonly ok: false }>;
-  /** When this payment was first taken, or null when no capture of it is booked. A port that cannot say leaves it out, and its callers stop. */
-  firstCapture?(payment: Pick<BookingPaymentRecord, "id" | "bookingId">): Promise<{ readonly ok: true; readonly value: FirstCapture | null } | { readonly ok: false }>;
 }
 
 /** The entry stays as it was first booked, so no later report about the payment moves these times. */

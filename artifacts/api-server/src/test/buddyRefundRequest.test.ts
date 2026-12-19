@@ -31,7 +31,7 @@ import { handToSupport, retryRefundRequests, type RefundRequestRow, type RefundR
 import { requestBookingRefund } from "../services/payments/bookingPayments/refunds.js";
 import { captureKeys } from "../services/payments/bookingPayments/ledgerPostings.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
-import { createMemoryLedger, createMemoryStore, type MemoryStore } from "./helpers/memoryBookingPayments.js";
+import { createMemoryLedger, withCaptureTimes, createMemoryStore, type MemoryStore } from "./helpers/memoryBookingPayments.js";
 
 const LOCAL = { NODE_TEST_CONTEXT: "child-v8" } as unknown as NodeJS.ProcessEnv;
 const TRAVELER = "traveler-1", BUDDY = "buddy-user-1", BOOKING = "dddddddd-0000-4000-8000-000000000004";
@@ -178,7 +178,7 @@ beforeEach(async () => {
   const tax = createFakeTaxProvider({ env: LOCAL });
   let n = 0;
   deps = {
-    provider: enforcePaymentPolicy(guardPaymentProvider(fake, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }), tax, store, ledger: createMemoryLedger(() => now),
+    provider: enforcePaymentPolicy(guardPaymentProvider(fake, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }), tax, store, ledger: withCaptureTimes(createMemoryLedger(), () => now),
     paymentsOperational: () => ({ operational: true, reason: "ok" }), bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: () => `id-${++n}`, now: () => now,
   };
   _setTestClient(client as any, true); _setTestServiceClient(client as any); _setTestStopDeps(() => deps);
