@@ -4676,9 +4676,9 @@
         "artifacts/api-server/src/test/db/trailsModeration.db.test.ts": "0487f40cf8bcaaf4b8f8cef8feca555787aa2499",
         "db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql": "1bf47c266b506418f8740f943006af147e141b72",
         "artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql": "3499cd5802f8438ddeccdd1f5813fbfe22d335de",
-        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "309ee3c0fc097590df827de1afda385890ab5a60",
+        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "45810b5dba6ac8ad7a3dfbd88e9cee3eae90b674",
         "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "390d4b48a9c9dc249f4b2586bb5da8b641b0c5b6",
-        "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts": "f4b49d94914713491e79f64d60862fafd1d88baf",
+        "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts": "5b55fb3421d15272d17304a2bed1fbe316a5d478",
         "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "58d62298574ea8cd204c1a6651829db423c16c1d",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.roamWithdrawals.component.test.tsx": "0a059a3e43e546ca45a5bbcd5a174d0290531a6d",
         "artifacts/api-server/src/domain/trips/policies/inviteLinkAuthority.ts": "33101a28ecec6dc95aca2c6d0f0b1992727c8bdf",
@@ -4824,7 +4824,8 @@
       "review20261219WorkerProcess": "The notification cutover database fixtures exercise process shutdown before claims, missing migration receipts, and drain exit codes. No trip data model, route or decision changed.",
       "review20261219ParityCallback": "The fixture discards the SQL output after updating its synthetic booking. The assertion still waits for the change and compares all delayed notices.",
       "review20261219HistoricalGrants": "Account deletion interruption recreates pre-4399 post and media grants inside its snapshot lease to exercise a legacy client update during deletion. This fixture changes no trip behavior or deployed rights.",
-      "review20261219SharedCapture": "4395 waits for all shares before capture and blocks repeat activity charges until settlement, including full refund where required. Paid-change, withdrawal, funding, and view fixtures now hold each share first. Tests check private SQL helpers, replacement charges and timeouts. Fare notices name only the recipient\u2019s outcome. The mobile fixture covers held, waiting and ended shares."
+      "review20261219SharedCapture": "4395 waits for all shares before capture and blocks repeat activity charges until settlement, including full refund where required. Paid-change, withdrawal, funding, and view fixtures now hold each share first. Tests check private SQL helpers, replacement charges and timeouts. Fare notices name only the recipient\u2019s outcome. The mobile fixture covers held, waiting and ended shares.",
+      "review20261219NoticeCleanup": "Both Buddy report fixtures delete only the delayed notices for their own synthetic bookings before deleting the bookings in replica mode. No production delivery behavior or trip data changed."
     },
     {
       "census": "census-map.md",
