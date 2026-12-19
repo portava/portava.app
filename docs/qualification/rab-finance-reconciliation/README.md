@@ -5,8 +5,8 @@ This carries out the owner's decisions of 2026-12-18 on lost disputes, unconfirm
 | | |
 |---|---|
 | Branch | `claude/finance-attempts` |
-| Base | `9cf0f95f6` on `rumazi/master-v2-upgrade`, merged in |
-| Migrations | 4392, 4393, 4394. They need 4344, 4347 and 4386. They can be installed before or after 4395 and 4396: the schema is the same |
+| Base | `de32f4ebf` on `rumazi/master-v2-upgrade`, merged in |
+| Migrations | 4392, 4393, 4394. They need 4344, 4347 and 4386. They can be installed before or after 4395 to 4405: the schema is the same |
 | Pull request | None yet. Opening one, also as a draft, starts `live-db.yml`, which writes to the shared test project |
 
 Synthetic people and throwaway PostgreSQL databases only. Nothing was deployed, and no live or shared database, real charge or message was touched. Payments are in test mode by constraint (`livemode = false`). **Nothing here was run against Stripe**, not even its test mode: see [Still to check](#still-to-check).
@@ -116,8 +116,8 @@ Refunds:
 
 Payments and payouts:
 
-- A payment whose creation was never answered has no Stripe reference here. Cancelling within a minute of it answers that the payment may still go through. After that the next cancellation or checkout asks Stripe for it again and ends it. Nobody was given what it takes to pay it. Nothing does this by a timer: until then the report lists it as `payment_end_not_confirmed`, once a cancellation was asked for.
-- The cancellation that Stripe did not confirm is tried again when somebody opens checkout or cancels again, not by a timer. The report lists it as `payment_end_not_confirmed`.
+- A payment whose creation was never answered has no Stripe reference here. Cancelling within a minute of it answers that the payment may still go through. After that the next cancellation or checkout asks Stripe for it again and ends it, and for a cancelled booking the server does so by itself. Nobody was given what it takes to pay it. Until then the report lists it as `payment_end_not_confirmed`, once a cancellation was asked for.
+- The cancellation that Stripe did not confirm is tried again when somebody opens checkout or cancels again. For a cancelled booking the server also tries by itself. The report lists it as `payment_end_not_confirmed`.
 - A payout from before 4394 has no note of what it settled for each charge. The list then goes by what its charges had earned, which can name the wrong one of two charges. Nothing is written off by itself.
 - Two refunds by hand of one charge, the first written off, and then one of them fails: the totals do not say which, and the one written off is taken to be the one that stands.
 - A payout without charges of its own that was paid twice names no charge, so it cannot be written off. Later earnings recover it.
@@ -146,7 +146,7 @@ Each of these works one way now, chosen so that money stays put when in doubt.
 12. **Contradictory reports about a trail fare** stay held, and no command settles them. **A dispute in another currency, or losses above the charge,** stay refused and held.
 13. **Payouts and broken books.** Payouts stay off while a charge's books disagree or a dispute is not settled, unless the owner sets that record aside by its id. No payout is more than the journal owes the Buddy.
 
-Decided since, for the other branch: a refund request ends every payment attempt that is still open at Stripe, and stays pending until Stripe confirms it. A payment that was taken after all is refunded. `endBookingAttempts` and `endOpenAttempts` do this here, and `claude/buddy-payment-outcome-r2` has to call them for a cancellation once both are merged. Cancelling a booking by itself does not do it yet on this branch, and the report then lists `cancelled_booking_paid`.
+Decided since, and in release through `claude/buddy-payment-outcome-r2`: a refund request, and a cancellation by anybody, ends every payment attempt that is still open at Stripe, and stays pending until Stripe confirms it. A payment that was taken after all goes to the refund rules. That code and this branch end payments through the same `endBookingAttempts`. What the rules refuse stays in the report as `cancelled_booking_paid`.
 
 ## For Codex
 
@@ -156,7 +156,6 @@ Decided since, for the other branch: a refund request ends every payment attempt
 - **`resolve-payout` is replaced.** The route answers 410 and the command points to `reconcile-payout`. Pages that still describe it: `claude-dec18-integration.md`, `codex-completion-roadmap.md`, `migration-crosswalk-dec18/README.md`, `rc-capture-withdrawal/DRAIN.md`, and the migration-crosswalk workflow.
 - **4386's rollback** can be run while 4393 and 4394 are still there. It then removes functions that both use. It needs the refusal that 4393's rollback has now. The file is release's and its digest is in the crosswalk evidence, so it was left alone.
 - **`rab_check_replacement_finance`** (4204) is replaced by 4392: it now counts a failed payment attempt that may still be open at Stripe.
-- **Late rescue can reach a dead end.** While a rescue waits for its replacement, nothing ends the first attempt, so confirming the replacement answers `prior_payment_reconciliation_required` until the payer asks for a refund or cancels. Nothing is paid twice. The code is not part of this branch.
 
 ## Still to check
 
