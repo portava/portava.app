@@ -174,7 +174,7 @@ const UNRESOLVED_REFERENCE_CEILING: Readonly<Record<string, number>> = {
   "src/scripts/seed-demo-social.ts": 4,
   "src/services/accountDeletion/AccountDeletionService.ts": 1,
   "src/services/accountDeletion/DeletionDryRun.ts": 1,
-  "src/services/accountDeletion/accountMediaDeletion.ts": 4, "src/services/accountDeletion/erasureHolds.ts": 6, // its tables are the hold list itself; accountDeletionInterruption.db compares that list with the live catalog
+  "src/services/accountDeletion/accountMediaDeletion.ts": 4,
   "src/services/highlights/highlightSchemaAvailability.ts": 1,
   "src/services/ledger/CanonicalShareReader.ts": 1,
   "src/services/media/MediaCleanupTransport.ts": 1,
